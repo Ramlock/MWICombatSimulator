@@ -29,8 +29,9 @@ try {
 const records = events.map((e, i) => ({ ...e, i })).filter((e) => e.rec && !e.rec.provisional);
 check('the search sent round records of more than one stage', new Set(records.map((e) => e.rec.stage)).size >= 2, JSON.stringify([...new Set(records.map((e) => e.rec.stage))]));
 
-// (4) Between the cut and the round's record, the progress carries that round's counts: every reading-phase message of a round has the record's
-// In the running and Set aside, and In the running + Set aside + Ruled out is no more than the stage's candidates.
+// (4) Between the cut and the round's record, the progress carries that round's counts: in every reading-phase message of a round
+// In the running + Set aside + Ruled out (+ the changes of players whose pick is made, stageSettled) are the stage's candidates, and the record's too (it
+// differs from the messages by what the leaders' check left out and brought back).
 let compared = 0, moved = 0, bad = [];
 for (const { rec, i } of records) {
     const same = (p) => p.stage === rec.stage && p.round === rec.round;
@@ -38,8 +39,9 @@ for (const { rec, i } of records) {
     const roundStart = msgs.find((e) => e.p.phase === 'search')?.p, reading = msgs.filter((e) => e.p.phase === 'reading').map((e) => e.p);
     for (const p of reading) {
         compared++;
-        if (roundStart && roundStart.stageContending !== rec.candidates.contending) moved++;
-        if (p.stageContending !== rec.candidates.contending || p.stagePaused !== rec.candidates.paused || p.stageContending + p.stagePaused + p.stageDropped > p.stageCandidates) bad.push({ stage: rec.stage, round: rec.round, cont: p.stageContending, paused: p.stagePaused, dropped: p.stageDropped, total: p.stageCandidates, recCont: rec.candidates.contending, recPaused: rec.candidates.paused });
+        if (roundStart && roundStart.stageContending !== p.stageContending) moved++;
+        const all = rec.candidates.contending + rec.candidates.paused + rec.candidates.refuted + rec.candidates.out + (rec.candidates.settled ?? 0);
+        if (p.stageContending + p.stagePaused + p.stageDropped + (p.stageSettled ?? 0) !== p.stageCandidates || all !== rec.candidates.total) bad.push({ stage: rec.stage, round: rec.round, cont: p.stageContending, paused: p.stagePaused, dropped: p.stageDropped, total: p.stageCandidates, recCont: rec.candidates.contending, recPaused: rec.candidates.paused });
     }
 }
 check(`while the leaders are checked, In the running and Set aside are the round's own counts and add up with Ruled out (${compared} reading-phase messages, ${moved} after a round whose cut changed the count)`, compared > 0 && moved > 0 && bad.length === 0, JSON.stringify(bad.slice(0, 5)));
