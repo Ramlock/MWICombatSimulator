@@ -339,9 +339,12 @@ const lastSnapIs = (dirName, res) => {
 };
 const rb = await real.listen(0);
 // The real search's market: the snapshot with an ask for the cheese helmet at +2, which it does not list (a level with no ask is not a
-// candidate since the Philosopher's Mirror is not priced), so Alpha keeps its 4 upgrades (sword and helmet, +1 and +2) the round-1 checks count on.
-const bigHelm2 = { ...big, marketData: { ...big.marketData, '/items/cheese_helmet': { ...big.marketData['/items/cheese_helmet'], 2: { a: 30000, b: 25000 } } } };
-const req = { setups: party, options: { zone: '/actions/combat/fly', tier: 0, comdrop: 0, comexp: 0, marketplace: { ...bigHelm2, timestamp: 1700000000 } }, goal: 'profit', budgets: { Alpha: 1e9, Beta: 1 }, levers: ['equip'], unitHours: 2, confirmHours: 2, firstSeeds: 4, maxRounds: 6, lockRule: 'reading', readingStep: 8, leaders: 4, maxUp: 2, swaps: false, z: 0, jobs: 2 };
+// candidate since the Philosopher's Mirror is not priced), so Alpha has 4 upgrades (gloves and earrings, +1 and +2) the round-1 checks count on.
+// The real search's party wears Magnetic Gloves (best in slot, tools/whatif/bestinslot.mjs) and earrings too: they have enhancement steps, the
+// cheese pieces have none. They are priced as the cheese sword and helmet.
+const realParty = party.map((s) => ({ ...s, player: { ...s.player, equipment: [...s.player.equipment, { itemLocationHrid: '/item_locations/hands', itemHrid: '/items/magnetic_gloves', enhancementLevel: 0 }, { itemLocationHrid: '/item_locations/earrings', itemHrid: '/items/earrings_of_critical_strike', enhancementLevel: 0 }] } }));
+const bigHelm2 = { ...big, marketData: { ...big.marketData, '/items/magnetic_gloves': big.marketData['/items/cheese_sword'], '/items/earrings_of_critical_strike': { ...big.marketData['/items/cheese_helmet'], 2: { a: 30000, b: 25000 } } } };
+const req = { setups: realParty, options: { zone: '/actions/combat/fly', tier: 0, comdrop: 0, comexp: 0, marketplace: { ...bigHelm2, timestamp: 1700000000 } }, goal: 'profit', budgets: { Alpha: 1e9, Beta: 1 }, levers: ['equip'], unitHours: 2, confirmHours: 2, firstSeeds: 4, maxRounds: 6, lockRule: 'reading', readingStep: 8, leaders: 4, maxUp: 2, swaps: false, z: 0, jobs: 2 };
 const wait = async (id, until, ms = 300000) => { const t = Date.now(); const trace = []; for (;;) { const r = (await call(rb, 'GET', '/api/search/' + id)).json; trace.push(r.progress); if (until(r) || Date.now() - t > ms) return { r, trace }; await sleep(150); } };
 const r1 = await call(rb, 'POST', '/api/search', req);
 const id = r1.json.id, dir = path.join(tmp, 'real', id);

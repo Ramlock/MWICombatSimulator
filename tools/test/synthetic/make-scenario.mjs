@@ -97,6 +97,7 @@ const scenario = {
         lootPerDay: 3_000_000, lootSd50: 15_000, supplies: { Alice: 150_000, Bob: 200_000, Cara: 1_200_000 }, suppliesSd50: 3_000,
         need: { Alice: { hp: 8000, mp: 4000 }, Bob: { hp: 8000, mp: 4000 }, Cara: { hp: 8000, mp: 4000 } }, noiseSalt: 'e', deathsPerHour: 0.1, encountersPerHour: 120, expPerHour: 1_000_000, msPerRun: 300,
     },
+    enhanceAny: true, // the players wear low gear: every enhancement step is offered (synthetic.mjs)
     effects,
 };
 const outFile = path.join(here, SLOW ? 'scenario-payback.json' : 'scenario.json');

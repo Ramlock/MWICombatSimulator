@@ -36,7 +36,7 @@ const generic = (name, equipment, extra = {}) => ({
     player: { staminaLevel: 40, intelligenceLevel: 40, attackLevel: 40, meleeLevel: 40, defenseLevel: 40, rangedLevel: 40, magicLevel: 40, equipment: equipment.map(([slot, itemHrid]) => ({ itemLocationHrid: '/item_locations/' + slot, itemHrid, enhancementLevel: 0 })) },
     abilities: [null, null, null, null, null], food: { '/action_types/combat': [] }, drinks: { '/action_types/combat': [] }, ...extra,
 });
-const party = [generic('Alpha', [['main_hand', '/items/cheese_sword'], ['head', helm]]), generic('Beta', [['two_hand', '/items/wooden_bow']])];
+const party = [generic('Alpha', [['main_hand', '/items/cheese_sword'], ['head', helm], ['neck', '/items/necklace_of_wisdom']]), generic('Beta', [['two_hand', '/items/wooden_bow']])];
 const run = (name, body) => {
     const d = path.join(tmp, name);
     fs.mkdirSync(d, { recursive: true });
@@ -57,7 +57,7 @@ if (eq.res) {
     check('empty slot: every level the market sells is offered, and only those (no --swap-levels)', empties.every(sold) && feet.some((c) => !c.id.endsWith('+0')) && [...new Set(feet.map((c) => lvlOf(c).hrid))].every((h) => pricer.listedLevels(h).every((l) => feet.some((c) => c.id === `Alpha:feet=${h.slice(7)}+${l}`))), JSON.stringify(feet.map((c) => c.id).slice(0, 8)));
     check('empty slot: Alpha (one-hand weapon) gets off-hand items, never a two-hand weapon', over.some((c) => c.id.startsWith('Alpha:off_hand=')) && !over.some((c) => c.id.startsWith('Alpha:two_hand=')));
     check('empty slot: Beta (two-hand weapon) gets no main-hand or off-hand item', !over.some((c) => /^Beta:(main_hand|off_hand)=/.test(c.id)));
-    check('empty slot: a filled slot keeps its swaps and upgrades', over.some((c) => c.id === 'Alpha:head+1') && over.some((c) => c.id.startsWith('Alpha:head=') && / head cheese_helmet \+0 -> /.test(c.desc)));
+    check('empty slot: a filled slot keeps its swaps, and its upgrades where the best-in-slot rule allows them (neck; not the cheese helmet)', [...over, ...eq.res.apart].some((c) => c.id === 'Alpha:neck+1') && ![...over, ...eq.res.apart].some((c) => c.id === 'Alpha:head+1') && over.some((c) => c.id.startsWith('Alpha:head=') && / head cheese_helmet \+0 -> /.test(c.desc)));
 }
 // The owned items of an empty slot's type, with Items you own on (free: they join the race, so one short round runs).
 const own = run('owned', { levers: ['owned'], export: { Alpha: { name: 'Alpha', inventory: [{ itemHrid: '/items/cheese_boots', enhancementLevel: 2, count: 1 }], learnedAbilities: [] } } });
