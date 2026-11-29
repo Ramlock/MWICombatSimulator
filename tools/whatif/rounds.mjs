@@ -179,8 +179,8 @@ function tieOf(list, { goal, mult, bars }) {
 // after the pick check refutes a leader. Returns the changes that came back.
 //  - 'tied': it comes back when its A has gone out (any `out`) or been refuted.
 //  - 'beaten' (the owner's pick, 2026-11-27: "Knocked-out changes come back": when a change leaves the race, under the bar, over the payback limit or beaten, the
-//    changes only it had knocked out come back and are judged again on the current figures; his rule "every combination that only the winner had put out comes
-//    back", of the failed pick check below, applied to every exit): it keeps the changes that put it out (`beatenBy`, every one that beat it when it went out)
+//    changes only it had knocked out come back and are judged again on the current figures; the rule "every combination that only the winner had put out comes
+//    back", of the failed pick check below, approved by the owner, 2026-11-14, applied to every exit): it keeps the changes that put it out (`beatenBy`, every one that beat it when it went out)
 //    and comes back when all of them have left the race. While one of them still stands (or is set aside as tied: it has not left) it stays out, and the
 //    current setup, which never leaves, keeps out what it beats. A change that comes back is judged again by eliminate() on the estimates as they stand, so
 //    another change that beats it now puts it back out; its contention status is cleared, as in reopen().
@@ -255,7 +255,7 @@ export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(
     return pools;
 }
 
-// ---- A failed pick check (the owner, 2026-11-15: "When a winner fails its check, every combination that only the winner had put out comes back, and
+// ---- A failed pick check (approved by the owner, 2026-11-14: "When a winner fails its check, every combination that only the winner had put out comes back, and
 // the race goes on without it, until one passes or none is left." "Combinations cut for being worse than the current setup stay out." "Same rule for every
 // stage") ----
 // `failed` has just failed its pick check (in the race, or after its lock) and is refuted by the caller. Every change of its pool (poolKey) cut as 'beaten'
