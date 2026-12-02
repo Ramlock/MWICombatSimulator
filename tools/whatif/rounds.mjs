@@ -139,14 +139,14 @@ export function acceptTakes(live, gainOf, { byPlayer, players, locked, cmp }) {
 // candidate standing." Per pool, the candidates are the changes plus the CURRENT setup, one candidate like the others: a point at gain 0 (the
 // race's gains are paired against the unchanged setup, so its range is [0, 0]). A change is out when
 //  - its upper end (bounds(), the pool's own unit and `mult` errors) is below another candidate's lower end (paused ones and the current setup
-//    included; a candidate cut by the bar below does not count as another candidate: it cannot win, so it cannot beat anyone), or
+//    included; a candidate that has left the race, by the bar below, the payback limit or beaten, beats no other one), or
 //  - its upper end is below the bar of its player: 1% of his own profit per day under the unchanged setup (`bars`: player -> bar, in the unit of
 //    rankedOf(); a player without a bar above 0 has no such cut). The current setup is exempt: a change must still beat it.
 //  - (profit goal, a paid candidate) its cost over the upper end of the buyer's gain goes over the payback limit (`payLimit`, days; 0 = none):
 //    even its best case cannot pay back in time. A free candidate is never cut this way.
-// `out` is kept on the candidate ('beaten' | 'bar' | 'payback' | 'tied'), who never returns inside the race (the caller clears it when a new race starts) but for
-// a 'tied' one, who returns when its A goes out (releaseTied), and a 'beaten' or 'tied' one of a pool whose winner fails its pick check (reopen below); the
-// current setup is worked out again every round. A refuted candidate (it failed the pick check) and a time-only lever (never picked) take no
+// `out` is kept on the candidate ('beaten' | 'bar' | 'payback' | 'tied'), who returns inside the race (the caller clears it when a new race starts) only
+// as a 'tied' one whose A goes out or a 'beaten' one whose beaters have all left (releaseOut below), or as a 'beaten' or 'tied' one of a pool whose winner fails
+// its pick check (reopen below); a 'bar' or 'payback' one never does. The current setup is worked out again every round. A refuted candidate (it failed the pick check) and a time-only lever (never picked) take no
 // part. Returns one entry per pool, in the pool order: { key, player, changes: the changes still standing, noChange: the current setup is
 // standing, size }. A pool with one change and no current setup has its last candidate standing; one with the current setup alone ends as
 // "no change".
@@ -161,7 +161,7 @@ const rawLo = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) retu
 // the bar of A's player (the 1% bar of the cut above) in both directions: A's upper end minus B's lower end, and B's upper end minus A's lower end. A change far
 // above A in raw gain (A leads per coin, B gains much more) is no tie. The pool ends when every other standing change is tied with A: they go out as 'tied', each
 // keeping the A it was tied with (`tiedTo`), and A is its pick (the pick check follows as for any pick). A tied change comes back into the race when its A goes
-// out for any reason (the bar, the payback limit, beaten, tied with another) or is refuted by the pick check: releaseTied() below, the one place that does it.
+// out for any reason (the bar, the payback limit, beaten, tied with another) or is refuted by the pick check: releaseOut() below, the one place that does it.
 // The gaps and the bar are in the unit of rankedOf() (the buyer's net, not per coin), like the bar cut; the error margins are inside the ends, so a wide range is
 // no tie. A change of another player than A's never ties (a pool that mixes players, as the screen stage's, keeps going on it); no bar above 0 (or an end with no
 // estimate) means no tie. The current setup takes no part.
@@ -175,11 +175,21 @@ function tieOf(list, { goal, mult, bars }) {
     const lo = rawLo(A, goal, mult);
     if (others.every((b) => b.player === A.player && hi - rawLo(b, goal, mult) < bar && rawHi(b, goal, mult) - lo < bar)) for (const b of others) { b.out = 'tied'; b.tiedTo = A; }
 }
-// The changes set aside as 'tied' whose A has gone out (any `out`) or been refuted come back: their `out` is cleared. Used by eliminate() after every cut
-// and by the race after the pick check refutes a leader. Returns the changes that came back.
-export function releaseTied(cands) {
-    const back = [];
-    for (const c of cands) if (c.out === 'tied' && c.tiedTo && (c.tiedTo.out || c.tiedTo.refuted)) { c.out = undefined; c.tiedTo = undefined; back.push(c); }
+// The one place that brings a change back into the race without a failed pick check: its `out` is cleared. Used by eliminate() after every cut and by the race
+// after the pick check refutes a leader. Returns the changes that came back.
+//  - 'tied': it comes back when its A has gone out (any `out`) or been refuted.
+//  - 'beaten' (the owner's pick, 2026-11-27: "Knocked-out changes come back": when a change leaves the race, under the bar, over the payback limit or beaten, the
+//    changes only it had knocked out come back and are judged again on the current figures; the rule "every combination that only the winner had put out comes
+//    back", of the failed pick check below, approved by the owner, 2026-11-14, applied to every exit): it keeps the changes that put it out (`beatenBy`, every one that beat it when it went out)
+//    and comes back when all of them have left the race. While one of them still stands (or is set aside as tied: it has not left) it stays out, and the
+//    current setup, which never leaves, keeps out what it beats. A change that comes back is judged again by eliminate() on the estimates as they stand, so
+//    another change that beats it now puts it back out; its contention status is cleared, as in reopen().
+// The chain is followed: a change that comes back stands again, so what it had put out itself stays out while it stands and comes back if it leaves in its turn, in
+// the same round or a later one. The changes to bring back are picked before any is, so the order of the list decides nothing.
+const hasLeft = (e) => e.refuted || (!!e.out && e.out !== 'tied');
+export function releaseOut(cands) {
+    const back = cands.filter((c) => (c.out === 'tied' && c.tiedTo && (c.tiedTo.out || c.tiedTo.refuted)) || (c.out === 'beaten' && c.beatenBy?.every(hasLeft)));
+    for (const c of back) { if (c.out === 'beaten') c.status = undefined; c.out = undefined; c.tiedTo = undefined; c.beatenBy = undefined; }
     return back;
 }
 // The rounds still needed to separate the top two standing changes (A, B: { mean, margin } in the unit above, `margin` the half width at `mult` errors) after
@@ -226,23 +236,26 @@ export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(
     }
     const pools = [];
     for (const [key, list] of [...groups].sort(poolSorter(order))) {
-        // A tied change whose A went out (or was refuted) comes back before the cuts, and again after them while any A falls, so it is judged this round.
+        // A tied change whose A went out, and a beaten one whose beaters all left (or were refuted), come back before the cuts, and again after them while any falls,
+        // so they are judged this round. The loop ends: a change put back out by the highest lower end returns only if that one leaves, and it leaves only to a
+        // higher one. A beaten change beats no other change, but the current setup is judged against every one not cut by the bar or the payback limit (noChange).
         let standing, beatenBy;
-        releaseTied(list);
+        releaseOut(list);
         do {
             for (const c of list) if (!c.out) c.out = cutOf(c, { goal, mult, bars, payLimit }) ?? undefined;
             standing = [CURRENT, ...list.filter((c) => c.out !== 'bar' && c.out !== 'payback')];
             const span = new Map(standing.map((c) => [c, spanOf(c, goal, mult)])), st = standing;
             beatenBy = (c) => st.some((e) => e !== c && span.get(e).lo > spanOf(c, goal, mult).hi);
-            for (const c of list) if (!c.out && beatenBy(c)) c.out = 'beaten';
-        } while (releaseTied(list).length);
+            const racing = st.filter((e) => e.out !== 'beaten'), beaters = (c) => racing.filter((e) => e !== c && span.get(e).lo > spanOf(c, goal, mult).hi);
+            for (const c of list) if (!c.out) { const by = beaters(c); if (by.length) { c.out = 'beaten'; c.beatenBy = by; } }
+        } while (releaseOut(list).length);
         tieOf(list, { goal, mult, bars });
         pools.push({ key, player: byPlayer ? list[0].player : null, changes: list.filter((c) => !c.out), noChange: !beatenBy(CURRENT), size: list.length });
     }
     return pools;
 }
 
-// ---- A failed pick check (the owner, 2026-11-15: "When a winner fails its check, every combination that only the winner had put out comes back, and
+// ---- A failed pick check (approved by the owner, 2026-11-14: "When a winner fails its check, every combination that only the winner had put out comes back, and
 // the race goes on without it, until one passes or none is left." "Combinations cut for being worse than the current setup stay out." "Same rule for every
 // stage") ----
 // `failed` has just failed its pick check (in the race, or after its lock) and is refuted by the caller. Every change of its pool (poolKey) cut as 'beaten'
@@ -256,7 +269,7 @@ export function reopen(cands, failed, opts) {
     const pool = cands.filter((c) => c !== failed && !c.refuted && !c.timeOnly && poolKey(c, opts.byPlayer) === key);
     const lifted = pool.filter((c) => c.out === 'beaten' || c.out === 'tied');
     if (!lifted.length) return [];
-    for (const c of lifted) { c.out = undefined; c.tiedTo = undefined; }
+    for (const c of lifted) { c.out = undefined; c.tiedTo = undefined; c.beatenBy = undefined; }
     eliminate(pool, opts);
     const back = lifted.filter((c) => !c.out);
     for (const c of back) c.status = undefined;
