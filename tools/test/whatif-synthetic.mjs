@@ -66,7 +66,7 @@ const outOf = (list, mult = 3) => { eliminate(list, { goal: 'profit', mult, bars
 const t0 = Date.now();
 // The progress sequence: the stage fields (round, phase, the stage counters) belong to the race that reports them and leave the progress object with it, so a later
 // stage (the confirmation, the pick check after a race, the end) never shows the counters of the stage before it (the Confirmation row once showed "Greedy step 4"'s).
-const STAGE_FIELDS = ['round', 'phase', 'stageContending', 'stagePaused', 'stageAcceptable', 'stageSeparate', 'stageDropped', 'stageRuns', 'stageSimHours', 'stageEnded', 'stageSkipped'];
+const STAGE_FIELDS = ['round', 'phase', 'stageContending', 'stagePaused', 'stageAcceptable', 'stageSeparate', 'stageDropped', 'stageBack', 'stageRuns', 'stageSimHours', 'stageEnded', 'stageSkipped'];
 const carried = [], seenStages = new Set();
 // A race stage that has ended stays a done row (no stage buttons) through the pick checks that follow under its name (TODO row 93: a Skip pressed
 // just before the pick check showed its stage running, buttons and all, until the search ended, 25 s on a real search).
@@ -149,7 +149,10 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
 // The round limit (--max-rounds): a stage that ends on it with candidates still in the running is in result.endedByCap (the window's "Chosen changes" line says why nothing was picked);
 // a stage that settled by itself is not; a leader refused by the pick check inside the race is marked inRace in result.notConfirmed (the window words the two causes apart).
 {
-    const capped = await runSynthetic(scenario, { 'max-rounds': 8 }), cres = capped.result;
+    const lastRec = {}, endMsg = {};
+    const capped = await runSynthetic(scenario, { 'max-rounds': 8 }, { onRound: (rec) => { if (!rec.provisional) lastRec[rec.stage] = rec; }, onProgress: (p) => { if (p.stageEnded && !endMsg[p.stageEnded]) endMsg[p.stageEnded] = p; } }), cres = capped.result;
+    const leftOf = (st) => endMsg[st] && endMsg[st].stageContending + endMsg[st].stagePaused;
+    check('round limit: the changes left in the running are the stage\'s own counts at its end (countsOf: a leader its check left out in the last round is not left)', ['screen', 'foods'].every((st) => cres.endedByCap[st]?.left === leftOf(st) && cres.endedByCap[st].left === lastRec[st].candidates.contending + lastRec[st].candidates.paused), JSON.stringify(['screen', 'foods'].map((st) => [cres.endedByCap[st]?.left, leftOf(st), lastRec[st]?.candidates])));
     check('round limit: the stages that ended on it are in endedByCap with their rounds and the changes left in the running; a search that settled by itself has none', Object.keys(res.endedByCap || {}).length === 0 && cres.endedByCap.screen?.rounds === 8 && cres.endedByCap.screen.left > 0 && cres.endedByCap.foods?.rounds === 8 && cres.endedByCap.foods.left > 0 && cres.steps.length === 0 && !cres.endedByUser?.screen, JSON.stringify(cres.endedByCap));
     check('round limit: every change the pick check left out inside a race is marked inRace and carries its ending (loss, small, unsure) and its range (foods and drinks stage, a step\'s race); the window words those apart from a pick that was locked and then failed its own fresh runs (which this scenario does not produce: the panel test covers that wording)', cres.notConfirmed.length > 0 && cres.notConfirmed.every((x) => x.inRace === true && ['loss', 'small', 'unsure'].includes(x.ending) && x.range && Number.isFinite(x.range.high)) && cres.notConfirmed.some((x) => x.kind === 'drink'), cres.notConfirmed.map((x) => `${x.kind ?? x.step}:${x.ending}`).join());
     // (Under the four endings a step's leader whose range still reaches the smallest gain takes more reading seeds than 8 rounds give, so the capped run leaves out only the drinks
