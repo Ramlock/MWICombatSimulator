@@ -69,9 +69,9 @@ export const UNIQUE_SETTINGS = {
     ECHO_HEAL_SAME_TARGETS: true,
     // For Overkill the repeat is part of the cast's attack (it does not spend a store the cast's own kills filled); false = an attack of its own.
     ECHO_SAME_ATTACK_FOR_OVERKILL: true,
-    // Consistency (upstream's formula; in-game text "Auto attacks roll at least X of their maximum damage."). true = ability hits too, as
-    // upstream's engine does; false = auto attacks only, as the in-game text says. Open: the choice between the two is pending.
-    CONSISTENCY_ON_ABILITIES: true,
+    // Consistency (in-game text "Auto attacks roll at least X of their maximum damage."): false = auto attacks only (melee and ranged
+    // alike), as the text says; true = ability hits too, as upstream's Test/src_worker_js.bundle.js at ec74a66 (its sourceMinDamage line).
+    CONSISTENCY_ON_ABILITIES: false,
 };
 // Fixed by the text itself.
 export const FORTIFY_MAX_STACKS = 4;
