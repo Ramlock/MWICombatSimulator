@@ -27,6 +27,18 @@ for (const n of ['holy_gauntlets', 'blazing_trident', 'infernal_battlestaff', 'd
 // One weapon slot: main hand and two hand compare as one slot (off hand stays its own).
 for (const n of ['gobo_boomstick', 'gobo_stabber', 'werewolf_slasher'])
     check(`not best in slot, one weapon slot: ${n}`, best(n) === false);
+// Items that need two or three skills: not best when each of their skills is needed by some item of the slot with a higher required level.
+for (const n of ['gobo_defender', 'vampire_fang_dirk']) check(`best in slot, each skill: ${n}`, best(n) === true);
+for (const n of ['gobo_slasher', 'snake_fang_dirk', 'griffin_tunic', 'griffin_chaps']) check(`not best in slot, each skill: ${n}`, best(n) === false);
+{
+    const mk = (hrid, level, skills) => ({ hrid, name: hrid, equipmentDetail: { type: '/equipment_types/body', levelRequirements: skills.map((s) => ({ skillHrid: '/skills/' + s, level })), combatStats: {} } });
+    const map = (...l) => Object.fromEntries(l.map((x) => [x.hrid, x]));
+    const two = mk('two', 80, ['defense', 'ranged']);
+    check('each skill: one skill covered by a higher item is not enough', bestInSlot(two, map(two, mk('d', 90, ['defense']))).best === true);
+    check('each skill: both skills covered by higher items, apart', bestInSlot(two, map(two, mk('d', 90, ['defense']), mk('r', 85, ['ranged']))).best === false);
+    const one = mk('one', 80, ['ranged']);
+    check('each skill: a single-skill item is passed by a higher item that needs that skill and another', bestInSlot(one, map(one, two, mk('h', 90, ['ranged', 'defense']))).best === false);
+}
 check('one weapon slot: an off-hand item does not compare with weapons', Object.values(items).filter((x) => x.equipmentDetail?.type === '/equipment_types/off_hand').every((x) => bestInSlot(x, items).by === undefined || items[bestInSlot(x, items).by].equipmentDetail.type === '/equipment_types/off_hand'));
 {
     const mk = (hrid, level, combatStats = {}, skill = 'magic', type = 'hands') => ({ hrid, name: hrid, itemLevel: 999 - level, equipmentDetail: { type: '/equipment_types/' + type, levelRequirements: [{ skillHrid: '/skills/' + skill, level }], combatStats } });
