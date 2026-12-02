@@ -50,6 +50,20 @@ const unsummed = stats.filter((s) => !playerSrc.includes('"' + s + '"'));
 check(unsummed.length === 0, 'table: every stat is one the player sums', unsummed.join(','));
 check(BUILT.every((i) => !playerSrc.includes('"' + i + '"')), 'table: the unique ids are no gear stat the player sums (the engine reads them from talismanStats)');
 
+// ---- The talisman patch (game test server, values from upstream's test builds of 2026-11-21 and 2026-11-23) ----
+const grades = (id) => T.TALISMAN_MODIFIERS[id]?.grades;
+check(same(grades('auto_attack_damage'), [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06]), 'patch: Auto Attack Damage is 1.5 % to 6 %', JSON.stringify(grades('auto_attack_damage')));
+check(same(grades('cast_speed'), [0.01, 0.015, 0.02, 0.025, 0.03, 0.04]), 'patch: Cast Speed is 1 % to 4 %', JSON.stringify(grades('cast_speed')));
+check(same(grades('elemental_amplify'), [0.02, 0.03, 0.04, 0.05, 0.06, 0.08]), 'patch: Elemental Amplify is 2 % to 8 %', JSON.stringify(grades('elemental_amplify')));
+check(same(grades('overkill'), [0.1, 0.15, 0.2, 0.25, 0.3, 0.4]), 'patch: Overkill is 10 % to 40 %', JSON.stringify(grades('overkill')));
+check(!('threat_reduction' in T.TALISMAN_MODIFIERS) && throws(() => T.talismanEffects({ lines: [{ modifier: 'threat_reduction', grade: 1 }] })), 'patch: Threat Reduction is gone (a line of it throws)');
+check(T.TALISMAN_MODIFIERS.consistency?.unique === true && same(grades('consistency'), [0.03, 0.045, 0.06, 0.075, 0.09, 0.12]) && same(T.TALISMAN_MODIFIERS.consistency.effects, [{ stat: 'consistency' }]), 'patch: Consistency is a unique modifier, 3 % to 12 %, one effect under its own id');
+// The skilling modifiers (upstream's table, /talisman_types/skilling): known, no effect in combat, so a slotted skilling line does not stop a run.
+const SK = T.SKILLING_MODIFIER_IDS ?? [];
+check(SK.length === 59 && ['abundance', 'prosperity', 'invigoration', 'conservation', 'epiphany', 'cooking_efficiency', 'skilling_speed', 'essence_find'].every((i) => SK.includes(i)) && SK.every((i) => !(i in T.TALISMAN_MODIFIERS)), 'patch: the 59 skilling modifiers are listed apart from the combat table', String(SK.length));
+check(!throws(() => T.talismanEffects({ lines: [{ modifier: 'abundance', grade: 3 }] })) && same(T.talismanStats({ lines: [{ modifier: 'abundance', grade: 3 }, { modifier: 'armor', grade: 1 }] }), { armor: 2 }), 'patch: a skilling line gives nothing in combat and does not throw');
+check(throws(() => T.talismanEffects({ lines: [{ modifier: 'abundance', grade: 9 }] })), 'patch: a skilling line\'s grade is still checked');
+
 // ---- The functions on a mocked talisman ----
 check(same(T.talismanEffects(undefined), []) && same(T.talismanEffects({}), []) && same(T.talismanEffects({ lines: [] }), []), 'effects: none for no talismans');
 const mock = { power: 0, lines: [{ modifier: 'armor', grade: 3 }, { modifier: 'elemental_amplify', grade: 1 }, { modifier: 'auto_attack_damage', grade: 2 }, { modifier: 'echo', grade: 1 }] };
@@ -316,6 +330,22 @@ S.SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES = false; check(!T.isBoss(fixed[0]), 'smit
     check(!none.overkillStore, 'overkill: nothing stored for a player without it');
 }
 for (const [k, v] of Object.entries(DEFAULTS)) S[k] = v;
+
+// Consistency ("Auto attacks roll at least X of their maximum damage."; formula from upstream, NOT checked against fights): the
+// lowest roll (Math.random 0, no crit) of a hit rises from the plain minimum (about 1) to about X x the maximum.
+try {
+    const co = atZero(withTal([{ modifier: 'consistency', grade: 6 }], 0)), none = atZero(withTal([], 0));
+    const autoMax = none.combatDetails.magicMaxDamage;
+    const a = hit(co, mkMonster(), 0), b = hit(none, mkMonster(), 0);
+    check(a.didHit && b.didHit && !a.isCrit && !b.isCrit && autoMax > 100 && a.damageDone > 5 * b.damageDone && a.damageDone > 0.05 * autoMax, 'consistency: G6 raises an auto attack\'s lowest roll to about 12 % of its maximum', `${b.damageDone} -> ${a.damageDone}, max ${autoMax}`);
+    const hi = hit(co, mkMonster(), 0.999999), hiNone = hit(none, mkMonster(), 0.999999);
+    check(hi.damageDone === hiNone.damageDone, 'consistency: the top roll is unchanged', `${hiNone.damageDone} vs ${hi.damageDone}`);
+    // Its scope is one switch: ability hits too (upstream) or auto attacks only (the in-game text).
+    const ae = new Ability('/abilities/entangle', 30).abilityEffects[0];
+    const abilityLow = (on) => { const keep = S.CONSISTENCY_ON_ABILITIES; S.CONSISTENCY_ON_ABILITIES = on; try { return [hit(co, mkMonster(), 0, ae).damageDone, hit(none, mkMonster(), 0, ae).damageDone]; } finally { S.CONSISTENCY_ON_ABILITIES = keep; } };
+    const [onCo, onNone] = abilityLow(true), [offCo, offNone] = abilityLow(false);
+    check(typeof S.CONSISTENCY_ON_ABILITIES === 'boolean' && onCo > onNone && offCo === offNone, 'consistency: CONSISTENCY_ON_ABILITIES on raises an ability hit\'s lowest roll, off leaves it', `on ${onNone} -> ${onCo}, off ${offNone} -> ${offCo}`);
+} catch (e) { check(false, 'consistency: G6 raises an auto attack\'s lowest roll', String(e?.message ?? e)); }
 
 // The page's simulation and the what-if engine get the four by the same path: a run with them differs from one without.
 const U = { power: 0, lines: [{ modifier: 'smite', grade: 6 }, { modifier: 'shatter', grade: 6 }, { modifier: 'fortify', grade: 6 }, { modifier: 'overkill', grade: 6 }] };
