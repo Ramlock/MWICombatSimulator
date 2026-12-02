@@ -24,6 +24,10 @@ for (const [n, why] of [['chrono_gloves', 'Magic 80; Holy Gauntlets (Defense 80)
     check(`best in slot: ${n} (${why})`, best(n) === true);
 for (const n of ['holy_gauntlets', 'blazing_trident', 'infernal_battlestaff', 'dodocamel_gauntlets', 'giant_pouch', 'radiant_gloves', 'royal_fire_robe_top'])
     check(`not best in slot: ${n}`, best(n) === false);
+// One weapon slot: main hand and two hand compare as one slot (off hand stays its own).
+for (const n of ['gobo_boomstick', 'gobo_stabber', 'werewolf_slasher'])
+    check(`not best in slot, one weapon slot: ${n}`, best(n) === false);
+check('one weapon slot: an off-hand item does not compare with weapons', Object.values(items).filter((x) => x.equipmentDetail?.type === '/equipment_types/off_hand').every((x) => bestInSlot(x, items).by === undefined || items[bestInSlot(x, items).by].equipmentDetail.type === '/equipment_types/off_hand'));
 {
     const mk = (hrid, level, combatStats = {}, skill = 'magic', type = 'hands') => ({ hrid, name: hrid, itemLevel: 999 - level, equipmentDetail: { type: '/equipment_types/' + type, levelRequirements: [{ skillHrid: '/skills/' + skill, level }], combatStats } });
     const map = (...l) => Object.fromEntries(l.map((x) => [x.hrid, x]));
