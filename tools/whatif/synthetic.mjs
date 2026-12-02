@@ -76,6 +76,7 @@ export function createSyntheticPool(scenario, { confirmOffset = 10000 } = {}) {
 export function syntheticSim(realSim, scenario) {
     return {
         ...realSim,
+        ...(scenario.enhanceAny ? { enhanceBar: () => null } : {}), // low gear whose enhancement steps have known answers: the best-in-slot rule is off
         async measureNeed({ seeds, hours = 20 }) {
             return { hours, seeds, perSeed: [], mean: structuredClone(scenario.model.need), sources: { hp: [], mp: [] } };
         },

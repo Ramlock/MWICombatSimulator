@@ -458,7 +458,7 @@ export function renderRounds(round, t, names = null) {
             const status = t('rounds.status.' + sk), statusTip = t('rounds.status.' + sk + 'Tip', vals);
             const figSeeds = figureSeeds(l);
             const hours = Number.isFinite(l.hours) ? `<td class="num" title="${esc(t('rounds.hoursTitle', { search: formatNumber(l.searchHours), fresh: formatNumber(l.readHours) }))}">${num(l.hours)}</td>` : '<td class="num">—</td>';
-            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds)}${pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds)}${figCell(l.tooFew || l.payback == null ? '—' : num(l.payback), t, figSeeds)}<td>${chip(esc(status), 'whatif-st-' + esc(l.status), esc(statusTip))}</td></tr>`;
+            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds)}${pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds)}${figCell(l.tooFew ? '—' : paybackCell({ payback: l.payback ?? null }, null, [l.buyerNet, halfOf(l.netLow, l.netHigh)]), t, figSeeds)}<td>${chip(esc(status), 'whatif-st-' + esc(l.status), esc(statusTip))}</td></tr>`;
         }).join('');
         const head2 = `<th class="num c-cost">${esc(t('rounds.col.cost'))}</th><th class="num c-hours">${esc(t('rounds.col.hours'))}</th>${gainTh(t, 'partyGain', ' c-gain')}${gainTh(t, 'buyerGain', ' c-gain')}<th class="num c-pay">${esc(t('rounds.col.payback'))}</th><th class="c-status">${esc(t('rounds.col.status'))}</th>`;
         const thead = bySlot ? `<tr>${titleTh}${head2.replace(/<th /g, '<th rowspan="2" ')}</tr><tr>${slotHead}</tr>` : `<tr>${titleTh}${head2}</tr>`;
@@ -574,7 +574,13 @@ const costCell = (row) => (upper(row) ? '≤ ' : '') + num(row.cost);
 // In the confirmation lines, a payback that is not a number above 0 (a saved 0 means nothing was bought) is missing.
 const confirmedPayback = (v) => (typeof v === 'number' && v > 0 ? v : null);
 // A cost of exactly 0 (a free change) has nothing to pay back: that reads as words, not as the dash of a cost with no gain.
-const paybackCell = (row, t) => (row.payback === null || row.payback === undefined ? (row.cost === 0 && t ? esc(t('result.noCost')) : '—') : (upper(row) ? '≤ ' : '') + num(row.payback));
+// `gain`: [value, error] of the gain the payback rests on (with `floor`): when it reads as no change (isNoChange), days beside it would contradict
+// it, so the cell is a dash with the real days as its hover title, as the gain cells do. The one helper of every Payback cell.
+const paybackCell = (row, t, gain = null, floor = null) => {
+    if (row.payback === null || row.payback === undefined) return row.cost === 0 && t ? esc(t('result.noCost')) : '—';
+    const days = (upper(row) ? '≤ ' : '') + num(row.payback);
+    return gain && isNoChange(gain[0], gain[1], floor) ? `<span title="${esc((upper(row) ? '≤ ' : '') + String(Number(row.payback.toFixed(1))))}">—</span>` : days;
+};
 
 // The split of a row: the party's gain per user and its error, then the buyer's gain per day and its error (profit goal; "—" on the EXP
 // goal and on a result saved before the buyer's net). hasSplit: the row carries the buyer's split, so Payback is the buyer's.
@@ -620,13 +626,16 @@ const pathAfter = (s, t) => { if (isPlainBuy(s)) return ''; const how = pathHtml
 const isTimeOnly = (s) => s.timeOnly === true || /^time/.test(String(s.costPath || ''));
 // A chosen change (withFresh) with a fresh reading and a cost: the cost over the fresh buyer's gain (paybackDays, the search's own helper);
 // with no cost or no positive buyer's gain, or any other row, what the row says.
-const buyerPayback = (row, goalExp, t, withFresh = false) => {
+// The gain it rests on: the buyer's (the reading gainCells shows) when the row has the split, else the party's.
+const buyerPayback = (row, goalExp, t, withFresh = false, floor = null) => {
+    const f = withFresh ? row.fresh : null;
     const days = withFresh && !goalExp && !row.members ? paybackDays(row.cost, row.fresh?.buyerNet) : null; // a set carries its own payback (its payer's)
-    if (days !== null) return paybackCell({ payback: days, costBound: row.costBound, cost: row.cost }, t);
-    return goalExp || !hasSplit(row) ? paybackCell(row, t) : paybackCell({ payback: row.paybackOwn, costBound: row.costBound, cost: row.cost }, t);
+    const net = reading(row.members ? null : f, row, 'buyerNet', 'buyerNetSe'), party = reading(f, row, 'gainPerUser', 'sePerUser');
+    if (days !== null) return paybackCell({ payback: days, costBound: row.costBound, cost: row.cost }, t, net, floor);
+    return goalExp || !hasSplit(row) ? paybackCell(row, t, party, floor) : paybackCell({ payback: row.paybackOwn, costBound: row.costBound, cost: row.cost }, t, net, floor);
 };
 // The Payback cell: the words of a free change (class whatif-free) may wrap, so a narrow window gives the room to the Change column.
-const paybackTd = (row, goalExp, t, withFresh = false) => { const html = buyerPayback(row, goalExp, t, withFresh); return `<td class="num${html === esc(t('result.noCost')) ? ' whatif-free' : ''}">${html}</td>`; };
+const paybackTd = (row, goalExp, t, withFresh = false, floor = null) => { const html = buyerPayback(row, goalExp, t, withFresh, floor); return `<td class="num${html === esc(t('result.noCost')) ? ' whatif-free' : ''}">${html}</td>`; };
 
 // ---- Best foods and drinks (result.best) ----
 // One line per player: "<player>: A, B, C" in slot order. A food shows its trigger in parentheses when it has one (the readable
@@ -837,7 +846,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
             const end = s.soFar ? `<td>${chip(esc(t('result.soFar')), 'whatif-st-running', esc(t('result.soFarRowTip')))}</td>`
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
             return `<tr${cls}><td>${s.soFar ? '' : i + 1}</td><td>${esc(who)}</td><td class="chg"${tip}>${what}${s.acceptedAsIs ? asIsMark(t) : ''}</td>` +
-                gainCells(s, goalExp, t, floor, true) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t, true)}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
+                gainCells(s, goalExp, t, floor, true) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t, true, floor)}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
         };
         (result.steps || []).forEach((s, i) => L.push(stepRow(s, i)));
         // Below the confirmed rows, the "so far" rows of the Change being searched.
@@ -851,14 +860,14 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         const perPlayer = !goalExp && !!c.buyerByPlayer;
         const bound = (result.steps || []).some(upper) ? 'upper' : undefined;
         if (!perPlayer) L.push(`<div class="mb-2">${esc(t(goalExp ? 'result.confirmed' : 'result.confirmedParty'))}: <b>${figure(c.gainPerUser, c.sePerUser, t, floor)}</b> ${esc(t('result.perUserDay'))}, ` +
-            `${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}, ${esc(t('col.payback'))} ${paybackCell({ payback: confirmedPayback(c.payback), costBound: bound, cost: c.cost }, t)}</div>`);
+            `${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}, ${esc(t('col.payback'))} ${paybackCell({ payback: confirmedPayback(c.payback), costBound: bound, cost: c.cost }, t, [c.gainPerUser, c.sePerUser], floor)}</div>`);
         if (perPlayer) {
             // One table: Player, the buyer's gain per day and its error, the days he takes to pay back (a player who bought nothing, his running
             // spend exactly 0, has nothing to pay back: the free wording, not a dash), then the split note.
             const party = `<tr data-confirm-row="party"><td>${esc(t('result.confirmedPartyRow'))}</td>${gainCell(c.gainPerUser, c.sePerUser, t, floor)}<td class="num">—</td><td class="small">${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}</td></tr>`;
             const body = party + Object.entries(c.buyerByPlayer).map(([p, b]) => {
                 const free = c.runningSpend?.[p] === 0;
-                const payback = free ? esc(t('result.noCost')) : paybackCell({ payback: confirmedPayback(b.payback), costBound: bound });
+                const payback = free ? esc(t('result.noCost')) : paybackCell({ payback: confirmedPayback(b.payback), costBound: bound }, null, [b.gain, b.se], floor);
                 return `<tr><td>${esc(p)}</td>${gainCell(b.gain, b.se, t, floor)}<td class="num${free ? ' whatif-free' : ''}">${payback}</td><td class="small">${supplyNote(c, p, t, c.sePerUser, floor)}</td></tr>`;
             }).join('');
             L.push(`<table class="table table-sm whatif-table whatif-confirm" data-confirm="players"><thead><tr><th>${esc(t('col.player'))}</th><th class="num">${esc(t('result.gainPerDay'))}</th><th class="num">${esc(t('result.paysBackIn'))}</th><th></th></tr></thead><tbody>${body}</tbody></table>`);
@@ -895,7 +904,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         const eachHead = '<thead><tr>' + [t('col.player'), t('col.change')].map((h) => `<th>${esc(h)}</th>`).join('') + colHead(t) + [t('col.cost'), t('col.payback')].map((h) => `<th class="num">${esc(h)}</th>`).join('') + `<th>${esc(t('col.costPath'))}</th>` + '<th></th></tr></thead>';
         // Accepted rows first; the grey rows sit in a second body, collapsed behind one toggle (N is a row count).
         const row = (s, i) => `<tr${s.accepted ? '' : ' class="whatif-weak"'}><td>${esc(s.player)}</td><td class="chg">${shown(s)}</td>` +
-            gainCells(s, goalExp, t, floor) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t)}` + pathCell(s, t) +
+            gainCells(s, goalExp, t, floor) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t, false, floor)}` + pathCell(s, t) +
             (isTimeOnly(s) ? '<td></td>' : `<td><button type="button" class="btn ${s.accepted ? 'btn-primary' : 'btn-secondary'} btn-sm py-0" data-whatif-apply="single:${i}">${esc(t('apply'))}</button></td>`) + '</tr>';
         const rows = result.singles.map((s, i) => [s, i]).filter(([s]) => !hiddenRow(s));
         const weak = rows.filter(([s]) => !s.accepted);
