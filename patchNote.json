@@ -4,10 +4,10 @@
         "fork": "Ramlock",
         "notes":
         [
-            "Talismans: the test server's talisman values are in: new Auto Attack Damage, Cast Speed, Elemental Amplify and Overkill values, Threat Reduction is gone, and Consistency (a higher minimum roll on auto attacks) is simulated from the test build's formula, not yet checked against real fights",
+            "Talismans: the test server's talisman values are in: new Auto Attack Damage, Cast Speed, Elemental Amplify and Overkill values, Threat Reduction is gone, and Consistency is simulated as the game's text says (auto attacks only), with the original simulator's formula for its size, not yet checked against real fights",
             "What-if: an item that a higher-level item of its slot would replace is no longer offered for enhancement; main hand and two hand weapons count as one slot, and an item that needs two or three skills counts as replaced only when each of its skills has a higher item",
             "What-if: Payback days show a dash, with the days on hover, when the gain they rest on reads no change",
-            "What-if: In the running, Set aside and Ruled out add up at every moment of a race, also after a pick fails its check, and the round limit's count of changes left matches them"
+            "What-if: Contenders, Set aside and Ruled out add up at every moment of a race, also after a pick fails its check, and the round limit's count of changes left matches them"
         ]
     },
     "2026-11-17":
