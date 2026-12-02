@@ -36,6 +36,9 @@ for (const n of ['gobo_slasher', 'snake_fang_dirk', 'griffin_tunic', 'griffin_ch
     const two = mk('two', 80, ['defense', 'ranged']);
     check('each skill: one skill covered by a higher item is not enough', bestInSlot(two, map(two, mk('d', 90, ['defense']))).best === true);
     check('each skill: both skills covered by higher items, apart', bestInSlot(two, map(two, mk('d', 90, ['defense']), mk('r', 85, ['ranged']))).best === false);
+    const dr = (hrid, level, v) => ({ ...mk(hrid, level, ['ranged']), equipmentDetail: { ...mk(hrid, level, ['ranged']).equipmentDetail, combatStats: { combatDropRate: v } } });
+    const worn = dr('w', 80, 0.01);
+    check('drop stat: compared with the top-level items only (a middle item with more does not count)', bestInSlot(worn, map(worn, dr('mid', 90, 0.05), dr('top', 100, 0))).best === true);
     const one = mk('one', 80, ['ranged']);
     check('each skill: a single-skill item is passed by a higher item that needs that skill and another', bestInSlot(one, map(one, two, mk('h', 90, ['ranged', 'defense']))).best === false);
 }
