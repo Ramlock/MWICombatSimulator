@@ -122,6 +122,17 @@ export function contention(cands, { K, mult, goal, byPlayer = false, rank, order
     return { pools, contending, paused };
 }
 
+// The counts of a list of changes, from each one's own state: ruled out (`dropped`: refuted by the pick check, or out), `settled` (not ruled out, of a
+// player in the set `settled`, whose pick is made: in none of the window's three counts), set aside (`paused`: its contention status is 'paused') and in the
+// running (`contending`: every other one). The four add up to the list. Reads the changes and writes nothing (contention() sets the status the race reads,
+// so it is never run again just to count): the counts are taken at each message and record, so they follow the cut, a leader left out by its check and a
+// change that comes back at once.
+export function countsOf(cands, settled = new Set()) {
+    const n = { contending: 0, paused: 0, dropped: 0, settled: 0 };
+    for (const c of cands) n[c.refuted || c.out ? 'dropped' : settled.has(c.player) ? 'settled' : c.status === 'paused' ? 'paused' : 'contending']++;
+    return n;
+}
+
 // What the window's "Accept current winner" would take: in each pool that has no lock yet (a player's, or the stage's single one '*'), its best live
 // leader (by `cmp`, the order the lock uses) whose mean net gain (`gainOf`) is above 0, never a time-only lever and never a candidate the elimination
 // rule put out (`out`: beaten, under the bar or over the payback limit). A Map pool key -> candidate. The mean alone decides here; the pick check
