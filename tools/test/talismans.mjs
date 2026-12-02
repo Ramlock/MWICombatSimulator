@@ -28,20 +28,20 @@ const throws = (fn) => { try { fn(); return false; } catch { return true; } };
 
 // ---- The table ----
 const ids = Object.keys(T.TALISMAN_MODIFIERS), mods = Object.values(T.TALISMAN_MODIFIERS);
-const UNIQUE = ['smite', 'overkill', 'echo', 'shatter', 'fortify'];
-check(ids.length === 48 && ids.filter((i) => !T.TALISMAN_MODIFIERS[i].unique).length === 43, 'table: 43 combat modifiers plus 5 unique', String(ids.length));
-check(same(ids.filter((i) => T.TALISMAN_MODIFIERS[i].unique).sort(), [...UNIQUE].sort()), 'table: the unique ones are Smite, Overkill, Echo, Shatter, Fortify');
-const BUILT = ['smite', 'shatter', 'fortify', 'overkill', 'echo'];
-check(BUILT.every((i) => same(T.TALISMAN_MODIFIERS[i].effects, [{ stat: i }])), 'table: Smite, Shatter, Fortify, Overkill and Echo each have one effect under their own id');
+const UNIQUE = ['smite', 'overkill', 'echo', 'shatter', 'fortify', 'consistency'];
+check(ids.length === 48 && ids.filter((i) => !T.TALISMAN_MODIFIERS[i].unique).length === 42, 'table: 42 combat modifiers plus 6 unique', String(ids.length));
+check(same(ids.filter((i) => T.TALISMAN_MODIFIERS[i].unique).sort(), [...UNIQUE].sort()), 'table: the unique ones are Smite, Overkill, Echo, Shatter, Fortify, Consistency');
+const BUILT = ['smite', 'shatter', 'fortify', 'overkill', 'echo', 'consistency'];
+check(BUILT.every((i) => same(T.TALISMAN_MODIFIERS[i].effects, [{ stat: i }])), 'table: Smite, Shatter, Fortify, Overkill, Echo and Consistency each have one effect under their own id');
 check(mods.every((m) => m.grades.length === 6 && m.grades.every(Number.isFinite)), 'table: six numeric grade values each');
 check(mods.filter((m) => !m.unique).every((m) => m.effects.length >= 1), 'table: every non-unique modifier has an effect');
 // The game's grades follow one shared curve times [1, 1.5, 2, 2.5, 3, 4] of G1.
 const CURVE = [1, 1.5, 2, 2.5, 3, 4];
 check(mods.every((m) => m.grades.every((g, i) => Math.abs(g - m.grades[0] * CURVE[i]) < 1e-12)), 'table: every row is G1 times 1, 1.5, 2, 2.5, 3, 4');
 check(ids.every((i) => !/[A-Z]/.test(i)), 'table: ids are lower snake case');
-// Values the game showed on screen (generic game facts): Armor Penetration G1 +2 %, G3 +4 %; Auto Attack Damage G2 +1.8 %; Max Manapoints G1 +20; Damage Taken G1 -0.5 %.
+// Values the game showed on screen (generic game facts): Armor Penetration G1 +2 %, G3 +4 %; Max Manapoints G1 +20; Damage Taken G1 -0.5 %.
 const g = (id, n) => T.TALISMAN_MODIFIERS[id].grades[n - 1];
-check(g('armor_penetration', 1) === 0.02 && g('armor_penetration', 3) === 0.04 && g('auto_attack_damage', 2) === 0.018 && g('max_manapoints', 1) === 20 && g('damage_taken', 1) === -0.005, 'table: the grade values the game showed');
+check(g('armor_penetration', 1) === 0.02 && g('armor_penetration', 3) === 0.04 && g('max_manapoints', 1) === 20 && g('damage_taken', 1) === -0.005, 'table: the grade values the game showed');
 check(mods.every((m) => m.effects.every((e) => Object.keys(e).join() === 'stat')), 'table: an effect is only a stat name (every line is a gear stat, no buff)');
 // Every stat named in the table is one the player sums from equipment.
 const playerSrc = readFileSync(path.join(root, 'src/combatsimulator/player.js'), 'utf8');
@@ -70,16 +70,15 @@ const mock = { power: 0, lines: [{ modifier: 'armor', grade: 3 }, { modifier: 'e
 const eff = T.talismanEffects(mock);
 check(eff.length === 6 && same(eff[5], { modifier: 'echo', stat: 'echo', value: 0.03 }), 'effects: armor 1, elemental amplify 3, auto attack 1, echo 1 (G1 0.03 under its id)', String(eff.length));
 check(same(eff[0], { modifier: 'armor', stat: 'armor', value: 4 }), 'effects: Armor G3 is +4 armor');
-check(same(eff.slice(1, 4).map((e) => e.stat), ['waterAmplify', 'natureAmplify', 'fireAmplify']) && eff.slice(1, 4).every((e) => e.value === 0.01), 'effects: Elemental Amplify G1 is +0.01 on all three elements');
-check(eff[4].stat === 'autoAttackDamage' && eff[4].value === 0.018, 'effects: Auto Attack Damage G2 is +0.018');
+check(same(eff.slice(1, 4).map((e) => e.stat), ['waterAmplify', 'natureAmplify', 'fireAmplify']) && eff.slice(1, 4).every((e) => e.value === 0.02), 'effects: Elemental Amplify G1 is +0.02 on all three elements');
+check(eff[4].stat === 'autoAttackDamage' && eff[4].value === 0.0225, 'effects: Auto Attack Damage G2 is +0.0225');
 check(same(T.talismanEffects({ lines: mock.lines }), eff) && same(T.talismanEffects({ power: 0, lines: mock.lines }), eff), 'effects: power defaults to 0, the raw grade value');
 check(Math.abs(T.talismanEffects({ power: 0.4, lines: [{ modifier: 'armor', grade: 3 }] })[0].value - 5.6) < 1e-9, 'effects: talisman power scales the grade value by (1 + power)');
 check(throws(() => T.talismanEffects({ lines: [{ modifier: 'nope', grade: 1 }] })), 'effects: an unknown modifier throws');
 for (const bad of [0, 7, 1.5, '3', null, undefined]) check(throws(() => T.talismanEffects({ lines: [{ modifier: 'armor', grade: bad }] })), `effects: grade ${JSON.stringify(bad)} throws`);
 check(same(T.talismanEffects({ lines: [{ modifier: 'fortify', grade: 4 }, { modifier: 'smite', grade: 1 }, { modifier: 'echo', grade: 2 }] }), [{ modifier: 'fortify', stat: 'fortify', value: 0.025 }, { modifier: 'smite', stat: 'smite', value: 0.03 }, { modifier: 'echo', stat: 'echo', value: 0.045 }]), 'effects: Fortify G4 is 0.025, Smite G1 0.03 and Echo G2 0.045 under their ids');
-check(Math.abs(T.talismanStats({ power: 0.5, lines: [{ modifier: 'overkill', grade: 2 }] }).overkill - 0.3375) < 1e-12, 'effects: talisman power scales a unique line like the others');
-check(T.talismanEffects({ lines: [{ modifier: 'threat_reduction', grade: 2 }] })[0].value === -6, 'effects: Reduced Threat is negative');
-check(same(T.talismanStats(mock), { armor: 4, waterAmplify: 0.01, natureAmplify: 0.01, fireAmplify: 0.01, autoAttackDamage: 0.018, echo: 0.03 }), 'stats: the mocked talisman as five gear stats and its Echo value');
+check(Math.abs(T.talismanStats({ power: 0.5, lines: [{ modifier: 'overkill', grade: 2 }] }).overkill - 0.225) < 1e-12, 'effects: talisman power scales a unique line like the others');
+check(same(T.talismanStats(mock), { armor: 4, waterAmplify: 0.02, natureAmplify: 0.02, fireAmplify: 0.02, autoAttackDamage: 0.0225, echo: 0.03 }), 'stats: the mocked talisman as five gear stats and its Echo value');
 const sum = T.talismanStats({ lines: [{ modifier: 'ranged_damage', grade: 2 }, { modifier: 'ranged_damage', grade: 1 }] });
 check(Math.abs(sum.rangedDamage - 0.075) < 1e-12, 'stats: lines of the same stat add up');
 check(same(T.talismanStats(undefined), {}) && same(T.talismanStats({ lines: [] }), {}), 'stats: nothing in, nothing out');
@@ -131,7 +130,7 @@ for (const id of ids) {
     const p = atZero(withTal([{ modifier: id, grade: 6 }]));
     (!same(p.combatDetails, base.combatDetails) ? movers : idle).push(id);
 }
-check(same(idle.sort(), [...UNIQUE].sort()) && movers.length === 43, 'engine: all 43 combat modifiers change the player at G6, the five unique ones change no combat stat', idle.join(','));
+check(same(idle.sort(), [...UNIQUE].sort()) && movers.length === 42, 'engine: all 42 combat modifiers change the player at G6, the six unique ones change no combat stat', idle.join(','));
 
 // ---- A gear stat gives the same player as the buff it replaces ----
 // The 18 modifiers that have a buff type of the same bonus, checked on a bare player with no other
@@ -140,7 +139,7 @@ const BUFF_OF = {
     attack_speed: [['attack_speed'], 'ratioBoost'], cast_speed: [['cast_speed']], critical_rate: [['critical_rate']], critical_damage: [['critical_damage']],
     healing_amplify: [['healing_amplify']], physical_amplify: [['physical_amplify']], elemental_amplify: [['water_amplify', 'nature_amplify', 'fire_amplify']],
     thorns: [['physical_thorns', 'elemental_thorns']], armor: [['armor']], tenacity: [['tenacity']], hp_regen: [['hp_regen']], mp_regen: [['mp_regen']],
-    elemental_resistance: [['water_resistance', 'nature_resistance', 'fire_resistance']], threat: [['threat']], threat_reduction: [['threat']],
+    elemental_resistance: [['water_resistance', 'nature_resistance', 'fire_resistance']], threat: [['threat']],
     damage_taken: [['damage_taken']], combat_drop_rate: [['combat_drop_rate']], combat_rare_find: [['rare_find']], combat_experience: [['wisdom']],
 };
 // The raw inputs the engine reads and then folds into a derived number are left out of the comparison: combatStats.attackSpeed,
@@ -226,7 +225,7 @@ const pl = (lines) => atZero(withTal([{ modifier: 'critical_rate', grade: 6 }, .
 const hit = (p, m, r = 0.01, ae = null, attack = null) => withRandom(r, () => CombatUtilities.processAttack(p, m, ae, attack));
 
 // Defaults are the plainest reading of the text.
-check(same(DEFAULTS, { SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES: true, SMITE_ON_REFLECT: true, SHATTER_ADDS_TO_PENETRATION: true, SHATTER_ON_ABILITIES: true, FORTIFY_NEW_STACK_RESTARTS_ALL: true, FORTIFY_ON_MISS: false, OVERKILL_CARRIES_ACROSS_FIGHTS: true, OVERKILL_KILLS_ADD_UP: true, OVERKILL_AREA_KILLS: true, OVERKILL_DOT_KILLS: false, OVERKILL_REFLECT_KILLS: false, OVERKILL_EXCESS_AFTER_MITIGATION: true, OVERKILL_PARRY_IS_DIRECT: true, ECHO_STRENGTH: 0.5, ECHO_OWN_DAMAGE_ROLL: true, ECHO_ON_MISSED_TARGETS: true, ECHO_REPEATS_ABILITY_EFFECTS: false, ECHO_REPEAT_STARTS_DOT: false, ECHO_TRIGGERS_ON_HIT_EFFECTS: true, ECHO_CAN_REPEAT_ITSELF: false, ECHO_REPEATS_BLAZE: false, ECHO_HEAL_SAME_TARGETS: true, ECHO_SAME_ATTACK_FOR_OVERKILL: true }), 'unique: the open-question settings and their defaults');
+check(same(DEFAULTS, { SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES: true, SMITE_ON_REFLECT: true, SHATTER_ADDS_TO_PENETRATION: true, SHATTER_ON_ABILITIES: true, FORTIFY_NEW_STACK_RESTARTS_ALL: true, FORTIFY_ON_MISS: false, OVERKILL_CARRIES_ACROSS_FIGHTS: true, OVERKILL_KILLS_ADD_UP: true, OVERKILL_AREA_KILLS: true, OVERKILL_DOT_KILLS: false, OVERKILL_REFLECT_KILLS: false, OVERKILL_EXCESS_AFTER_MITIGATION: true, OVERKILL_PARRY_IS_DIRECT: true, ECHO_STRENGTH: 0.5, ECHO_OWN_DAMAGE_ROLL: true, ECHO_ON_MISSED_TARGETS: true, ECHO_REPEATS_ABILITY_EFFECTS: false, ECHO_REPEAT_STARTS_DOT: false, ECHO_TRIGGERS_ON_HIT_EFFECTS: true, ECHO_CAN_REPEAT_ITSELF: false, ECHO_REPEATS_BLAZE: false, ECHO_HEAL_SAME_TARGETS: true, ECHO_SAME_ATTACK_FOR_OVERKILL: true, CONSISTENCY_ON_ABILITIES: true }), 'unique: the open-question settings and their defaults');
 check(T.FORTIFY_MAX_STACKS === 4 && T.FORTIFY_DURATION === 5e9, 'unique: Fortify stacks up to 4 for 5 s');
 
 // The zone marks its boss encounter, and a dungeon's fixed waves.
@@ -295,7 +294,7 @@ S.SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES = false; check(!T.isBoss(fixed[0]), 'smit
     const ok = pl([{ modifier: 'overkill', grade: 2 }]), none = pl([]);
     const full = hit(none, mkMonster()).damageDone; // the same roll on a monster with full HP: the hit's damage
     const k = hit(ok, mkMonster({}, 10), 0.01, null, {});
-    check(full > 10 && k.damageDone === 10 && Math.abs(ok.overkillStore.amount - 0.225 * (full - 10)) < 1e-9, 'overkill: a kill stores 22.5 % of the excess', `${ok.overkillStore?.amount} vs ${0.225 * (full - 10)}`);
+    check(full > 10 && k.damageDone === 10 && Math.abs(ok.overkillStore.amount - 0.15 * (full - 10)) < 1e-9, 'overkill: a kill stores 15 % of the excess', `${ok.overkillStore?.amount} vs ${0.15 * (full - 10)}`);
     const stored = Math.floor(ok.overkillStore.amount);
     const miss = hit(ok, mkMonster(), 0.999999, null, {});
     check(!miss.didHit && ok.overkillStore?.amount > 0, 'overkill: a missed attack keeps the store');
@@ -306,14 +305,14 @@ S.SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES = false; check(!T.isBoss(fixed[0]), 'smit
     // The same attack's later targets do not spend the store it filled; two kills in it add up (OVERKILL_KILLS_ADD_UP).
     const A = {};
     hit(ok, mkMonster({}, 10), 0.01, null, A); hit(ok, mkMonster({}, 20), 0.01, null, A);
-    check(Math.abs(ok.overkillStore.amount - 0.225 * (2 * full - 30)) < 1e-9, 'overkill: two kills in one attack add up');
+    check(Math.abs(ok.overkillStore.amount - 0.15 * (2 * full - 30)) < 1e-9, 'overkill: two kills in one attack add up');
     const same2 = hit(ok, mkMonster(), 0.01, null, A);
     check(same2.damageDone === full && ok.overkillStore.amount > 0, 'overkill: the attack that filled the store does not spend it');
     ok.overkillStore = null;
     S.OVERKILL_KILLS_ADD_UP = false;
     const B = {}; hit(ok, mkMonster({}, 10), 0.01, null, B); hit(ok, mkMonster({}, 20), 0.01, null, B);
     S.OVERKILL_KILLS_ADD_UP = true;
-    check(Math.abs(ok.overkillStore.amount - 0.225 * (full - 20)) < 1e-9, 'overkill: with the setting off the later kill overwrites');
+    check(Math.abs(ok.overkillStore.amount - 0.15 * (full - 20)) < 1e-9, 'overkill: with the setting off the later kill overwrites');
     ok.overkillStore = null;
     // An area ability's kill counts (OVERKILL_AREA_KILLS); a parry's counterattack is direct (OVERKILL_PARRY_IS_DIRECT).
     const area = { combatStyleHrid: ok.combatDetails.combatStats.combatStyleHrid, damageType: ok.combatDetails.combatStats.damageType, targetType: 'allEnemies', bonusAccuracyRatio: 0, damageFlat: 0, damageRatio: 1, armorDamageRatio: 0 };

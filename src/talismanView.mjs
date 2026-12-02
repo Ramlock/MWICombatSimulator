@@ -5,8 +5,8 @@ import { TALISMAN_MODIFIERS } from './combatsimulator/talismans.js';
 
 // A modifier whose name is one of the game's own translated strings (the game's bundle in js/i18n.js): its key there, so the page's
 // translation (data-i18n, updateContent) shows the game's word in each language. A modifier not listed (melee and elemental lines, Thorns,
-// Threat Reduction, the five unique ones) has no string in that bundle: its name is `common:talismans.names.<id>` in locales/*/common.json, the
-// game's own words (en, pt, zh) from the game's current client (talismanModifierNames, combatStats, talismansPanel.reducedThreat).
+// the six unique ones) has no string in that bundle: its name is `common:talismans.names.<id>` in locales/*/common.json, the
+// game's own words (en, pt, zh) from the game's test client (talismanModifierNames, combatStats).
 export const TALISMAN_NAME_KEYS = {
     auto_attack_damage: 'combatStats.autoAttackDamage', ability_damage: 'combatStats.abilityDamage', attack_speed: 'combatStats.attackSpeed',
     cast_speed: 'combatStats.castSpeed', ability_haste: 'combatStats.abilityHaste', critical_rate: 'combatStats.criticalRate',
@@ -23,8 +23,9 @@ export const TALISMAN_NAME_KEYS = {
 };
 
 // The unique modifiers the engine simulates from their in-game text, not checked against fights (src/combatsimulator/talismans.js):
-// their lines carry a mark, and the block one note under the list (common:talismans.fromText). Echo is not simulated: no mark.
-export const FROM_TEXT_MODIFIERS = ['smite', 'shatter', 'fortify', 'overkill'];
+// their lines carry a mark, and the block one note under the list (common:talismans.fromText); Consistency's effect is upstream's formula, also
+// not checked against fights, so it carries the mark too. Echo is checked against a recording: no mark.
+export const FROM_TEXT_MODIFIERS = ['smite', 'shatter', 'fortify', 'overkill', 'consistency'];
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // The power as the game shows it: a fraction, 0.224 reads "+22.4%".

@@ -1,4 +1,4 @@
-import { smiteMultiplier, shatterPenetration, overkillSpend, overkillStore, uniqueValue, UNIQUE_SETTINGS } from "./talismans";
+import { smiteMultiplier, shatterPenetration, consistencyMinRaise, overkillSpend, overkillStore, uniqueValue, UNIQUE_SETTINGS } from "./talismans";
 
 class CombatUtilities {
     static getTarget(enemies) {
@@ -170,7 +170,9 @@ class CombatUtilities {
 
         let armorDamageRatioFlat = abilityEffect ? abilityEffect.armorDamageRatio * source.combatDetails.totalArmor : 0;
 
-        let sourceMinDamage = sourceDamageMultiplier * (1 + baseDamageFlat + armorDamageRatioFlat);
+        // Consistency (talisman, upstream's formula, not checked against fights): raises the minimum roll.
+        const consistency = consistencyMinRaise(source, baseDamageRatio, sourceAutoAttackMaxDamage, !!abilityEffect);
+        let sourceMinDamage = sourceDamageMultiplier * (1 + consistency + baseDamageFlat + armorDamageRatioFlat);
         let sourceMaxDamage = sourceDamageMultiplier * (baseDamageRatio * sourceAutoAttackMaxDamage + baseDamageFlat + armorDamageRatioFlat);
 
         if (echo?.roll) {

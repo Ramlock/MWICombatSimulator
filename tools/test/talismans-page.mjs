@@ -39,14 +39,14 @@ for (const l of ['en', 'pt', 'zh']) {
     const strings = JSON.parse(fs.readFileSync(path.join(root, 'locales', l, 'common.json'), 'utf8'));
     const t = (key) => { if (!key.startsWith('common:')) return key; const v = key.slice(7).split('.').reduce((o, k) => o?.[k], strings); return typeof v === 'string' ? v : key; };
     const marks = (html) => (html.match(/talisman-from-text-mark/g) || []).length;
-    for (const m of ['smite', 'shatter', 'fortify', 'overkill']) {
+    for (const m of ['smite', 'shatter', 'fortify', 'overkill', 'consistency']) {
         const html = talismanViewHtml({ lines: [{ modifier: 'armor', grade: 1 }, { modifier: m, grade: 2 }] }, t);
         check(`${l}: a ${m} line carries the mark and the block the note`, marks(html) === 1 && /G2<\/span><span class="talisman-from-text-mark">\*<\/span>/.test(html) && html.includes(`data-i18n="common:talismans.fromText">${NOTE[l]}</span>`), html);
     }
     const none = talismanViewHtml({ lines: [{ modifier: 'echo', grade: 1 }, { modifier: 'magic_damage', grade: 3 }] }, t);
     check(`${l}: Echo and a plain line carry no mark and no note`, marks(none) === 0 && !none.includes('talisman-from-text'), none);
-    const all = talismanViewHtml({ lines: ['smite', 'shatter', 'fortify', 'overkill', 'echo'].map((modifier) => ({ modifier, grade: 1 })) }, t);
-    check(`${l}: four such lines, four marks and one note`, marks(all) === 4 && (all.match(/common:talismans\.fromText/g) || []).length === 1);
+    const all = talismanViewHtml({ lines: ['smite', 'shatter', 'fortify', 'overkill', 'consistency', 'echo'].map((modifier) => ({ modifier, grade: 1 })) }, t);
+    check(`${l}: five such lines, five marks and one note`, marks(all) === 5 && (all.match(/common:talismans\.fromText/g) || []).length === 1);
 }
 
 const TALISMANS = { power: 0.2, lines: [{ modifier: 'magic_damage', grade: 3 }, { modifier: 'armor', grade: 2 }, { modifier: 'echo', grade: 1 }, { modifier: 'melee_accuracy', grade: 4 }, { modifier: 'smite', grade: 2 }] };
