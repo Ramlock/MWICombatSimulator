@@ -223,6 +223,24 @@ const result = {
     check('confirmation: a party payback of 0 on a cost above 0 (older result) shows "Payback days —", a payback above 0 shows the number', /Payback days —<\/div>/.test(panel.renderResult(zeroOld, t)) && !/Payback days <span data-num="0"/.test(panel.renderResult(zeroOld, t)));
     zeroOld.confirmation = { ...zeroOld.confirmation, cost: 0, payback: 0 };
     check('confirmation: the same on a cost of exactly 0 says N/A (older result)', panel.renderResult(zeroOld, t).includes('Payback days N/A</div>'));
+    // A payback that rests on a gain reading "no change" shows a dash, the real days in its hover title; a free change keeps N/A.
+    const nc = JSON.parse(JSON.stringify(full));
+    Object.assign(nc.steps[0], { buyerNet: 50, buyerNetSe: 77 });
+    Object.assign(nc.singles[0], { buyerNet: 50, buyerNetSe: 77 });
+    nc.confirmation.buyerByPlayer.Alpha = { gain: 50, se: 80, payback: 12.5 };
+    const ncHtml = panel.renderResult(nc, t), payTd = (tb, i, col) => [...tb.slice(tb.indexOf('<tbody')).matchAll(/<tr([^>]*)>([^]*?)<\/tr>/g)].filter((m) => !/whatif-group/.test(m[1]))[i][2].match(/<td[^>]*>[^]*?<\/td>/g)[col];
+    const [ncSteps, ncEach] = tablesOf(ncHtml);
+    const isDash = (cell, days) => /<td[^>]*>\s*<span title="[^"]*">—<\/span>\s*<\/td>/.test(cell) && cell.includes(`title="${days}"`);
+    check('no change: a Chosen changes payback is a dash with the days on hover', isDash(payTd(ncSteps, 0, 6), '22.5'), payTd(ncSteps, 0, 6));
+    check('no change: an Each change alone payback is a dash with the days on hover', isDash(payTd(ncEach, 0, 5), '22.5'), payTd(ncEach, 0, 5));
+    check('no change: a confirmation line payback is a dash with the days on hover', isDash(payTd(confOf(ncHtml), 1, 2), '≤ 12.5'), payTd(confOf(ncHtml), 1, 2));
+    const ncOld = JSON.parse(JSON.stringify(result));
+    ncOld.confirmation = { ...ncOld.confirmation, gainPerUser: 100, sePerUser: 450 };
+    check('no change: an older confirmation\'s party payback is a dash with the days on hover', /Payback days <span title="≤ 275.9">—<\/span><\/div>/.test(panel.renderResult(ncOld, t)), panel.renderResult(ncOld, t).match(/Payback days [^]*?<\/div>/)?.[0]);
+    const ncFree = JSON.parse(JSON.stringify(nc));
+    Object.assign(ncFree.steps[0], { cost: 0, payback: null, paybackOwn: null });
+    check('no change: a free change keeps N/A', payTd(tablesOf(panel.renderResult(ncFree, t))[0], 0, 6).includes('>N/A<'), payTd(tablesOf(panel.renderResult(ncFree, t))[0], 0, 6));
+    check('no change: a payback on a gain that reads as a number shows the days', !/<span title="[^"]*">—<\/span>/.test(payTd(stepsTb, 0, 6)));
     check('confirmation: an older result (no buyerByPlayer) keeps its party payback and shows the run-again line, small', old.includes('data-num="275.9"') && old.includes(locales.en.result.oldSplit) && old.includes('<div class="mb-1 small whatif-dim">') && !old.includes('pays back in'));
     check('strings: the new keys exist in en, pt, zh; the removed ones are gone from all three', ['partyGain', 'partyGainTip', 'buyerGain', 'buyerGainTip'].every((k) => ['en', 'pt', 'zh'].every((l) => typeof locales[l].col[k] === 'string' && locales[l].col[k] !== '')) && ['en', 'pt', 'zh'].every((l) => typeof locales[l].result.playerLine === 'string' && ['{{player}}', '{{gain}}', '{{se}}', '{{payback}}'].every((p) => locales[l].result.playerLine.includes(p)) &&
         ['gain', 'ownSupplies', 'ownSuppliesTip', 'spent', 'stage'].every((k) => !(k in locales[l].col)) && ['ownLine', 'budgets', 'helpsParty', 'helpsPartyHint'].every((k) => !(k in locales[l].result))) && locales.pt.col.partyGain !== locales.en.col.partyGain && locales.pt.result.playerLine !== locales.en.result.playerLine);
