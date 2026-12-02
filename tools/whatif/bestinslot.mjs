@@ -2,7 +2,7 @@
 // character's level (the item would be replaced anyway). The rule bars only enhancing the worn item, never buying a different one.
 // An item is not best in slot when each of its skills (`levelRequirements`) is needed by some item of the same slot (`equipmentDetail.type`, main
 // hand and two hand counting as one weapon slot) with a strictly higher required level (a tie counts as best), unless it has more of one of the
-// drop stats below than every one of those higher items. `levelRequirements`, not `itemLevel`: a refined item requires more than its base item.
+// drop stats below than every one of those higher items at the top level (the best in slot). `levelRequirements`, not `itemLevel`: a refined item requires more than its base item.
 
 export const DROP_STATS = ['combatDropRate', 'combatDropQuantity', 'combatRareFind'];
 // The slots the rule leaves out: their enhancement steps are offered whatever the item.
@@ -21,9 +21,9 @@ export function bestInSlot(item, items) {
         && skillsOf(x.equipmentDetail).some((s) => skillsOf(d).includes(s)));
     if (!skillsOf(d).every((s) => higher.some((x) => skillsOf(x.equipmentDetail).includes(s)))) return { best: true };
     const stat = (x, k) => x.equipmentDetail.combatStats?.[k] ?? 0;
-    if (DROP_STATS.some((k) => higher.every((t) => stat(item, k) > stat(t, k)))) return { best: true };
-    const top = Math.max(...higher.map((x) => levelOf(x.equipmentDetail)));
-    return { best: false, by: higher.find((x) => levelOf(x.equipmentDetail) === top).hrid };
+    const top = Math.max(...higher.map((x) => levelOf(x.equipmentDetail))), tops = higher.filter((x) => levelOf(x.equipmentDetail) === top);
+    if (DROP_STATS.some((k) => tops.every((t) => stat(item, k) > stat(t, k)))) return { best: true };
+    return { best: false, by: tops[0].hrid };
 }
 
 // The reason an enhancement step on this worn item is not offered, or null when it is.
