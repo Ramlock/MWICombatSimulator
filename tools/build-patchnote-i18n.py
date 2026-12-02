@@ -8,6 +8,12 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-01": [
+        "符石：已采用测试服的符石数值：自动攻击伤害、施法速度、元素增幅和过量伤害采用新数值，移除仇恨降低，稳定（提高自动攻击的最低伤害）按测试版的公式模拟，尚未用实战核对",
+        "假设分析：会被同部位更高等级物品取代的物品不再提供强化选项；主手与双手武器视为同一部位，需要两到三种技能的物品只有在其每种技能都有更高等级的物品时才视为被取代",
+        "假设分析：所依据的增益显示为“无变化”时，回本天数显示为横线，悬停可查看天数",
+        "假设分析：竞争中的每一刻，“仍在竞争”“暂时搁置”和“已排除”的数量都对得上，包括选择未通过核对之后；轮数上限给出的剩余改动数也与之一致",
+    ],
     "2026-11-17": [
         "战利品现在按每次击杀时各玩家的掉落率计算，而不是按模拟结束时的数值；模拟在掉落增益失效时结束（例如全队阵亡时）不会再低估整场模拟的战利品",
         "符石：制裁、破甲、坚守和过量伤害现在会被模拟，依据游戏内的说明，尚未用实战核对；页面以星号标出",
@@ -248,6 +254,12 @@ EN = [
 ]
 
 PT = [
+    [
+        "Talismãs: entram os valores de talismã do servidor de teste: novos valores de Dano de Ataque Automático, Velocidade de Conjuração, Amplificação Elemental e Dano excedente, Redução de Ameaça sai, e Consistência (um mínimo maior nos ataques automáticos) é simulada pela fórmula da versão de teste, ainda sem conferência em lutas reais",
+        "E se: um item que um item de nível maior do mesmo espaço substituiria não é mais oferecido para aprimoramento; armas de uma mão e de duas mãos contam como um só espaço, e um item que exige duas ou três habilidades só conta como substituído quando cada uma delas tem um item maior",
+        "E se: os Dias de retorno mostram um traço, com os dias ao passar o mouse, quando o ganho em que se baseiam aparece como sem mudança",
+        "E se: Na disputa, Em espera e Descartadas fecham a conta em todo momento da disputa, também depois que uma escolha falha na conferência, e a contagem de mudanças restantes do limite de rodadas bate com elas",
+    ],
     [
         "O loot agora é calculado com a Taxa de Itens de Combate de cada jogador em cada abate, e não no fim da simulação; uma simulação que termina com um bônus de drop desligado (com o grupo morto, por exemplo) não subestima mais o loot da simulação inteira",
         "Talismãs: Castigo, Estilhaçar, Fortificar e Dano excedente agora são simulados, a partir do texto do jogo e ainda sem conferência em lutas reais; a página os marca com uma estrela",

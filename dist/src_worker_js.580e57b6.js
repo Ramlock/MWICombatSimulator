@@ -3023,7 +3023,9 @@ class CombatUtilities {
 
         let armorDamageRatioFlat = abilityEffect ? abilityEffect.armorDamageRatio * source.combatDetails.totalArmor : 0;
 
-        let sourceMinDamage = sourceDamageMultiplier * (1 + baseDamageFlat + armorDamageRatioFlat);
+        // Consistency (talisman, upstream's formula, not checked against fights): raises the minimum roll.
+        const consistency = (0,_talismans__WEBPACK_IMPORTED_MODULE_0__.consistencyMinRaise)(source, baseDamageRatio, sourceAutoAttackMaxDamage, !!abilityEffect);
+        let sourceMinDamage = sourceDamageMultiplier * (1 + consistency + baseDamageFlat + armorDamageRatioFlat);
         let sourceMaxDamage = sourceDamageMultiplier * (baseDamageRatio * sourceAutoAttackMaxDamage + baseDamageFlat + armorDamageRatioFlat);
 
         if (echo?.roll) {
@@ -5066,8 +5068,10 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   FORTIFY_DURATION: () => (/* binding */ FORTIFY_DURATION),
 /* harmony export */   FORTIFY_MAX_STACKS: () => (/* binding */ FORTIFY_MAX_STACKS),
+/* harmony export */   SKILLING_MODIFIER_IDS: () => (/* binding */ SKILLING_MODIFIER_IDS),
 /* harmony export */   TALISMAN_MODIFIERS: () => (/* binding */ TALISMAN_MODIFIERS),
 /* harmony export */   UNIQUE_SETTINGS: () => (/* binding */ UNIQUE_SETTINGS),
+/* harmony export */   consistencyMinRaise: () => (/* binding */ consistencyMinRaise),
 /* harmony export */   echoProcs: () => (/* binding */ echoProcs),
 /* harmony export */   fortifyBuffs: () => (/* binding */ fortifyBuffs),
 /* harmony export */   fortifyStacks: () => (/* binding */ fortifyStacks),
@@ -5151,6 +5155,9 @@ const UNIQUE_SETTINGS = {
     ECHO_HEAL_SAME_TARGETS: true,
     // For Overkill the repeat is part of the cast's attack (it does not spend a store the cast's own kills filled); false = an attack of its own.
     ECHO_SAME_ATTACK_FOR_OVERKILL: true,
+    // Consistency (in-game text "Auto attacks roll at least X of their maximum damage."): false = auto attacks only (melee and ranged
+    // alike), as the text says; true = ability hits too, as upstream's Test/src_worker_js.bundle.js at ec74a66 (its sourceMinDamage line).
+    CONSISTENCY_ON_ABILITIES: false,
 };
 // Fixed by the text itself.
 const FORTIFY_MAX_STACKS = 4;
@@ -5161,10 +5168,12 @@ const stat = (name) => ({ stat: name });
 
 // id -> { name, grades: [G1..G6], effects: [...] } ; a `unique: true` entry's effect is its own id, read by the engine.
 const TALISMAN_MODIFIERS = {
-    auto_attack_damage: { name: 'Auto Attack Damage', grades: [0.012, 0.018, 0.024, 0.03, 0.036, 0.048], effects: [stat('autoAttackDamage')] },
+    // Auto Attack Damage, Cast Speed, Elemental Amplify and Overkill: the values of the test server's talisman patch, taken from upstream's
+    // test builds of 2026-11-21 and 2026-11-23 (SOURCED, third-party: the game's public client holds no grade values).
+    auto_attack_damage: { name: 'Auto Attack Damage', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('autoAttackDamage')] },
     ability_damage: { name: 'Ability Damage', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('abilityDamage')] },
     attack_speed: { name: 'Attack Speed', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('attackSpeed')] },
-    cast_speed: { name: 'Cast Speed', grades: [0.012, 0.018, 0.024, 0.03, 0.036, 0.048], effects: [stat('castSpeed')] },
+    cast_speed: { name: 'Cast Speed', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('castSpeed')] },
     ability_haste: { name: 'Ability Haste', grades: [1, 1.5, 2, 2.5, 3, 4], effects: [stat('abilityHaste')] },
     critical_rate: { name: 'Critical Rate', grades: [0.006, 0.009, 0.012, 0.015, 0.018, 0.024], effects: [stat('criticalRate')] },
     critical_damage: { name: 'Critical Damage', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('criticalDamage')] },
@@ -5179,7 +5188,7 @@ const TALISMAN_MODIFIERS = {
     defensive_damage: { name: 'Defensive Damage', grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('defensiveDamage')] },
     physical_amplify: { name: 'Physical Amplify', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('physicalAmplify')] },
     // Elemental: all three elements (his presumption, 2026-11-12); one list each, change it here.
-    elemental_amplify: { name: 'Elemental Amplify', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('waterAmplify'), stat('natureAmplify'), stat('fireAmplify')] },
+    elemental_amplify: { name: 'Elemental Amplify', grades: [0.02, 0.03, 0.04, 0.05, 0.06, 0.08], effects: [stat('waterAmplify'), stat('natureAmplify'), stat('fireAmplify')] },
     elemental_penetration: { name: 'Elemental Penetration', grades: [0.02, 0.03, 0.04, 0.05, 0.06, 0.08], effects: [stat('waterPenetration'), stat('naturePenetration'), stat('firePenetration')] },
     thorns: { name: 'Thorns', grades: [0.005, 0.0075, 0.01, 0.0125, 0.015, 0.02], effects: [stat('physicalThorns'), stat('elementalThorns')] },
     max_hitpoints: { name: 'Max HP', grades: [20, 30, 40, 50, 60, 80], effects: [stat('maxHitpoints')] },
@@ -5194,7 +5203,6 @@ const TALISMAN_MODIFIERS = {
     magic_evasion: { name: 'Magic Evasion', grades: [0.08, 0.12, 0.16, 0.2, 0.24, 0.32], effects: [stat('magicEvasion')] },
     elemental_resistance: { name: 'Elemental Resistance', grades: [2, 3, 4, 5, 6, 8], effects: [stat('waterResistance'), stat('natureResistance'), stat('fireResistance')] },
     threat: { name: 'Threat', grades: [4, 6, 8, 10, 12, 16], effects: [stat('threat')] },
-    threat_reduction: { name: 'Threat Reduction', grades: [-4, -6, -8, -10, -12, -16], effects: [stat('threat')] },
     combat_drop_rate: { name: 'Combat Drop Rate', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('combatDropRate')] },
     combat_rare_find: { name: 'Combat Rare Find', grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('combatRareFind')] },
     combat_experience: { name: 'Combat Experience', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('combatExperience')] },
@@ -5208,11 +5216,22 @@ const TALISMAN_MODIFIERS = {
     // Unique modifiers: the engine reads each by its id (helpers below). Echo from a test-server recording; the other four from
     // the in-game text, not checked against fights.
     smite: { name: 'Smite', unique: true, grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('smite')] },
-    overkill: { name: 'Overkill', unique: true, grades: [0.15, 0.225, 0.3, 0.375, 0.45, 0.6], effects: [stat('overkill')] },
+    overkill: { name: 'Overkill', unique: true, grades: [0.1, 0.15, 0.2, 0.25, 0.3, 0.4], effects: [stat('overkill')] },
     echo: { name: 'Echo', unique: true, grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('echo')] },
     shatter: { name: 'Shatter', unique: true, grades: [0.04, 0.06, 0.08, 0.1, 0.12, 0.16], effects: [stat('shatter')] },
     fortify: { name: 'Fortify', unique: true, grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('fortify')] },
+    // Consistency: grade values from upstream's test builds (SOURCED, third-party); its effect is upstream's formula, NOT checked against fights.
+    consistency: { name: 'Consistency', unique: true, grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('consistency')] },
 };
+
+// The skilling modifiers (upstream's table, /talisman_types/skilling): a skilling talisman's lines. They change nothing in combat, so a
+// line of one gives no effect; they are listed so that such a line does not stop a run, while an id in neither list still throws.
+const SKILLING_MODIFIER_IDS = Object.freeze(['abundance', 'conservation', 'epiphany', 'essence_find', 'invigoration', 'prosperity',
+    'skilling_efficiency', 'skilling_experience', 'skilling_rare_find', 'skilling_speed',
+    ...['alchemy', 'brewing', 'cheesesmithing', 'cooking', 'crafting', 'foraging', 'milking', 'tailoring', 'woodcutting']
+        .flatMap((s) => ['efficiency', 'essence_find', 'experience', 'rare_find', 'speed'].map((k) => `${s}_${k}`)),
+    'enhancing_essence_find', 'enhancing_experience', 'enhancing_rare_find', 'enhancing_speed']);
+const SKILLING = new Set(SKILLING_MODIFIER_IDS);
 
 // How talisman power scales a grade value. ONE line, the only place the formula lives.
 const scaleByPower = (value, power) => value * (1 + power); // checked against the game's own combat stats at two talisman powers (power 0 = the raw grade value)
@@ -5227,8 +5246,9 @@ function talismanEffects(talismans) {
     const out = [];
     for (const line of talismans?.lines ?? []) {
         const mod = TALISMAN_MODIFIERS[line.modifier];
-        if (!mod) throw new Error(`unknown talisman modifier "${line.modifier}"`);
+        if (!mod && !SKILLING.has(line.modifier)) throw new Error(`unknown talisman modifier "${line.modifier}"`);
         if (!Number.isInteger(line.grade) || line.grade < 1 || line.grade > 6) throw new Error(`talisman grade ${line.grade} for "${line.modifier}" is not 1..6`);
+        if (!mod) continue; // a skilling line: nothing in combat
         const value = scaleByPower(mod.grades[line.grade - 1], power);
         for (const e of mod.effects) out.push({ modifier: line.modifier, stat: e.stat, value });
     }
@@ -5311,6 +5331,14 @@ function overkillStore(unit, excess, attack) {
     const prev = unit.overkillStore;
     const amount = v * excess + (UNIQUE_SETTINGS.OVERKILL_KILLS_ADD_UP && prev ? prev.amount : 0);
     unit.overkillStore = { amount, attack: attack ?? null };
+}
+
+// Consistency: the raise of a hit's minimum damage, in the units of the damage roll before the multiplier (upstream's formula):
+// value x the hit's damage ratio x the maximum auto-attack damage; 0 when the unit has none or the hit is out of scope.
+function consistencyMinRaise(source, damageRatio, autoAttackMaxDamage, isAbility) {
+    const v = uniqueValue(source, 'consistency');
+    if (!v || (isAbility && !UNIQUE_SETTINGS.CONSISTENCY_ON_ABILITIES)) return 0;
+    return damageRatio * autoAttackMaxDamage * v;
 }
 
 // Echo: the one roll of an ability cast at the unit's line value; no random call for a unit without the line.
@@ -6065,4 +6093,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/buff_uniques/labyrinth_upgrade_atta
 /***/ })
 
 }]);
-//# sourceMappingURL=src_worker_js.e81972fc.js.map
+//# sourceMappingURL=src_worker_js.580e57b6.js.map
