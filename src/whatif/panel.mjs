@@ -882,7 +882,8 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (answer.length) answer.unshift(`<div class="whatif-h">${esc(t('result.answer'))}</div>`);
     // What a limit or a missing price left out, and stale prices: one row of chips under the answer, each opening its list under See details.
     // (No chip for the changes with no known cost: their list under See details says it.)
-    const leftOut = [['overPayback', 'leftOutPayback', 'whatIfOverPayback', { days: formatNumber(result.options?.maxPaybackDays) }], ['overBudget', 'leftOutBudget', 'whatIfOverBudget', {}]]
+    // notBestInSlot: the enhancement steps the best-in-slot rule never offered (tools/whatif/bestinslot.mjs, result.json notBestInSlot).
+    const leftOut = [['overPayback', 'leftOutPayback', 'whatIfOverPayback', { days: formatNumber(result.options?.maxPaybackDays) }], ['overBudget', 'leftOutBudget', 'whatIfOverBudget', {}], ['notBestInSlot', 'leftOutNotBest', 'whatIfNotBestInSlot', {}]]
         .filter(([k]) => result[k]?.length).map(([k, key, id, p]) => { const n = result[k].length; return `<button type="button" class="whatif-chip whatif-chip-warn" data-left-out="${k}" data-whatif-more="${id} whatIfDetails" title="${esc(t('result.' + k + 'Note', { n, ...p }))}">${esc(plural(t, 'result.' + key, n, { n }))}</button>`; });
     const under = answer.length ? [...leftOut, pricesChip].filter(Boolean) : [];
     if (!answer.length) topChips.push(...leftOut, ...(pricesChip ? [pricesChip] : []));
@@ -938,6 +939,10 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // The changes the payback limit left out (result.options.maxPaybackDays): each with its cost and the days it would take to pay back.
         const days = (a) => (Number.isFinite(a.paybackDays) ? num(a.paybackDays) : chip(esc(t('result.overPaybackNever'))));
         D.push(closedList('overPayback', 'whatIfOverPayback', result.overPayback.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}${td(costCell(a) + pathAfter(a, t), true)}${td(days(a), true)}</tr>`), { days: formatNumber(result.options?.maxPaybackDays) }, t, [H.player, H.change, H.cost, H.payback]));
+    }
+    if (result.notBestInSlot?.length) {
+        // The enhancement steps on a worn item that is not best in slot (row 166's rule): never offered, so no cost or payback; the reason is the list's own.
+        D.push(closedList('notBestInSlot', 'whatIfNotBestInSlot', result.notBestInSlot.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}</tr>`), {}, t, [H.player, H.change]));
     }
     if (result.notConfirmed?.length) {
         // The picks the search left out because their fresh reading did not confirm them: closed behind one toggle, like the over-budget list.
