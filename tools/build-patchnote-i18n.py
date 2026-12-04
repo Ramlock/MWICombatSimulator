@@ -8,6 +8,11 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-04": [
+        "假设分析：目前找到的改动，只要其买家收益是明确数值，回本天数就会显示天数，即使共享掉落收益显示为无变化",
+        "假设分析：摘要栏显示正在展示的搜索（已在运行的搜索，或来自历史搜索的搜索）的设置，而不是页面的设置",
+        "假设分析：因物品不是该栏位最佳而被排除的强化步骤，会与其他被排除的改动一起列出，原因为\"不是该栏位最佳\"",
+    ],
     "2026-12-01": [
         "符石：已采用测试服的符石数值：自动攻击伤害、施法速度、元素增幅和过量伤害采用新数值，移除仇恨降低，稳定按游戏内说明模拟（仅自动攻击），其大小采用原版模拟器的公式，尚未用实战核对",
         "假设分析：会被同部位更高等级物品取代的物品不再提供强化选项；主手与双手武器视为同一部位，需要两到三种技能的物品只有在其每种技能都有更高等级的物品时才视为被取代",
@@ -254,6 +259,11 @@ EN = [
 ]
 
 PT = [
+    [
+        "E se: os Dias de retorno de uma mudança encontrada até agora mostram os dias sempre que o ganho do comprador é um número claro, mesmo quando o ganho do saque compartilhado aparece como sem mudança",
+        "E se: a barra de resumo mostra as configurações da busca em exibição (uma já em andamento, ou uma de Buscas anteriores), não as da página",
+        "E se: os aprimoramentos deixados de fora porque o item não é o melhor do slot são listados com as outras mudanças deixadas de fora, com o motivo \"não é o melhor do slot\"",
+    ],
     [
         "Talismãs: entram os valores de talismã do servidor de teste: novos valores de Dano de Ataque Automático, Velocidade de Conjuração, Amplificação Elemental e Dano excedente, Redução de Ameaça sai, e Consistência é simulada como diz o texto do jogo (só ataques automáticos), com a fórmula do simulador original para o tamanho, ainda sem conferência em lutas reais",
         "E se: um item que um item de nível maior do mesmo espaço substituiria não é mais oferecido para aprimoramento; armas de uma mão e de duas mãos contam como um só espaço, e um item que exige duas ou três habilidades só conta como substituído quando cada uma delas tem um item maior",

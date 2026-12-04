@@ -672,6 +672,25 @@
             ]
         }
     },
+    "2026-12-04": {
+        "from": "en",
+        "zh": {
+            "title": "2026年12月4日",
+            "notes": [
+                "假设分析：目前找到的改动，只要其买家收益是明确数值，回本天数就会显示天数，即使共享掉落收益显示为无变化",
+                "假设分析：摘要栏显示正在展示的搜索（已在运行的搜索，或来自历史搜索的搜索）的设置，而不是页面的设置",
+                "假设分析：因物品不是该栏位最佳而被排除的强化步骤，会与其他被排除的改动一起列出，原因为\"不是该栏位最佳\""
+            ]
+        },
+        "pt": {
+            "title": "04/12/2026",
+            "notes": [
+                "E se: os Dias de retorno de uma mudança encontrada até agora mostram os dias sempre que o ganho do comprador é um número claro, mesmo quando o ganho do saque compartilhado aparece como sem mudança",
+                "E se: a barra de resumo mostra as configurações da busca em exibição (uma já em andamento, ou uma de Buscas anteriores), não as da página",
+                "E se: os aprimoramentos deixados de fora porque o item não é o melhor do slot são listados com as outras mudanças deixadas de fora, com o motivo \"não é o melhor do slot\""
+            ]
+        }
+    },
     "2026-12-01": {
         "from": "en",
         "zh": {

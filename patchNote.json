@@ -1,4 +1,14 @@
 {
+    "2026-12-04":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: the Payback days of a change found so far show the days whenever its buyer's gain is a clear figure, even when its shared loot gain reads no change",
+            "What-if: the summary bar shows the settings of the search on show (one already running, or one from Earlier searches), not the page's",
+            "What-if: the enhancement steps left out because the item is not best in slot are listed with the other changes left out, with the reason \"not best in slot\""
+        ]
+    },
     "2026-12-01":
     {
         "fork": "Ramlock",
