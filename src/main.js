@@ -4330,15 +4330,22 @@ function whatIfShowSetup() {
     document.getElementById('buttonWhatIfEditSetup').textContent = whatIfT(whatIf.setupOpen ? 'hideSetup' : 'editSetup');
     if (!shown) return;
     const chip = (k, v) => { const c = document.createElement('span'), key = document.createElement('span'); c.className = 'whatif-chip'; key.className = 'whatif-chip-k'; key.textContent = k; c.append(key, ' ' + v); return c; };
-    const sel = (id) => document.getElementById(id).selectedOptions[0]?.textContent ?? '';
-    const pay = Number(document.getElementById('inputWhatIfMaxPayback').value);
+    // The settings the bar shows are those of the search or report on show: the request the runner sends with it (the status' `request` for the
+    // watched search, the report's `request` for one put on show from "Earlier searches"; tools/whatif/runner/server.mjs requestShown), whoever started
+    // it. The page form only when no search or report is on show, or the runner sent none (an older runner or report). One settings shape for both.
+    const req = whatIf.resultLoaded ? whatIf.result?.request : whatIf.status?.request;
+    const budgetInputs = [...document.querySelectorAll('#whatIfBudgets input[data-player]')];
+    const s = req ?? { goal: document.getElementById('selectWhatIfGoal').value, zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value,
+        budgets: Object.fromEntries(budgetInputs.map((i) => [i.dataset.player, whatIfBudgetValue(i)])), players: budgetInputs.map((i) => i.dataset.player),
+        maxPayback: Number(document.getElementById('inputWhatIfMaxPayback').value), levers: [...document.querySelectorAll('#whatIfLevers input:checked')].map((i) => i.value) };
+    const tierText = (v) => (v === null || v === undefined || v === '' ? '—' : [...document.getElementById('selectWhatIfTier').options].find((o) => o.value === String(v))?.textContent ?? 'T' + v);
     document.getElementById('whatIfSummaryChips').replaceChildren(
         // Goal and zone names come from the locale, not from the selects' text: on a language change this runs before the page relabels the selects.
-        chip(whatIfT('goalLabel'), whatIfT('goal.' + document.getElementById('selectWhatIfGoal').value)),
-        chip(whatIfT('zone'), i18next.t('actionNames.' + document.getElementById('selectWhatIfZone').value) + ' · ' + sel('selectWhatIfTier')),
-        ...[...document.querySelectorAll('#whatIfBudgets input[data-player]')].map((i) => chip(i.dataset.player, whatIfBudgetValue(i) ? formatNumber(whatIfBudgetValue(i)) : whatIfT('budgetPlaceholder'))),
-        chip(whatIfT('paybackChip'), pay > 0 ? whatIfT('days', { n: pay }) : whatIfT('budgetPlaceholder')),
-        chip(whatIfT('levers'), [...document.querySelectorAll('#whatIfLevers input:checked')].map((i) => whatIfT('lever.' + i.value + '.name')).join(', ')));
+        chip(whatIfT('goalLabel'), whatIfT('goal.' + s.goal)),
+        chip(whatIfT('zone'), (s.zone ? i18next.t('actionNames.' + s.zone) : '—') + ' · ' + tierText(s.tier)),
+        ...(s.players || []).map((p) => chip(p, s.budgets?.[p] ? formatNumber(s.budgets[p]) : whatIfT('budgetPlaceholder'))),
+        chip(whatIfT('paybackChip'), s.maxPayback > 0 ? whatIfT('days', { n: s.maxPayback }) : whatIfT('budgetPlaceholder')),
+        chip(whatIfT('levers'), (s.levers || []).map((id) => whatIfT('lever.' + id + '.name')).join(', ')));
 }
 
 // The help marks the page's own markup carries (data-whatif-tip = a locale key): their sentence, in the current language.

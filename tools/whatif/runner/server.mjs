@@ -18,7 +18,8 @@
 //                                  search round (round, roundVersion) the same way (one counter, one `since`)
 //   POST /api/search/<id>/stop     stops it (exit code 3, run store kept); on a stopped search, resumes it
 //   GET  /api/results              earlier searches, finished and stopped, newest first: [{ id, finished, goal, players, stopped? }]
-//   GET  /api/results/<id>         one result.json, or a stopped search's partial.json
+//   GET  /api/results/<id>         one result.json, or a stopped search's partial.json, with `request` (requestShown) when its request.json is there
+//   Every status above carries `request` too (requestShown: goal, zone, tier, budgets, players, levers, maxPayback; the window's summary bar)
 //   GET  /api/results/<id>/rounds  the saved search's round records (rounds.jsonl as one array; the live status carries `rounds` the same way)
 // Requests come only from the runner's own page: a Host that is not the loopback address and port, or an Origin
 // that is not the runner's own, is refused with 403.
@@ -53,6 +54,10 @@ const canonical = (v) => (Array.isArray(v) ? v.map(canonical) : v && typeof v ==
 // ticks both hashes in that old form, so a rerun with both ticked finds the old search's folder, runs and result. Foods alone or drinks alone is its own search.
 const oldLevers = (levers) => { const i = levers.indexOf('foods'); return i < 0 || !levers.includes('drinks') ? levers : levers.flatMap((l, j) => (j === i ? ['consumables'] : l === 'drinks' ? [] : [l])); };
 export const searchId = (body) => createHash('sha1').update(JSON.stringify(canonical(Array.isArray(body?.levers) ? { ...body, levers: oldLevers(body.levers) } : body))).digest('hex').slice(0, 12);
+
+// The settings of a request the window's summary bar shows (goal, zone and tier, budgets, payback limit, levers): its own fields, never the setups,
+// prices or exports. The status of a search and a saved report served by /api/results/<id> carry it as `request` (from the search's request.json).
+export const requestShown = (body) => ({ goal: body?.goal ?? null, zone: body?.options?.zone ?? null, tier: body?.options?.tier ?? null, budgets: body?.budgets ?? {}, players: body?.players ?? Object.keys(body?.budgets ?? {}), levers: body?.levers ?? [], maxPayback: body?.maxPayback ?? null });
 
 // A price snapshot by file name, from tools/calibration only (default: the optimizer's own default).
 export function pricesPath(name) {
@@ -171,9 +176,16 @@ export function createRunner(opts = {}) {
     const readJson = (f) => JSON.parse(readFileSync(f, 'utf8'));
     // `since`: the live report's version the caller has; the running status carries the latest snapshot (`partial`, `partialVersion`) only
     // when it is newer (the report is big once the each-change-alone table is in it).
+    // The settings the search was asked with (requestShown), from its request.json; null for a folder with none.
+    const requestOf = (dir) => (existsSync(path.join(dir, 'request.json')) ? requestShown(readJson(path.join(dir, 'request.json'))) : null);
     function status(id, since = 0) {
         const dir = dirOf(id), s = searches.get(id);
         const progress = s?.progress ?? (existsSync(path.join(dir, 'progress.json')) ? readJson(path.join(dir, 'progress.json')) : null);
+        const request = s?.request ?? requestOf(dir);
+        const st = statusOf(since, dir, s, progress);
+        return st && request ? { ...st, request } : st;
+    }
+    function statusOf(since, dir, s, progress) {
         // The search rounds (`round`, the latest round record, `roundVersion`) are served the same way, on the same counter and the same `since`.
         // `rounds`: every finished round record newer than `since`, in order (the chart's history; a provisional first look is never kept). A poll that
         // came late gets all the rounds it missed, not only the latest.
@@ -193,7 +205,7 @@ export function createRunner(opts = {}) {
         mkdirSync(dir, { recursive: true });
         const args = buildArgs(body, dir, { runs: opts.demoRuns, prices: opts.demoPrices });
         writeFileSync(path.join(dir, 'request.json'), JSON.stringify(body));
-        const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null };
+        const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null, request: requestShown(body) };
         searches.set(id, s);
         running = id;
         if (scenario) args.push('--synthetic', synthFile);
@@ -305,7 +317,9 @@ export function createRunner(opts = {}) {
             if (req.method === 'GET' && p === '/api/results') return send(res, 200, results());
             if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)$/.exec(p))) {
                 const saved = savedReport(dirOf(m[1]));
-                return saved ? send(res, 200, readJson(saved.file)) : send(res, 404, { error: 'no such result' });
+                if (!saved) return send(res, 404, { error: 'no such result' });
+                const request = requestOf(dirOf(m[1]));
+                return send(res, 200, request ? { ...readJson(saved.file), request } : readJson(saved.file));
             }
             if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)\/rounds$/.exec(p))) return savedReport(dirOf(m[1])) ? send(res, 200, roundsOf(m[1])) : send(res, 404, { error: 'no such result' });
             return send(res, 404, { error: 'no such endpoint' });

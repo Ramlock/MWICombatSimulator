@@ -123,11 +123,12 @@ const server = http.createServer((req, res) => {
         sinces.push(since);
         // `pendingRounds`: finished round records the runner has not sent yet (the status' `rounds`, each sent once: the window keeps them).
         const sendRounds = search.state === 'running' && pendingRounds.length ? { rounds: pendingRounds.splice(0) } : {};
-        return send(res, 200, { state: search.state, progress: progress(), ...sendRounds, ...(search.state === 'done' ? { result } : search.state === 'running' && live && live.version > since ? { partial: live.partial, partialVersion: live.version } : {}), ...(search.state === 'running' && rounds && rounds.version > since ? { round: rounds.round, roundVersion: rounds.version } : {}) });
+        return send(res, 200, { state: search.state, progress: progress(), ...(search.request ? { request: search.request } : {}), ...sendRounds, ...(search.state === 'done' ? { result } : search.state === 'running' && live && live.version > since ? { partial: live.partial, partialVersion: live.version } : {}), ...(search.state === 'running' && rounds && rounds.version > since ? { round: rounds.round, roundVersion: rounds.version } : {}) });
     }
     if (url.pathname === '/api/results') return send(res, 200, [...(serveStopped ? [{ id: 'search-stopped', finished: '2026-01-02 09:00', goal: 'profit', players: ['Player 1'], stopped: true }] : []), ...(search?.state === 'done' ? [{ id: search.id, finished: '2026-01-01 12:00', goal: 'profit', players: ['Player 1'] }] : [])]);
     if (/^\/api\/results\/[^/]+\/rounds$/.test(url.pathname)) { roundsFetches++; return send(res, 200, savedRounds); }
     if (url.pathname === '/api/results/search-stopped') return send(res, 200, stoppedReport());
+    if (url.pathname === '/api/results/search-other') return send(res, 200, { ...result, request: otherRequest });
     if (url.pathname.startsWith('/api/results/')) return send(res, 200, serveBig ? bigResult : serveOlder ? olderResult : serveTrigger ? withTrigger() : result);
     if (url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     const file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
@@ -138,6 +139,8 @@ const server = http.createServer((req, res) => {
 // serveStopped: "Earlier searches" also lists a stopped search (the runner's entry with `stopped: true`), whose report is its partial.json: the
 // result so far, marked incomplete, with its last search round.
 let serveStopped = false;
+// A search started elsewhere (another window): the settings it was asked with, as the runner sends them (requestShown), none of them the page's.
+const otherRequest = { goal: 'profit', zone: '/actions/combat/golem_cave', tier: 2, budgets: { 'Player 1': 7000000 }, players: ['Player 1'], levers: ['equip', 'houses'], maxPayback: 90 };
 const stoppedReport = () => ({ ...result, confirmation: undefined, incomplete: true, stoppedBy: 'stop request', round: roundRec(5, 6, 400, 1600) });
 let holdRunning = true;
 let failNext = false;
@@ -922,6 +925,27 @@ try {
     await js(`(() => { document.getElementById('whatIfResult').innerHTML = ''; document.getElementById('selectWhatIfResult').value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
     check('an earlier result is still reachable under Earlier searches', await until(`document.getElementById('selectWhatIfResult').options.length >= 1 && document.getElementById('whatIfResult').textContent.includes('Magic 1')`));
     // A search the runner reports failed: the state chip reads Error, and nothing in the progress area reads Running or Searching.
+    // Row 173: the summary bar shows the settings of the search or report on show, not the page's. A search already running (Start answers 409 with
+    // its id) shows its own request; so does its report put on show from Earlier searches.
+    {
+        const keep = search, keepHold = holdRunning;
+        const bar = `document.getElementById('whatIfSummaryChips').textContent`;
+        const want = await js(`[i18next.t('actionNames./actions/combat/golem_cave') + ' · T2', i18next.t('common:whatIf.days', { n: 90 }), i18next.t('common:whatIf.lever.houses.name')]`);
+        const shows = `(() => { const c = [...document.querySelectorAll('#whatIfSummaryChips .whatif-chip')].find((x) => x.querySelector('.whatif-chip-k')?.textContent === 'Zone'); const t = ${bar}; return !!c && c.textContent.endsWith(${JSON.stringify(want[0])}) && t.includes(${JSON.stringify(want[1])}) && t.includes(${JSON.stringify(want[2])}) && t.includes('Player 1') && !t.includes('Player 3'); })()`;
+        search = { id: 'search-other', state: 'running', request: otherRequest };
+        holdRunning = true; polls = 0;
+        await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
+        check('a search already running: the summary bar shows its own zone and tier, budget, payback limit and levers, not the page\'s', await until(shows), await js(bar));
+        holdRunning = false;
+        await until(`document.getElementById('whatIfState').textContent === 'Done'`);
+        await until(`[...document.getElementById('selectWhatIfResult').options].some((o) => o.value === 'search-other')`);
+        // The list now holds only search-other (the fake lists the search it holds): an entry for search-1, whose report carries no request, is put in by hand.
+        await js(`(() => { const s = document.getElementById('selectWhatIfResult'); if (![...s.options].some((o) => o.value === 'search-1')) s.add(new Option('search-1', 'search-1')); s.value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
+        check('a report from Earlier searches with no request (an older runner) shows the page\'s settings in the bar', await until(`!(${shows}) && ${bar}.includes(document.getElementById('selectWhatIfZone').selectedOptions[0].textContent)`), await js(bar));
+        await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-other'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
+        check('that search\'s report put on show from Earlier searches: the bar shows the settings it was asked with', await until(shows), await js(bar));
+        search = keep; holdRunning = keepHold;
+    }
     failNext = true;
     await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
     check('a failed search: the state chip reads Error, no element of the progress area reads Running or Searching', await until(`document.getElementById('whatIfState').textContent === 'Error'`) && await js(`(() => { const p = document.getElementById('whatIfProgress'); return ![p, ...p.querySelectorAll('*')].some((e) => /Running|Searching/.test(e.textContent)); })()`), await js(`document.getElementById('whatIfState').textContent + ' | ' + document.getElementById('whatIfProgress').textContent.slice(0, 120)`));

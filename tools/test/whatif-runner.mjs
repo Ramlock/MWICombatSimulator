@@ -219,6 +219,7 @@ check(s2.status === 409 && s2.json.running === s1.json.id && s2.json.id === s1.j
 fakes[0].onProgress({ stage: 'screen', candidatesLeft: 7, runsDone: 3, runsPlanned: 10, secondsPerRun: 2.5, etaSeconds: 9 });
 const g1 = await call(base, 'GET', '/api/search/' + s1.json.id);
 check(g1.json.state === 'running' && g1.json.progress.runsDone === 3 && g1.json.progress.candidatesLeft === 7, 'progress: the optimizer\'s report is served while it runs');
+check(JSON.stringify(g1.json.request) === JSON.stringify({ goal: 'profit', zone: null, tier: null, budgets: { Alpha: 5, Beta: 0 }, players: ['Alpha', 'Beta'], levers: ['equip'], maxPayback: null }), 'request: the status carries the settings the search was asked with (the summary bar\'s), no setups, prices or exports', JSON.stringify(g1.json.request));
 {   // The live report: each snapshot the optimizer sends is served with a version, only when newer than the caller's `since`.
     const sid = s1.json.id;
     check(!('partial' in g1.json) && !('partialVersion' in g1.json), 'live report: before the first snapshot the status carries none');
@@ -291,6 +292,8 @@ check(list.json.length === 1 && list.json[0].id === s1.json.id && list.json[0].g
     writeFileSync(f, keep);
     check(JSON.stringify(again.json) === JSON.stringify(list.json) && changed.json[0].goal === 'exp' && changed.json[0].players[0] === 'Changed', 'results: the list is the same on a second call and follows a result.json that changed');
 }
+check((await call(base, 'GET', '/api/results/' + s1.json.id)).json.request?.budgets?.Alpha === 5 && (await call(base, 'GET', '/api/search/' + s1.json.id)).json.request?.levers?.[0] === 'equip', 'request: a saved report (results/<id>) and a finished search\'s status carry the settings it was asked with, from its request.json');
+check(JSON.stringify(R.requestShown({ setups: party, options: { zone: '/actions/combat/golem_cave', tier: 2, marketplace: { marketData: {} } }, goal: 'exp', budgets: { Alpha: 7 }, players: ['Alpha'], levers: ['houses'], maxPayback: 90, export: { Alpha: {} } })) === JSON.stringify({ goal: 'exp', zone: '/actions/combat/golem_cave', tier: 2, budgets: { Alpha: 7 }, players: ['Alpha'], levers: ['houses'], maxPayback: 90 }), 'request: requestShown keeps the zone, tier and payback limit and drops setups, prices and exports');
 check((await call(base, 'GET', '/api/results/' + s1.json.id)).json.goal === 'profit' && (await call(base, 'GET', '/api/results/000000000000')).status === 404 && (await call(base, 'GET', '/api/results/..%2F..')).status === 404, 'results/<id>: one result; unknown or malformed ids are 404');
 { // a stopped search (its folder holds partial.json, no result.json) is listed too, marked stopped, by the same list; its report is served; the
   // search running now is not listed (a resumed one still holds its old partial.json); once it finishes its result.json is what is listed
