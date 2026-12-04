@@ -626,13 +626,15 @@ const pathAfter = (s, t) => { if (isPlainBuy(s)) return ''; const how = pathHtml
 const isTimeOnly = (s) => s.timeOnly === true || /^time/.test(String(s.costPath || ''));
 // A chosen change (withFresh) with a fresh reading and a cost: the cost over the fresh buyer's gain (paybackDays, the search's own helper);
 // with no cost or no positive buyer's gain, or any other row, what the row says.
-// The gain it rests on: the buyer's (the reading gainCells shows) when the row has the split, else the party's.
+// The gain it rests on: the buyer's (the reading gainCells shows) whenever the row carries one on the profit goal (a row's payback is the cost over
+// the buyer's gain: core.mjs, and a "so far" row's from its round record), else the party's (the EXP goal, a result saved before the buyer's net).
 const buyerPayback = (row, goalExp, t, withFresh = false, floor = null) => {
     const f = withFresh ? row.fresh : null;
     const days = withFresh && !goalExp && !row.members ? paybackDays(row.cost, row.fresh?.buyerNet) : null; // a set carries its own payback (its payer's)
     const net = reading(row.members ? null : f, row, 'buyerNet', 'buyerNetSe'), party = reading(f, row, 'gainPerUser', 'sePerUser');
     if (days !== null) return paybackCell({ payback: days, costBound: row.costBound, cost: row.cost }, t, net, floor);
-    return goalExp || !hasSplit(row) ? paybackCell(row, t, party, floor) : paybackCell({ payback: row.paybackOwn, costBound: row.costBound, cost: row.cost }, t, net, floor);
+    if (goalExp || !hasSplit(row)) return paybackCell(row, t, !goalExp && Number.isFinite(net[0]) ? net : party, floor);
+    return paybackCell({ payback: row.paybackOwn, costBound: row.costBound, cost: row.cost }, t, net, floor);
 };
 // The Payback cell: the words of a free change (class whatif-free) may wrap, so a narrow window gives the room to the Change column.
 const paybackTd = (row, goalExp, t, withFresh = false, floor = null) => { const html = buyerPayback(row, goalExp, t, withFresh, floor); return `<td class="num${html === esc(t('result.noCost')) ? ' whatif-free' : ''}">${html}</td>`; };
