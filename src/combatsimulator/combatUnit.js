@@ -1,4 +1,4 @@
-import { PATCH_RULES } from "./patchRules";
+import { PATCH_RULES, UNVERIFIED_RULES } from "./patchRules";
 
 const NO_BOOSTS = Object.freeze([]);
 
@@ -609,7 +609,8 @@ class CombatUnit {
                     if (haste > 0) {
                         cooldownDuration = cooldownDuration * 100 / (100 + haste);
                     }
-                    if (!PATCH_RULES.FIRST_CAST_WINDOW) {
+                    // A labyrinth monster (roomLevel > 0) keeps the live window unless its unverified setting says otherwise.
+                    if (!PATCH_RULES.FIRST_CAST_WINDOW || (this.roomLevel > 0 && !UNVERIFIED_RULES.LABYRINTH_NEW_FIRST_CAST_WINDOW)) {
                         // Live: every ability starts 50%-100% into its cooldown
                         ability.lastUsed = currentTime - Math.floor(cooldownDuration * 0.5) + Math.floor(Math.random() * cooldownDuration * 0.5);
                     } else if (ability.isSpecialAbility) {

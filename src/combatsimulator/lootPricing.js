@@ -1,4 +1,5 @@
 import combatMonsterDetailMap from "./data/combatMonsterDetailMap.json"
+import { PATCH_RULES } from "./patchRules";
 
 // How a player's loot is priced: every monster kill with the drop rate, rare find and drop quantity the player has at that
 // kill (SimResult.addDeath records them in killMultipliers). The one place of the drop arithmetic for the page (src/main.js
@@ -36,7 +37,7 @@ export function monsterDrops(monsterHrid, difficultyTier, group) {
     if (!md?.dropTable) return out;
     for (const drop of md.dropTable) {
         if (drop.minDifficultyTier > difficultyTier) continue;
-        const multiplier = 1.0 + 0.1 * difficultyTier;
+        const multiplier = 1.0 + (PATCH_RULES.TIER_DROP_RATE ? 0.2 : 0.1) * difficultyTier; // patchRules.js
         const dropRate = Math.min(1.0, multiplier * (drop.dropRate + (drop.dropRatePerDifficultyTier ?? 0) * difficultyTier));
         if (dropRate <= 0) continue;
         out.push({ itemHrid: drop.itemHrid, dropRate: Math.min(1.0, dropRate * group.dropRate), dropMin: drop.minCount, dropMax: drop.maxCount });

@@ -4,7 +4,18 @@ import Player from "./combatsimulator/player";
 import Zone from "./combatsimulator/zone";
 import Labyrinth from "./combatsimulator/labyrinth";
 import { scaleConsumableBuff, scaleAbilityBuff } from "./combatsimulator/buffScaling";
-import { talismanStats } from "./combatsimulator/talismans";
+import { talismanStats, UNIQUE_SETTINGS } from "./combatsimulator/talismans";
+import { useRules } from "./combatsimulator/dataSet";
+import { UNVERIFIED_RULES } from "./combatsimulator/patchRules";
+
+// The page's rule settings for one run, before its setup: extra.rules (live or test: the data set and PATCH_RULES, dataSet.js)
+// and extra.unverified ({ <UNVERIFIED_RULES key or SPECIAL_ONCE_AT_BEST_GRADE>: boolean }). A web worker calls it on each start.
+export function applyRuleSettings(extra) {
+    useRules(extra?.rules ?? 'live');
+    const chosen = extra?.unverified ?? {};
+    for (const key of Object.keys(UNVERIFIED_RULES)) if (typeof chosen[key] === 'boolean') UNVERIFIED_RULES[key] = chosen[key];
+    if (typeof chosen.SPECIAL_ONCE_AT_BEST_GRADE === 'boolean') UNIQUE_SETTINGS.SPECIAL_ONCE_AT_BEST_GRADE = chosen.SPECIAL_ONCE_AT_BEST_GRADE;
+}
 
 // The personal buffs (seal item hrids) one player gets. extra.personalBuffs is either a list for every player (the older shape)
 // or upstream's selection { mode: "global", buffs: [...] } / { mode: "personal", byPlayer: { "<n>": [...] } }, n being the

@@ -2,9 +2,10 @@
 // Builds the player the way src/main.js does (new Player + Equipment/Consumable/Ability objects, structuredClone,
 // Player.createFromDTO in the worker) and drives CombatSimulator exactly as src/worker.js does.
 //
-//   node tools/headless-sim.mjs --setup docs/ground-truth/setups/<player>.json --houses asis|zero [--hours 1] [--seed 1] [--out file.json]
+//   node tools/headless-sim.mjs --setup docs/ground-truth/setups/<player>.json --houses asis|zero [--hours 1] [--seed 1] [--out file.json] [--rules live|test]
 //
 // --houses zero sets every house room to 0 before the run; asis keeps the file's levels.
+// --rules test runs on the test server's game data and rules (src/combatsimulator/dataSet.js reads it, or MWI_RULES); default live.
 import { register } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve as resolvePath, dirname } from "node:path";

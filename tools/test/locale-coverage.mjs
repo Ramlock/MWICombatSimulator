@@ -134,6 +134,11 @@ const notTheGameWord = {
     'whatIf.result.paysBackIn:back': '"pays back" is the verb phrase (se paga), not the Back equipment slot (Costas)',
     'whatIf.progress.stageAcceptTip:lock': "the game's Bloquear is an item's lock (item.lock); here a search pool's lock, trava, as in the rest of the What-if text",
     'whatIf.progress.stageSkipTip:locked': "the game's Bloqueado is an item's lock (item.locked); here a search pool's lock, travado, as in the rest of the What-if text",
+    'whatIf.get.step4:next': "\"next to\" is the preposition (ao lado de); the game's Próximo is the button Next",
+    'whatIf.minGainPctTip:clear': "\"clear\" is the adjective (claro, clara); the game's Limpar is the verb (clear a list)",
+    'whatIf.rounds.status.confirmed:clear': "\"clear\" is the adjective (claro, clara); the game's Limpar is the verb (clear a list)",
+    'whatIf.rounds.status.zero:clear': "\"clear\" is the adjective (claro, clara); the game's Limpar is the verb (clear a list)",
+    'whatIf.result.singlesNote:clear': "\"clear\" is the adjective (claro, clara); the game's Limpar is the verb (clear a list)",
     'whatIf.result.answer:all': "Todas agrees in gender and number with \"as mudanças\"; the game's Tudo is \"everything\"",
 };
 let termChecks = 0;

@@ -1,4 +1,14 @@
 {
+    "2026-12-05":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Rules: a Live server / Test server switch at the top; Test server brings the Dragon Planet content and the test server's combat rules",
+            "Test server: the rules not yet confirmed are listed under the switch, the open ones as settings you can turn off",
+            "Talismans: the talisman belts, with their slots and power"
+        ]
+    },
     "2026-12-04":
     {
         "fork": "Ramlock",
@@ -167,6 +177,22 @@
             "Community XP and combat drop buffs are on by default at level 20, and can be edited"
         ]
     },
+    "2026年12月5日":
+    [
+        "巨龙星球补丁"
+    ],
+    "2026年11月21日":
+    [
+        "新增战斗特殊词缀稳定，用于自动攻击伤害计算",
+        "新增多个生活特殊词缀 （Abundance、Prosperity、Invigoration、Conservation、Epiphany）",
+        "调整部分符石词缀的数值"
+    ],
+    "2026年11月19日":
+    [
+        "支持腰带和符石系统",
+        "支持5个特殊符石词缀",
+        "支持boss状态触发器"
+    ],
     "2026年9月30日":
     [
         "支持迷宫升级",

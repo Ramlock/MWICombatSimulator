@@ -112,7 +112,9 @@ const scaleByPower = (value, power) => value * (1 + power); // checked against t
 // The lines that count: with a belt, a line whose talisman sits in a slot the belt lacks is out (a line without `slot`
 // always counts: the Tracker sends only the talismans the game has slotted); then SPECIAL_ONCE_AT_BEST_GRADE.
 function countedLines(lines, belt) {
-    const inSlot = lines.filter((line) => !belt || line.slot == null || line.slot <= belt.slots);
+    // Live does not apply the Attack Speed line (patchRules.js TALISMAN_ATTACK_SPEED).
+    const inSlot = lines.filter((line) => (!belt || line.slot == null || line.slot <= belt.slots)
+        && (line.modifier !== 'attack_speed' || PATCH_RULES.TALISMAN_ATTACK_SPEED));
     if (!UNIQUE_SETTINGS.SPECIAL_ONCE_AT_BEST_GRADE) return inSlot;
     const seenInSlot = new Set();
     const best = new Map(); // special modifier id -> its first line at the best grade

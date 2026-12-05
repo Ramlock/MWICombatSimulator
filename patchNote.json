@@ -1,4 +1,14 @@
 {
+    "2026-12-05":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Rules: a Live server / Test server switch at the top; Test server brings the Dragon Planet content and the test server's combat rules",
+            "Test server: the rules not yet confirmed are listed under the switch, the open ones as settings you can turn off",
+            "Talismans: the talisman belts, with their slots and power"
+        ]
+    },
     "2026-12-04":
     {
         "fork": "Ramlock",

@@ -292,8 +292,26 @@
             <input class="form-check-input" type="checkbox" role="switch" id="isoNumbersToggle">
             <label class="form-check-label" for="isoNumbersToggle" data-i18n="common:controls.isoNumbers">ISO numbers</label>
         </div>
+        <div class="input-group input-group-sm w-auto">
+            <label class="input-group-text" for="rulesSetSelect" data-i18n="common:rulesSwitch.label">Rules</label>
+            <select class="form-select form-select-sm" id="rulesSetSelect">
+                <option value="live" data-i18n="common:rulesSwitch.live">Live server</option>
+                <option value="test" data-i18n="common:rulesSwitch.test">Test server</option>
+            </select>
+        </div>
     </div>
     <div class="container-fluid">
+        <div id="unverifiedRulesBlock" class="card my-2" hidden>
+            <div class="card-body py-2">
+                <div class="fw-bold" data-i18n="common:rulesSwitch.unverifiedTitle">Test server rules not verified</div>
+                <div class="small text-secondary mb-1" data-i18n="common:rulesSwitch.unverifiedHint">No source settles these; each starts at upstream's reading.</div>
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedCHARGE_USES_CAST_SPEED" data-unverified-rule="CHARGE_USES_CAST_SPEED"><label class="form-check-label" for="unverifiedCHARGE_USES_CAST_SPEED" data-i18n="common:rulesSwitch.toggles.CHARGE_USES_CAST_SPEED">CHARGE_USES_CAST_SPEED</label></div>
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedINTERRUPTED_CHARGE_SPENDS_COOLDOWN" data-unverified-rule="INTERRUPTED_CHARGE_SPENDS_COOLDOWN"><label class="form-check-label" for="unverifiedINTERRUPTED_CHARGE_SPENDS_COOLDOWN" data-i18n="common:rulesSwitch.toggles.INTERRUPTED_CHARGE_SPENDS_COOLDOWN">INTERRUPTED_CHARGE_SPENDS_COOLDOWN</label></div>
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedLABYRINTH_NEW_FIRST_CAST_WINDOW" data-unverified-rule="LABYRINTH_NEW_FIRST_CAST_WINDOW"><label class="form-check-label" for="unverifiedLABYRINTH_NEW_FIRST_CAST_WINDOW" data-i18n="common:rulesSwitch.toggles.LABYRINTH_NEW_FIRST_CAST_WINDOW">LABYRINTH_NEW_FIRST_CAST_WINDOW</label></div>
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedSPECIAL_ONCE_AT_BEST_GRADE" data-unverified-rule="SPECIAL_ONCE_AT_BEST_GRADE"><label class="form-check-label" for="unverifiedSPECIAL_ONCE_AT_BEST_GRADE" data-i18n="common:rulesSwitch.toggles.SPECIAL_ONCE_AT_BEST_GRADE">SPECIAL_ONCE_AT_BEST_GRADE</label></div>
+                <ul id="unverifiedRulesNotes" class="small mb-0"></ul>
+            </div>
+        </div>
         <ul class="nav nav-tabs" id="playerTab" role="tablist">
             <li class="nav-item">
                 <a contenteditable="true" class="nav-link active" id="player1-tab" data-bs-toggle="tab" href="#player1" role="tab" aria-controls="player1" aria-selected="true">Player 1</a>
@@ -571,6 +589,18 @@
                             </div>
                             <div class="col-md-4">
                                 <input type="number" id="inputEquipmentEnhancementLevel_back" class="form-control"
+                                    value="0" min="0" max="20" required />
+                            </div>
+                        </div>
+                        <div class="row mb-2">
+                            <label for="selectEquipment_belt" class="col-md-2 col-form-label" data-i18n="characterItemsUtil.belt">Belt</label>
+                            <div class="col-md-6">
+                                <select id="selectEquipment_belt" class="form-select">
+                                    <option value="" data-i18n="characterSelectPage.slots.empty">Empty</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <input type="number" id="inputEquipmentEnhancementLevel_belt" class="form-control"
                                     value="0" min="0" max="20" required />
                             </div>
                         </div>
@@ -1088,6 +1118,10 @@
                     <div class="col-md-4" id="combatStat_totalFireResistance"></div>
                 </div>
                 <div class="row">
+                    <div class="col-md-8" data-i18n="combatStats.overallResistance">Overall Resistance:</div>
+                    <div class="col-md-4" id="combatStat_totalOverallResistance"></div>
+                </div>
+                <div class="row">
                     <div class="col-md-8" data-i18n="combatStats.lifeSteal">Life Steal:</div>
                     <div class="col-md-4" id="combatStat_lifeSteal"></div>
                 </div>
@@ -1198,6 +1232,14 @@
                 <div class="row">
                     <div class="col-md-8" data-i18n="combatStats.fury">Fury:</div>
                     <div class="col-md-4" id="combatStat_fury"></div>
+                </div>
+                <div class="row">
+                    <div class="col-md-8" data-i18n="combatStats.talismanPower">Talisman Power:</div>
+                    <div class="col-md-4" id="combatStat_talismanPower"></div>
+                </div>
+                <div class="row">
+                    <div class="col-md-8" data-i18n="combatStats.talismanSlots">Talisman Slots:</div>
+                    <div class="col-md-4" id="combatStat_talismanSlots"></div>
                 </div>
                 <div class="row">
                     <div class="col-md-8" data-i18n="combatStats.attackSpeed">Attack Speed:</div>
@@ -1765,12 +1807,27 @@
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="form-check form-switch mb-1">
-                                        <input class="form-check-input" type="checkbox" id="personalBuffsToggle">
-                                        <label class="form-check-label" for="personalBuffsToggle" data-i18n="personalBuffs.title">Personal Buffs</label>
-                                        <div id="personalBuffsBox" class="d-none">
-                                            <!-- Personal buffs will be dynamically added here -->
+                                    <div class="row g-2 align-items-center mb-1">
+                                        <div class="col-md-7">
+                                            <div class="form-check form-switch mb-0">
+                                                <input class="form-check-input" type="checkbox" id="personalBuffsToggle">
+                                                <label class="form-check-label" for="personalBuffsToggle" data-i18n="personalBuffs.title">Personal Buffs</label>
+                                            </div>
                                         </div>
+                                        <div class="col-auto">
+                                            <div class="btn-group btn-group-sm d-none" role="group" id="personalBuffsModeGroup">
+                                                <input type="radio" class="btn-check" name="personalBuffsMode" id="personalBuffsModeGlobal" value="global" checked>
+                                                <label class="btn btn-outline-secondary" for="personalBuffsModeGlobal" data-i18n="common:personalBuffs.global">Global</label>
+                                                <input type="radio" class="btn-check" name="personalBuffsMode" id="personalBuffsModePersonal" value="personal">
+                                                <label class="btn btn-outline-secondary" for="personalBuffsModePersonal" data-i18n="common:personalBuffs.perPlayer">Per Player</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div id="personalBuffsBox" class="d-none">
+                                        <!-- Personal buffs will be dynamically added here -->
+                                    </div>
+                                    <div id="personalBuffsByPlayerBox" class="d-none mt-1">
+                                        <!-- Per player personal buffs will be dynamically added here -->
                                     </div>
                                 </div>
                             </div>
@@ -2279,7 +2336,7 @@
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" data-i18n="characterManagement.house">House Rooms</h5>
+                    <h5 class="modal-title" data-i18n="sharableProfile.house">House Rooms</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
@@ -2354,10 +2411,10 @@
         </div>
         <!-- #endregion -->
     </div>
-    <script src="js/i18n.js?v=62159a28"></script>
+    <script src="js/i18n.js?v=8f0ae655"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.2.0/js/bootstrap.bundle.min.js" integrity="sha512-9GacT4119eY3AcosfWtHMsT5JyZudrexyEVzTBWV3viP/YfB9e2pEy3N7WXL3SV6ASXpTU0vzzSxsbfsuUH4sQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js" integrity="sha512-Y51n9mtKTVBh3Jbx5pZSJNDDMyY+yGe77DGtBPzRlgsf/YLCh13kSZ3JmfHGzYFCmOndraf0sQgfM654b7dJ3w==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <script src="bundle.62159a28.js" type="module"></script>
+    <script src="bundle.8f0ae655.js" type="module"></script>
 </body>
 <footer>
     <div style="text-align: center;">

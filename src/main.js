@@ -1,3 +1,7 @@
+// First: the saved "Rules: live / test server" set is swapped in before any other module reads the game maps (dataSet.js).
+import { currentRules, RULES_STORAGE_KEY } from "./combatsimulator/dataSet.js";
+import { UNVERIFIED_RULES, UNVERIFIED_NOTES } from "./combatsimulator/patchRules.js";
+import { UNIQUE_SETTINGS } from "./combatsimulator/talismans.js";
 import Equipment from "./combatsimulator/equipment.js";
 import Player from "./combatsimulator/player.js";
 import abilityDetailMap from "./combatsimulator/data/abilityDetailMap.json";
@@ -3066,6 +3070,8 @@ function getSimExtra() {
     }
     extra.enableHpMpVisualization = document.getElementById("hpMpVisualizationToggle").checked;
     extra.personalBuffs = getPersonalBuffSelection();
+    extra.rules = currentRules();
+    extra.unverified = getUnverifiedSelection();
     return extra;
 }
 
@@ -5813,6 +5819,31 @@ darkModeToggle.addEventListener('change', () => {
 const isoNumbersToggle = document.getElementById('isoNumbersToggle');
 isoNumbersToggle.checked = localStorage.getItem('isoNumbersEnabled') === 'true';
 setNumberFormatSettings({ iso: isoNumbersToggle.checked });
+
+// Rules: live / test server (dataSet.js): the page loads with the saved set; a change saves it and reloads the page.
+const rulesSetSelect = document.getElementById('rulesSetSelect');
+rulesSetSelect.value = currentRules();
+rulesSetSelect.addEventListener('change', () => { localStorage.setItem(RULES_STORAGE_KEY, rulesSetSelect.value); location.reload(); });
+// The test server's unverified rules: toggles (upstream's reading as default, kept in the browser) and notes, shown under the test set.
+const UNVERIFIED_STORAGE_KEY = 'unverifiedRules';
+const UNVERIFIED_DEFAULTS = { ...UNVERIFIED_RULES, SPECIAL_ONCE_AT_BEST_GRADE: UNIQUE_SETTINGS.SPECIAL_ONCE_AT_BEST_GRADE };
+function getUnverifiedSelection() {
+    const out = {};
+    document.querySelectorAll('[data-unverified-rule]').forEach((box) => { out[box.dataset.unverifiedRule] = box.checked; });
+    return out;
+}
+(function initUnverifiedRules() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(UNVERIFIED_STORAGE_KEY)) ?? {}; } catch (e) { saved = {}; }
+    document.querySelectorAll('[data-unverified-rule]').forEach((box) => {
+        const key = box.dataset.unverifiedRule;
+        box.checked = typeof saved[key] === 'boolean' ? saved[key] : UNVERIFIED_DEFAULTS[key];
+        box.addEventListener('change', () => localStorage.setItem(UNVERIFIED_STORAGE_KEY, JSON.stringify(getUnverifiedSelection())));
+    });
+    const notes = document.getElementById('unverifiedRulesNotes');
+    notes.innerHTML = UNVERIFIED_NOTES.map((key) => `<li data-i18n="common:rulesSwitch.notes.${key}"></li>`).join('');
+    document.getElementById('unverifiedRulesBlock').hidden = currentRules() !== 'test';
+})();
 
 isoNumbersToggle.addEventListener('change', () => {
     setNumberFormatSettings({ iso: isoNumbersToggle.checked });

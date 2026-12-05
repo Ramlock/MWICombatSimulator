@@ -1,9 +1,10 @@
 import CombatSimulator from "./combatsimulator/combatSimulator";
-import { buildExtraBuffs, createZoneAndLabyrinth, createSimPlayer } from "./simSetup";
+import { applyRuleSettings, buildExtraBuffs, createZoneAndLabyrinth, createSimPlayer } from "./simSetup";
 
 onmessage = async function (event) {
     switch (event.data.type) {
         case "start_simulation":
+            applyRuleSettings(event.data.extra); // first: the data set and rules the setup reads
             let playersData = event.data.players;
             let players = [];
             let { zone, labyrinth } = createZoneAndLabyrinth(event.data.zone, event.data.labyrinth);

@@ -24,6 +24,8 @@ import Monster from "./monster";
 import Ability from "./ability";
 import { scaleConsumableBuff, scaleAbilityBuff } from "./buffScaling";
 import { fortifyBuffs, overkillStore, uniqueValue, echoProcs, UNIQUE_SETTINGS, FORTIFY_DURATION } from "./talismans";
+import { lockRules } from "./dataSet";
+import { UNVERIFIED_RULES } from "./patchRules";
 
 const ONE_SECOND = 1e9;
 const HOT_TICK_INTERVAL = 5 * ONE_SECOND;
@@ -37,6 +39,7 @@ const ENRAGE_TICK_INTERVAL = 60 * ONE_SECOND;
 class CombatSimulator extends EventTarget {
     constructor(players, zone, labyrinth, options = {}) {
         super();
+        lockRules(); // the data set and rules stay as they are from here (dataSet.js)
         this.players = players;
         this.zone = zone;
         this.labyrinth = labyrinth;
@@ -835,8 +838,10 @@ class CombatSimulator extends EventTarget {
 
                     if (!skipNextAbility) {
                         let castDuration = ability.castDuration;
-                        castDuration /= (1 + source.combatDetails.combatStats.castSpeed)
+                        // A charge (Dragonbreath) is shortened by cast speed only under its unverified setting (patchRules.js).
+                        if (!ability.isCharged || UNVERIFIED_RULES.CHARGE_USES_CAST_SPEED) castDuration /= (1 + source.combatDetails.combatStats.castSpeed);
                         let abilityCastEndEvent = new AbilityCastEndEvent(this.simulationTime + castDuration, source, ability);
+                        abilityCastEndEvent.startTime = this.simulationTime;
                         this.eventQueue.addEvent(abilityCastEndEvent);
                         /*-if (source.isPlayer) {
                             let haste = source.combatDetails.combatStats.abilityHaste;
@@ -1225,6 +1230,14 @@ class CombatSimulator extends EventTarget {
         return true;
     }
 
+    // A stun or silence ends a pending charge (the caller clears its cast event). Under the unverified setting
+    // INTERRUPTED_CHARGE_SPENDS_COOLDOWN the charged ability's cooldown counts from the charge's start; else it is ready again.
+    interruptCharge(target) {
+        if (!target.isCharged || !UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN) return;
+        const cast = this.eventQueue.getMatching((event) => event.type == AbilityCastEndEvent.type && event.source == target);
+        if (cast?.ability?.isCharged && cast.startTime != null) cast.ability.lastUsed = cast.startTime;
+    }
+
     tryUseAbility(source, ability) {
         if (ability.isCharged) {
             source.isCharged = false;
@@ -1538,6 +1551,7 @@ class CombatSimulator extends EventTarget {
 
         if (parts && attackResult.didHit && abilityEffect.stunChance > 0 && Math.random() < (abilityEffect.stunChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
             target.isStunned = true;
+            this.interruptCharge(target);
             target.isCharged = false;
             target.stunExpireTime = this.simulationTime + abilityEffect.stunDuration;
             this.eventQueue.clearMatching((event) => (event.type == AutoAttackEvent.type || event.type == AbilityCastEndEvent.type || event.type == StunExpirationEvent.type) && event.source == target);
@@ -1559,6 +1573,7 @@ class CombatSimulator extends EventTarget {
 
         if (parts && attackResult.didHit && abilityEffect.silenceChance > 0 && Math.random() < (abilityEffect.silenceChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
             target.isSilenced = true;
+            this.interruptCharge(target);
             target.isCharged = false;
             target.silenceExpireTime = this.simulationTime + abilityEffect.silenceDuration;
             this.eventQueue.clearMatching((event) => event.type == SilenceExpirationEvent.type && event.source == target)

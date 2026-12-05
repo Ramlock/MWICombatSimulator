@@ -119,7 +119,7 @@ try {
     check('the kept slot JSON carries the field for Player 1 only, as imported', JSON.stringify(k['1']?.talismans) === JSON.stringify(TALISMANS) && !('talismans' in (k['2'] || {})) && !('talismans' in (k['3'] || {})), JSON.stringify(Object.keys(k)));
 
     await page.send('Page.navigate', { url: base });
-    check('after a reload the restored group shows Player 1\'s block', await until(`!document.getElementById('talismanView').hidden`) && /Magic Damage G3/.test((await view()).text));
+    check('after a reload the restored group shows Player 1\'s block', await until(`document.getElementById('talismanView')?.hidden === false`) && /Magic Damage G3/.test((await view()).text));
     const k2 = await kept();
     check('after a reload the kept slot still carries the field', JSON.stringify(k2['1']?.talismans) === JSON.stringify(TALISMANS));
     page.close();

@@ -13,6 +13,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 register(pathToFileURL(path.join(root, 'tools/calibration/hooks.mjs')).href);
 const src = (p) => pathToFileURL(path.join(root, 'src', p)).href;
 const T = await import(src('combatsimulator/talismans.js'));
+// This file runs under the live rules (dataSet.js default); the Attack Speed line and the belts are test-server parts, set up where used.
+const { PATCH_RULES } = await import(src('combatsimulator/patchRules.js'));
 const { default: CombatSimulator } = await import(src('combatsimulator/combatSimulator.js'));
 const { default: Player } = await import(src('combatsimulator/player.js'));
 const { default: Zone } = await import(src('combatsimulator/zone.js'));
@@ -125,6 +127,8 @@ const gearAndTal = atZero(withTal([{ modifier: 'magic_damage', grade: 1 }]));
 check(Math.abs(gearAndTal.combatDetails.combatStats.magicDamage - (base.combatDetails.combatStats.magicDamage + 0.03)) < 1e-9, 'setup: a talisman stat adds to the gear stat of the same name');
 
 // ---- Every modifier moves the engine ----
+check(same(atZero(withTal([{ modifier: 'attack_speed', grade: 6 }])).combatDetails, base.combatDetails), 'live rules: the Attack Speed line changes nothing (patch note: it works only from the patch)');
+PATCH_RULES.TALISMAN_ATTACK_SPEED = true; // the test server's rule, for the per-modifier checks below
 const movers = [], idle = [];
 for (const id of ids) {
     const p = atZero(withTal([{ modifier: id, grade: 6 }]));
@@ -158,6 +162,7 @@ for (const [id, [types, field = 'flatBoost']] of Object.entries(BUFF_OF)) {
         check(same(derived(viaStat.combatDetails), derived(viaBuff.combatDetails)) && !same(derived(viaStat.combatDetails), derived(bareBase.combatDetails)), `engine: ${id} G${grade} as a gear stat equals the buff`);
     }
 }
+PATCH_RULES.TALISMAN_ATTACK_SPEED = false;
 
 // Damage Taken: the gear part adds to the buffs' part, and a rebuild after the crowd-control reset restores both.
 const dtPlayer = createSimPlayer(withTal([{ modifier: 'damage_taken', grade: 6 }]), zone, labyrinth, extra);
@@ -530,6 +535,10 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
     check(T.SKILLING_MODIFIER_IDS.length + combat.length === Object.keys(map).length, 'map: every other modifier of the map is a known skilling line');
 
     // Belt: its slots limit the lines that name a slot; its power scales the lines when the talismans carry none; the given power wins.
+    // The belts are test-server items: the live item map (this file's set) gets the three from the test map.
+    const { default: liveItems } = await import(src('combatsimulator/data/itemDetailMap.json'));
+    const testItems = JSON.parse(readFileSync(path.join(root, 'src/combatsimulator/data/itemDetailMap.json'), 'utf8'));
+    for (const size of ['small', 'medium', 'large']) liveItems[`/items/${size}_talisman_belt`] = testItems[`/items/${size}_talisman_belt`];
     const belt = (hrid) => ({ ...mkDto(), equipment: { ...mkDto().equipment, '/equipment_types/belt': new Equipment(hrid, 0) } });
     const tal = (dto, talismans) => createSimPlayer({ ...dto, talismans }, zone, labyrinth, extra).talismanStats;
     const near = (a, b) => Math.abs(a - b) < 1e-12;

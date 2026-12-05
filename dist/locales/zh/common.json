@@ -553,5 +553,29 @@
             "result": "搜索中",
             "level": "{{skill}}等级"
         }
+    },
+    "personalBuffs": {
+        "global": "全局",
+        "perPlayer": "个人"
+    },
+    "rulesSwitch": {
+        "label": "规则",
+        "live": "正式服",
+        "test": "测试服",
+        "unverifiedTitle": "未经验证的测试服规则",
+        "unverifiedHint": "没有来源能确定这些规则；每项默认采用原版模拟器的理解。",
+        "toggles": {
+            "CHARGE_USES_CAST_SPEED": "施法速度缩短蓄力（龙息）",
+            "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "蓄力期间被眩晕或沉默会消耗冷却",
+            "LABYRINTH_NEW_FIRST_CAST_WINDOW": "迷宫怪物使用新的首次施放窗口",
+            "SPECIAL_ONCE_AT_BEST_GRADE": "每个特殊护符词条只计一次，取最高等级"
+        },
+        "notes": {
+            "dragonbreathHit": "龙息命中：常规命中公式，10 + 攻击等级 对 10 + 防御等级。",
+            "provokePerLevel": "挑衅的破绽：各技能等级相同。",
+            "thornsCritSource": "荆棘和反击使用其拥有者的暴击率和暴击伤害。",
+            "smiteCurve": "惩戒随目标最大生命值线性增长，10,000 时达到满额。",
+            "smiteGrades": "惩戒数值来自游戏数据（3-12%）；更新说明写的是 2-8%。"
+        }
     }
 }
