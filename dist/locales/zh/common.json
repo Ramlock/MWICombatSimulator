@@ -63,6 +63,12 @@
     "noRNGRevenue": "期望收入",
     "dropTotal": "掉落物合计",
     "noRNGDrops": "非随机掉落物",
+    "unpricedDropsTitle": "无市场价格的掉落物",
+    "unpricedDropsPerHour": "每小时",
+    "unpricedDropsPrice": "你的价格",
+    "unpricedDropsTyped": "手动输入",
+    "unpricedProfitWithout": "不计这些掉落物的每小时利润",
+    "unpricedProfitTyped": "按你输入价格的每小时利润",
     "xpChart": {
         "xp": "经验",
         "party": "队伍",

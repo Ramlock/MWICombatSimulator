@@ -12,6 +12,8 @@ ZH = {
         "规则：顶部新增正式服 / 测试服切换；测试服带来龙之星球内容和测试服的战斗规则",
         "测试服：尚未确认的规则列在切换下方，可选的规则作为可关闭的设置",
         "护符：护符腰带及其槽位和强化",
+        "尚无市场价格的掉落物（例如龙之星球的新掉落物）列在结果下方，显示每小时数量和一个填写你自己价格的输入框；利润分别显示不计这些掉落物和按你输入价格计算的结果，输入的价格保存在浏览器中",
+        "假设分析：搜索跟随规则切换",
     ],
     "2026-12-04": [
         "假设分析：目前找到的改动，只要其买家收益是明确数值，回本天数就会显示天数，即使共享掉落收益显示为无变化",
@@ -275,6 +277,8 @@ PT = [
         "Regras: uma opção Servidor oficial / Servidor de teste no topo; o Servidor de teste traz o conteúdo do Planeta do Dragão e as regras de combate do servidor de teste",
         "Servidor de teste: as regras ainda não confirmadas aparecem sob a opção, as que têm alternativa como configurações que você pode desligar",
         "Talismãs: os cintos de talismã, com seus espaços e poder",
+        "Itens que ainda não têm preço no mercado (como os novos itens do Planeta do Dragão) aparecem sob os resultados com a quantidade por hora e um campo para o seu próprio preço; o lucro é mostrado sem eles e com os preços que você digitou, que o navegador guarda",
+        "E se: a busca segue a opção de Regras",
     ],
     [
         "E se: os Dias de retorno de uma mudança encontrada até agora mostram os dias sempre que o ganho do comprador é um número claro, mesmo quando o ganho do saque compartilhado aparece como sem mudança",

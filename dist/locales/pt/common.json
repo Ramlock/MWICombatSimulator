@@ -63,6 +63,12 @@
     "noRNGRevenue": "Receita sem RNG",
     "dropTotal": "Itens (total)",
     "noRNGDrops": "Itens sem RNG",
+    "unpricedDropsTitle": "Itens sem preço no mercado",
+    "unpricedDropsPerHour": "Por hora",
+    "unpricedDropsPrice": "Seu preço",
+    "unpricedDropsTyped": "digitado",
+    "unpricedProfitWithout": "Lucro por hora sem esses itens",
+    "unpricedProfitTyped": "Lucro por hora com seus preços digitados",
     "xpChart": {
         "xp": "XP",
         "party": "grupo",
