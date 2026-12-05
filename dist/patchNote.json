@@ -7,6 +7,7 @@
             "Rules: a Live server / Test server switch at the top; Test server brings the Dragon Planet content and the test server's combat rules",
             "Test server: the rules not yet confirmed are listed under the switch, the open ones as settings you can turn off",
             "Talismans: the talisman belts, with their slots and power",
+            "Talismans: on Live server the Attack Speed line no longer counts; the game applies it only on the test server",
             "Drops with no market price yet (such as new Dragon Planet drops) are listed under the results with their count per hour and a box for your own price; profit is shown without them and with your typed prices, which the browser keeps",
             "What-if: the search follows the Rules switch"
         ]
