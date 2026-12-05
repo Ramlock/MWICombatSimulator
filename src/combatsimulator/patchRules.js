@@ -32,13 +32,14 @@ export function setPatchRules(testServer) {
 }
 
 // Test-server rules no source settles, as settings marked unverified on the page: each value is upstream's reading (its code at
-// fix-belt 8f50d73). They act only under the test rules (a charge, the new first-cast window exist only there).
+// fix-belt 8f50d73), except INTERRUPTED_CHARGE_SPENDS_COOLDOWN, whose value is the reading of the patch notes. They act only under the test rules (a charge, the new first-cast window exist only there).
 export const UNVERIFIED_RULES = {
     // Cast speed shortens a charge (Dragonbreath's 5 s) like any cast: upstream has no special case (combatSimulator.js cast start).
     CHARGE_USES_CAST_SPEED: true,
-    // A stun or silence during a charge spends the ability's cooldown, counted from the charge's start. Upstream's code does not:
-    // its cooldown starts when the cast ends (tryUseAbility), and an interrupted charge never gets there, so it is ready again.
-    INTERRUPTED_CHARGE_SPENDS_COOLDOWN: false,
+    // On (the default, the patch notes' reading, "very likely"): a stun or silence during a charge spends the ability's cooldown, counted
+    // from the charge's start. Off: upstream's reading: its cooldown starts when the cast ends (tryUseAbility), and an interrupted charge
+    // never gets there, so it is ready again.
+    INTERRUPTED_CHARGE_SPENDS_COOLDOWN: true,
     // Labyrinth monsters take the new first-cast window too (upstream: one window for every monster); off: they keep 50-100 %.
     LABYRINTH_NEW_FIRST_CAST_WINDOW: true,
 };

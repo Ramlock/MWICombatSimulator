@@ -367,6 +367,7 @@ function scaleAbilityBuff(buff, ability, source) {
 
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   castDurationOf: () => (/* binding */ castDurationOf),
 /* harmony export */   "default": () => (__WEBPACK_DEFAULT_EXPORT__)
 /* harmony export */ });
 /* harmony import */ var _combatUtilities__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./combatUtilities */ "./src/combatsimulator/combatUtilities.js");
@@ -1236,9 +1237,7 @@ class CombatSimulator extends EventTarget {
                     }
 
                     if (!skipNextAbility) {
-                        let castDuration = ability.castDuration;
-                        // A charge (Dragonbreath) is shortened by cast speed only under its unverified setting (patchRules.js).
-                        if (!ability.isCharged || _patchRules__WEBPACK_IMPORTED_MODULE_27__.UNVERIFIED_RULES.CHARGE_USES_CAST_SPEED) castDuration /= (1 + source.combatDetails.combatStats.castSpeed);
+                        const castDuration = castDurationOf(ability, source);
                         let abilityCastEndEvent = new _events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"](this.simulationTime + castDuration, source, ability);
                         abilityCastEndEvent.startTime = this.simulationTime;
                         this.eventQueue.addEvent(abilityCastEndEvent);
@@ -2273,6 +2272,12 @@ class CombatSimulator extends EventTarget {
 
         this.simResult.addHitpointsSpent(source, ability.hrid, hpSpent);
     }
+}
+
+// A cast's duration: cast speed shortens it; a charge (Dragonbreath) only under its unverified setting (patchRules.js).
+function castDurationOf(ability, source) {
+    if (ability.isCharged && !_patchRules__WEBPACK_IMPORTED_MODULE_27__.UNVERIFIED_RULES.CHARGE_USES_CAST_SPEED) return ability.castDuration;
+    return ability.castDuration / (1 + source.combatDetails.combatStats.castSpeed);
 }
 
 /* harmony default export */ const __WEBPACK_DEFAULT_EXPORT__ = (CombatSimulator);
@@ -3536,36 +3541,37 @@ class Consumable {
 
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
-/* harmony export */   RULES_STORAGE_KEY: () => (/* binding */ RULES_STORAGE_KEY),
+/* harmony export */   RULES_STORAGE_KEY: () => (/* reexport safe */ _rulesSetting_mjs__WEBPACK_IMPORTED_MODULE_1__.RULES_STORAGE_KEY),
 /* harmony export */   currentRules: () => (/* binding */ currentRules),
 /* harmony export */   lockRules: () => (/* binding */ lockRules),
 /* harmony export */   useRules: () => (/* binding */ useRules)
 /* harmony export */ });
 /* harmony import */ var _patchRules_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./patchRules.js */ "./src/combatsimulator/patchRules.js");
-/* harmony import */ var _data_abilityDetailMap_json__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./data/abilityDetailMap.json */ "./src/combatsimulator/data/abilityDetailMap.json");
-/* harmony import */ var _data_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./data/actionDetailMap.json */ "./src/combatsimulator/data/actionDetailMap.json");
-/* harmony import */ var _data_combatMonsterDetailMap_json__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./data/combatMonsterDetailMap.json */ "./src/combatsimulator/data/combatMonsterDetailMap.json");
-/* harmony import */ var _data_combatStyleDetailMap_json__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./data/combatStyleDetailMap.json */ "./src/combatsimulator/data/combatStyleDetailMap.json");
-/* harmony import */ var _data_combatTriggerConditionDetailMap_json__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./data/combatTriggerConditionDetailMap.json */ "./src/combatsimulator/data/combatTriggerConditionDetailMap.json");
-/* harmony import */ var _data_damageTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./data/damageTypeDetailMap.json */ "./src/combatsimulator/data/damageTypeDetailMap.json");
-/* harmony import */ var _data_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./data/itemDetailMap.json */ "./src/combatsimulator/data/itemDetailMap.json");
-/* harmony import */ var _data_personalBuffTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./data/personalBuffTypeDetailMap.json */ "./src/combatsimulator/data/personalBuffTypeDetailMap.json");
-/* harmony import */ var _data_live_abilityDetailMap_json__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./data/live/abilityDetailMap.json */ "./src/combatsimulator/data/live/abilityDetailMap.json");
-/* harmony import */ var _data_live_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./data/live/actionDetailMap.json */ "./src/combatsimulator/data/live/actionDetailMap.json");
-/* harmony import */ var _data_live_combatMonsterDetailMap_json__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./data/live/combatMonsterDetailMap.json */ "./src/combatsimulator/data/live/combatMonsterDetailMap.json");
-/* harmony import */ var _data_live_combatStyleDetailMap_json__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./data/live/combatStyleDetailMap.json */ "./src/combatsimulator/data/live/combatStyleDetailMap.json");
-/* harmony import */ var _data_live_combatTriggerConditionDetailMap_json__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./data/live/combatTriggerConditionDetailMap.json */ "./src/combatsimulator/data/live/combatTriggerConditionDetailMap.json");
-/* harmony import */ var _data_live_damageTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./data/live/damageTypeDetailMap.json */ "./src/combatsimulator/data/live/damageTypeDetailMap.json");
-/* harmony import */ var _data_live_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./data/live/itemDetailMap.json */ "./src/combatsimulator/data/live/itemDetailMap.json");
-/* harmony import */ var _data_live_personalBuffTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./data/live/personalBuffTypeDetailMap.json */ "./src/combatsimulator/data/live/personalBuffTypeDetailMap.json");
+/* harmony import */ var _rulesSetting_mjs__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./rulesSetting.mjs */ "./src/combatsimulator/rulesSetting.mjs");
+/* harmony import */ var _data_abilityDetailMap_json__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./data/abilityDetailMap.json */ "./src/combatsimulator/data/abilityDetailMap.json");
+/* harmony import */ var _data_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./data/actionDetailMap.json */ "./src/combatsimulator/data/actionDetailMap.json");
+/* harmony import */ var _data_combatMonsterDetailMap_json__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./data/combatMonsterDetailMap.json */ "./src/combatsimulator/data/combatMonsterDetailMap.json");
+/* harmony import */ var _data_combatStyleDetailMap_json__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./data/combatStyleDetailMap.json */ "./src/combatsimulator/data/combatStyleDetailMap.json");
+/* harmony import */ var _data_combatTriggerConditionDetailMap_json__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./data/combatTriggerConditionDetailMap.json */ "./src/combatsimulator/data/combatTriggerConditionDetailMap.json");
+/* harmony import */ var _data_damageTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./data/damageTypeDetailMap.json */ "./src/combatsimulator/data/damageTypeDetailMap.json");
+/* harmony import */ var _data_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./data/itemDetailMap.json */ "./src/combatsimulator/data/itemDetailMap.json");
+/* harmony import */ var _data_personalBuffTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./data/personalBuffTypeDetailMap.json */ "./src/combatsimulator/data/personalBuffTypeDetailMap.json");
+/* harmony import */ var _data_live_abilityDetailMap_json__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./data/live/abilityDetailMap.json */ "./src/combatsimulator/data/live/abilityDetailMap.json");
+/* harmony import */ var _data_live_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./data/live/actionDetailMap.json */ "./src/combatsimulator/data/live/actionDetailMap.json");
+/* harmony import */ var _data_live_combatMonsterDetailMap_json__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./data/live/combatMonsterDetailMap.json */ "./src/combatsimulator/data/live/combatMonsterDetailMap.json");
+/* harmony import */ var _data_live_combatStyleDetailMap_json__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./data/live/combatStyleDetailMap.json */ "./src/combatsimulator/data/live/combatStyleDetailMap.json");
+/* harmony import */ var _data_live_combatTriggerConditionDetailMap_json__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./data/live/combatTriggerConditionDetailMap.json */ "./src/combatsimulator/data/live/combatTriggerConditionDetailMap.json");
+/* harmony import */ var _data_live_damageTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./data/live/damageTypeDetailMap.json */ "./src/combatsimulator/data/live/damageTypeDetailMap.json");
+/* harmony import */ var _data_live_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./data/live/itemDetailMap.json */ "./src/combatsimulator/data/live/itemDetailMap.json");
+/* harmony import */ var _data_live_personalBuffTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./data/live/personalBuffTypeDetailMap.json */ "./src/combatsimulator/data/live/personalBuffTypeDetailMap.json");
 // "Rules: live / test server": the game data set and the patch rules, one setting. data/*.json hold the test server's maps
 // (upstream fix-belt 8f50d73); data/live/*.json the live server's copy of the maps the patch changed (the fork's main at 18e92f2).
 // Every module keeps importing data/*.json; useRules swaps those map objects' contents in place, and sets PATCH_RULES with them.
 // A module that builds anything from a map when it loads must import this module, so the swap comes first. A module importing a map
-// natively with { type: 'json' } (the what-if tools, outside the loader) gets its own instance, which this swap does not reach.
-// The setting is read once, when this module loads: in Node from MWI_RULES (test or live; tools also take --rules test), on the
-// page from localStorage (the page reloads when the switch changes); a web worker has neither and gets it in its start message
-// (worker.js, extra.rules). Default live. Once a simulation is set up (CombatSimulator) the set is locked: a swap to the other set
+// natively with { type: 'json' } gets its own instance, which this swap does not reach.
+// The setting is read once, when this module loads (rulesSetting.mjs: MWI_RULES or --rules in Node, localStorage on the page; a web
+// worker gets it in its start message, worker.js extra.rules). Default live. The what-if tools read their own maps through
+// tools/whatif/gameData.mjs, from the same setting and the same files. Once a simulation is set up (CombatSimulator) the set is locked: a swap to the other set
 // throws, so one process never mixes the two.
 
 
@@ -3585,26 +3591,25 @@ __webpack_require__.r(__webpack_exports__);
 
 
 
-const RULES_STORAGE_KEY = 'rulesSet';
+
+
 const PAIRS = [
-    [_data_abilityDetailMap_json__WEBPACK_IMPORTED_MODULE_1__, _data_live_abilityDetailMap_json__WEBPACK_IMPORTED_MODULE_9__],
-    [_data_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_2__, _data_live_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_10__],
-    [_data_combatMonsterDetailMap_json__WEBPACK_IMPORTED_MODULE_3__, _data_live_combatMonsterDetailMap_json__WEBPACK_IMPORTED_MODULE_11__],
-    [_data_combatStyleDetailMap_json__WEBPACK_IMPORTED_MODULE_4__, _data_live_combatStyleDetailMap_json__WEBPACK_IMPORTED_MODULE_12__],
-    [_data_combatTriggerConditionDetailMap_json__WEBPACK_IMPORTED_MODULE_5__, _data_live_combatTriggerConditionDetailMap_json__WEBPACK_IMPORTED_MODULE_13__],
-    [_data_damageTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_6__, _data_live_damageTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_14__],
-    [_data_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_7__, _data_live_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_15__],
-    [_data_personalBuffTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_8__, _data_live_personalBuffTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_16__],
+    [_data_abilityDetailMap_json__WEBPACK_IMPORTED_MODULE_2__, _data_live_abilityDetailMap_json__WEBPACK_IMPORTED_MODULE_10__],
+    [_data_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_3__, _data_live_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_11__],
+    [_data_combatMonsterDetailMap_json__WEBPACK_IMPORTED_MODULE_4__, _data_live_combatMonsterDetailMap_json__WEBPACK_IMPORTED_MODULE_12__],
+    [_data_combatStyleDetailMap_json__WEBPACK_IMPORTED_MODULE_5__, _data_live_combatStyleDetailMap_json__WEBPACK_IMPORTED_MODULE_13__],
+    [_data_combatTriggerConditionDetailMap_json__WEBPACK_IMPORTED_MODULE_6__, _data_live_combatTriggerConditionDetailMap_json__WEBPACK_IMPORTED_MODULE_14__],
+    [_data_damageTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_7__, _data_live_damageTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_15__],
+    [_data_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_8__, _data_live_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_16__],
+    [_data_personalBuffTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_9__, _data_live_personalBuffTypeDetailMap_json__WEBPACK_IMPORTED_MODULE_17__],
 ];
 const TEST_MAPS = PAIRS.map(([map]) => ({ ...map })); // the test set, kept before any swap
 let current = 'test'; // what the map objects hold right now
 let locked = false;
 
-const normalize = (rules) => (rules === 'test' ? 'test' : 'live');
-
 // Switches the data set and the patch rules: 'test' or 'live' (anything else = live).
 function useRules(rules) {
-    const next = normalize(rules);
+    const next = (0,_rulesSetting_mjs__WEBPACK_IMPORTED_MODULE_1__.normalizeRules)(rules);
     if (next === current) { (0,_patchRules_js__WEBPACK_IMPORTED_MODULE_0__.setPatchRules)(next === 'test'); return; }
     if (locked) throw new Error(`rules set is locked at ${current} after a simulation was set up; cannot switch to ${next}`);
     PAIRS.forEach(([map, live], i) => {
@@ -3621,17 +3626,7 @@ const currentRules = () => current;
 // Called when a simulation is set up: no swap to the other set after this.
 function lockRules() { locked = true; }
 
-// The setting where this module loads.
-function initialRules() {
-    if (typeof process !== 'undefined' && process.env?.MWI_RULES) return process.env.MWI_RULES;
-    if (typeof process !== 'undefined' && Array.isArray(process.argv)) {
-        const i = process.argv.indexOf('--rules');
-        if (i >= 0) return process.argv[i + 1];
-    }
-    try { if (typeof localStorage !== 'undefined') return localStorage.getItem(RULES_STORAGE_KEY); } catch (e) { /* no storage */ }
-    return 'live';
-}
-useRules(initialRules());
+useRules((0,_rulesSetting_mjs__WEBPACK_IMPORTED_MODULE_1__.startRules)());
 
 
 /***/ }),
@@ -4767,13 +4762,14 @@ function setPatchRules(testServer) {
 }
 
 // Test-server rules no source settles, as settings marked unverified on the page: each value is upstream's reading (its code at
-// fix-belt 8f50d73). They act only under the test rules (a charge, the new first-cast window exist only there).
+// fix-belt 8f50d73), except INTERRUPTED_CHARGE_SPENDS_COOLDOWN, whose value is the reading of the patch notes. They act only under the test rules (a charge, the new first-cast window exist only there).
 const UNVERIFIED_RULES = {
     // Cast speed shortens a charge (Dragonbreath's 5 s) like any cast: upstream has no special case (combatSimulator.js cast start).
     CHARGE_USES_CAST_SPEED: true,
-    // A stun or silence during a charge spends the ability's cooldown, counted from the charge's start. Upstream's code does not:
-    // its cooldown starts when the cast ends (tryUseAbility), and an interrupted charge never gets there, so it is ready again.
-    INTERRUPTED_CHARGE_SPENDS_COOLDOWN: false,
+    // On (the default, the patch notes' reading, "very likely"): a stun or silence during a charge spends the ability's cooldown, counted
+    // from the charge's start. Off: upstream's reading: its cooldown starts when the cast ends (tryUseAbility), and an interrupted charge
+    // never gets there, so it is ready again.
+    INTERRUPTED_CHARGE_SPENDS_COOLDOWN: true,
     // Labyrinth monsters take the new first-cast window too (upstream: one window for every monster); off: they keep 50-100 %.
     LABYRINTH_NEW_FIRST_CAST_WINDOW: true,
 };
@@ -6390,6 +6386,42 @@ onmessage = async function (event) {
 
 /***/ }),
 
+/***/ "./src/combatsimulator/rulesSetting.mjs":
+/*!**********************************************!*\
+  !*** ./src/combatsimulator/rulesSetting.mjs ***!
+  \**********************************************/
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) => {
+
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   RULES_STORAGE_KEY: () => (/* binding */ RULES_STORAGE_KEY),
+/* harmony export */   normalizeRules: () => (/* binding */ normalizeRules),
+/* harmony export */   startRules: () => (/* binding */ startRules)
+/* harmony export */ });
+// "Rules: live / test server": which set a process starts on. One reading for the engine (dataSet.js) and the what-if tools
+// (tools/whatif/gameData.mjs), so both always agree. No game data here: the what-if tools load it without the loader hooks.
+// Node: MWI_RULES (test or live), else --rules <set> on the command line; a --rules value is written to MWI_RULES, so the process's own
+// child processes (the search's workers) start on the same set. The page: localStorage (the page reloads when the switch changes).
+// A web worker has neither and gets it in its start message (worker.js, extra.rules). Default live.
+const RULES_STORAGE_KEY = 'rulesSet';
+
+// 'test' or 'live' (anything else = live).
+const normalizeRules = (rules) => (rules === 'test' ? 'test' : 'live');
+
+function startRules() {
+    const node = typeof process !== 'undefined' && process.env;
+    if (node && process.env.MWI_RULES) return normalizeRules(process.env.MWI_RULES);
+    if (node && Array.isArray(process.argv)) {
+        const i = process.argv.indexOf('--rules');
+        if (i >= 0) return (process.env.MWI_RULES = normalizeRules(process.argv[i + 1]));
+    }
+    try { if (typeof localStorage !== 'undefined') return normalizeRules(localStorage.getItem(RULES_STORAGE_KEY)); } catch (e) { /* no storage */ }
+    return 'live';
+}
+
+
+/***/ }),
+
 /***/ "./src/combatsimulator/data/abilityDetailMap.json":
 /*!********************************************************!*\
   !*** ./src/combatsimulator/data/abilityDetailMap.json ***!
@@ -6641,4 +6673,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /***/ })
 
 }]);
-//# sourceMappingURL=src_worker_js.aadd39a8.js.map
+//# sourceMappingURL=src_worker_js.266154cc.js.map

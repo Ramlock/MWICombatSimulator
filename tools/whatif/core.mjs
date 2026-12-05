@@ -41,10 +41,9 @@ import { refineTrigger } from './refine.mjs';
 import { lootOf, suppliesOf, barsFrom, diffStat as diffStatBy, buyerNet, acceptBoth, scoreOf, rankEst, rankAcceptedFirst } from './buyer.mjs';
 import { makeArg, list } from './options.mjs';
 import { zoneOf } from './zone-arg.mjs'; // --zone checked against the game's combat zones (Git Bash path conversion undone)
-import itemDetailMap from '../../src/combatsimulator/data/itemDetailMap.json' with { type: 'json' };
-import abilityDetailMap from '../../src/combatsimulator/data/abilityDetailMap.json' with { type: 'json' };
+import { gameMap, RULES } from './gameData.mjs'; // the game maps of the set the rules setting picks
 import abilitySlotsLevelRequirementList from '../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
-import combatStyleDetailMap from '../../src/combatsimulator/data/combatStyleDetailMap.json' with { type: 'json' };
+const itemDetailMap = gameMap('itemDetailMap'), abilityDetailMap = gameMap('abilityDetailMap'), combatStyleDetailMap = gameMap('combatStyleDetailMap');
 
 export async function main(settings, seams) {
     const { data, store: runStore, pool: runPool, sink: outSink, stop: stopSignal, hash, sim } = seams;
@@ -162,7 +161,7 @@ export async function main(settings, seams) {
         seedIndex.get(r.key).add(r.seed);
     }
     // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
-    const keyOptions = { ...options, prices: settings.pricesKey };
+    const keyOptions = { ...options, prices: settings.pricesKey, ...(RULES === 'test' ? { rules: 'test' } : {}) }; // a test-rules run never matches a live one
     // The snapshot's own time (marketplace.json timestamp, seconds) and where it came from, for result.json (not in the key).
     // "committed": a file of tools/calibration (the repo's saved snapshot); "snapshot": any other file, such as the one the
     // runner saves from the window's request.

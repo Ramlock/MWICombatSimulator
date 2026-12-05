@@ -4545,7 +4545,7 @@ function whatIfReadSettings(mark) {
     const names = slots.map((s) => s.name);
     if (new Set(names).size !== names.length) return { message: whatIfSaid('sameNames') };
     return { params: { slots, goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct,
-        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value } };
+        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules() } };
 }
 
 async function whatIfPostSearch() {

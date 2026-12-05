@@ -131,12 +131,15 @@ export function slotHasData(json) {
 
 // The request body of POST /api/search (delivery design, section 10). budgets: { "<player>": coin }.
 // marketplace: the market snapshot fetched when the search starts ({ marketData, timestamp }), sent as it came.
-export function searchBody({ slots, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct }) {
+export function searchBody({ slots, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
     if (tier !== undefined && tier !== null && tier !== '') options.tier = Number(tier);
     if (marketplace) options.marketplace = marketplace;
+    // "Rules: live / test server": a page on Test server searches on the test rules (the runner passes --rules test); live sends nothing,
+    // so a live request is the one it was before the switch.
+    if (rules === 'test') options.rules = 'test';
     const body = { setups, options, goal, budgets, levers, players: setups.map((s) => s.name) };
     // exports: { "<player name>": that player's character export }, only for players that have one.
     if (exports && Object.keys(exports).length) body.export = exports;

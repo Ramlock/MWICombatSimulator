@@ -2,12 +2,13 @@
 // (upstream fix-belt 8f50d73); data/live/*.json the live server's copy of the maps the patch changed (the fork's main at 18e92f2).
 // Every module keeps importing data/*.json; useRules swaps those map objects' contents in place, and sets PATCH_RULES with them.
 // A module that builds anything from a map when it loads must import this module, so the swap comes first. A module importing a map
-// natively with { type: 'json' } (the what-if tools, outside the loader) gets its own instance, which this swap does not reach.
-// The setting is read once, when this module loads: in Node from MWI_RULES (test or live; tools also take --rules test), on the
-// page from localStorage (the page reloads when the switch changes); a web worker has neither and gets it in its start message
-// (worker.js, extra.rules). Default live. Once a simulation is set up (CombatSimulator) the set is locked: a swap to the other set
+// natively with { type: 'json' } gets its own instance, which this swap does not reach.
+// The setting is read once, when this module loads (rulesSetting.mjs: MWI_RULES or --rules in Node, localStorage on the page; a web
+// worker gets it in its start message, worker.js extra.rules). Default live. The what-if tools read their own maps through
+// tools/whatif/gameData.mjs, from the same setting and the same files. Once a simulation is set up (CombatSimulator) the set is locked: a swap to the other set
 // throws, so one process never mixes the two.
 import { setPatchRules } from './patchRules.js';
+import { RULES_STORAGE_KEY, normalizeRules, startRules } from './rulesSetting.mjs';
 import abilityDetailMap from './data/abilityDetailMap.json';
 import actionDetailMap from './data/actionDetailMap.json';
 import combatMonsterDetailMap from './data/combatMonsterDetailMap.json';
@@ -25,7 +26,7 @@ import liveDamageTypeDetailMap from './data/live/damageTypeDetailMap.json';
 import liveItemDetailMap from './data/live/itemDetailMap.json';
 import livePersonalBuffTypeDetailMap from './data/live/personalBuffTypeDetailMap.json';
 
-export const RULES_STORAGE_KEY = 'rulesSet';
+export { RULES_STORAGE_KEY };
 const PAIRS = [
     [abilityDetailMap, liveAbilityDetailMap],
     [actionDetailMap, liveActionDetailMap],
@@ -40,11 +41,9 @@ const TEST_MAPS = PAIRS.map(([map]) => ({ ...map })); // the test set, kept befo
 let current = 'test'; // what the map objects hold right now
 let locked = false;
 
-const normalize = (rules) => (rules === 'test' ? 'test' : 'live');
-
 // Switches the data set and the patch rules: 'test' or 'live' (anything else = live).
 export function useRules(rules) {
-    const next = normalize(rules);
+    const next = normalizeRules(rules);
     if (next === current) { setPatchRules(next === 'test'); return; }
     if (locked) throw new Error(`rules set is locked at ${current} after a simulation was set up; cannot switch to ${next}`);
     PAIRS.forEach(([map, live], i) => {
@@ -61,14 +60,4 @@ export const currentRules = () => current;
 // Called when a simulation is set up: no swap to the other set after this.
 export function lockRules() { locked = true; }
 
-// The setting where this module loads.
-function initialRules() {
-    if (typeof process !== 'undefined' && process.env?.MWI_RULES) return process.env.MWI_RULES;
-    if (typeof process !== 'undefined' && Array.isArray(process.argv)) {
-        const i = process.argv.indexOf('--rules');
-        if (i >= 0) return process.argv[i + 1];
-    }
-    try { if (typeof localStorage !== 'undefined') return localStorage.getItem(RULES_STORAGE_KEY); } catch (e) { /* no storage */ }
-    return 'live';
-}
-useRules(initialRules());
+useRules(startRules());

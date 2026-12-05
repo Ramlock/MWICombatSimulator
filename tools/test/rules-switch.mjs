@@ -135,6 +135,43 @@ const interrupted = (setting) => {
 };
 check(interrupted(true) === 2e9, 'charge: an interrupt with the setting on starts the cooldown at the charge\'s start');
 check(interrupted(false) === -1e12, 'charge: an interrupt with the setting off leaves the cooldown as it was (upstream: ready again)');
+check(UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN === true, 'charge: an interrupted charge spends its cooldown by default');
+
+// Cast speed on a charge (unverified setting): shortens a charge only with the setting on; a regular cast either way.
+const { castDurationOf } = await import(src('combatsimulator/combatSimulator.js'));
+const withUnverified = (key, value, fn) => { const was = UNVERIFIED_RULES[key]; UNVERIFIED_RULES[key] = value; try { return fn(); } finally { UNVERIFIED_RULES[key] = was; } };
+const caster = { combatDetails: { combatStats: { castSpeed: 0.5 } } };
+const chargeCast = { isCharged: true, castDuration: 3e9 }, plainCast = { isCharged: false, castDuration: 3e9 };
+const castOf = (ability, setting) => (typeof castDurationOf === 'function' ? withUnverified('CHARGE_USES_CAST_SPEED', setting, () => castDurationOf(ability, caster)) : NaN);
+check(near(castOf(chargeCast, true), 2e9), 'cast speed: a charge with the setting on is shortened, 3 s / 1.5 = 2 s', String(castOf(chargeCast, true)));
+check(near(castOf(chargeCast, false), 3e9), 'cast speed: a charge with the setting off keeps its 3 s', String(castOf(chargeCast, false)));
+check(near(castOf(plainCast, true), 2e9) && near(castOf(plainCast, false), 2e9), 'cast speed: a regular cast is shortened under either setting');
+
+// Thorns and retaliation: live, no crit, no Amplify, no Shatter and no extra random draw; test, they crit with the owner's critical rate
+// and damage and take the owner's Amplify, and Shatter on a crit. One attack, Math.random fixed at 0.5 and its draws counted.
+const { default: CombatUtilities } = await import(src('combatsimulator/combatUtilities.js'));
+const reflectOf = (on, { critRate = 1, critDamage = 2, amplify = 1, shatter = 1 } = {}) => withFlag('REFLECT_CRIT_AMPLIFY_SHATTER', on, () => {
+    const attacker = mk(hrid), owner = mk(hrid);
+    Object.assign(attacker.combatDetails.combatStats, { combatStyleHrid: '/combat_styles/smash', damageType: '/damage_types/physical', physicalAmplify: 0, damageTaken: 0 });
+    Object.assign(attacker.combatDetails, { totalArmor: 200, smashEvasionRating: 1, currentHitpoints: 1e9 });
+    Object.assign(owner.combatDetails.combatStats, { physicalThorns: 0.5, retaliation: 0.5, criticalRate: critRate, criticalDamage: critDamage, physicalAmplify: amplify, armorPenetration: 0, taskDamage: 0 });
+    Object.assign(owner.combatDetails, { smashAccuracyRating: 1e6, totalArmor: 0, currentHitpoints: 1e9 });
+    owner.talismanStats = { shatter };
+    const real = Math.random; let draws = 0;
+    Math.random = () => { draws++; return 0.5; };
+    try { const r = CombatUtilities.processAttack(attacker, owner); return { thorns: r.thornDamageDone, retaliation: r.retaliationDamageDone, draws }; } finally { Math.random = real; }
+});
+const liveFull = reflectOf(false), liveBare = reflectOf(false, { critDamage: 0, amplify: 0, shatter: 0 });
+check(liveFull.thorns > 0 && liveFull.retaliation > 0, 'reflect: the setup deals thorns and retaliation', JSON.stringify(liveFull));
+check(liveFull.thorns === liveBare.thorns && liveFull.retaliation === liveBare.retaliation, 'reflect: live, the owner\'s critical damage, Amplify and Shatter change nothing', `${JSON.stringify(liveFull)} vs ${JSON.stringify(liveBare)}`);
+const testFull = reflectOf(true);
+const testNoCrit = reflectOf(true, { critRate: 0 }), testNoAmp = reflectOf(true, { amplify: 0 }), testNoShatter = reflectOf(true, { shatter: 0 });
+const liveNoCrit = reflectOf(false, { critRate: 0 }); // no crit on either side, so the damage rolls draw alike and only the crit rolls differ
+check(testNoCrit.draws === liveNoCrit.draws + 2, 'reflect: live draws two random numbers fewer (no crit roll for thorns or retaliation)', `live ${liveNoCrit.draws}, test ${testNoCrit.draws}`);
+check(testFull.thorns > testNoCrit.thorns && testFull.retaliation > testNoCrit.retaliation, 'reflect: test, a crit raises thorns and retaliation', `${JSON.stringify(testFull)} vs ${JSON.stringify(testNoCrit)}`);
+check(testFull.thorns > testNoAmp.thorns && testFull.retaliation > testNoAmp.retaliation, 'reflect: test, the owner\'s Amplify raises thorns and retaliation', JSON.stringify(testNoAmp));
+check(testFull.thorns > testNoShatter.thorns && testFull.retaliation > testNoShatter.retaliation, 'reflect: test, Shatter on a crit raises thorns and retaliation', JSON.stringify(testNoShatter));
+check(reflectOf(true, { critRate: 0, shatter: 1 }).thorns === reflectOf(true, { critRate: 0, shatter: 0 }).thorns, 'reflect: test, Shatter without a crit changes nothing');
 
 console.log(failed ? `FAIL ${failed}` : 'PASS: rules switch.');
 process.exit(failed ? 1 : 0);

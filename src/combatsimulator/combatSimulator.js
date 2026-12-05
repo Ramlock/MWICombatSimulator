@@ -837,9 +837,7 @@ class CombatSimulator extends EventTarget {
                     }
 
                     if (!skipNextAbility) {
-                        let castDuration = ability.castDuration;
-                        // A charge (Dragonbreath) is shortened by cast speed only under its unverified setting (patchRules.js).
-                        if (!ability.isCharged || UNVERIFIED_RULES.CHARGE_USES_CAST_SPEED) castDuration /= (1 + source.combatDetails.combatStats.castSpeed);
+                        const castDuration = castDurationOf(ability, source);
                         let abilityCastEndEvent = new AbilityCastEndEvent(this.simulationTime + castDuration, source, ability);
                         abilityCastEndEvent.startTime = this.simulationTime;
                         this.eventQueue.addEvent(abilityCastEndEvent);
@@ -1874,6 +1872,12 @@ class CombatSimulator extends EventTarget {
 
         this.simResult.addHitpointsSpent(source, ability.hrid, hpSpent);
     }
+}
+
+// A cast's duration: cast speed shortens it; a charge (Dragonbreath) only under its unverified setting (patchRules.js).
+export function castDurationOf(ability, source) {
+    if (ability.isCharged && !UNVERIFIED_RULES.CHARGE_USES_CAST_SPEED) return ability.castDuration;
+    return ability.castDuration / (1 + source.combatDetails.combatStats.castSpeed);
 }
 
 export default CombatSimulator;

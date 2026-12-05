@@ -18,8 +18,9 @@
 // - The split on each row (`cost.split`): the tokens the levels require, the credits priced as market items (Coin), and the same
 //   credits paid with left-over tokens instead (how many tokens), so a row answers when tokens pay.
 import guildBuffDetailMap from '../../../src/combatsimulator/data/guildBuffDetailMap.json' with { type: 'json' };
-import itemDetailMap from '../../../src/combatsimulator/data/itemDetailMap.json' with { type: 'json' };
 import { guildLevels } from '../../../src/guildLevels.mjs';
+import { gameMap } from '../gameData.mjs'; // the item map of the set the rules setting picks
+const itemDetailMap = gameMap('itemDetailMap');
 
 const short = (h) => h.split('/').pop();
 export const TOKEN = '/items/guild_token';

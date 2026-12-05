@@ -20,9 +20,9 @@
 // left-out list, result.json `otherStyle`) instead.
 import xpTable from '../levelExperienceTable.json' with { type: 'json' };
 import houseRoomDetailMap from '../../../src/combatsimulator/data/houseRoomDetailMap.json' with { type: 'json' };
-import itemDetailMap from '../../../src/combatsimulator/data/itemDetailMap.json' with { type: 'json' };
-import abilityDetailMap from '../../../src/combatsimulator/data/abilityDetailMap.json' with { type: 'json' };
 import abilitySlotsLevelRequirementList from '../../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
+import { gameMap } from '../gameData.mjs'; // the item and ability maps of the set the rules setting picks
+const itemDetailMap = gameMap('itemDetailMap'), abilityDetailMap = gameMap('abilityDetailMap');
 import { playerFit, abilityMisfit } from '../stylefit.mjs';
 
 // The game's experience table, as charm.mjs reads it (read here, not imported: engine.mjs imports this file).

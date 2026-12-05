@@ -2,7 +2,9 @@
 // Git Bash rewrites an argument that starts with "/" into a Windows path ("/actions/combat/fly" -> "C:/Program Files/Git/actions/combat/fly"),
 // so a value that holds "/actions/" after such a prefix is turned back into the zone it names. Anything else is an unknown zone, said
 // plainly, instead of a TypeError deep in the engine (src/combatsimulator/zone.js).
-import actionDetailMap from '../../src/combatsimulator/data/actionDetailMap.json' with { type: 'json' };
+import { gameMap } from './gameData.mjs'; // the set the rules setting picks
+
+const actionDetailMap = gameMap('actionDetailMap');
 
 export const COMBAT_ZONES = new Set(Object.values(actionDetailMap).filter((a) => a.type === '/action_types/combat').map((a) => a.hrid));
 

@@ -22,6 +22,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { gameMap } from './gameData.mjs';
 import { zoneOf } from './zone-arg.mjs'; // --zone checked against the game's combat zones (Git Bash path conversion undone)
 import { fileURLToPath } from 'node:url';
 
@@ -45,8 +46,7 @@ async function main() {
     const names = party.map((s) => s.name);
     const player = arg('player', names[0]);
     const setup = party.find((s) => s.name === player); if (!setup) throw new Error('no player ' + player);
-    const items = JSON.parse(readFileSync(path.join(root, 'src/combatsimulator/data/itemDetailMap.json'), 'utf8'));
-    const styles = JSON.parse(readFileSync(path.join(root, 'src/combatsimulator/data/combatStyleDetailMap.json'), 'utf8'));
+    const items = gameMap('itemDetailMap'), styles = gameMap('combatStyleDetailMap'); // the set the rules setting picks
     const enh = Number(arg('level', 5));
     const cand = candidates(setup, items, styles, arg('tier-name', 'master'));
     if (!cand.base?.skill) throw new Error(player + ' wears no focus charm: the baseline is the charm worn now');
