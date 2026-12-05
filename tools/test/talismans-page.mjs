@@ -118,8 +118,12 @@ try {
     const k = await kept();
     check('the kept slot JSON carries the field for Player 1 only, as imported', JSON.stringify(k['1']?.talismans) === JSON.stringify(TALISMANS) && !('talismans' in (k['2'] || {})) && !('talismans' in (k['3'] || {})), JSON.stringify(Object.keys(k)));
 
+    // Wait for the new document (a marker the old one carries is gone, and the page is ready), then for the block and its text
+    // together: right after the navigate the old document can still answer, and under load the reload can take past 20 s.
+    await js(`window.__beforeReload = true`);
     await page.send('Page.navigate', { url: base });
-    check('after a reload the restored group shows Player 1\'s block', await until(`document.getElementById('talismanView')?.hidden === false`) && /Magic Damage G3/.test((await view()).text));
+    const reloaded = await until(`!window.__beforeReload && !!document.getElementById('buttonImportSet') && typeof i18next !== 'undefined' && i18next.isInitialized`, 60000);
+    check('after a reload the restored group shows Player 1\'s block', reloaded && await until(`document.getElementById('talismanView')?.hidden === false && /Magic Damage G3/.test(document.getElementById('talismanView').textContent)`, 60000));
     const k2 = await kept();
     check('after a reload the kept slot still carries the field', JSON.stringify(k2['1']?.talismans) === JSON.stringify(TALISMANS));
     page.close();
