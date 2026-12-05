@@ -1,7 +1,7 @@
 // Headless calibration harness: runs the engine as src/worker.js does on the party setups in
 // docs/ground-truth/setups, then computes the in-game panel's metrics per player.
 // Usage: node tools/calibration/run.mjs [--hours 24] [--seed 1] [--tier 4]
-//        [--zone /actions/combat/infernal_abyss] [--prices <marketplace.json>] [--legacy-import] [--out <file.json>]
+//        [--zone /actions/combat/infernal_abyss] [--prices <marketplace.json>] [--drop-prices <item-to-price.json>] [--legacy-import] [--out <file.json>]
 // Guild buffs come from src/importGuildBuffs.js, as the UI import applies them (both guildBuffs and
 // the exporters' guildCombatBuffLevels). --legacy-import reads guildBuffs only, as the import did before batch 2.
 import { register } from 'node:module';
@@ -27,6 +27,8 @@ const ZONE = arg('zone', '/actions/combat/infernal_abyss');
 const PRICES = arg('prices', path.join(here, 'marketplace-2026-11-03.json'));
 const LEGACY_IMPORT = arg('legacy-import', false) === true;
 const OUT = arg('out', null);
+// Optional { itemHrid: price } for drops the prices file does not list (src/typedDropPrices.mjs); a listed drop is unchanged.
+const DROP_PRICES = arg('drop-prices', null);
 // extra buffs as src/worker.js:10-48 builds them (UI toggles): community buff levels and Moo Pass.
 const COM_DROP = Number(arg('comdrop', 0));
 const COM_EXP = Number(arg('comexp', 0));
@@ -58,6 +60,8 @@ const { default: Player } = await import(src('combatsimulator/player.js'));
 const { default: Zone } = await import(src('combatsimulator/zone.js'));
 const { default: itemDetailMap } = await import(src('combatsimulator/data/itemDetailMap.json'));
 const { expectedDrops } = await import(src('combatsimulator/lootPricing.js')); // expected ("No RNG") drops, as the page
+const { priceDrops, cleanTypedPrices } = await import(src('typedDropPrices.mjs'));
+const typedDropPrices = DROP_PRICES ? cleanTypedPrices(JSON.parse(readFileSync(DROP_PRICES, 'utf8'))) : {};
 const { default: openableLootDropMap } = await import(src('combatsimulator/data/openableLootDropMap.json'));
 
 const ONE_HOUR = 3600 * 1e9;
@@ -137,13 +141,10 @@ const results = {};
 dtos.forEach((d, i) => {
     const ph = d.hrid;
     const drops = expectedDrops(r, ph);
-    let uiRevenue = 0, panelIncome = 0;
-    const dropRows = [];
-    for (const [hrid, amt] of drops) {
-        const u = uiPrice(hrid, 'bid') * amt, pv = panelDropValue(hrid) * amt;
-        uiRevenue += u; panelIncome += pv;
-        dropRows.push({ item: hrid.replace('/items/', ''), perDay: amt / simHours * 24, panelValuePerDay: pv / simHours * 24 });
-    }
+    const ui = priceDrops(drops, prices, typedDropPrices, (hrid) => uiPrice(hrid, 'bid'));
+    const panel = priceDrops(drops, prices, typedDropPrices, panelDropValue);
+    const uiRevenue = ui.marketRevenue + ui.typedRevenue, panelIncome = panel.marketRevenue + panel.typedRevenue;
+    const dropRows = panel.rows.map((r) => ({ item: r.itemHrid.replace('/items/', ''), perDay: r.amount / simHours * 24, panelValuePerDay: r.price * r.amount / simHours * 24 }));
     dropRows.sort((a, b) => b.panelValuePerDay - a.panelValuePerDay);
     let uiExpenses = 0, panelCons = 0;
     const consRows = [];
@@ -157,8 +158,9 @@ dtos.forEach((d, i) => {
     const perDay = (v) => v / simHours * 24;
     results[setups[i].name] = {
         encountersPerHour: r.encounters / hoursForRates,
-        panel: { dailyIncome: perDay(panelIncome), dailyConsumables: perDay(panelCons), dailyProfit: perDay(panelIncome - panelCons) },
-        uiDefault: { dailyRevenueBid: perDay(uiRevenue), dailyExpensesAsk: perDay(uiExpenses), dailyProfit: perDay(uiRevenue - uiExpenses) },
+        panel: { dailyIncome: perDay(panelIncome), dailyConsumables: perDay(panelCons), dailyProfit: perDay(panelIncome - panelCons), dailyProfitWithoutUnpriced: perDay(panel.marketRevenue - panelCons) },
+        uiDefault: { dailyRevenueBid: perDay(uiRevenue), dailyExpensesAsk: perDay(uiExpenses), dailyProfit: perDay(uiRevenue - uiExpenses), dailyProfitWithoutUnpriced: perDay(ui.marketRevenue - uiExpenses) },
+        unpricedDrops: panel.unpriced.map((r) => ({ item: r.itemHrid, perHour: r.amount / simHours, typedPrice: r.typed ? r.price : null })),
         expPerHour: xp / simHours,
         expBySkill: Object.fromEntries(Object.entries(r.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
         deathsPerHour: deaths / simHours,
@@ -170,7 +172,7 @@ dtos.forEach((d, i) => {
     };
 });
 const kills = Object.fromEntries(Object.entries(r.deaths).filter(([k]) => !/^player\d$/.test(k)).map(([k, v]) => [k, v / simHours]));
-const summary = { args: { HOURS, SEED, TIER, ZONE, LEGACY_IMPORT, COM_DROP, COM_EXP, MOO_PASS, PRICES: path.basename(PRICES) }, wallSeconds, simHours, encounters: r.encounters, killsPerHour: kills, maxEnrageStack: r.maxEnrageStack, players: results };
+const summary = { args: { HOURS, SEED, TIER, ZONE, LEGACY_IMPORT, COM_DROP, COM_EXP, MOO_PASS, PRICES: path.basename(PRICES), DROP_PRICES: DROP_PRICES ? path.basename(DROP_PRICES) : null }, wallSeconds, simHours, encounters: r.encounters, killsPerHour: kills, maxEnrageStack: r.maxEnrageStack, players: results };
 const json = JSON.stringify(summary, null, 2);
 if (OUT) writeFileSync(OUT, json);
 console.log(json);

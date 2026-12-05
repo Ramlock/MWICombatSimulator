@@ -36,6 +36,7 @@ import achievementDetailMap from "./combatsimulator/data/achievementDetailMap.js
 
 import { fetchMarketplace } from "./marketplace.mjs";
 import { profitPerDay, mapKey } from "./xpChart.mjs";
+import { priceDrops, cleanTypedPrices } from "./typedDropPrices.mjs";
 import { unitPrice } from "./unitPrice.mjs";
 import { workerErrorReport, windowErrorReport } from "./errorReport.mjs";
 import { createXpChartView } from "./xpChartView.js";
@@ -1550,6 +1551,7 @@ function showSimulationResult(simResult) {
     window.noRngProfit = window.noRngRevenue - window.expenses;
     setNumberText(document.getElementById('noRngProfitSpan'), window.noRngProfit);
     setNumberText(document.getElementById('noRngProfitPreview'), window.noRngProfit);
+    renderUnpricedDrops();
     alignNumbers();
 
     // 显示战斗图表
@@ -2001,10 +2003,9 @@ function getDropProfit(simResult, playerToDisplay) {
     let { totalDropMap, noRngTotalDropMap } = calcDropMaps(simResult, playerToDisplay);
 
     let noRngTotal = 0;
-    for (let [name, dropAmount] of noRngTotalDropMap.entries()) {
-        let price = unitPrice(window.prices, name, document.getElementById('selectPrices_drops').value);
-        noRngTotal += price * dropAmount;
-    }
+    const dropSetting = document.getElementById('selectPrices_drops').value;
+    const priced = priceDrops(noRngTotalDropMap, window.prices, loadTypedDropPrices(), (h) => unitPrice(window.prices, h, dropSetting));
+    noRngTotal = priced.marketRevenue + priced.typedRevenue;
 
     let consumablesUsed = simResult.consumablesUsed?.[playerToDisplay];
 
@@ -2241,7 +2242,10 @@ function showKills(simResult, playerToDisplay) {
 
     let revenueModalTable = document.querySelector("#revenueTable > tbody");
     let total = 0;
-    for (let [name, dropAmount] of totalDropMap.entries()) {
+    const typedPrices = loadTypedDropPrices();
+    const dropSetting = document.getElementById('selectPrices_drops').value;
+    const rolledPriced = priceDrops(totalDropMap, window.prices, typedPrices, (h) => unitPrice(window.prices, h, dropSetting));
+    for (let { itemHrid: name, amount: dropAmount, price } of rolledPriced.rows) {
         let dropRow = createRow(
             ["col-md-6", "col-md-6 text-end"],
             [name, numberHtml(dropAmount)]
@@ -2252,7 +2256,6 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        let price = unitPrice(window.prices, name, document.getElementById('selectPrices_drops').value);
         tableRow += price;
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += numberHtml(dropAmount);
@@ -2267,7 +2270,8 @@ function showKills(simResult, playerToDisplay) {
 
     let noRngRevenueModalTable = document.querySelector("#noRngRevenueTable > tbody");
     let noRngTotal = 0;
-    for (let [name, dropAmount] of noRngTotalDropMap.entries()) {
+    const noRngPriced = priceDrops(noRngTotalDropMap, window.prices, typedPrices, (h) => unitPrice(window.prices, h, dropSetting));
+    for (let { itemHrid: name, amount: dropAmount, price } of noRngPriced.rows) {
         let noRngDropRow = createRow(
             ["col-md-6", "col-md-6 text-end"],
             [name, numberHtml(dropAmount)]
@@ -2278,7 +2282,6 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        let price = unitPrice(window.prices, name, document.getElementById('selectPrices_drops').value);
         tableRow += price;
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += numberHtml(dropAmount);
@@ -2293,6 +2296,9 @@ function showKills(simResult, playerToDisplay) {
     window.revenue = total;
     setNumberText(document.getElementById('noRngRevenueSpan'), noRngTotal);
     window.noRngRevenue = noRngTotal;
+    window.noRngTypedRevenue = noRngPriced.typedRevenue;
+    window.unpricedDrops = noRngPriced.unpriced;
+    window.unpricedDropsHours = simResult.simulatedTime / ONE_HOUR;
 
     let resultAccordion = document.getElementById("noRngDropsAccordion");
     showElement(resultAccordion);
@@ -2300,6 +2306,56 @@ function showKills(simResult, playerToDisplay) {
     resultDiv.replaceChildren(...newChildren);
     dropsResultDiv.replaceChildren(...newDropChildren);
     noRngDropsResultDiv.replaceChildren(...newNoRngDropChildren);
+}
+
+// Typed prices for drops with no market price (src/typedDropPrices.mjs), kept in the browser under this key.
+const TYPED_DROP_PRICES_KEY = 'typedDropPrices';
+function loadTypedDropPrices() {
+    try { return cleanTypedPrices(JSON.parse(localStorage.getItem(TYPED_DROP_PRICES_KEY) || '{}')); } catch { return {}; }
+}
+function saveTypedDropPrice(itemHrid, text) {
+    const typed = loadTypedDropPrices();
+    if (String(text).trim() === '') delete typed[itemHrid];
+    else typed[itemHrid] = text;
+    localStorage.setItem(TYPED_DROP_PRICES_KEY, JSON.stringify(cleanTypedPrices(typed)));
+}
+
+// Under the results: every drop with no market price, its count per hour (No RNG) and a box for a typed price, and the
+// profit per hour without those drops and with the typed prices. Hidden when every drop has a market price.
+function renderUnpricedDrops() {
+    const box = document.getElementById('unpricedDropsBox');
+    const list = window.unpricedDrops || [];
+    if (!list.length) { box.classList.add('d-none'); return; }
+    const hours = window.unpricedDropsHours;
+    const rows = list.map((d) => {
+        const row = createElement('div', 'row align-items-center');
+        const name = createElement('div', 'col-md-5', i18next.t('itemNames.' + d.itemHrid));
+        name.setAttribute('data-i18n', 'itemNames.' + d.itemHrid);
+        const perHour = createElement('div', 'col-md-3 text-end');
+        setNumberText(perHour, d.amount / hours);
+        const priceCol = createElement('div', 'col-md-4 text-end');
+        const input = document.createElement('input');
+        input.type = 'number'; input.min = '0'; input.step = 'any';
+        input.className = 'form-control form-control-sm d-inline-block w-auto unpriced-drop-price' + (d.typed ? ' border-warning' : '');
+        input.dataset.itemHrid = d.itemHrid;
+        if (d.typed) input.value = d.price;
+        input.onchange = () => {
+            saveTypedDropPrice(d.itemHrid, input.value);
+            if (currentSimResults) showSimulationResult(currentSimResults);
+        };
+        priceCol.appendChild(input);
+        if (d.typed) {
+            const mark = createElement('span', 'badge text-bg-warning ms-1 unpriced-drop-typed', i18next.t('common:unpricedDropsTyped'));
+            mark.setAttribute('data-i18n', 'common:unpricedDropsTyped');
+            priceCol.appendChild(mark);
+        }
+        row.append(name, perHour, priceCol);
+        return row;
+    });
+    document.getElementById('unpricedDrops').replaceChildren(...rows);
+    setNumberText(document.getElementById('unpricedProfitWithout'), (window.noRngProfit - window.noRngTypedRevenue) / hours);
+    setNumberText(document.getElementById('unpricedProfitTyped'), window.noRngProfit / hours);
+    box.classList.remove('d-none');
 }
 
 function showDeaths(simResult, playerToDisplay) {

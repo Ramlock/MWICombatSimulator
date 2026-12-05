@@ -63,6 +63,12 @@
     "noRNGRevenue": "No RNG Revenue",
     "dropTotal": "Drops (Total)",
     "noRNGDrops": "No RNG Drops",
+    "unpricedDropsTitle": "Drops with no market price",
+    "unpricedDropsPerHour": "Per hour",
+    "unpricedDropsPrice": "Your price",
+    "unpricedDropsTyped": "typed",
+    "unpricedProfitWithout": "Profit per hour without these drops",
+    "unpricedProfitTyped": "Profit per hour with your typed prices",
     "xpChart": {
         "xp": "XP",
         "party": "Party",

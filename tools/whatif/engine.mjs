@@ -21,6 +21,7 @@ const { default: Zone } = await import(src('combatsimulator/zone.js'));
 const { applyTalismans } = await import(src('simSetup.js'));
 const { default: itemDetailMap } = await import(src('combatsimulator/data/itemDetailMap.json'));
 const { expectedDrops } = await import(src('combatsimulator/lootPricing.js')); // expected ("No RNG") drops, as the page
+const { priceDrops } = await import(src('typedDropPrices.mjs')); // typed prices for drops with no market price, as the page
 const { default: openableLootDropMap } = await import(src('combatsimulator/data/openableLootDropMap.json'));
 
 export const ONE_HOUR = 3600 * 1e9;
@@ -149,16 +150,23 @@ function dropValue(prices, hrid) {
 }
 
 // Per-player and party metrics from one snapshot. Consumables at ask (500 when no ask), as the panel.
-export function metrics(snap, names, prices) {
+// typed: { itemHrid: price } for drops the price list does not know (src/typedDropPrices.mjs); such a drop is worth its
+// typed price (taxed after tax like any sale), or 0 with none. profitWithoutUnpricedPerDay leaves those drops out.
+export function metrics(snap, names, prices, typed = {}) {
     const simHours = snap.simulatedTime / ONE_HOUR;
     const hoursForRates = (snap.lastEncounterFinishTime > 0 ? snap.lastEncounterFinishTime : snap.simulatedTime) / ONE_HOUR;
     const perDay = (v) => v / simHours * 24;
     const players = {};
-    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, expPerHour: 0, deathsPerHour: 0 };
+    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, profitWithoutUnpricedPerDay: 0, expPerHour: 0, deathsPerHour: 0 };
     names.forEach((name, i) => {
         const ph = 'player' + (i + 1);
-        let pre = 0, post = 0, cons = 0;
-        for (const [hrid, amt] of expectedDrops(snap, ph)) { const v = dropValue(prices, hrid); pre += v.pre * amt; post += v.post * amt; }
+        let pre = 0, post = 0, cons = 0, typedPre = 0;
+        const priced = priceDrops(expectedDrops(snap, ph), prices, typed, (hrid) => dropValue(prices, hrid).pre);
+        for (const r of priced.rows) {
+            if (r.unpriced) { typedPre += r.price * r.amount; pre += r.price * r.amount; post += r.price * (1 - MARKET_TAX) * r.amount; continue; }
+            const v = dropValue(prices, r.itemHrid); pre += v.pre * r.amount; post += v.post * r.amount;
+        }
+        const unpricedDropsPerHour = Object.fromEntries(priced.unpriced.map((r) => [r.itemHrid, r.amount / simHours]));
         for (const [hrid, n] of Object.entries(snap.consumablesUsed[ph] || {})) cons += (prices[hrid]?.ask > 0 ? prices[hrid].ask : 500) * n;
         const xp = Object.values(snap.experienceGained[ph] || {}).reduce((a, b) => a + b, 0);
         const p = {
@@ -166,12 +174,14 @@ export function metrics(snap, names, prices) {
             consumablesPerDay: perDay(cons),
             profitPerDay: perDay(pre - cons),
             profitAfterTaxPerDay: perDay(post - cons),
+            profitWithoutUnpricedPerDay: perDay(pre - typedPre - cons),
+            unpricedDropsPerHour,
             expPerHour: xp / simHours,
             expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
             deathsPerHour: (snap.deaths[ph] || 0) / simHours,
         };
         players[name] = p;
-        for (const k of Object.keys(party)) party[k] += p[k]; // expPerHourBySkill stays per player
+        for (const k of Object.keys(party)) party[k] += p[k]; // expPerHourBySkill and unpricedDropsPerHour stay per player
     });
     return { simHours, encounters: snap.encounters, encountersPerHour: snap.encounters / hoursForRates, players, party };
 }
@@ -215,12 +225,13 @@ function snapshot(sim) {
     });
 }
 
-// opts: { setups: [setup JSON], names, seed, streams (bool, the RNG-stream prototype above), checkpoints: [hours ascending], tier, zone, comdrop, comexp, moopass, prices, legacyImport, onPlayers(players, names, sim) }
+// opts: { setups: [setup JSON], names, seed, streams (bool, the RNG-stream prototype above), checkpoints: [hours ascending], tier, zone, comdrop, comexp, moopass, prices, dropPrices ({ itemHrid: price } for drops with no market price), legacyImport, onPlayers(players, names, sim) }
 // Returns { wallSeconds, checkpoints: [metrics at each checkpoint] }.
 export async function runParty(opts) {
     const { setups, seed, checkpoints, tier = 4, zone: zoneHrid = '/actions/combat/infernal_abyss' } = opts;
     const names = opts.names || setups.map((s) => s.name);
     const prices = loadPrices(opts.prices || DEFAULT_PRICES);
+    const typed = opts.dropPrices || {};
     seedRandom(seed);
     const dtos = buildDtos(setups, opts);
     const zone = new Zone(zoneHrid, tier);
@@ -243,7 +254,7 @@ export async function runParty(opts) {
     for (const h of checkpoints) {
         const limit = h * ONE_HOUR;
         while (sim.simulationTime < limit) await sim.processEvent(sim.eventQueue.getNextEvent());
-        out.push(metrics(snapshot(sim), names, prices));
+        out.push(metrics(snapshot(sim), names, prices, typed));
     }
     return { wallSeconds: (Date.now() - t0) / 1000, checkpoints: out };
 }
