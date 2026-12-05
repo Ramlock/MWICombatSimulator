@@ -119,6 +119,13 @@ ZH = {
 }
 
 EN = [
+    ["Dragon Planet patch"],
+    [
+        "New combat special modifier Consistency, used in auto attack damage",
+        "New skilling special modifiers (Abundance, Prosperity, Invigoration, Conservation, Epiphany)",
+        "Adjusted the values of some talisman modifiers",
+    ],
+    ["Support belts and the talisman system", "Support 5 special talisman modifiers", "Support the boss status trigger"],
     ["Support Labyrinth upgrades", "Support shrine buffs"],
     ["Update equipment data and localized names"],
     ["Add fields showing Labyrinth attempts and Labyrinth success rate"],
@@ -367,6 +374,13 @@ PT = [
         "O painel de Atributos de Combate mostra os atributos que a simulação usa, incluindo cômodos da casa, conquistas e buffs de guilda e da comunidade",
         "Os buffs comunitários de EXP e de loot de combate vêm ligados por padrão no nível 20 e podem ser editados",
     ],
+    ["Patch do Planeta dos Dragões"],
+    [
+        "Novo modificador especial de combate Consistência, usado no dano de ataque automático",
+        "Novos modificadores especiais de habilidades (Abundance, Prosperity, Invigoration, Conservation, Epiphany)",
+        "Ajustados os valores de alguns modificadores de talismã",
+    ],
+    ["Suporte a cintos e ao sistema de talismãs", "Suporte a 5 modificadores especiais de talismã", "Suporte ao gatilho de status de chefe"],
     ["Suporte a melhorias do Labirinto", "Suporte a buffs de santuário"],
     ["Atualização dos dados de equipamento e dos nomes traduzidos"],
     ["Novos campos com as tentativas do Labirinto e a taxa de sucesso no Labirinto"],

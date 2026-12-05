@@ -9,10 +9,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { register } from 'node:module';
 import { launchChrome } from '../chrome-launcher.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+// The view imports talismans.js, which reads the game's talisman map (a JSON import): the same loader hooks talismans.mjs uses.
+register(pathToFileURL(path.join(root, 'tools/calibration/hooks.mjs')).href);
 const dist = path.join(root, 'dist');
 const shotsAt = process.argv.indexOf('--shots');
 const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;

@@ -52,7 +52,7 @@ for (const skill of ["stamina", "intelligence", "attack", "melee", "defense", "r
     player[skill + "Level"] = setup.player[skill + "Level"];
 }
 // UI equipment list (src/main.js:4479, 4493-4506): trinket is not an input in the UI, so it is ignored here too.
-for (const type of ["head", "body", "legs", "feet", "hands", "off_hand", "pouch", "neck", "earrings", "ring", "back", "charm", "main_hand", "two_hand"]) {
+for (const type of ["head", "body", "legs", "feet", "hands", "off_hand", "pouch", "neck", "earrings", "ring", "back", "belt", "charm", "main_hand", "two_hand"]) {
     const e = setup.player.equipment.find((x) => x.itemLocationHrid === "/item_locations/" + type);
     if (e) player.equipment["/equipment_types/" + type] = new Equipment(e.itemHrid, e.enhancementLevel);
 }

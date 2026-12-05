@@ -103,6 +103,17 @@ class Player extends CombatUnit {
             this.combatDetails.combatStats.focusTraining = "";
         }
 
+        // The belt's talisman slots and power (game data; talismans.js reads them through simSetup applyTalismans).
+        if (this.equipment["/equipment_types/belt"]) {
+            this.combatDetails.combatStats.talismanSlots =
+                this.equipment["/equipment_types/belt"].getCombatStat("talismanSlots");
+            this.combatDetails.combatStats.talismanPower =
+                this.equipment["/equipment_types/belt"].getCombatStat("talismanPower");
+        } else {
+            this.combatDetails.combatStats.talismanSlots = 0;
+            this.combatDetails.combatStats.talismanPower = 0;
+        }
+
         const stats = [
             "stabAccuracy",
             "slashAccuracy",
@@ -130,6 +141,7 @@ class Player extends CombatUnit {
             "waterResistance",
             "natureResistance",
             "fireResistance",
+            "overallResistance",
             "maxHitpoints",
             "maxManapoints",
             "lifeSteal",

@@ -4,6 +4,59 @@
         "zh": "机器翻译（Ramlock 提供）",
         "pt": "Tradução automática por Ramlock"
     },
+    "2026年12月5日": {
+        "from": "zh",
+        "en": {
+            "title": "2026-12-05",
+            "notes": [
+                "Dragon Planet patch"
+            ]
+        },
+        "pt": {
+            "title": "05/12/2026",
+            "notes": [
+                "Patch do Planeta dos Dragões"
+            ]
+        }
+    },
+    "2026年11月21日": {
+        "from": "zh",
+        "en": {
+            "title": "2026-11-21",
+            "notes": [
+                "New combat special modifier Consistency, used in auto attack damage",
+                "New skilling special modifiers (Abundance, Prosperity, Invigoration, Conservation, Epiphany)",
+                "Adjusted the values of some talisman modifiers"
+            ]
+        },
+        "pt": {
+            "title": "21/11/2026",
+            "notes": [
+                "Novo modificador especial de combate Consistência, usado no dano de ataque automático",
+                "Novos modificadores especiais de habilidades (Abundance, Prosperity, Invigoration, Conservation, Epiphany)",
+                "Ajustados os valores de alguns modificadores de talismã"
+            ]
+        }
+    },
+    "2026年11月19日": {
+        "from": "zh",
+        "en": {
+            "title": "2026-11-19",
+            "notes": [
+                "Support belts and the talisman system",
+                "Support 5 special talisman modifiers",
+                "Support the boss status trigger"
+            ]
+        },
+        "pt": {
+            "title": "19/11/2026",
+            "notes": [
+                "Suporte a cintos e ao sistema de talismãs",
+                "Suporte a 5 modificadores especiais de talismã",
+                "Suporte ao gatilho de status de chefe"
+            ]
+        }
+    },
     "2026年9月30日": {
         "from": "zh",
         "en": {

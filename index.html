@@ -575,6 +575,18 @@
                             </div>
                         </div>
                         <div class="row mb-2">
+                            <label for="selectEquipment_belt" class="col-md-2 col-form-label" data-i18n="characterItemsUtil.belt">Belt</label>
+                            <div class="col-md-6">
+                                <select id="selectEquipment_belt" class="form-select">
+                                    <option value="" data-i18n="characterSelectPage.slots.empty">Empty</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <input type="number" id="inputEquipmentEnhancementLevel_belt" class="form-control"
+                                    value="0" min="0" max="20" required />
+                            </div>
+                        </div>
+                        <div class="row mb-2">
                             <label for="selectEquipment_charm" class="col-md-2 col-form-label" data-i18n="characterItemsUtil.charm">Charm</label>
                             <div class="col-md-6">
                                 <select id="selectEquipment_charm" class="form-select">
@@ -1088,6 +1100,10 @@
                     <div class="col-md-4" id="combatStat_totalFireResistance"></div>
                 </div>
                 <div class="row">
+                    <div class="col-md-8" data-i18n="combatStats.overallResistance">Overall Resistance:</div>
+                    <div class="col-md-4" id="combatStat_totalOverallResistance"></div>
+                </div>
+                <div class="row">
                     <div class="col-md-8" data-i18n="combatStats.lifeSteal">Life Steal:</div>
                     <div class="col-md-4" id="combatStat_lifeSteal"></div>
                 </div>
@@ -1198,6 +1214,14 @@
                 <div class="row">
                     <div class="col-md-8" data-i18n="combatStats.fury">Fury:</div>
                     <div class="col-md-4" id="combatStat_fury"></div>
+                </div>
+                <div class="row">
+                    <div class="col-md-8" data-i18n="combatStats.talismanPower">Talisman Power:</div>
+                    <div class="col-md-4" id="combatStat_talismanPower"></div>
+                </div>
+                <div class="row">
+                    <div class="col-md-8" data-i18n="combatStats.talismanSlots">Talisman Slots:</div>
+                    <div class="col-md-4" id="combatStat_talismanSlots"></div>
                 </div>
                 <div class="row">
                     <div class="col-md-8" data-i18n="combatStats.attackSpeed">Attack Speed:</div>
@@ -1765,12 +1789,27 @@
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="form-check form-switch mb-1">
-                                        <input class="form-check-input" type="checkbox" id="personalBuffsToggle">
-                                        <label class="form-check-label" for="personalBuffsToggle" data-i18n="personalBuffs.title">Personal Buffs</label>
-                                        <div id="personalBuffsBox" class="d-none">
-                                            <!-- Personal buffs will be dynamically added here -->
+                                    <div class="row g-2 align-items-center mb-1">
+                                        <div class="col-md-7">
+                                            <div class="form-check form-switch mb-0">
+                                                <input class="form-check-input" type="checkbox" id="personalBuffsToggle">
+                                                <label class="form-check-label" for="personalBuffsToggle" data-i18n="personalBuffs.title">Personal Buffs</label>
+                                            </div>
                                         </div>
+                                        <div class="col-auto">
+                                            <div class="btn-group btn-group-sm d-none" role="group" id="personalBuffsModeGroup">
+                                                <input type="radio" class="btn-check" name="personalBuffsMode" id="personalBuffsModeGlobal" value="global" checked>
+                                                <label class="btn btn-outline-secondary" for="personalBuffsModeGlobal" data-i18n="common:personalBuffs.global">Global</label>
+                                                <input type="radio" class="btn-check" name="personalBuffsMode" id="personalBuffsModePersonal" value="personal">
+                                                <label class="btn btn-outline-secondary" for="personalBuffsModePersonal" data-i18n="common:personalBuffs.perPlayer">Per Player</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div id="personalBuffsBox" class="d-none">
+                                        <!-- Personal buffs will be dynamically added here -->
+                                    </div>
+                                    <div id="personalBuffsByPlayerBox" class="d-none mt-1">
+                                        <!-- Per player personal buffs will be dynamically added here -->
                                     </div>
                                 </div>
                             </div>
@@ -2279,7 +2318,7 @@
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" data-i18n="characterManagement.house">House Rooms</h5>
+                    <h5 class="modal-title" data-i18n="sharableProfile.house">House Rooms</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">

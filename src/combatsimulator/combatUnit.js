@@ -1,13 +1,17 @@
+import { PATCH_RULES } from "./patchRules";
+
 const NO_BOOSTS = Object.freeze([]);
 
 class CombatUnit {
     isPlayer;
+    isBoss = false;
     isStunned = false;
     stunExpireTime = null;
     isBlinded = false;
     blindExpireTime = null;
     isSilenced = false;
     silenceExpireTime = null;
+    isCharged = false;
 
     isOutOfMana = false;
 
@@ -34,6 +38,7 @@ class CombatUnit {
     dropTable = [];
     rareDropTable = [];
     abilityManaCosts = new Map();
+    lastDamageDone = 0; // the last ability hit's damage, for a buff given per damage dealt (isPerDamageDealt)
 
     // Calculated combat stats including temporary buffs
     combatDetails = {
@@ -68,6 +73,7 @@ class CombatUnit {
         totalWaterResistance: 0.4,
         totalNatureResistance: 0.4,
         totalFireResistance: 0.4,
+        totalOverallResistance: 0.3,
         abilityHaste: 0,
         tenacity: 0,
         totalThreat: 100,
@@ -109,6 +115,7 @@ class CombatUnit {
             waterResistance: 0,
             natureResistance: 0,
             fireResistance: 0,
+            overallResistance: 0,
             lifeSteal: 0,
             hpRegenPer10: 0.01,
             mpRegenPer10: 0.01,
@@ -118,6 +125,8 @@ class CombatUnit {
             combatExperience: 0,
             foodSlots: 1,
             drinkSlots: 1,
+            talismanSlots: 0,
+            talismanPower: 0,
             armorPenetration: 0,
             waterPenetration: 0,
             naturePenetration: 0,
@@ -343,6 +352,10 @@ class CombatUnit {
             this.combatDetails.totalFireResistance += baseFireResistance * boost.ratioBoost;
         }
 
+        let baseOverallResistance = (this.combatDetails.totalFireResistance + this.combatDetails.totalNatureResistance + this.combatDetails.totalWaterResistance) / 3;
+        baseOverallResistance = (baseOverallResistance + this.combatDetails.totalArmor) / 2;
+        this.combatDetails.totalOverallResistance = baseOverallResistance;
+
         let hpRegenBoosts = this.getBuffBoost("/buff_types/hp_regen");
         this.combatDetails.combatStats.hpRegenPer10 += this.combatDetails.combatStats.hpRegenPer10 * hpRegenBoosts.ratioBoost;
         this.combatDetails.combatStats.hpRegenPer10 += hpRegenBoosts.flatBoost;
@@ -524,6 +537,7 @@ class CombatUnit {
         this.silenceExpireTime = null;
         this.isBlinded = false;
         this.blindExpireTime = null;
+        this.isCharged = false;
         if (this.combatDetails?.combatStats && this.combatDetails.combatStats.damageTaken !== 0) {
             this.statsDirty = true; // a rebuild restores damageTaken from the buffs and the gear
         }
@@ -595,7 +609,16 @@ class CombatUnit {
                     if (haste > 0) {
                         cooldownDuration = cooldownDuration * 100 / (100 + haste);
                     }
-                    ability.lastUsed = currentTime - Math.floor(cooldownDuration * 0.5) + Math.floor(Math.random() * cooldownDuration * 0.5);
+                    if (!PATCH_RULES.FIRST_CAST_WINDOW) {
+                        // Live: every ability starts 50%-100% into its cooldown
+                        ability.lastUsed = currentTime - Math.floor(cooldownDuration * 0.5) + Math.floor(Math.random() * cooldownDuration * 0.5);
+                    } else if (ability.isSpecialAbility) {
+                        // Test server: special abilities start 10%-40% into their cooldown
+                        ability.lastUsed = currentTime - Math.floor(cooldownDuration * 0.4) + Math.floor(Math.random() * cooldownDuration * 0.3);
+                    } else {
+                        // Test server: regular abilities start 30%-70% into their cooldown
+                        ability.lastUsed = currentTime - Math.floor(cooldownDuration * 0.7) + Math.floor(Math.random() * cooldownDuration * 0.4);
+                    }
                 }
             });
     }

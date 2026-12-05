@@ -554,5 +554,9 @@
             "result": "in the search",
             "level": "{{skill}} level"
         }
+    },
+    "personalBuffs": {
+        "global": "Global",
+        "perPlayer": "Per Player"
     }
 }

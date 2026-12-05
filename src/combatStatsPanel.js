@@ -30,13 +30,15 @@ export const flooredStats = [
     "totalWaterResistance",
     "totalNatureResistance",
     "totalFireResistance",
+    "totalOverallResistance",
     "totalThreat"
 ];
 
 // combatDetails.combatStats values shown rounded down.
 export const flooredCombatStats = [
     "abilityHaste",
-    "tenacity"
+    "tenacity",
+    "talismanSlots"
 ];
 
 // combatDetails.combatStats values shown as percentages.
@@ -67,6 +69,7 @@ export const percentCombatStats = [
     "pierce",
     "curse",
     "fury",
+    "talismanPower",
     "weaken",
     "ripple",
     "bloom",

@@ -132,6 +132,8 @@ const notTheGameWord = {
     'whatIf.rounds.pausedTip:back': '"come back by themselves" is the verb phrase (voltam sozinhas), not the Back equipment slot (Costas)',
     'whatIf.rounds.poolCounts:paused': 'the word is the placeholder name {{paused}}; the text says "set aside" (deixadas de lado), no game Pausado is meant',
     'whatIf.result.paysBackIn:back': '"pays back" is the verb phrase (se paga), not the Back equipment slot (Costas)',
+    'whatIf.progress.stageAcceptTip:lock': "the game's Bloquear is an item's lock (item.lock); here a search pool's lock, trava, as in the rest of the What-if text",
+    'whatIf.progress.stageSkipTip:locked': "the game's Bloqueado is an item's lock (item.locked); here a search pool's lock, travado, as in the rest of the What-if text",
     'whatIf.result.answer:all': "Todas agrees in gender and number with \"as mudanças\"; the game's Tudo is \"everything\"",
 };
 let termChecks = 0;

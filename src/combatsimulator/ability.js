@@ -28,6 +28,8 @@ const abilityFromCombatStat = {
                 "damageOverTimeDuration": 0,
                 "armorDamageRatio": 0,
                 "armorDamageRatioLevelBonus": 0,
+                "overallResistanceDamageRatio": 0,
+                "overallResistanceDamageRatioLevelBonus": 0,
                 "hpDrainRatio": 0,
                 "pierceChance": 0,
                 "blindChance": 0,
@@ -80,6 +82,8 @@ const abilityFromCombatStat = {
                 "damageOverTimeDuration": 0,
                 "armorDamageRatio": 0,
                 "armorDamageRatioLevelBonus": 0,
+                "overallResistanceDamageRatio": 0,
+                "overallResistanceDamageRatioLevelBonus": 0,
                 "hpDrainRatio": 0,
                 "pierceChance": 0,
                 "blindChance": 0,
@@ -120,6 +124,7 @@ class Ability {
         this.cooldownDuration = gameAbility.cooldownDuration;
         this.castDuration = gameAbility.castDuration;
         this.isSpecialAbility = gameAbility.isSpecialAbility;
+        this.isCharged = gameAbility.isCharged;
 
         this.abilityEffects = [];
 
@@ -135,6 +140,7 @@ class Ability {
                 damageOverTimeRatio: effect.damageOverTimeRatio,
                 damageOverTimeDuration: effect.damageOverTimeDuration,
                 armorDamageRatio: effect.armorDamageRatio + (this.level - 1) * effect.armorDamageRatioLevelBonus,
+                overallResistanceDamageRatio: (effect.overallResistanceDamageRatio ?? 0) + (this.level - 1) * (effect.overallResistanceDamageRatioLevelBonus ?? 0),
                 hpDrainRatio: effect.hpDrainRatio,
                 pierceChance: effect.pierceChance,
                 blindChance: effect.blindChance,

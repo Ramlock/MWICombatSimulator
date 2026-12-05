@@ -4,12 +4,11 @@ import { buildExtraBuffs, createZoneAndLabyrinth, createSimPlayer } from "./simS
 onmessage = async function (event) {
     switch (event.data.type) {
         case "start_simulation":
-            let extraBuffs = buildExtraBuffs(event.data.extra);
             let playersData = event.data.players;
             let players = [];
             let { zone, labyrinth } = createZoneAndLabyrinth(event.data.zone, event.data.labyrinth);
             for (let i = 0; i < playersData.length; i++) {
-                players.push(createSimPlayer(playersData[i], zone, labyrinth, extraBuffs));
+                players.push(createSimPlayer(playersData[i], zone, labyrinth, buildExtraBuffs(event.data.extra, playersData[i].hrid)));
             }
             let simulationTimeLimit = event.data.simulationTimeLimit;
             let enableHpMpVisualization = event.data.extra.enableHpMpVisualization || false;

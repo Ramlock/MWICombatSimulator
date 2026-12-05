@@ -1,9 +1,12 @@
-// Talismans for the combat engine: the modifier table (game client data) and the one function that turns a player's
-// talisman lines into engine effects. This is the only file with talisman logic; the setup reads it in one place
+import talismanModifierDetailMap from "./data/talismanModifierDetailMap.json";
+import { PATCH_RULES } from "./patchRules";
+
+// Talismans for the combat engine: the modifier table (the game's own talismanModifierDetailMap, as upstream keeps it in
+// data/) and the one function that turns a player's talisman lines into engine effects. This is the only file with talisman logic; the setup reads it in one place
 // (src/simSetup.js, createSimPlayer). A later swap for another implementation replaces this file and that call.
 //
-// The table is data: per modifier the six grade values (G1..G6, as in the game's client data, talismanModifierDetailMap)
-// and the engine stats it maps to (the names player.js sums from equipment). A talisman line is a plain gear stat: the
+// The table is built from that data: per modifier the six grade values (G1..G6) and the engine stats it maps to (the
+// names player.js sums from equipment: the data's keys with a lower-case first letter). A talisman line is a plain gear stat: the
 // player adds it to that sum (Player.talismanStats, set by simSetup applyTalismans).
 // Damage Taken is a gear stat like the others: combatUnit.js adds it to the buffs' damage_taken.
 // The five unique modifiers: their line value lands in Player.talismanStats under the modifier's id (no gear stat of that name
@@ -72,96 +75,78 @@ export const UNIQUE_SETTINGS = {
     // Consistency (in-game text "Auto attacks roll at least X of their maximum damage."): false = auto attacks only (melee and ranged
     // alike), as the text says; true = ability hits too, as upstream's Test/src_worker_js.bundle.js at ec74a66 (its sourceMinDamage line).
     CONSISTENCY_ON_ABILITIES: false,
+    // UNVERIFIED (upstream's reading, src/combatsimulator/talisman.js on its fix-belt branch; no recording checks it): each special
+    // modifier (Smite, Shatter, Fortify, Overkill, Echo, Consistency) counts once across all talismans, at its best grade, and a
+    // talisman that carries one modifier twice counts it once (only lines that name their talisman's slot). false = every line counts.
+    SPECIAL_ONCE_AT_BEST_GRADE: true,
 };
 // Fixed by the text itself.
 export const FORTIFY_MAX_STACKS = 4;
 export const FORTIFY_DURATION = 5e9; // 5 s in the engine's nanoseconds
 
-// An effect on an engine combat stat: summed like a gear stat.
-const stat = (name) => ({ stat: name });
+// The combat modifiers (talisman type combat, target combat_stat): id -> { name, unique, grades: [G1..G6], effects: [{ stat }] }.
+// A `unique: true` entry (the game's special group) is read by the engine through the helpers below, by its id.
+const COMBAT_TALISMAN = "/talisman_types/combat";
+const COMBAT_STAT_TARGET = "/talisman_modifier_targets/combat_stat";
+const SPECIAL_GROUP = "/talisman_modifier_groups/special";
+const modifierId = (hrid) => hrid.replace("/talisman_modifiers/", "");
+export const TALISMAN_MODIFIERS = Object.freeze(Object.fromEntries(Object.values(talismanModifierDetailMap)
+    .filter((d) => d.talismanTypeHrid === COMBAT_TALISMAN && d.targetHrid === COMBAT_STAT_TARGET)
+    .sort((x, y) => x.sortIndex - y.sortIndex)
+    .map((d) => [modifierId(d.hrid), {
+        name: d.name,
+        unique: d.groupHrid === SPECIAL_GROUP,
+        grades: d.gradeValues,
+        effects: d.keys.map((key) => ({ stat: key.charAt(0).toLowerCase() + key.slice(1) })),
+    }])));
 
-// id -> { name, grades: [G1..G6], effects: [...] } ; a `unique: true` entry's effect is its own id, read by the engine.
-export const TALISMAN_MODIFIERS = {
-    // Auto Attack Damage, Cast Speed, Elemental Amplify and Overkill: the values of the test server's talisman patch, taken from upstream's
-    // test builds of 2026-11-21 and 2026-11-23 (SOURCED, third-party: the game's public client holds no grade values).
-    auto_attack_damage: { name: 'Auto Attack Damage', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('autoAttackDamage')] },
-    ability_damage: { name: 'Ability Damage', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('abilityDamage')] },
-    attack_speed: { name: 'Attack Speed', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('attackSpeed')] },
-    cast_speed: { name: 'Cast Speed', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('castSpeed')] },
-    ability_haste: { name: 'Ability Haste', grades: [1, 1.5, 2, 2.5, 3, 4], effects: [stat('abilityHaste')] },
-    critical_rate: { name: 'Critical Rate', grades: [0.006, 0.009, 0.012, 0.015, 0.018, 0.024], effects: [stat('criticalRate')] },
-    critical_damage: { name: 'Critical Damage', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('criticalDamage')] },
-    healing_amplify: { name: 'Healing Amplify', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('healingAmplify')] },
-    armor_penetration: { name: 'Armor Penetration', grades: [0.02, 0.03, 0.04, 0.05, 0.06, 0.08], effects: [stat('armorPenetration')] },
-    melee_accuracy: { name: 'Melee Accuracy', grades: [0.08, 0.12, 0.16, 0.2, 0.24, 0.32], effects: [stat('stabAccuracy'), stat('slashAccuracy'), stat('smashAccuracy')] },
-    ranged_accuracy: { name: 'Ranged Accuracy', grades: [0.08, 0.12, 0.16, 0.2, 0.24, 0.32], effects: [stat('rangedAccuracy')] },
-    magic_accuracy: { name: 'Magic Accuracy', grades: [0.08, 0.12, 0.16, 0.2, 0.24, 0.32], effects: [stat('magicAccuracy')] },
-    melee_damage: { name: 'Melee Damage', grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('stabDamage'), stat('slashDamage'), stat('smashDamage')] },
-    ranged_damage: { name: 'Ranged Damage', grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('rangedDamage')] },
-    magic_damage: { name: 'Magic Damage', grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('magicDamage')] },
-    defensive_damage: { name: 'Defensive Damage', grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('defensiveDamage')] },
-    physical_amplify: { name: 'Physical Amplify', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('physicalAmplify')] },
-    // Elemental: all three elements (his presumption, 2026-11-12); one list each, change it here.
-    elemental_amplify: { name: 'Elemental Amplify', grades: [0.02, 0.03, 0.04, 0.05, 0.06, 0.08], effects: [stat('waterAmplify'), stat('natureAmplify'), stat('fireAmplify')] },
-    elemental_penetration: { name: 'Elemental Penetration', grades: [0.02, 0.03, 0.04, 0.05, 0.06, 0.08], effects: [stat('waterPenetration'), stat('naturePenetration'), stat('firePenetration')] },
-    thorns: { name: 'Thorns', grades: [0.005, 0.0075, 0.01, 0.0125, 0.015, 0.02], effects: [stat('physicalThorns'), stat('elementalThorns')] },
-    max_hitpoints: { name: 'Max HP', grades: [20, 30, 40, 50, 60, 80], effects: [stat('maxHitpoints')] },
-    max_manapoints: { name: 'Max MP', grades: [20, 30, 40, 50, 60, 80], effects: [stat('maxManapoints')] },
-    armor: { name: 'Armor', grades: [2, 3, 4, 5, 6, 8], effects: [stat('armor')] },
-    damage_taken: { name: 'Damage Taken', grades: [-0.005, -0.0075, -0.01, -0.0125, -0.015, -0.02], effects: [stat('damageTaken')] },
-    tenacity: { name: 'Tenacity', grades: [6, 9, 12, 15, 18, 24], effects: [stat('tenacity')] },
-    hp_regen: { name: 'HP Regen', grades: [0.0003, 0.00045, 0.0006, 0.00075, 0.0009, 0.0012], effects: [stat('hpRegenPer10')] },
-    mp_regen: { name: 'MP Regen', grades: [0.0003, 0.00045, 0.0006, 0.00075, 0.0009, 0.0012], effects: [stat('mpRegenPer10')] },
-    melee_evasion: { name: 'Melee Evasion', grades: [0.08, 0.12, 0.16, 0.2, 0.24, 0.32], effects: [stat('stabEvasion'), stat('slashEvasion'), stat('smashEvasion')] },
-    ranged_evasion: { name: 'Ranged Evasion', grades: [0.08, 0.12, 0.16, 0.2, 0.24, 0.32], effects: [stat('rangedEvasion')] },
-    magic_evasion: { name: 'Magic Evasion', grades: [0.08, 0.12, 0.16, 0.2, 0.24, 0.32], effects: [stat('magicEvasion')] },
-    elemental_resistance: { name: 'Elemental Resistance', grades: [2, 3, 4, 5, 6, 8], effects: [stat('waterResistance'), stat('natureResistance'), stat('fireResistance')] },
-    threat: { name: 'Threat', grades: [4, 6, 8, 10, 12, 16], effects: [stat('threat')] },
-    combat_drop_rate: { name: 'Combat Drop Rate', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('combatDropRate')] },
-    combat_rare_find: { name: 'Combat Rare Find', grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('combatRareFind')] },
-    combat_experience: { name: 'Combat Experience', grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('combatExperience')] },
-    stamina_experience: { name: 'Stamina Experience', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('staminaExperience')] },
-    intelligence_experience: { name: 'Intelligence Experience', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('intelligenceExperience')] },
-    attack_experience: { name: 'Attack Experience', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('attackExperience')] },
-    defense_experience: { name: 'Defense Experience', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('defenseExperience')] },
-    melee_experience: { name: 'Melee Experience', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('meleeExperience')] },
-    ranged_experience: { name: 'Ranged Experience', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('rangedExperience')] },
-    magic_experience: { name: 'Magic Experience', grades: [0.015, 0.0225, 0.03, 0.0375, 0.045, 0.06], effects: [stat('magicExperience')] },
-    // Unique modifiers: the engine reads each by its id (helpers below). Echo from a test-server recording; the other four from
-    // the in-game text, not checked against fights.
-    smite: { name: 'Smite', unique: true, grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('smite')] },
-    overkill: { name: 'Overkill', unique: true, grades: [0.1, 0.15, 0.2, 0.25, 0.3, 0.4], effects: [stat('overkill')] },
-    echo: { name: 'Echo', unique: true, grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('echo')] },
-    shatter: { name: 'Shatter', unique: true, grades: [0.04, 0.06, 0.08, 0.1, 0.12, 0.16], effects: [stat('shatter')] },
-    fortify: { name: 'Fortify', unique: true, grades: [0.01, 0.015, 0.02, 0.025, 0.03, 0.04], effects: [stat('fortify')] },
-    // Consistency: grade values from upstream's test builds (SOURCED, third-party); its effect is upstream's formula, NOT checked against fights.
-    consistency: { name: 'Consistency', unique: true, grades: [0.03, 0.045, 0.06, 0.075, 0.09, 0.12], effects: [stat('consistency')] },
-};
-
-// The skilling modifiers (upstream's table, /talisman_types/skilling): a skilling talisman's lines. They change nothing in combat, so a
-// line of one gives no effect; they are listed so that such a line does not stop a run, while an id in neither list still throws.
-export const SKILLING_MODIFIER_IDS = Object.freeze(['abundance', 'conservation', 'epiphany', 'essence_find', 'invigoration', 'prosperity',
-    'skilling_efficiency', 'skilling_experience', 'skilling_rare_find', 'skilling_speed',
-    ...['alchemy', 'brewing', 'cheesesmithing', 'cooking', 'crafting', 'foraging', 'milking', 'tailoring', 'woodcutting']
-        .flatMap((s) => ['efficiency', 'essence_find', 'experience', 'rare_find', 'speed'].map((k) => `${s}_${k}`)),
-    'enhancing_essence_find', 'enhancing_experience', 'enhancing_rare_find', 'enhancing_speed']);
+// Every other modifier in the data (the skilling talismans' lines). They change nothing in combat, so a line of one gives no
+// effect; they are known so that such a line does not stop a run, while an id in neither list still throws.
+export const SKILLING_MODIFIER_IDS = Object.freeze(Object.values(talismanModifierDetailMap)
+    .map((d) => modifierId(d.hrid)).filter((id) => !TALISMAN_MODIFIERS[id]));
 const SKILLING = new Set(SKILLING_MODIFIER_IDS);
 
 // How talisman power scales a grade value. ONE line, the only place the formula lives.
 const scaleByPower = (value, power) => value * (1 + power); // checked against the game's own combat stats at two talisman powers (power 0 = the raw grade value)
 
-// A player's talismans -> the engine effects of every line, in line order.
-// talismans: { power, lines: [{ modifier, grade }] }   power: the belt's Talisman Power as a fraction (0.2 = +20 %), default 0;
-// modifier: a TALISMAN_MODIFIERS id; grade: 1..6. Returns [{ modifier, stat, value }]. Talisman power scales
-// every line the same way, the unique ones included.
+// The lines that count: with a belt, a line whose talisman sits in a slot the belt lacks is out (a line without `slot`
+// always counts: the Tracker sends only the talismans the game has slotted); then SPECIAL_ONCE_AT_BEST_GRADE.
+function countedLines(lines, belt) {
+    const inSlot = lines.filter((line) => !belt || line.slot == null || line.slot <= belt.slots);
+    if (!UNIQUE_SETTINGS.SPECIAL_ONCE_AT_BEST_GRADE) return inSlot;
+    const seenInSlot = new Set();
+    const best = new Map(); // special modifier id -> its first line at the best grade
+    const kept = inSlot.filter((line) => {
+        if (line.slot != null) {
+            const key = line.slot + ":" + line.modifier;
+            if (seenInSlot.has(key)) return false;
+            seenInSlot.add(key);
+        }
+        if (!TALISMAN_MODIFIERS[line.modifier]?.unique) return true;
+        const cur = best.get(line.modifier);
+        if (!cur || line.grade > cur.grade) best.set(line.modifier, line);
+        return false;
+    });
+    const specials = new Set(best.values());
+    return inSlot.filter((line) => kept.includes(line) || specials.has(line));
+}
+
+// A player's talismans -> the engine effects of every line that counts, in line order.
+// talismans: { power, lines: [{ modifier, grade, slot }] }   power: the Talisman Power as a fraction (0.2 = +20 %): the game's
+// own figure (the Tracker sends it), else the belt's, else 0; modifier: a TALISMAN_MODIFIERS id; grade: 1..6; slot (optional):
+// the slot (1..3) of the line's talisman. belt: { slots, power } of the equipped belt (simSetup reads it), null = none known.
+// Returns [{ modifier, stat, value }]. Talisman power scales every line the same way, the unique ones included.
 // An unknown modifier or a grade outside 1..6 throws.
-export function talismanEffects(talismans) {
-    const power = talismans?.power ?? 0;
-    const out = [];
-    for (const line of talismans?.lines ?? []) {
-        const mod = TALISMAN_MODIFIERS[line.modifier];
-        if (!mod && !SKILLING.has(line.modifier)) throw new Error(`unknown talisman modifier "${line.modifier}"`);
+export function talismanEffects(talismans, belt = null) {
+    const power = talismans?.power ?? belt?.power ?? 0;
+    const lines = talismans?.lines ?? [];
+    for (const line of lines) {
+        if (!TALISMAN_MODIFIERS[line.modifier] && !SKILLING.has(line.modifier)) throw new Error(`unknown talisman modifier "${line.modifier}"`);
         if (!Number.isInteger(line.grade) || line.grade < 1 || line.grade > 6) throw new Error(`talisman grade ${line.grade} for "${line.modifier}" is not 1..6`);
+    }
+    const out = [];
+    for (const line of countedLines(lines, belt)) {
+        const mod = TALISMAN_MODIFIERS[line.modifier];
         if (!mod) continue; // a skilling line: nothing in combat
         const value = scaleByPower(mod.grades[line.grade - 1], power);
         for (const e of mod.effects) out.push({ modifier: line.modifier, stat: e.stat, value });
@@ -170,10 +155,19 @@ export function talismanEffects(talismans) {
 }
 
 // The effects summed per engine stat name: { stat: value }, what Player.talismanStats takes.
-export function talismanStats(talismans) {
+export function talismanStats(talismans, belt = null) {
     const stats = {};
-    for (const e of talismanEffects(talismans)) stats[e.stat] = (stats[e.stat] ?? 0) + e.value;
+    for (const e of talismanEffects(talismans, belt)) stats[e.stat] = (stats[e.stat] ?? 0) + e.value;
     return stats;
+}
+
+// Upstream's import shape (player.slottedTalismans: [{ talismanTypeHrid, modifiers: [{ hrid, grade }], slotIndex }]) in this
+// file's shape: { lines: [{ modifier, grade, slot }] }, no power (the belt gives it). Empty or absent: null.
+export function talismansFromSlotted(slottedTalismans) {
+    const lines = (slottedTalismans ?? []).flatMap((talisman) => (talisman?.modifiers ?? [])
+        .filter((m) => m?.hrid)
+        .map((m) => ({ modifier: modifierId(m.hrid), grade: m.grade ?? 1, slot: talisman.slotIndex })));
+    return lines.length ? { lines } : null;
 }
 
 // ---- The unique modifiers in the engine (Echo from a recording; the other four from the in-game text, not checked against fights) ----
@@ -183,10 +177,13 @@ export const uniqueValue = (unit, id) => unit?.talismanStats?.[id] ?? 0;
 // Smite: is this unit a boss. Zone sets spawnedAsBoss / spawnedInFixedWave (zone.js) when it spawns a monster.
 export const isBoss = (unit) => !!unit && !unit.isPlayer && (unit.spawnedAsBoss === true || (UNIQUE_SETTINGS.SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES && unit.spawnedInFixedWave === true));
 
-// Smite: the damage multiplier of source on target (1 when it does not apply).
+// Smite: the damage multiplier of source on target (1 when it does not apply). Live: bosses only, x(1 + v). Test server
+// (PATCH_RULES.SMITE_BY_MAX_HP): any target, x(1 + v x min(1, max HP / 10,000)).
 export function smiteMultiplier(source, target) {
     const v = uniqueValue(source, 'smite');
-    return v && isBoss(target) ? 1 + v : 1;
+    if (!v) return 1;
+    if (PATCH_RULES.SMITE_BY_MAX_HP) return 1 + v * Math.min(1, (target?.combatDetails?.maxHitpoints ?? 0) / 10000);
+    return isBoss(target) ? 1 + v : 1;
 }
 
 // Shatter: a critical hit's penetration (one damage type's, armor or that element's), for that hit only.

@@ -44,6 +44,7 @@ import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
+import { talismansFromSlotted } from "./combatsimulator/talismans";
 import { morphInto as whatIfMorphInto } from "./whatif/morph.mjs";
 import { attachTips as whatIfAttachTips } from "./whatif/tip.mjs";
 import patchNote from "../patchNote.json";
@@ -151,7 +152,7 @@ function onMultiWorkerMessage(event) {
 // #region Equipment
 
 function initEquipmentSection() {
-    ["head", "body", "legs", "feet", "hands", "main_hand", "two_hand", "off_hand", "pouch", "neck", "earrings", "ring", "back", "charm"].forEach((type) => {
+    ["head", "body", "legs", "feet", "hands", "main_hand", "two_hand", "off_hand", "pouch", "neck", "earrings", "ring", "back", "belt", "charm"].forEach((type) => {
         initEquipmentSelect(type);
         initEnhancementLevelInput(type);
     });
@@ -547,7 +548,7 @@ function enhancementLevelInputHandler() {
 }
 
 function updateEquipmentState() {
-    ["head", "body", "legs", "feet", "hands", "main_hand", "two_hand", "off_hand", "pouch", "neck", "earrings", "ring", "back", "charm"].forEach((type) => {
+    ["head", "body", "legs", "feet", "hands", "main_hand", "two_hand", "off_hand", "pouch", "neck", "earrings", "ring", "back", "belt", "charm"].forEach((type) => {
         let equipmentType = "/equipment_types/" + type;
         let selectType = type;
         if (type == "main_hand" || type == "two_hand") {
@@ -3064,15 +3065,7 @@ function getSimExtra() {
         extra.comDrop = Number(document.getElementById("comDropInput").value);
     }
     extra.enableHpMpVisualization = document.getElementById("hpMpVisualizationToggle").checked;
-    extra.personalBuffs = [];
-    if (document.getElementById("personalBuffsToggle").checked) {
-        let personalBuffs = document.getElementById("personalBuffsBox").querySelectorAll("input");
-        for (let buff of personalBuffs) {
-            if (buff.checked) {
-                extra.personalBuffs.push(buff.value);
-            }
-        }
-    }
+    extra.personalBuffs = getPersonalBuffSelection();
     return extra;
 }
 
@@ -3276,7 +3269,7 @@ function parsePlayerJson(playerJson, hrid) {
     };
     playerData.equipment = {};
     const triggerMap = playerJson.triggerMap;
-    ["head", "body", "legs", "feet", "hands", "off_hand", "pouch", "neck", "earrings", "ring", "back", "main_hand", "two_hand", "charm"].forEach((type) => {
+    ["head", "body", "legs", "feet", "hands", "off_hand", "pouch", "neck", "earrings", "ring", "back", "main_hand", "two_hand", "belt", "charm"].forEach((type) => {
         let currentEquipment = playerJson.player.equipment.find(item => item.itemLocationHrid === "/item_locations/" + type);
         if (currentEquipment){
             playerData.equipment[`/equipment_types/${type}`] = new Equipment(currentEquipment.itemHrid, currentEquipment.enhancementLevel);
@@ -3838,7 +3831,7 @@ function getEquipmentSetFromUI() {
         equipmentSet.levels[skill] = Number(levelInput.value);
     });
 
-    ["head", "body", "legs", "feet", "hands", "weapon", "off_hand", "pouch", "neck", "earrings", "ring", "back", "charm"].forEach((type) => {
+    ["head", "body", "legs", "feet", "hands", "weapon", "off_hand", "pouch", "neck", "earrings", "ring", "back", "belt", "charm"].forEach((type) => {
         let equipmentSelect = document.getElementById("selectEquipment_" + type);
         let enhancementLevelInput = document.getElementById("inputEquipmentEnhancementLevel_" + type);
 
@@ -3908,7 +3901,7 @@ function loadEquipmentSetIntoUI(equipmentSet) {
         levelInput.value = equipmentSet.levels[skill] ?? 1;
     });
 
-    ["head", "body", "legs", "feet", "hands", "weapon", "off_hand", "pouch", "neck", "earrings", "ring", "back", "charm"].forEach((type) => {
+    ["head", "body", "legs", "feet", "hands", "weapon", "off_hand", "pouch", "neck", "earrings", "ring", "back", "belt", "charm"].forEach((type) => {
         let equipmentSelect = document.getElementById("selectEquipment_" + type);
         let enhancementLevelInput = document.getElementById("inputEquipmentEnhancementLevel_" + type);
 
@@ -5012,7 +5005,7 @@ function doSoloImport() {
     });
 
     if (Array.isArray(importPlayer.equipment)) {
-    ["head", "body", "legs", "feet", "hands", "off_hand", "pouch", "neck", "earrings", "ring", "back", "charm"].forEach((type) => {
+    ["head", "body", "legs", "feet", "hands", "off_hand", "pouch", "neck", "earrings", "ring", "back", "belt", "charm"].forEach((type) => {
         let equipmentSelect = document.getElementById("selectEquipment_" + type);
         let enhancementLevelInput = document.getElementById("inputEquipmentEnhancementLevel_" + type);
         let currentEquipment = importSet.player.equipment.find(item => item.itemLocationHrid === "/item_locations/" + type);
@@ -5099,7 +5092,9 @@ function doSoloImport() {
     }
 
     // Talismans: a kind missing from the import is unknown, so the slot keeps its own (the Tracker leaves the field out with no talisman data).
+    // Talismans in this fork's shape ({ power, lines }), or upstream's (player.slottedTalismans), converted by talismans.js.
     if ("talismans" in importSet) setPlayerTalismans(importSet.talismans);
+    else if (importSet.player?.slottedTalismans) setPlayerTalismans(talismansFromSlotted(importSet.player.slottedTalismans));
     if (importSet.achievements) {
         for (const achievement in importSet.achievements) {
             const field = document.querySelector('[data-achievement-hrid="' + achievement + '"]');
@@ -5203,7 +5198,7 @@ function savePreviousPlayer(playerId) {
 function updateNextPlayer(currentPlayerNumber) {
     let playerImportData = playerDataMap[currentPlayerNumber];
     let importSet = JSON.parse(playerImportData);
-    setPlayerTalismans(importSet.talismans);
+    setPlayerTalismans("talismans" in importSet || !importSet.player?.slottedTalismans ? importSet.talismans : talismansFromSlotted(importSet.player.slottedTalismans));
     ["stamina", "intelligence", "attack", "melee", "defense", "ranged", "magic"].forEach((skill) => {
         let levelInput = document.getElementById("inputLevel_" + skill);
         if (skill == "melee" && !importSet.player["meleeLevel"] && importSet.player["powerLevel"]) {
@@ -5212,7 +5207,7 @@ function updateNextPlayer(currentPlayerNumber) {
         levelInput.value = importSet.player[skill + "Level"];
     });
 
-    ["head", "body", "legs", "feet", "hands", "off_hand", "pouch", "neck", "earrings", "ring", "back", "charm"].forEach((type) => {
+    ["head", "body", "legs", "feet", "hands", "off_hand", "pouch", "neck", "earrings", "ring", "back", "belt", "charm"].forEach((type) => {
 
         let equipmentSelect = document.getElementById("selectEquipment_" + type);
         let enhancementLevelInput = document.getElementById("inputEquipmentEnhancementLevel_" + type);
@@ -5604,6 +5599,15 @@ function initExtraBuffSection() {
         "/items/seal_of_rare_find",
     ];
     const personalBuffsTable = document.getElementById('personalBuffsBox');
+    const personalBuffsByPlayerTable = document.getElementById('personalBuffsByPlayerBox');
+    const personalBuffsModeGroup = document.getElementById('personalBuffsModeGroup');
+    const personalBuffsToggle = document.getElementById("personalBuffsToggle");
+
+    const getPersonalBuffName = (buffHrid) => {
+        let key = "itemNames." + buffHrid;
+        return i18next.exists(key) ? i18next.t(key) : buffHrid;
+    };
+
     for (const buff of personalBuffKeys) {
         const buffDiv = document.createElement('div');
         buffDiv.className = 'form-check form-switch mb-1';
@@ -5616,18 +5620,117 @@ function initExtraBuffSection() {
         const buffLabel = document.createElement('label');
         buffLabel.className = 'form-check-label';
         buffLabel.setAttribute('for', buffInput.id);
-        buffLabel.innerHTML = buff;
-        buffLabel.setAttribute("data-i18n", "itemNames." +buff);
+        buffLabel.textContent = getPersonalBuffName(buff);
+        buffLabel.setAttribute("data-i18n", "itemNames." + buff);
         buffDiv.appendChild(buffLabel);
 
         personalBuffsTable.appendChild(buffDiv);
     }
 
-    let personalBuffsToggle = document.getElementById("personalBuffsToggle");
-    personalBuffsToggle.onchange = () => {
-        personalBuffsTable.classList.toggle('d-none');
+    // 按玩家分列的个人增益表
+    const personalBuffsTableElement = document.createElement('table');
+    personalBuffsTableElement.className = 'table table-sm align-middle mb-0';
+    const tableHead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    const headLabelCell = document.createElement('th');
+    headLabelCell.scope = 'col';
+    headRow.appendChild(headLabelCell);
+    for (let playerIndex = 1; playerIndex <= 5; playerIndex++) {
+        const headCell = document.createElement('th');
+        headCell.scope = 'col';
+        headCell.className = 'text-center';
+        headCell.dataset.playerCol = playerIndex;
+        headCell.textContent = 'P' + playerIndex;
+        headRow.appendChild(headCell);
     }
-    
+    tableHead.appendChild(headRow);
+    personalBuffsTableElement.appendChild(tableHead);
+
+    const tableBody = document.createElement('tbody');
+    for (const buff of personalBuffKeys) {
+        const row = document.createElement('tr');
+        const labelCell = document.createElement('td');
+        labelCell.textContent = getPersonalBuffName(buff);
+        labelCell.setAttribute("data-i18n", "itemNames." + buff);
+        row.appendChild(labelCell);
+        for (let playerIndex = 1; playerIndex <= 5; playerIndex++) {
+            const cell = document.createElement('td');
+            cell.className = 'text-center';
+            cell.dataset.playerCell = playerIndex;
+            const input = document.createElement('input');
+            input.className = 'form-check-input';
+            input.type = 'checkbox';
+            input.value = buff;
+            input.id = 'personalBuff_player' + playerIndex + '_' + buff.split('/').pop();
+            input.dataset.player = playerIndex;
+            cell.appendChild(input);
+            row.appendChild(cell);
+        }
+        tableBody.appendChild(row);
+    }
+    personalBuffsTableElement.appendChild(tableBody);
+    personalBuffsByPlayerTable.appendChild(personalBuffsTableElement);
+
+    const updatePersonalBuffsPlayerColumns = () => {
+        const tableElement = personalBuffsByPlayerTable.querySelector('table');
+        if (!tableElement) return;
+        for (let playerIndex = 1; playerIndex <= 5; playerIndex++) {
+            const playerCheckbox = document.getElementById('player' + playerIndex);
+            const visible = !playerCheckbox || playerCheckbox.parentElement.style.display !== 'none';
+            tableElement.querySelectorAll('[data-player-col="' + playerIndex + '"], [data-player-cell="' + playerIndex + '"]')
+                .forEach((cell) => cell.classList.toggle('d-none', !visible));
+        }
+    };
+
+    const updatePersonalBuffsModeVisibility = () => {
+        const mode = document.querySelector('input[name="personalBuffsMode"]:checked').value;
+        personalBuffsModeGroup.classList.toggle('d-none', !personalBuffsToggle.checked);
+        personalBuffsTable.classList.toggle('d-none', !personalBuffsToggle.checked || mode !== 'global');
+        personalBuffsByPlayerTable.classList.toggle('d-none', !personalBuffsToggle.checked || mode !== 'personal');
+        updatePersonalBuffsPlayerColumns();
+    };
+
+    personalBuffsToggle.onchange = updatePersonalBuffsModeVisibility;
+    document.querySelectorAll('input[name="personalBuffsMode"]').forEach((radio) => {
+        radio.onchange = updatePersonalBuffsModeVisibility;
+    });
+    const simDungeonToggle = document.getElementById('simDungeonToggle');
+    if (simDungeonToggle) {
+        simDungeonToggle.addEventListener('change', () => {
+            setTimeout(updatePersonalBuffsPlayerColumns, 0);
+        });
+    }
+
+    updatePersonalBuffsModeVisibility();
+}
+
+function getPersonalBuffSelection() {
+    if (!document.getElementById("personalBuffsToggle").checked) {
+        return { mode: "global", buffs: [], byPlayer: {} };
+    }
+
+    const mode = document.querySelector('input[name="personalBuffsMode"]:checked').value;
+    if (mode === "global") {
+        let buffs = [];
+        document.getElementById("personalBuffsBox").querySelectorAll("input").forEach((buff) => {
+            if (buff.checked) {
+                buffs.push(buff.value);
+            }
+        });
+        return { mode: "global", buffs: buffs, byPlayer: {} };
+    }
+
+    let byPlayer = {};
+    document.getElementById("personalBuffsByPlayerBox").querySelectorAll("input").forEach((buff) => {
+        if (buff.checked) {
+            let player = buff.dataset.player;
+            if (!byPlayer[player]) {
+                byPlayer[player] = [];
+            }
+            byPlayer[player].push(buff.value);
+        }
+    });
+    return { mode: "personal", buffs: [], byPlayer: byPlayer };
 }
 
 

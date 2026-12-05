@@ -552,5 +552,9 @@
             "result": "na busca",
             "level": "nível de {{skill}}"
         }
+    },
+    "personalBuffs": {
+        "global": "Global",
+        "perPlayer": "Por jogador"
     }
 }

@@ -553,5 +553,9 @@
             "result": "搜索中",
             "level": "{{skill}}等级"
         }
+    },
+    "personalBuffs": {
+        "global": "全局",
+        "perPlayer": "个人"
     }
 }

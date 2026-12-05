@@ -2,6 +2,7 @@ import Ability from "./ability";
 import CombatUnit from "./combatUnit";
 import combatMonsterDetailMap from "./data/combatMonsterDetailMap.json";
 import Drops from "./drops";
+import { PATCH_RULES } from "./patchRules";
 
 class Monster extends CombatUnit {
 
@@ -16,7 +17,7 @@ class Monster extends CombatUnit {
         this.isPlayer = false;
         this.hrid = hrid;
         this.difficultyTier = difficultyTier;
-        this.roomLevel = roomLevel
+        this.roomLevel = roomLevel;
         if (this.roomLevel <= 0) {
             this.roomLevel = this.LabyrinthMonsterBaseRoomLevel;
         }
@@ -25,6 +26,8 @@ class Monster extends CombatUnit {
         if (!gameMonster) {
             throw new Error("No monster found for hrid: " + this.hrid);
         }
+
+        this.isBoss = gameMonster.isBoss ?? false;
 
         this.enrageTime = gameMonster.enrageTime;
 
@@ -51,12 +54,13 @@ class Monster extends CombatUnit {
         let gameMonster = combatMonsterDetailMap[this.hrid];
 
         let levelMultiplier = 1.0 + 0.25 * this.difficultyTier;
+        let staminaLevelMultiplier = PATCH_RULES.TIER_STAMINA ? 1.0 + 0.5 * this.difficultyTier : levelMultiplier;
         let defLevelMultiplier = 1.0 + 0.15 * this.difficultyTier;
         let levelBonus = 20.0 * this.difficultyTier;
 
         let labyrinthScaleFactor = this.roomLevel / this.LabyrinthMonsterBaseRoomLevel;
 
-        this.staminaLevel = levelMultiplier * (gameMonster.combatDetails.staminaLevel + levelBonus) * labyrinthScaleFactor;
+        this.staminaLevel = staminaLevelMultiplier * (gameMonster.combatDetails.staminaLevel + levelBonus) * labyrinthScaleFactor;
         this.intelligenceLevel = levelMultiplier * (gameMonster.combatDetails.intelligenceLevel + levelBonus) * labyrinthScaleFactor;
         this.attackLevel = levelMultiplier * (gameMonster.combatDetails.attackLevel + levelBonus) * labyrinthScaleFactor;
         this.meleeLevel = levelMultiplier * (gameMonster.combatDetails.meleeLevel + levelBonus) * labyrinthScaleFactor;
@@ -64,7 +68,10 @@ class Monster extends CombatUnit {
         this.rangedLevel = levelMultiplier * (gameMonster.combatDetails.rangedLevel + levelBonus) * labyrinthScaleFactor;
         this.magicLevel = levelMultiplier * (gameMonster.combatDetails.magicLevel + levelBonus) * labyrinthScaleFactor;
         
-        let expMultiplier = 1.0 + 0.5 * this.difficultyTier;
+        // Test server T1-T5 experience multipliers: x1.5 / 2.25 / 3.25 / 4.5 / 6; live x(1 + 0.5 t)
+        let expMultiplier = PATCH_RULES.TIER_EXPERIENCE
+            ? 1.0 + 0.375 * this.difficultyTier + 0.125 * this.difficultyTier * this.difficultyTier
+            : 1.0 + 0.5 * this.difficultyTier;
         let expBonus = 5.0 * this.difficultyTier;
 
         this.experience = expMultiplier * (gameMonster.experience + expBonus);
@@ -107,6 +114,7 @@ class Monster extends CombatUnit {
             "waterResistance",
             "natureResistance",
             "fireResistance",
+            "overallResistance",
             "maxHitpoints",
             "maxManapoints",
             "lifeSteal",

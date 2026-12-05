@@ -225,7 +225,7 @@ const pl = (lines) => atZero(withTal([{ modifier: 'critical_rate', grade: 6 }, .
 const hit = (p, m, r = 0.01, ae = null, attack = null) => withRandom(r, () => CombatUtilities.processAttack(p, m, ae, attack));
 
 // Defaults are the plainest reading of the text.
-check(same(DEFAULTS, { SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES: true, SMITE_ON_REFLECT: true, SHATTER_ADDS_TO_PENETRATION: true, SHATTER_ON_ABILITIES: true, FORTIFY_NEW_STACK_RESTARTS_ALL: true, FORTIFY_ON_MISS: false, OVERKILL_CARRIES_ACROSS_FIGHTS: true, OVERKILL_KILLS_ADD_UP: true, OVERKILL_AREA_KILLS: true, OVERKILL_DOT_KILLS: false, OVERKILL_REFLECT_KILLS: false, OVERKILL_EXCESS_AFTER_MITIGATION: true, OVERKILL_PARRY_IS_DIRECT: true, ECHO_STRENGTH: 0.5, ECHO_OWN_DAMAGE_ROLL: true, ECHO_ON_MISSED_TARGETS: true, ECHO_REPEATS_ABILITY_EFFECTS: false, ECHO_REPEAT_STARTS_DOT: false, ECHO_TRIGGERS_ON_HIT_EFFECTS: true, ECHO_CAN_REPEAT_ITSELF: false, ECHO_REPEATS_BLAZE: false, ECHO_HEAL_SAME_TARGETS: true, ECHO_SAME_ATTACK_FOR_OVERKILL: true, CONSISTENCY_ON_ABILITIES: false }), 'unique: the open-question settings and their defaults');
+check(same(DEFAULTS, { SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES: true, SMITE_ON_REFLECT: true, SHATTER_ADDS_TO_PENETRATION: true, SHATTER_ON_ABILITIES: true, FORTIFY_NEW_STACK_RESTARTS_ALL: true, FORTIFY_ON_MISS: false, OVERKILL_CARRIES_ACROSS_FIGHTS: true, OVERKILL_KILLS_ADD_UP: true, OVERKILL_AREA_KILLS: true, OVERKILL_DOT_KILLS: false, OVERKILL_REFLECT_KILLS: false, OVERKILL_EXCESS_AFTER_MITIGATION: true, OVERKILL_PARRY_IS_DIRECT: true, ECHO_STRENGTH: 0.5, ECHO_OWN_DAMAGE_ROLL: true, ECHO_ON_MISSED_TARGETS: true, ECHO_REPEATS_ABILITY_EFFECTS: false, ECHO_REPEAT_STARTS_DOT: false, ECHO_TRIGGERS_ON_HIT_EFFECTS: true, ECHO_CAN_REPEAT_ITSELF: false, ECHO_REPEATS_BLAZE: false, ECHO_HEAL_SAME_TARGETS: true, ECHO_SAME_ATTACK_FOR_OVERKILL: true, CONSISTENCY_ON_ABILITIES: false, SPECIAL_ONCE_AT_BEST_GRADE: true }), 'unique: the open-question settings and their defaults');
 check(T.FORTIFY_MAX_STACKS === 4 && T.FORTIFY_DURATION === 5e9, 'unique: Fortify stacks up to 4 for 5 s');
 
 // The zone marks its boss encounter, and a dungeon's fixed waves.
@@ -516,7 +516,65 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
     // Pinned on commit 3634182, the engine before Echo; an engine change that moves this run re-pins it here. Re-pinned at the merge with loot at
     // each kill, which adds the result's killMultipliers: with that field taken out, this run still hashes to the 3634182 pin (380a7240...).
     const sha = createHash('sha256').update(withStep).digest('hex');
-    check(sha === 'ee5bf7902ba68f3719ff8380ffd9511f37665e24474c00e825cb203dc1afcbdf', 'echo: a 10 minute run with five abilities and no Echo is the same as before Echo was built', sha);
+    // Re-pinned at the merge of upstream's Dragon Planet work (fix-belt 8f50d73), which adds four fields to combatDetails (totalOverallResistance,
+    // combatStats.talismanSlots, talismanPower, overallResistance): with those four taken out, this run still hashes to the pin before it (ee5bf790...),
+    // on the old game data and on the merged one.
+    check(sha === 'ec04f7671b76c616a4aff9f790ee62caff87fa7ba835a109e20a49e2028b316f', 'echo: a 10 minute run with five abilities and no Echo is the same as before Echo was built', sha);
 }
+// ---- Merge of upstream's talisman work (fix-belt 8f50d73): the table read from the game's map, belt slots and power, the special dedupe, upstream's import shape ----
+{
+    const map = JSON.parse(readFileSync(path.join(root, 'src/combatsimulator/data/talismanModifierDetailMap.json'), 'utf8'));
+    const combat = Object.values(map).filter((d) => d.talismanTypeHrid === '/talisman_types/combat' && d.targetHrid === '/talisman_modifier_targets/combat_stat');
+    check(combat.length === 48 && combat.every((d) => same(T.TALISMAN_MODIFIERS[d.hrid.replace('/talisman_modifiers/', '')]?.grades, d.gradeValues)), 'map: the 48 combat modifiers and their grade values are the game map\'s');
+    check(combat.filter((d) => d.groupHrid === '/talisman_modifier_groups/special').map((d) => d.hrid.replace('/talisman_modifiers/', '')).sort().join() === [...UNIQUE].sort().join(), 'map: the special group is the six unique modifiers');
+    check(T.SKILLING_MODIFIER_IDS.length + combat.length === Object.keys(map).length, 'map: every other modifier of the map is a known skilling line');
+
+    // Belt: its slots limit the lines that name a slot; its power scales the lines when the talismans carry none; the given power wins.
+    const belt = (hrid) => ({ ...mkDto(), equipment: { ...mkDto().equipment, '/equipment_types/belt': new Equipment(hrid, 0) } });
+    const tal = (dto, talismans) => createSimPlayer({ ...dto, talismans }, zone, labyrinth, extra).talismanStats;
+    const near = (a, b) => Math.abs(a - b) < 1e-12;
+    const slotted = { lines: [{ modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 1, slot: 2 }, { modifier: 'armor', grade: 1, slot: 3 }] };
+    check(near(tal(belt('/items/small_talisman_belt'), slotted).armor, 2 * 1.1), 'belt: a small belt (1 slot, power 0.10) counts the slot 1 talisman only, at power 0.10');
+    check(near(tal(belt('/items/medium_talisman_belt'), slotted).armor, 2 * 2 * 1.15), 'belt: a medium belt (2 slots, power 0.15) counts slots 1 and 2');
+    check(near(tal(belt('/items/large_talisman_belt'), slotted).armor, 3 * 2 * 1.2), 'belt: a large belt (3 slots, power 0.20) counts all three');
+    check(near(tal(belt('/items/large_talisman_belt'), { ...slotted, power: 0 }).armor, 3 * 2), 'belt: the talismans\' own power (the game\'s figure, from the Tracker) wins over the belt\'s');
+    check(near(tal(mkDto(), slotted).armor, 3 * 2), 'belt: no belt equipped, every line counts at power 0 (as before the merge)');
+    check(near(tal(belt('/items/small_talisman_belt'), { lines: [{ modifier: 'armor', grade: 1 }, { modifier: 'armor', grade: 1 }] }).armor, 2 * 2 * 1.1), 'belt: a line with no slot (the Tracker\'s shape) always counts');
+
+    // The special dedupe (SPECIAL_ONCE_AT_BEST_GRADE, unverified, upstream's reading): on by default; off, every line counts.
+    const S = T.UNIQUE_SETTINGS;
+    const two = { power: 0, lines: [{ modifier: 'smite', grade: 2, slot: 1 }, { modifier: 'smite', grade: 5, slot: 2 }, { modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 1, slot: 2 }] };
+    check(near(T.talismanStats(two).smite, g('smite', 5)) && near(T.talismanStats(two).armor, 4), 'dedupe: a special modifier on two talismans counts once, at its best grade; a common one counts on each');
+    check(T.talismanEffects(two).map((e) => e.modifier).join() === 'smite,armor,armor', 'dedupe: the lines kept stay in line order');
+    check(near(T.talismanStats({ power: 0, lines: [{ modifier: 'smite', grade: 3 }, { modifier: 'smite', grade: 3 }] }).smite, g('smite', 3)), 'dedupe: two equal special lines count once');
+    check(near(T.talismanStats({ power: 0, lines: [{ modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 3, slot: 1 }] }).armor, 2), 'dedupe: one talisman carrying a modifier twice counts its first line');
+    S.SPECIAL_ONCE_AT_BEST_GRADE = false;
+    check(near(T.talismanStats(two).smite, g('smite', 2) + g('smite', 5)) && near(T.talismanStats({ power: 0, lines: [{ modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 3, slot: 1 }] }).armor, 6), 'dedupe: with the setting off every line counts');
+    S.SPECIAL_ONCE_AT_BEST_GRADE = true;
+    let threw = false; try { T.talismanStats({ lines: [{ modifier: 'smite', grade: 2 }, { modifier: 'nope', grade: 1 }] }); } catch { threw = true; }
+    check(threw, 'dedupe: an unknown modifier still throws, wherever it sits');
+
+    // Upstream's import shape converts to this file's; the export shape is unchanged (no slottedTalismans).
+    const up = [{ talismanTypeHrid: '/talisman_types/combat', modifiers: [{ hrid: '/talisman_modifiers/armor', grade: 2 }, { hrid: '/talisman_modifiers/smite', grade: 4 }], slotIndex: 1 },
+        { talismanTypeHrid: '/talisman_types/combat', modifiers: [{ hrid: '/talisman_modifiers/critical_rate', grade: 6 }], slotIndex: 3 }];
+    check(same(T.talismansFromSlotted(up), { lines: [{ modifier: 'armor', grade: 2, slot: 1 }, { modifier: 'smite', grade: 4, slot: 1 }, { modifier: 'critical_rate', grade: 6, slot: 3 }] }), 'import: upstream\'s slottedTalismans become lines with their slot');
+    check(T.talismansFromSlotted([]) === null && T.talismansFromSlotted(undefined) === null, 'import: none in upstream\'s shape is no talismans');
+    check(near(tal(belt('/items/medium_talisman_belt'), T.talismansFromSlotted(up)).armor, g('armor', 2) * 1.15) && tal(belt('/items/medium_talisman_belt'), T.talismansFromSlotted(up)).criticalRate === undefined, 'import: an upstream export on a medium belt counts slots 1 and 2 at the belt\'s power');
+    const mainSrc = readFileSync(path.join(root, 'src/main.js'), 'utf8');
+    check(!/"slottedTalismans"\s*:/.test(mainSrc) && mainSrc.includes('talismansFromSlotted(importSet.player.slottedTalismans)'), 'import: the page reads upstream\'s shape and exports only its own');
+}
+
+// ---- Personal buffs per player (upstream's selection shape) ----
+{
+    const { personalBuffHrids } = await import(src('simSetup.js'));
+    check(same(personalBuffHrids(['/items/seal_of_gathering'], 'player2'), ['/items/seal_of_gathering']), 'personal buffs: the older list is for every player');
+    check(same(personalBuffHrids({ mode: 'global', buffs: ['/items/seal_of_rare_find'], byPlayer: {} }, 'player3'), ['/items/seal_of_rare_find']), 'personal buffs: global mode is for every player');
+    const sel = { mode: 'personal', buffs: [], byPlayer: { 1: ['/items/seal_of_attack_speed'], 2: [] } };
+    check(same(personalBuffHrids(sel, 'player1'), ['/items/seal_of_attack_speed']) && same(personalBuffHrids(sel, 'player2'), []) && same(personalBuffHrids(sel, 'player4'), []), 'personal buffs: per player mode gives each player its own');
+    check(same(personalBuffHrids(null, 'player1'), []), 'personal buffs: none selected');
+    const ex1 = buildExtraBuffs({ ...EXTRA, mooPass: false, personalBuffs: sel }, 'player1'), ex2 = buildExtraBuffs({ ...EXTRA, mooPass: false, personalBuffs: sel }, 'player2');
+    check(ex1.length === 1 && ex1[0].typeHrid === '/buff_types/attack_speed' && ex2.length === 0, 'personal buffs: the per player selection reaches only its player\'s extra buffs');
+}
+
 console.log(fails === 0 ? 'PASS: talismans.' : `FAIL: ${fails} problems.`);
 process.exit(fails === 0 ? 0 : 1);

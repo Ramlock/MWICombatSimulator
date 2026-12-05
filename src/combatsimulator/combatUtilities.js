@@ -1,4 +1,5 @@
 import { smiteMultiplier, shatterPenetration, consistencyMinRaise, overkillSpend, overkillStore, uniqueValue, UNIQUE_SETTINGS } from "./talismans";
+import { PATCH_RULES } from "./patchRules";
 
 class CombatUtilities {
     static getTarget(enemies) {
@@ -88,11 +89,17 @@ class CombatUtilities {
                 sourceAutoAttackMaxDamage = source.combatDetails.magicMaxDamage;
                 targetEvasionRating = target.combatDetails.magicEvasionRating;
                 break;
+            case "/combat_styles/dragonbreath":
+                sourceAccuracyRating = 10 + source.combatDetails.attackLevel;
+                sourceAutoAttackMaxDamage = 10 + source.combatDetails.attackLevel;
+                targetEvasionRating = 10 + target.combatDetails.defenseLevel;
+                break;
             default:
                 throw new Error("Unknown combat style: " + combatStyle);
         }
 
         let sourceDamageMultiplier = 1;
+        let targetDamageMultiplier = 1;
         let sourceResistance = 0;
         let sourcePenetration = 0;
         let targetResistance = 0;
@@ -103,6 +110,7 @@ class CombatUtilities {
         switch (damageType) {
             case "/damage_types/physical":
                 sourceDamageMultiplier = 1 + source.combatDetails.combatStats.physicalAmplify;
+                targetDamageMultiplier = 1 + target.combatDetails.combatStats.physicalAmplify;
                 sourceResistance = source.combatDetails.totalArmor;
                 sourcePenetration = source.combatDetails.combatStats.armorPenetration;
                 targetResistance = target.combatDetails.totalArmor;
@@ -112,6 +120,7 @@ class CombatUtilities {
                 break;
             case "/damage_types/water":
                 sourceDamageMultiplier = 1 + source.combatDetails.combatStats.waterAmplify;
+                targetDamageMultiplier = 1 + target.combatDetails.combatStats.waterAmplify;
                 sourceResistance = source.combatDetails.totalWaterResistance;
                 sourcePenetration = source.combatDetails.combatStats.waterPenetration;
                 targetResistance = target.combatDetails.totalWaterResistance;
@@ -121,6 +130,7 @@ class CombatUtilities {
                 break;
             case "/damage_types/nature":
                 sourceDamageMultiplier = 1 + source.combatDetails.combatStats.natureAmplify;
+                targetDamageMultiplier = 1 + target.combatDetails.combatStats.natureAmplify;
                 sourceResistance = source.combatDetails.totalNatureResistance;
                 sourcePenetration = source.combatDetails.combatStats.naturePenetration;
                 targetResistance = target.combatDetails.totalNatureResistance;
@@ -130,12 +140,24 @@ class CombatUtilities {
                 break;
             case "/damage_types/fire":
                 sourceDamageMultiplier = 1 + source.combatDetails.combatStats.fireAmplify;
+                targetDamageMultiplier = 1 + target.combatDetails.combatStats.fireAmplify;
                 sourceResistance = source.combatDetails.totalFireResistance;
                 sourcePenetration = source.combatDetails.combatStats.firePenetration;
                 targetResistance = target.combatDetails.totalFireResistance;
                 targetThornPower = target.combatDetails.combatStats.elementalThorns;
                 targetPenetration = target.combatDetails.combatStats.firePenetration;
                 thornType = "elementalThorns";
+                break;
+            case "/damage_types/dragonbreath":
+                sourceDamageMultiplier = 1;
+                sourceResistance = source.combatDetails.totalOverallResistance;
+                sourcePenetration = 0;
+                targetResistance = target.combatDetails.totalOverallResistance;
+                let overallResistanceBuffBoost = target.getBuffBoost("/buff_types/dragonbreath_resistance");
+                targetResistance += overallResistanceBuffBoost.flatBoost;
+                targetThornPower = 0; 
+                targetPenetration = 0;
+                thornType = "";
                 break;
             default:
                 throw new Error("Unknown damage type: " + damageType);
@@ -151,7 +173,7 @@ class CombatUtilities {
             sourceAccuracyRating *= (1 + abilityEffect.bonusAccuracyRatio);
         }
 
-        if (source.isWeakened) {
+        if (combatStyle != "/combat_styles/dragonbreath" && source.isWeakened) {
             sourceAccuracyRating = sourceAccuracyRating - (source.weakenPercentage * sourceAccuracyRating);
         }
 
@@ -169,11 +191,18 @@ class CombatUtilities {
         let baseDamageRatio = abilityEffect ? abilityEffect.damageRatio : 1;
 
         let armorDamageRatioFlat = abilityEffect ? abilityEffect.armorDamageRatio * source.combatDetails.totalArmor : 0;
+        // A share of the source's Overall Resistance as damage (Shield Bash in the patch data; 0 for an ability without it).
+        let overallResistanceDamageRatioFlat = abilityEffect?.overallResistanceDamageRatio ? abilityEffect.overallResistanceDamageRatio * source.combatDetails.totalOverallResistance : 0;
 
         // Consistency (talisman, upstream's formula, not checked against fights): raises the minimum roll.
         const consistency = consistencyMinRaise(source, baseDamageRatio, sourceAutoAttackMaxDamage, !!abilityEffect);
-        let sourceMinDamage = sourceDamageMultiplier * (1 + consistency + baseDamageFlat + armorDamageRatioFlat);
-        let sourceMaxDamage = sourceDamageMultiplier * (baseDamageRatio * sourceAutoAttackMaxDamage + baseDamageFlat + armorDamageRatioFlat);
+        let sourceMinDamage = sourceDamageMultiplier * (1 + consistency + baseDamageFlat + armorDamageRatioFlat + overallResistanceDamageRatioFlat);
+        let sourceMaxDamage = sourceDamageMultiplier * (baseDamageRatio * sourceAutoAttackMaxDamage + baseDamageFlat + armorDamageRatioFlat + overallResistanceDamageRatioFlat);
+
+        // Dragonbreath (patch data): the minimum roll is half the maximum.
+        if (combatStyle == "/combat_styles/dragonbreath") {
+            sourceMinDamage = sourceMaxDamage * 0.5;
+        }
 
         if (echo?.roll) {
             isCrit = echo.roll.isCrit;
@@ -189,7 +218,7 @@ class CombatUtilities {
         const damageRollRaw = damageRoll;
         damageRoll *= (1 + source.combatDetails.combatStats.taskDamage);
         damageRoll *= (1 + target.combatDetails.combatStats.damageTaken);
-        // Smite (talisman, from the in-game text): more damage to a boss.
+        // Smite (talisman): bosses only live, any target by its max HP on the test server (talismans.js smiteMultiplier).
         const smite = smiteMultiplier(source, target);
         if (smite !== 1) damageRoll *= smite;
         if (!abilityEffect) {
@@ -234,11 +263,19 @@ class CombatUtilities {
             }
         }
 
-        if (targetThornPower > 0.0 && targetResistance > -99.0) {
-            let penetratedSourceResistance = sourceResistance
+        // Thorns and retaliation on the test server (PATCH_RULES.REFLECT_CRIT_AMPLIFY_SHATTER): they crit with their owner's critical
+        // rate and damage (a crit rolls the maximum), take the owner's Amplify and Shatter on a crit. Live: none of it, and no extra
+        // random draw, so a live run's random sequence is the one it had before.
+        const reflectRules = PATCH_RULES.REFLECT_CRIT_AMPLIFY_SHATTER;
+        let targetCritChance = target.combatDetails.combatStats.criticalRate; // upstream: "TODO ranged or not?"
+        let targetCritDamage = target.combatDetails.combatStats.criticalDamage;
 
+        if (targetThornPower > 0.0 && targetResistance > -99.0) {
+            const thornsIsCrit = reflectRules && targetCritChance > Math.random();
+
+            let penetratedSourceResistance = sourceResistance;
             if (sourceResistance > 0) {
-                penetratedSourceResistance = sourceResistance / (1 + targetPenetration);
+                penetratedSourceResistance = sourceResistance / (1 + shatterPenetration(target, targetPenetration, thornsIsCrit, false));
             }
 
             let sourceDamageTakenRatio = 100.0 / (100 + penetratedSourceResistance);
@@ -248,13 +285,20 @@ class CombatUtilities {
 
             let targetTaskDamageMultiplier = 1.0 + target.combatDetails.combatStats.taskDamage;
             let sourceDamageTakenMultiplier = 1.0 + source.combatDetails.combatStats.damageTaken;
-            let targetDamageMultiplier = targetTaskDamageMultiplier * sourceDamageTakenMultiplier;
+            let targetDamageDoneMultiplier = targetTaskDamageMultiplier * sourceDamageTakenMultiplier * (reflectRules ? targetDamageMultiplier : 1);
 
-            let thornsDamageRoll = CombatUtilities.randomInt(1,
-                targetDamageMultiplier
+            let thornsMinDamage = 1;
+            let thornsMaxDamage = targetDamageDoneMultiplier
                 * target.combatDetails.defensiveMaxDamage
                 * (1.0 + targetResistance / 100.0)
-                * targetThornPower);
+                * targetThornPower;
+
+            if (thornsIsCrit) {
+                thornsMaxDamage *= (1 + targetCritDamage);
+                thornsMinDamage = thornsMaxDamage;
+            }
+
+            let thornsDamageRoll = CombatUtilities.randomInt(thornsMinDamage, thornsMaxDamage);
 
             // Smite (talisman): the thorns a player deals to a boss.
             if (UNIQUE_SETTINGS.SMITE_ON_REFLECT) {
@@ -274,14 +318,16 @@ class CombatUtilities {
 
         let retaliationDamageDone = 0;
         if (target.combatDetails.combatStats.retaliation > 0) {
-            let retaliationHitChance = 
+            let retaliationHitChance =
                 Math.pow(target.combatDetails.smashAccuracyRating, 1.4) /
                 (Math.pow(target.combatDetails.smashAccuracyRating, 1.4) + Math.pow(source.combatDetails.smashEvasionRating, 1.4));
 
             if (retaliationHitChance > Math.random()) {
+                const retaliationIsCrit = reflectRules && targetCritChance > Math.random();
+
                 let sourceEffectiveArmor = source.combatDetails.totalArmor;
                 if (sourceEffectiveArmor > 0) {
-                    sourceEffectiveArmor = sourceEffectiveArmor / (1.0 + target.combatDetails.combatStats.armorPenetration);
+                    sourceEffectiveArmor = sourceEffectiveArmor / (1.0 + shatterPenetration(target, target.combatDetails.combatStats.armorPenetration, retaliationIsCrit, false));
                 }
 
                 let sourceDamageTakenRatio = 100.0 / (100.0 + sourceEffectiveArmor);
@@ -291,13 +337,19 @@ class CombatUtilities {
 
                 let targetTaskDamageMultiplier = 1.0 + target.combatDetails.combatStats.taskDamage;
                 let sourceDamageTakenMultiplier = 1.0 + source.combatDetails.combatStats.damageTaken;
-                let retaliationDamageMultiplier = targetTaskDamageMultiplier * sourceDamageTakenMultiplier;
+                let targetPhysicalAmplify = reflectRules ? 1.0 + target.combatDetails.combatStats.physicalAmplify : 1.0;
+                let retaliationDamageMultiplier = targetTaskDamageMultiplier * sourceDamageTakenMultiplier * targetPhysicalAmplify;
 
                 let premitigatedDamage = damageRoll;
                 premitigatedDamage = Math.min(premitigatedDamage, target.combatDetails.defensiveMaxDamage * 5);
 
                 let retaliationMinDamage = retaliationDamageMultiplier * target.combatDetails.combatStats.retaliation * premitigatedDamage;
                 let retaliationMaxDamage = retaliationDamageMultiplier * target.combatDetails.combatStats.retaliation * (target.combatDetails.defensiveMaxDamage + premitigatedDamage);
+
+                if (retaliationIsCrit) {
+                    retaliationMaxDamage *= (1 + targetCritDamage);
+                    retaliationMinDamage = retaliationMaxDamage;
+                }
 
                 let retaliationDamageRoll = CombatUtilities.randomInt(retaliationMinDamage, retaliationMaxDamage);
                 // Smite (talisman): the retaliation a player deals to a boss.

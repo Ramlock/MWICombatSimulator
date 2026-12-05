@@ -6,8 +6,19 @@ import Labyrinth from "./combatsimulator/labyrinth";
 import { scaleConsumableBuff, scaleAbilityBuff } from "./combatsimulator/buffScaling";
 import { talismanStats } from "./combatsimulator/talismans";
 
-// Buffs from the page's extra toggles: Moo Pass, community buffs and personal buffs (seals).
-export function buildExtraBuffs(extra) {
+// The personal buffs (seal item hrids) one player gets. extra.personalBuffs is either a list for every player (the older shape)
+// or upstream's selection { mode: "global", buffs: [...] } / { mode: "personal", byPlayer: { "<n>": [...] } }, n being the
+// player hrid without "player" ("player1" -> "1").
+export function personalBuffHrids(personalBuffs, playerHrid) {
+    if (!personalBuffs) return [];
+    if (Array.isArray(personalBuffs)) return personalBuffs;
+    if (personalBuffs.mode === "personal") return personalBuffs.byPlayer?.[String(playerHrid).replace("player", "")] ?? [];
+    return personalBuffs.buffs ?? [];
+}
+
+// Buffs from the page's extra toggles: Moo Pass, community buffs and personal buffs (seals), for the player playerHrid
+// (only read by a per-player personal buff selection).
+export function buildExtraBuffs(extra, playerHrid = null) {
     let extraBuffs = [];
     if (extra.mooPass) {
         const mooPassBuff = {
@@ -48,7 +59,8 @@ export function buildExtraBuffs(extra) {
         };
         extraBuffs.push(comDropBuff);
     }
-    if (extra.personalBuffs) {
+    const personalHrids = personalBuffHrids(extra.personalBuffs, playerHrid);
+    if (personalHrids.length > 0) {
         const personalBuffs = {
             "/items/seal_of_attack_speed": {
                 "uniqueHrid": "/buff_uniques/personal_attack_speed",
@@ -121,7 +133,7 @@ export function buildExtraBuffs(extra) {
                 "duration": 0
             }
         };
-        for (let buff of extra.personalBuffs) {
+        for (let buff of personalHrids) {
             if (personalBuffs[buff]) {
                 extraBuffs.push(personalBuffs[buff]);
             }
@@ -143,11 +155,12 @@ export function createZoneAndLabyrinth(zoneSpec, labyrinthSpec) {
     return { zone, labyrinth };
 }
 
-// The player's talisman stats: the optional DTO field `talismans` ({ power, lines: [{ modifier, grade }] }, see
+// The player's talisman stats: the optional DTO field `talismans` ({ power, lines: [{ modifier, grade, slot }] }, see
 // combatsimulator/talismans.js) becomes gear stats summed with the equipment's (Player.talismanStats). This is the only
 // place the field is read, shared by the page's worker and the what-if engine. Absent: the player is left as it is.
 export function applyTalismans(simPlayer, talismans) {
-    if (talismans) simPlayer.talismanStats = talismanStats(talismans);
+    const belt = simPlayer.equipment?.["/equipment_types/belt"];
+    if (talismans) simPlayer.talismanStats = talismanStats(talismans, belt ? { slots: belt.getCombatStat("talismanSlots"), power: belt.getCombatStat("talismanPower") } : null);
     return simPlayer;
 }
 
@@ -195,6 +208,6 @@ export function applyDrinksAndAuras(simPlayer) {
 // (withDrinksAndAuras, the default) as they are a few seconds into a fight, or without them (equipment and permanent buffs only).
 export function getTimeZeroPlayer(playerDTO, zoneSpec, labyrinthSpec, extra, withDrinksAndAuras = true) {
     const { zone, labyrinth } = createZoneAndLabyrinth(zoneSpec, labyrinthSpec);
-    const simPlayer = startPlayerAtTimeZero(createSimPlayer(playerDTO, zone, labyrinth, buildExtraBuffs(extra)));
+    const simPlayer = startPlayerAtTimeZero(createSimPlayer(playerDTO, zone, labyrinth, buildExtraBuffs(extra, playerDTO.hrid)));
     return withDrinksAndAuras ? applyDrinksAndAuras(simPlayer) : simPlayer;
 }
