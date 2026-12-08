@@ -259,7 +259,7 @@ export function makeJointPlanner({ rules, values, prices, opts = {} }) {
                     const trace = (a, b, m, tries) => {
                         if (b === 'stop') return;
                         // a line given up: a step down when the talisman is worth less after the roll (otherwise a better or equal line took its place)
-                        if (a) for (const l of a.lines) if (!b.lines.some((x) => x.id === l.id) && !used.has(l.id) && (values[l.id]?.[l.grade - 1] ?? 0) > 0) r.lost.push({ k, id: l.id, g: l.grade, down: fullProfit(values, b, used) < fullProfit(values, a, used) });
+                        if (a) for (const l of a.lines) if (!b.lines.some((x) => x.id === l.id) && !used.has(l.id) && (values[l.id]?.[l.grade - 1] ?? 0) > 0) r.lost.push({ k, id: l.id, g: l.grade, down: fullProfit(values, b, used) < fullProfit(values, a, used), ...(o.drops ? { move: MOVE_NAME[m], from: a, to: b, planned: [a, b].map((x) => profitFor(M, r.mask)[collapsedIndex(M.model, cmap, x, used)]), own: [a, b].map((x) => fullProfit(values, x, used)) } : {}) });
                         if (paths) steps.push({ move: m, tries, s: collapsedIndex(M.model, cmap, b, used) });
                     };
                     const res = rollout(M.model, e.sol, { rules, cmap, used, mp, focusIds, skipBelow: skip, trace }, null, rng);
@@ -277,6 +277,7 @@ export function makeJointPlanner({ rules, values, prices, opts = {} }) {
             }
         }
         let wasteU = 0, wasteP = 0, wasteTop = 0;
+        const drops = []; // with o.drops: every plain line given up for a worse talisman and rolled again later, with the roll that gave it up
         const costs = [], realP = [], tierP = [], obj = [];
         for (const r of runs) {
             const best = new Map();
@@ -285,7 +286,7 @@ export function makeJointPlanner({ rules, values, prices, opts = {} }) {
             let wu = false, wp = false, wt = false;
             for (const x of r.lost) for (let k2 = x.k + 1; k2 < slots; k2++) {
                 const l = r.ends[k2]?.lines.find((y) => y.id === x.id);
-                if (l && l.grade <= x.g) { if (rules.byId[x.id].unique) wu = true; else { wp = true; if (x.down) wt = true; } }
+                if (l && l.grade <= x.g) { if (rules.byId[x.id].unique) wu = true; else { wp = true; if (x.down) { wt = true; if (o.drops) drops.push({ run: runs.indexOf(r), again: k2, ...x }); } } }
             }
             wasteU += wu; wasteP += wp; wasteTop += wt;
             costs.push(r.cost); realP.push(rp); tierP.push(r.tierP); obj.push(H * rp - r.cost);
@@ -295,6 +296,7 @@ export function makeJointPlanner({ rules, values, prices, opts = {} }) {
             costQuantiles: quantilesCi(costs.slice().sort((a, b) => a - b)), uses: [...usesSum].map((u) => u / n), truncated, groupCounts,
             waste: { uniqueRuns: wasteU, plainRuns: wasteP, plainDownRuns: wasteTop, n },
         };
+        if (o.drops) out.drops = drops;
         if (paths) out.paths = paths.map((runs) => foldPaths({ model: getBase().model, classes: cls0.classes, bitOf, runs, cut: o.drawCut ?? 0.01 }));
         return out;
     }

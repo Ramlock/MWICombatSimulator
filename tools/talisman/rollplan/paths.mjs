@@ -103,7 +103,10 @@ export function toDot(g, title) {
         const lines = [b.label.replace(' [', '\n['), ...(orbs.length ? ['uses: ' + orbs.join(', ')] : []), ...(b.stop >= g.cut ? ['STOP here: ' + pc(b.stop) + ' of runs'] : [])];
         out.push(`  ${q(b.label)} [label=${q(lines.join('\n'))}${b.stop >= g.cut ? ', fillcolor="#1f3d2b", color="#5fbf7f"' : ''}];`);
     }
-    for (const e of g.edges) out.push(`  ${q(e.from)} -> ${q(e.to)} [label=${q(e.move + ' ' + pc(e.odds))}, penwidth=${(0.7 + 3.5 * Math.min(1, e.runShare)).toFixed(2)}];`);
+    // an arrow takes the colour of the box it leaves, so two that meet at one point are not read as one arrow with two heads
+    const hues = ['#8fb8ff', '#ffb36b', '#8fe0a0', '#e79bf0', '#f2e26b', '#6fdde0', '#ff9a9a', '#c0c7d1'], from = [...new Set(g.edges.map((e) => e.from))];
+    const hue = (e) => hues[from.indexOf(e.from) % hues.length];
+    for (const e of g.edges) out.push(`  ${q(e.from)} -> ${q(e.to)} [label=${q(e.move + ' ' + pc(e.odds))}, color="${hue(e)}", fontcolor="${hue(e)}", penwidth=${(0.7 + 3.5 * Math.min(1, e.runShare)).toFixed(2)}];`);
     out.push('}');
     return out.join('\n');
 }
