@@ -7,7 +7,12 @@ import { makeRules, drawWeights, drawProb, applyMove } from '../talisman/rollpla
 import { makeClasses } from '../talisman/rollplan/collapse.mjs';
 import { buildModel, solveValues, propagate, movePrices } from '../talisman/rollplan/solver.mjs';
 import { collapsedIndex, seeded } from '../talisman/rollplan/rollout.mjs';
-import { makeBeltPlanner } from '../talisman/rollplan/belt.mjs';
+import { makeJointPlanner } from '../talisman/rollplan/joint.mjs';
+import { toDot } from '../talisman/rollplan/paths.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
@@ -106,13 +111,55 @@ const prices = Object.fromEntries(['basic_talisman_core', 'advanced_talisman_cor
 
 // ---- Method A inside Method B's 99 % margin (a fresh slot, then a 2-slot belt) ----
 {
-    const bp = makeBeltPlanner({ rules, values, prices, opts: { tiers: 2, uniques: 1 } });
+    const bp = makeJointPlanner({ rules, values, prices, opts: { tiers: 2, uniques: 1 } });
     for (const slots of [1, 2]) {
-        const a = bp.planA(20, [], slots), b = bp.planB(20, [], slots, 4000, 8);
+        const a = bp.planA(20, slots, false), b = bp.planB(20, slots, 4000, 8, false);
         check(`A vs B, ${slots} slot(s): expected cost A ${(a.cost / 1e6).toFixed(3)}M inside B ${(b.cost.mean / 1e6).toFixed(3)}M ± ${(b.cost.half99 / 1e6).toFixed(3)}M (99 %, n 4000)`, Math.abs(a.cost - b.cost.mean) <= b.cost.half99);
         check(`A vs B, ${slots} slot(s): profit per day A ${(a.profit / 1e6).toFixed(4)}M inside B ${(b.tierProfit.mean / 1e6).toFixed(4)}M ± ${(b.tierProfit.half99 / 1e6).toFixed(4)}M`, Math.abs(a.profit - b.tierProfit.mean) <= b.tierProfit.half99);
         check(`A vs B, ${slots} slot(s): no rollout hit the step limit`, b.truncated === 0, String(b.truncated));
     }
+}
+
+// ---- the belt planned together ----
+{
+    // three uniques of near-equal value and a small tier: whichever unique comes first is worth keeping, and the best lines run out
+    const mult = [1, 1.5, 2, 2.5, 3, 4].map((x) => x / 4), v = {};
+    rules.mods.filter((m) => m.unique).slice(0, 3).forEach((m, i) => { v[m.id] = mult.map((x) => x * [3e6, 2.6e6, 2.2e6][i]); });
+    rules.mods.filter((m) => !m.unique).slice(0, 3).forEach((m) => { v[m.id] = mult.map((x) => x * 2.8e6); });
+    const uniq = Object.keys(v).slice(0, 3), H = 60;
+    const jp = makeJointPlanner({ rules, values: v, prices, opts: { tiers: 1 } });
+    const j = jp.planA(H, 3, true), s = jp.planA(H, 3, false), bj = jp.planB(H, 3, 4000, 5, true, { trace: true }), bs = jp.planB(H, 3, 4000, 5, false);
+    const f = (x) => (x / 1e6).toFixed(2) + 'M', ci = (x) => f(x.mean) + ' ± ' + f(x.half99);
+    check('whole belt: every unique with a value is its own class', uniq.every((id) => jp.cls.classes.some((c) => c.name === id)));
+    check(`whole belt: expected cost A ${f(j.cost)} inside B ${ci(bj.cost)} (99 %, n 4000)`, Math.abs(j.cost - bj.cost.mean) <= bj.cost.half99);
+    check(`whole belt: profit per day A ${f(j.profit)} inside B ${ci(bj.tierProfit)}`, Math.abs(j.profit - bj.tierProfit.mean) <= Math.max(bj.tierProfit.half99, 1e-4 * j.profit)); // a rare group plays a neighbour's policy, so A can be off by that little
+    const ref = makeJointPlanner({ rules, values: v, prices, opts: { tiers: 1, pureBound: true, reachTol: 1e-6 } }).planA(H, 3, true);
+    check(`whole belt: the estimates for unsolved ends lose nothing: value ${f(j.value)} against ${f(ref.value)} with true upper bounds only`, near(j.value, ref.value, 1e-3));
+    check(`whole belt beats slot by slot: H x profit - cost, exact ${f(j.value)} against ${f(s.value)}`, j.value > s.value);
+    check(`whole belt beats slot by slot in the rollouts: ${ci(bj.objective)} against ${ci(bs.objective)}`, bj.objective.mean > bs.objective.mean);
+    check(`whole belt: no run rolls a valued unique away and rolls it again on a later slot (${bj.waste.uniqueRuns} of 4000)`, bj.waste.uniqueRuns === 0);
+    check('whole belt: no rollout hit the step limit', bj.truncated === 0 && bs.truncated === 0);
+    check('drawing: the odds out of a box never pass 1, and the kept paths cover a share between 0 and 1', bj.paths.every((g) => g.coverage.share >= 0 && g.coverage.share <= 1 && g.boxes.every((b) => g.edges.filter((e) => e.from === b.label).reduce((a, e) => a + e.odds, 0) <= 1 + 1e-9)));
+    check('drawing: Graphviz text with a dark background', toDot(bj.paths[0], 'x').startsWith('digraph') && toDot(bj.paths[0], 'x').includes('bgcolor="#14161a"'));
+
+    // ---- the lookup ----
+    const others = rules.mods.filter((m) => !m.unique && !v[m.id]).map((m) => m.id), plain = Object.keys(v).slice(3);
+    const full = { lines: [{ id: uniq[0], grade: 6 }, ...plain.map((id) => ({ id, grade: 6 }))], lock: -1 };
+    check('lookup: no talisman -> create, at the value the plan gives the belt', (() => { const r = jp.lookup(H, null); return r.action === 'create' && near(r.value, j.value, 1e-3); })());
+    check('lookup: the best talisman there is -> stop', jp.lookup(H, full).action === 'stop');
+    check('lookup: a fresh worthless line -> go on', jp.lookup(H, { lines: [{ id: others[0], grade: 1 }], lock: -1 }).action !== 'stop');
+    check('lookup: a slot still worth rolling is created, and one that cannot pay back at this H is left empty', jp.lookup(H, null, [full, { lines: [{ id: uniq[1], grade: 6 }], lock: -1 }], 3).action === 'create' && jp.lookup(1e-6, null, [full], 3).action === 'leave empty');
+    const r1 = jp.lookup(H, { lines: [{ id: uniq[2], grade: 6 }], lock: -1 }, [], 1);
+    check('lookup: the value of going on is never below stopping', r1.value >= r1.stopValue - 1e-6 * Math.abs(r1.stopValue));
+    const dir = mkdtempSync(join(tmpdir(), 'rollplan-'));
+    try {
+        writeFileSync(join(dir, 'values.json'), JSON.stringify(v));
+        const cli = (...a) => JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('../talisman/rollplan/lookup.mjs', import.meta.url)), '--values', join(dir, 'values.json'), '--H', String(H), '--tiers', '1', '--cache', dir, '--json', ...a], { encoding: 'utf8' }));
+        const spec = full.lines.map((l) => l.id + ':' + l.grade).join(',');
+        check('lookup command: a full top talisman -> stop, none -> create', cli('--talisman', spec).action === 'stop' && cli('--talisman', 'none').action === 'create');
+        const a = { lines: [{ id: uniq[0], grade: 6 }, { id: others[0], grade: 1 }, { id: others[1], grade: 1 }], lock: 0 }, want = jp.lookup(H, a), got = cli('--talisman', `${uniq[0]}:6*,${others[0]}:1,${others[1]}:1`);
+        check(`lookup command: same answer as the planner for a locked talisman (${want.action}${want.focus ? ' ' + want.focus.join(', ') : ''})`, got.action === want.action && JSON.stringify(got.focus) === JSON.stringify(want.focus));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

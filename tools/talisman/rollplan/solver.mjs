@@ -17,6 +17,8 @@ export const MOVE = Object.freeze({ STOP: 0, UNLOCK: 1, BIND: 2, UPGRADE: 3, REF
 export const MOVE_NAME = ['stop', 'unlock', 'bind', 'upgrade', 'reforging', 'reshaping', 'mutation', 'attunement', 'exchange', 'focus', 'create'];
 
 // ---- the state space and every move's outcomes (independent of prices and H) ----
+// model.reweigh(classes, focusOk): the same state space with other class sizes (fewer members of a tier left to draw), sharing every
+// table but the draw odds. focusOk[f] says which focus options may still be used.
 export function buildModel(rules, cls) {
     const { classes, focusOptions } = cls;
     const C = classes.length, G = rules.maxGrade, K = C * G, L = rules.maxLines;
@@ -51,7 +53,7 @@ export function buildModel(rules, cls) {
     for (let s = 0; s < nS; s++) { nLines[s] = st.kinds[s].length; profit[s] = st.kinds[s].reduce((a, k) => a + profitG[classOfKind(k)][gradeOfKind(k) - 1], 0); }
 
     // class draw weights for the next line, given class counts already on the talisman
-    const classW = (cnt, focusSet) => {
+    const classW = (cnt, focusSet, classes) => {
         const anyU = oneU && classes.some((c, i) => c.unique && cnt[i] > 0);
         const w = new Float64Array(C);
         for (let c = 0; c < C; c++) {
@@ -64,7 +66,7 @@ export function buildModel(rules, cls) {
     const insertSorted = (arr, k) => { const out = arr.slice(); let i = out.length; out.push(k); while (i > 0 && out[i - 1] > k) { out[i] = out[i - 1]; i--; } out[i] = k; return out; };
     // u new lines drawn one after another onto a talisman holding baseKinds: Map(sorted new kinds joined -> probability).
     // gradeFor(i): [[grade, p], ...] for the i-th drawn line.
-    const drawLines = (baseKinds, u, gradeFor, focusSet = null) => {
+    const drawLines = (baseKinds, u, gradeFor, focusSet = null, cl = classes) => {
         const baseCnt = new Array(C).fill(0);
         for (const k of baseKinds) baseCnt[classOfKind(k)]++;
         let parts = new Map([['', { kinds: [], p: 1 }]]);
@@ -73,7 +75,7 @@ export function buildModel(rules, cls) {
             for (const pt of parts.values()) {
                 const cnt = baseCnt.slice();
                 for (const k of pt.kinds) cnt[classOfKind(k)]++;
-                const w = classW(cnt, focusSet);
+                const w = classW(cnt, focusSet, cl);
                 let tot = 0; for (let c = 0; c < C; c++) tot += w[c];
                 if (tot <= 0) throw new Error('nothing can be drawn');
                 for (let c = 0; c < C; c++) {
@@ -91,21 +93,21 @@ export function buildModel(rules, cls) {
         return [...parts.values()];
     };
     const oddsList = (odds) => odds.map((p, g) => [g + 1, p]).filter((x) => x[1] > 0);
-    const merge = (a, b) => { const out = a.concat(b); out.sort((x, y) => x - y); return out; };
+    const merge = (a, b) => { const out = a.slice(); for (const k of b) { let i = out.length; out.push(k); while (i > 0 && out[i - 1] > k) { out[i] = out[i - 1]; i--; } out[i] = k; } return out; }; // a sorted
 
     // shared keys: id -> outcome list
-    const keyIds = new Map(), keyMove = [], keyLists = [], keyFocus = [];
+    const keyIds = new Map(), keyMove = [], keyLists = [], keyFocus = [], keyBuild = [];
     const sharedKey = (name, move, build, focusIdx = -1) => {
         let id = keyIds.get(name);
         if (id !== undefined) return id;
-        id = keyLists.length; keyIds.set(name, id); keyMove.push(move); keyFocus.push(focusIdx);
+        id = keyLists.length; keyIds.set(name, id); keyMove.push(move); keyFocus.push(focusIdx); keyBuild.push(build);
         const acc = new Map();
-        for (const { idx, p } of build()) acc.set(idx, (acc.get(idx) || 0) + p);
+        for (const { idx, p } of build(classes)) acc.set(idx, (acc.get(idx) || 0) + p);
         keyLists.push({ idx: Int32Array.from(acc.keys()), p: Float64Array.from(acc.values()) });
         return id;
     };
     const fromDraws = (base, lock, draws) => draws.map((d) => ({ idx: idxOf(merge(base, d.kinds), lock), p: d.p }));
-    const createKey = sharedKey('create', MOVE.CREATE, () => fromDraws([], -1, drawLines([], 1, () => oddsList(rules.createOdds))));
+    const createKey = sharedKey('create', MOVE.CREATE, (cl) => fromDraws([], -1, drawLines([], 1, () => oddsList(rules.createOdds), null, cl)));
 
     // per-state move tables (CSR)
     const csr = () => ({ off: [0], a: [], b: [] });
@@ -128,11 +130,11 @@ export function buildModel(rules, cls) {
         if (u >= 1) {
             for (const [orb, arr] of [['reforging', refK], ['reshaping', reshK]]) {
                 const o = rules.orbs[orb];
-                if (u >= o.minUnlocked) arr[s] = sharedKey(`R|${orb}|${lock}|${u}`, orb === 'reforging' ? MOVE.REFORGING : MOVE.RESHAPING, () => fromDraws(base, lock, drawLines(base, u, () => oddsList(o.gradeOdds))));
+                if (u >= o.minUnlocked) arr[s] = sharedKey(`R|${orb}|${lock}|${u}`, orb === 'reforging' ? MOVE.REFORGING : MOVE.RESHAPING, (cl) => fromDraws(base, lock, drawLines(base, u, () => oddsList(o.gradeOdds), null, cl)));
             }
             const gr = un.map(gradeOfKind).sort((a, b) => a - b);
             for (let f = 0; f < nF; f++) {
-                focK[s * nF + f] = sharedKey(`F|${f}|${lock}|${gr.join(',')}`, MOVE.FOCUS, () => fromDraws(base, lock, drawLines(base, u, (i) => [[gr[i], 1]], focusSets[f])), f);
+                focK[s * nF + f] = sharedKey(`F|${f}|${lock}|${gr.join(',')}`, MOVE.FOCUS, (cl) => fromDraws(base, lock, drawLines(base, u, (i) => [[gr[i], 1]], focusSets[f], cl)), f);
             }
         }
         // mutation: 2 of the unlocked lines, each pair equally likely
@@ -141,7 +143,7 @@ export function buildModel(rules, cls) {
             const o = rules.orbs.mutation, np = (u * (u - 1)) / 2;
             for (let i = 0; i < u; i++) for (let j = i + 1; j < u; j++) {
                 const rem = base.concat(un.filter((_, x) => x !== i && x !== j)).sort((a, b) => a - b);
-                const id = sharedKey(`M|${lock}|${rem.join(',')}`, MOVE.MUTATION, () => fromDraws(rem, lock, drawLines(rem, o.lineCount, () => oddsList(o.gradeOdds))));
+                const id = sharedKey(`M|${lock}|${rem.join(',')}`, MOVE.MUTATION, (cl) => fromDraws(rem, lock, drawLines(rem, o.lineCount, () => oddsList(o.gradeOdds), null, cl)));
                 pairs.set(id, (pairs.get(id) || 0) + 1 / np);
             }
         }
@@ -165,11 +167,28 @@ export function buildModel(rules, cls) {
         } else push(exc, []);
     }
     const pack = (t, A = Int32Array, Bt = Float64Array) => ({ off: Int32Array.from(t.off), a: A.from(t.a), b: Bt.from(t.b) });
-    return {
+    const reweigh = (cl, focusOk = null) => {
+        const b = new Float64Array(model.upg.b.length);
+        for (let s = 0; s < nS; s++) {
+            if (model.upg.off[s + 1] === model.upg.off[s]) continue;
+            const odds = new Map(fromDraws(st.kinds[s], st.lock[s], drawLines(st.kinds[s], 1, () => oddsList(rules.createOdds), null, cl)).map((x) => [x.idx, x.p]));
+            for (let j = model.upg.off[s]; j < model.upg.off[s + 1]; j++) b[j] = odds.get(model.upg.a[j]) ?? 0;
+        }
+        const lists = keyLists.map((L, k) => {
+            if (focusOk && keyFocus[k] >= 0 && !focusOk[keyFocus[k]]) return { idx: L.idx, p: L.p };
+            const acc = new Map();
+            for (const { idx, p } of keyBuild[k](cl)) acc.set(idx, (acc.get(idx) || 0) + p);
+            return { idx: L.idx, p: L.idx.length === acc.size ? Float64Array.from(L.idx, (i) => acc.get(i)) : Float64Array.from(L.idx, (i) => acc.get(i) ?? 0) };
+        });
+        return { ...model, upg: { off: model.upg.off, a: model.upg.a, b }, keyLists: lists, keyOrder: null, focusOk };
+    };
+    const model = {
+        reweigh, focusOk: null,
         rules, cls, C, G, K, nS, kinds: st.kinds, lock: Int16Array.from(st.lock), nLines, profit, index, keyOf, idxOf, classOfKind, gradeOfKind,
         upg: pack(upg), bind: pack(bind), mut: pack(mut), att: pack(att), exc: pack(exc), unlockT, refK, reshK, focK, nF,
         keyMove, keyLists, keyFocus, createKey, nK: keyLists.length,
     };
+    return model;
 }
 
 // The price of each move, from item prices { [itemHrid]: coin }.
@@ -186,32 +205,49 @@ const keyPrice = (mp, move) => (move === MOVE.REFORGING ? mp.reforging : move ==
 
 // ---- value iteration ----
 // Returns { H, V, move, arg, keyV (each shared key's fixed point), sweeps, sorted } ; arg = bind target, focus option, or key id.
+// opts.stop: the value of stopping in each state (default H x profit(s)); the whole-belt planner adds what the later slots can still
+// earn to it.
 export function solveValues(model, mp, H, opts = {}) {
     const { nS, nK, keyLists, profit } = model;
+    const stop = opts.stop ?? null;
+    const stopV = stop ? (s) => stop[s] : (s) => H * profit[s];
     const V = new Float64Array(nS);
-    for (let s = 0; s < nS; s++) V[s] = H * profit[s];
+    for (let s = 0; s < nS; s++) V[s] = stopV(s);
     if (opts.init) V.set(opts.init);
     const move = new Int8Array(nS), arg = new Int32Array(nS);
     const keyV = new Float64Array(nK);
     // sorted views of each key list (descending V of the outcome), with prefix sums of p and p x
     let total = 0; const kOff = new Int32Array(nK + 1);
     for (let k = 0; k < nK; k++) { kOff[k] = total; total += keyLists[k].idx.length; } kOff[nK] = total;
-    const sIdx = new Int32Array(total), sX = new Float64Array(total), cP = new Float64Array(total), cPX = new Float64Array(total);
+    // opts.scratch: an object whose outcome buffers are reused, so only the last solution solved with it can be propagated
+    const sc = opts.scratch?.total === total ? opts.scratch : Object.assign(opts.scratch ?? {}, { total, sIdx: new Int32Array(total), sX: new Float64Array(total), cP: new Float64Array(total), cPX: new Float64Array(total) });
+    const { sIdx, sX, cP, cPX } = sc;
+    const focusOk = model.focusOk, keyOff = (k) => focusOk && model.keyFocus[k] >= 0 && !focusOk[model.keyFocus[k]];
+    // each key keeps its last order (also between solves of the same model): values move little from sweep to sweep, so an insertion
+    // pass usually restores it, and a full sort is the fallback
+    if (!model.keyOrder) model.keyOrder = keyLists.map((L) => L.idx.map((_, i) => i));
     const sortKeys = () => {
         for (let k = 0; k < nK; k++) {
-            const L = keyLists[k], o = kOff[k], n = L.idx.length;
-            const ord = Array.from({ length: n }, (_, i) => i).sort((a, b) => V[L.idx[b]] - V[L.idx[a]]);
+            if (keyOff(k)) { keyV[k] = -Infinity; continue; }
+            const L = keyLists[k], o = kOff[k], n = L.idx.length, ord = model.keyOrder[k], idx = L.idx;
+            let shifts = 8 * n;
+            for (let j = 1; j < n && shifts >= 0; j++) {
+                const i = ord[j], x = V[idx[i]];
+                let q = j - 1;
+                while (q >= 0 && V[idx[ord[q]]] < x) { ord[q + 1] = ord[q]; q--; }
+                ord[q + 1] = i; shifts -= j - 1 - q;
+            }
+            if (shifts < 0) ord.set(Array.from(ord).sort((a, b) => V[idx[b]] - V[idx[a]]));
             let sp = 0, spx = 0, best = -Infinity;
-            const c = keyPrice(mpCache, model.keyMove[k]);
+            const c = keyPrice(mp, model.keyMove[k]);
             for (let j = 0; j < n; j++) {
-                const i = ord[j], x = V[L.idx[i]], p = L.p[i];
-                sIdx[o + j] = L.idx[i]; sX[o + j] = x; sp += p; spx += p * x; cP[o + j] = sp; cPX[o + j] = spx;
+                const i = ord[j], x = V[idx[i]], p = L.p[i];
+                sIdx[o + j] = idx[i]; sX[o + j] = x; sp += p; spx += p * x; cP[o + j] = sp; cPX[o + j] = spx;
                 const r = (spx - c) / sp; if (r > best) best = r;
             }
             keyV[k] = best;
         }
     };
-    const mpCache = mp;
     // number of outcomes of key k with value > v (binary search on the descending list)
     const above = (k, v) => { let lo = kOff[k], hi = kOff[k + 1]; while (lo < hi) { const m = (lo + hi) >> 1; if (sX[m] > v) lo = m + 1; else hi = m; } return lo - kOff[k]; };
     const eps = (v) => 1e-12 * Math.abs(v) + 1e-9;
@@ -253,7 +289,7 @@ export function solveValues(model, mp, H, opts = {}) {
         let maxD = 0, scale = 1;
         const cv = keyV[model.createKey];
         for (const s of order) {
-            let best = H * profit[s], mv = MOVE.STOP, ag = -1;
+            let best = stopV(s), mv = MOVE.STOP, ag = -1;
             const consider = (v, m, a) => { if (v > best + eps(best)) { best = v; mv = m; ag = a; } };
             if (model.unlockT[s] >= 0) consider(V[model.unlockT[s]], MOVE.UNLOCK, model.unlockT[s]);
             for (let j = model.bind.off[s]; j < model.bind.off[s + 1]; j++) consider(V[model.bind.a[j]] - mp.bind, MOVE.BIND, model.bind.a[j]);
@@ -264,7 +300,7 @@ export function solveValues(model, mp, H, opts = {}) {
             consider(cv, MOVE.CREATE, model.createKey);
             if (model.refK[s] >= 0) consider(keyV[model.refK[s]], MOVE.REFORGING, model.refK[s]);
             if (model.reshK[s] >= 0) consider(keyV[model.reshK[s]], MOVE.RESHAPING, model.reshK[s]);
-            for (let f = 0; f < model.nF; f++) { const k = model.focK[s * model.nF + f]; if (k >= 0) consider(keyV[k], MOVE.FOCUS, k); }
+            for (let f = 0; f < model.nF; f++) { const k = model.focK[s * model.nF + f]; if (k >= 0 && keyV[k] > best) consider(keyV[k], MOVE.FOCUS, k); }
             if (model.mut.off[s + 1] > model.mut.off[s]) consider(fixedMix(s, mp.mutation, best), MOVE.MUTATION, -1);
             if (model.att.off[s + 1] > model.att.off[s]) consider(fixedExplicit(model.att, s, mp.attunement, best), MOVE.ATTUNEMENT, -1);
             if (model.exc.off[s + 1] > model.exc.off[s]) consider(fixedExplicit(model.exc, s, mp.exchange, best), MOVE.EXCHANGE, -1);
@@ -282,6 +318,7 @@ export function solveValues(model, mp, H, opts = {}) {
 // ---- exact forward pass under the solved policy ----
 // start: { state: idx } or { fresh: true } (no talisman: create while it pays). Returns the expected Coin spent, the expected profit
 // per day of the talisman it ends on, the expected number of each move, and final (probability of ending on each state).
+// opts.profit: the profit per day of each state, when it differs from the model's (default model.profit).
 export function propagate(model, sol, start, opts = {}) {
     const { nS, nK } = model;
     const { V, move, arg, keyV, kOff, sIdx, sX, cP, mp, above, eps } = sol;
@@ -349,7 +386,8 @@ export function propagate(model, sol, start, opts = {}) {
         if (moved < (opts.massTol ?? 1e-13)) break;
     }
     let profit = 0, left = 0;
-    for (let s = 0; s < nS; s++) { profit += final[s] * model.profit[s]; left += mass[s]; }
+    const prof = opts.profit ?? model.profit;
+    for (let s = 0; s < nS; s++) { profit += final[s] * prof[s]; left += mass[s]; }
     for (let k = 0; k < nK; k++) left += kmass[k];
     return { cost, profit, uses, useCost, final, left };
 }

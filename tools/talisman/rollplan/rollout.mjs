@@ -20,38 +20,41 @@ export function collapsedIndex(model, cmap, t, used = null) {
 export const fullProfit = (values, t, used = null) => (t ? t.lines.reduce((s, l) => s + (used && used.has(l.id) ? 0 : Math.max(0, values[l.id]?.[l.grade - 1] ?? 0)), 0) : 0);
 
 // One rollout from `start` (a full talisman, or null for no talisman) under the solved policy. Returns { cost, uses, end, steps }.
-// ctx: { rules, classOf, used, mp (movePrices), focusIds(f) -> Set of real modifier ids of focus option f }.
+// ctx: { rules, cmap, used, mp (movePrices), focusIds(f) -> Set of real modifier ids of focus option f,
+//        skipBelow (optional: with no talisman, create only when the create value beats this; default 0),
+//        trace (optional: trace(from, to, move, tries) on every change of talisman, from = null before the first; trace(t, 'stop') at the end) }.
 export function rollout(model, sol, ctx, start, rng, maxSteps = 1e6) {
-    const { rules, cmap, used, mp, focusIds } = ctx;
+    const { rules, cmap, used, mp, focusIds, trace } = ctx;
     const { V, move, arg, keyV } = sol;
     const uses = new Float64Array(MOVE_NAME.length);
-    let cost = 0, t = start, steps = 0;
+    let cost = 0, t = start, steps = 0, tries = 0;
     const vOf = (x) => V[collapsedIndex(model, cmap, x, used)];
     const ck = keyV[model.createKey];
     // no talisman yet: create until one beats the create threshold (the fresh value), or stop at once when creating does not pay
     if (!t) {
-        if (ck <= 0) return { cost: 0, uses, end: null, steps: 0 };
+        if (ck <= (ctx.skipBelow ?? 0)) return { cost: 0, uses, end: null, steps: 0 };
         for (;;) {
-            const n = applyMove(rules, null, 'create', rng); uses[MOVE.CREATE]++; cost += mp.create; steps++;
-            if (vOf(n) > ck + sol.eps(ck)) { t = n; break; }
+            const n = applyMove(rules, null, 'create', rng); uses[MOVE.CREATE]++; cost += mp.create; steps++; tries++;
+            if (vOf(n) > ck + sol.eps(ck)) { if (trace) trace(null, n, MOVE.CREATE, tries); t = n; tries = 0; break; }
             if (steps > maxSteps) return { cost, uses, end: null, steps, truncated: true };
         }
     }
+    const to = (n, m) => { if (trace) trace(t, n, m, tries); t = n; tries = 0; };
     for (; steps < maxSteps; steps++) {
         const s = collapsedIndex(model, cmap, t, used), m = move[s], v = V[s] + sol.eps(V[s]);
-        if (m === MOVE.STOP) return { cost, uses, end: t, steps };
-        if (m === MOVE.UNLOCK) { t = { lines: t.lines, lock: -1 }; continue; }
-        uses[m]++;
+        if (m === MOVE.STOP) { if (trace) trace(t, 'stop'); return { cost, uses, end: t, steps }; }
+        if (m === MOVE.UNLOCK) { tries = 1; to({ lines: t.lines, lock: -1 }, m); continue; }
+        uses[m]++; tries++;
         if (m === MOVE.BIND) {
             const lk = model.lock[arg[s]], i = t.lines.findIndex((l) => classIn(cmap, l.id, used) * model.G + l.grade - 1 === lk);
-            cost += mp.bind; t = { lines: t.lines, lock: i }; continue;
+            cost += mp.bind; to({ lines: t.lines, lock: i }, m); continue;
         }
-        if (m === MOVE.UPGRADE) { cost += mp.upgrade[t.lines.length + 1]; t = applyMove(rules, t, 'upgrade', rng); continue; }
+        if (m === MOVE.UPGRADE) { cost += mp.upgrade[t.lines.length + 1]; to(applyMove(rules, t, 'upgrade', rng), m); continue; }
         let n;
         if (m === MOVE.CREATE) { cost += mp.create; n = applyMove(rules, null, 'create', rng); }
         else if (m === MOVE.FOCUS) { cost += mp.focus; n = applyMove(rules, t, 'focus', rng, focusIds(model.keyFocus[arg[s]])); }
         else { const name = MOVE_NAME[m]; cost += mp[name]; n = applyMove(rules, t, name, rng); }
-        if (vOf(n) > v) t = n;
+        if (vOf(n) > v) to(n, m);
     }
     return { cost, uses, end: t, steps, truncated: true };
 }
