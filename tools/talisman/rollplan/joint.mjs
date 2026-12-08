@@ -68,7 +68,10 @@ export function makeJointPlanner({ rules, values, prices, opts = {} }) {
     const getM = (t) => {
         const b = getBase(), k = tKey(t);
         let M = models.get(k);
+        if (M && k !== tKey(zeroT)) { models.delete(k); models.set(k, M); }
         if (!M) {
+            // only the last few sets of odds are kept; the base stays, and a set needed again is worked out again
+            if (models.size > (opts.maxModels ?? 5)) models.delete([...models.keys()].find((x) => x !== tKey(zeroT)));
             const cls = clsFor(t);
             M = { t: t.slice(), cls, model: b.model.reweigh(cls.classes, cls.focusOk), ...{ endId: b.endId, endsList: b.endsList, profits: b.profits } };
             models.set(k, M);
@@ -180,7 +183,8 @@ export function makeJointPlanner({ rules, values, prices, opts = {} }) {
             if (!need.size || round >= 30) break;
             for (const x of need.values()) W(H, n - 1, x.mask, x.t);
         }
-        e = { n, mask, t: t.slice(), M, createV: sol.keyV[model.createKey], skip, A, from: F, sol: { V: sol.V, move: sol.move, arg: sol.arg, keyV: sol.keyV, eps: sol.eps } };
+        // a policy is played on the shared state space: it keeps its classes, not its odds
+        e = { n, mask, t: t.slice(), M: { ...M, model: getBase().model }, createV: sol.keyV[model.createKey], skip, A, from: F, sol: { V: sol.V, move: sol.move, arg: sol.arg, keyV: sol.keyV, eps: sol.eps } };
         h.entries.set(k, e);
         return e;
     }
