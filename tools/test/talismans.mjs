@@ -528,7 +528,8 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
 }
 // ---- Merge of upstream's talisman work (fix-belt 8f50d73): the table read from the game's map, belt slots and power, the special dedupe, upstream's import shape ----
 {
-    const map = JSON.parse(readFileSync(path.join(root, 'src/combatsimulator/data/talismanModifierDetailMap.json'), 'utf8'));
+    // This file runs under the live rules, so the table is the live copy's (data/live/; the test set's is upstream's newer map, febf252).
+    const map = JSON.parse(readFileSync(path.join(root, 'src/combatsimulator/data/live/talismanModifierDetailMap.json'), 'utf8'));
     const combat = Object.values(map).filter((d) => d.talismanTypeHrid === '/talisman_types/combat' && d.targetHrid === '/talisman_modifier_targets/combat_stat');
     check(combat.length === 48 && combat.every((d) => same(T.TALISMAN_MODIFIERS[d.hrid.replace('/talisman_modifiers/', '')]?.grades, d.gradeValues)), 'map: the 48 combat modifiers and their grade values are the game map\'s');
     check(combat.filter((d) => d.groupHrid === '/talisman_modifier_groups/special').map((d) => d.hrid.replace('/talisman_modifiers/', '')).sort().join() === [...UNIQUE].sort().join(), 'map: the special group is the six unique modifiers');

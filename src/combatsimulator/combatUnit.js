@@ -2,9 +2,23 @@ import { PATCH_RULES, UNVERIFIED_RULES } from "./patchRules";
 
 const NO_BOOSTS = Object.freeze([]);
 
+// The key a buff is kept under in combatBuffs: its kind (uniqueHrid); on the test server also its caster when it has one
+// (PATCH_RULES.BUFFS_PER_CASTER, combatSimulator.js byCaster), so two casters' buffs of one kind both stay.
+const buffKey = (buff) => (PATCH_RULES.BUFFS_PER_CASTER && buff.casterHrid ? buff.uniqueHrid + "|" + buff.casterHrid : buff.uniqueHrid);
+// Buffs of one kind from several casters: only the strongest (|ratio| + |flat|) applies (test server); the first kept on a tie.
+function strongestPerKind(buffs) {
+    const byKind = new Map();
+    for (const buff of buffs) {
+        const cur = byKind.get(buff.uniqueHrid);
+        if (!cur || Math.abs(buff.ratioBoost ?? 0) + Math.abs(buff.flatBoost ?? 0) > Math.abs(cur.ratioBoost ?? 0) + Math.abs(cur.flatBoost ?? 0)) byKind.set(buff.uniqueHrid, buff);
+    }
+    return [...byKind.values()];
+}
+
 class CombatUnit {
     isPlayer;
     isBoss = false;
+    isTaskMonster = false; // Task Damage on the test server applies only against one (monster.js)
     isStunned = false;
     stunExpireTime = null;
     isBlinded = false;
@@ -179,6 +193,7 @@ class CombatUnit {
             if (!list) boostsByType.set(buff.typeHrid, list = []);
             list.push(buff);
         }
+        if (PATCH_RULES.BUFFS_PER_CASTER) for (const [type, list] of boostsByType) boostsByType.set(type, strongestPerKind(list));
         this.boostsByType = boostsByType;
         this.statsDirty = false;
 
@@ -313,6 +328,8 @@ class CombatUnit {
             .map((boost) => boost.ratioBoost)
             .reduce((prev, cur) => prev + cur, 0);
         this.combatDetails.combatStats.attackInterval /= (1 + attackIntervalRatioBoost);
+        // Test server: never below 0.5 s (PATCH_RULES.ATTACK_INTERVAL_FLOOR).
+        if (PATCH_RULES.ATTACK_INTERVAL_FLOOR) this.combatDetails.combatStats.attackInterval = Math.max(5e8, this.combatDetails.combatStats.attackInterval);
 
         let baseArmor = 0.2 * this.combatDetails.defenseLevel + this.combatDetails.combatStats.armor;
         this.combatDetails.totalArmor = baseArmor;
@@ -391,12 +408,16 @@ class CombatUnit {
         let baseThreat = 100 + this.combatDetails.combatStats.threat;
         this.combatDetails.totalThreat = baseThreat;
         let threatBoosts = this.getBuffBoost("/buff_types/threat");
-        if (threatBoosts.ratioBoost !== 0) {
+        if (PATCH_RULES.THREAT_FORMULA) {
+            // Test server: base x (1 + ratio) + flat, the shown total the same number.
+            this.combatDetails.combatStats.threat = baseThreat * (1 + threatBoosts.ratioBoost) + threatBoosts.flatBoost;
+            this.combatDetails.totalThreat = this.combatDetails.combatStats.threat;
+        } else if (threatBoosts.ratioBoost !== 0) {
             this.combatDetails.combatStats.threat += baseThreat * threatBoosts.ratioBoost;
         } else {
             this.combatDetails.combatStats.threat = baseThreat;
         }
-        this.combatDetails.combatStats.threat += threatBoosts.flatBoost;
+        if (!PATCH_RULES.THREAT_FORMULA) this.combatDetails.combatStats.threat += threatBoosts.flatBoost;
 
         this.combatDetails.combatStats.retaliation += this.getBuffBoost("/buff_types/retaliation").flatBoost;
         this.combatDetails.combatStats.tenacity += this.getBuffBoost("/buff_types/tenacity").flatBoost;
@@ -408,10 +429,11 @@ class CombatUnit {
 
         let needUpdate = false;
         for (const buff of buffs) {
-            if (!this.combatBuffs[buff.uniqueHrid] || this.combatBuffs[buff.uniqueHrid].ratioBoost != buff.ratioBoost || this.combatBuffs[buff.uniqueHrid].flatBoost != buff.flatBoost) {
+            const key = buffKey(buff);
+            if (!this.combatBuffs[key] || this.combatBuffs[key].ratioBoost != buff.ratioBoost || this.combatBuffs[key].flatBoost != buff.flatBoost) {
                 needUpdate = true;
             }
-            this.combatBuffs[buff.uniqueHrid] = buff;
+            this.combatBuffs[key] = buff;
         }
 
         if (needUpdate) {
@@ -422,12 +444,13 @@ class CombatUnit {
     addBuff(buff, currentTime) {
         buff.startTime = currentTime;
 
+        const key = buffKey(buff);
         let needUpdate = true;
-        if (this.combatBuffs[buff.uniqueHrid] && this.combatBuffs[buff.uniqueHrid].ratioBoost === buff.ratioBoost && this.combatBuffs[buff.uniqueHrid].flatBoost === buff.flatBoost) {
+        if (this.combatBuffs[key] && this.combatBuffs[key].ratioBoost === buff.ratioBoost && this.combatBuffs[key].flatBoost === buff.flatBoost) {
             needUpdate = false;
         }
 
-        this.combatBuffs[buff.uniqueHrid] = buff;
+        this.combatBuffs[key] = buff;
 
         if (needUpdate) {
             this.updateCombatDetails();
@@ -437,10 +460,11 @@ class CombatUnit {
     removeBuffs(buffs) {
         let needUpdate = false;
         buffs.forEach(buff => {
-            if (!this.combatBuffs[buff.uniqueHrid]) {
+            const key = buffKey(buff);
+            if (!this.combatBuffs[key]) {
                 return;
             }
-            delete this.combatBuffs[buff.uniqueHrid];
+            delete this.combatBuffs[key];
             needUpdate = true;
         })
 
@@ -451,10 +475,11 @@ class CombatUnit {
     }
 
     removeBuff(buff) {
-        if (!this.combatBuffs[buff.uniqueHrid]) {
+        const key = buffKey(buff);
+        if (!this.combatBuffs[key]) {
             return;
         }
-        delete this.combatBuffs[buff.uniqueHrid];
+        delete this.combatBuffs[key];
 
         this.updateCombatDetails();
     }
@@ -515,7 +540,7 @@ class CombatUnit {
             (buff) => buff.startTime + buff.duration <= currentTime
         );
         expiredBuffs.forEach((buff) => {
-            delete this.combatBuffs[buff.uniqueHrid];
+            delete this.combatBuffs[buffKey(buff)];
         });
 
         // Nothing expired and nothing overrode a rebuilt stat since the last rebuild: the rebuild would change nothing.
@@ -549,11 +574,11 @@ class CombatUnit {
             return this.boostsByType.get(type) || NO_BOOSTS;
         }
         let boosts = [];
-        Object.values(this.combatBuffs)
-            .filter((buff) => buff.typeHrid == type)
-            .forEach((buff) => {
-                boosts.push({ ratioBoost: buff.ratioBoost, flatBoost: buff.flatBoost });
-            });
+        let ofType = Object.values(this.combatBuffs).filter((buff) => buff.typeHrid == type);
+        if (PATCH_RULES.BUFFS_PER_CASTER) ofType = strongestPerKind(ofType);
+        ofType.forEach((buff) => {
+            boosts.push({ ratioBoost: buff.ratioBoost, flatBoost: buff.flatBoost });
+        });
 
         return boosts;
     }
@@ -614,8 +639,8 @@ class CombatUnit {
                         // Live: every ability starts 50%-100% into its cooldown
                         ability.lastUsed = currentTime - Math.floor(cooldownDuration * 0.5) + Math.floor(Math.random() * cooldownDuration * 0.5);
                     } else if (ability.isSpecialAbility) {
-                        // Test server: special abilities start 10%-40% into their cooldown
-                        ability.lastUsed = currentTime - Math.floor(cooldownDuration * 0.4) + Math.floor(Math.random() * cooldownDuration * 0.3);
+                        // Test server: special abilities have 10%-40% of their cooldown left before the first cast
+                        ability.lastUsed = currentTime - cooldownDuration + Math.floor((0.1 + 0.3 * Math.random()) * cooldownDuration);
                     } else {
                         // Test server: regular abilities start 30%-70% into their cooldown
                         ability.lastUsed = currentTime - Math.floor(cooldownDuration * 0.7) + Math.floor(Math.random() * cooldownDuration * 0.4);

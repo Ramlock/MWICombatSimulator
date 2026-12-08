@@ -9,6 +9,8 @@ class Buff {
         this.duration = buff.duration;
         this.multiplierForSkillHrid = buff.multiplierForSkillHrid ?? "";
         this.multiplierPerSkillLevel = buff.multiplierPerSkillLevel ?? 0;
+        // A buff given per damage dealt (Shield Bash in the test data; none in the live data): combatSimulator.js processAbilityBuffEffect.
+        this.isPerDamageDealt = buff.isPerDamageDealt ?? false;
     }
 }
 

@@ -1,3 +1,4 @@
+import { onRulesSwap } from "./dataSet.js"; // first: the rules' data set is in the map before the tables below are built
 import talismanModifierDetailMap from "./data/talismanModifierDetailMap.json";
 import { PATCH_RULES } from "./patchRules";
 
@@ -80,8 +81,9 @@ export const UNIQUE_SETTINGS = {
     // talisman that carries one modifier twice counts it once (only lines that name their talisman's slot). false = every line counts.
     SPECIAL_ONCE_AT_BEST_GRADE: true,
 };
-// Fixed by the text itself.
+// Fixed by the text itself (live); the test server caps it at 3 (PATCH_RULES.FORTIFY_THREE_STACKS_ANY_ATTACK, fortifyMaxStacks).
 export const FORTIFY_MAX_STACKS = 4;
+export const fortifyMaxStacks = () => (PATCH_RULES.FORTIFY_THREE_STACKS_ANY_ATTACK ? 3 : FORTIFY_MAX_STACKS);
 export const FORTIFY_DURATION = 5e9; // 5 s in the engine's nanoseconds
 
 // The combat modifiers (talisman type combat, target combat_stat): id -> { name, unique, grades: [G1..G6], effects: [{ stat }] }.
@@ -90,21 +92,33 @@ const COMBAT_TALISMAN = "/talisman_types/combat";
 const COMBAT_STAT_TARGET = "/talisman_modifier_targets/combat_stat";
 const SPECIAL_GROUP = "/talisman_modifier_groups/special";
 const modifierId = (hrid) => hrid.replace("/talisman_modifiers/", "");
-export const TALISMAN_MODIFIERS = Object.freeze(Object.fromEntries(Object.values(talismanModifierDetailMap)
-    .filter((d) => d.talismanTypeHrid === COMBAT_TALISMAN && d.targetHrid === COMBAT_STAT_TARGET)
-    .sort((x, y) => x.sortIndex - y.sortIndex)
-    .map((d) => [modifierId(d.hrid), {
-        name: d.name,
-        unique: d.groupHrid === SPECIAL_GROUP,
-        grades: d.gradeValues,
-        effects: d.keys.map((key) => ({ stat: key.charAt(0).toLowerCase() + key.slice(1) })),
-    }])));
+// Built from the map of the current rules' data set, and rebuilt in place on a swap (dataSet.js onRulesSwap), so every importer
+// keeps the same objects.
+export const TALISMAN_MODIFIERS = {};
 
 // Every other modifier in the data (the skilling talismans' lines). They change nothing in combat, so a line of one gives no
 // effect; they are known so that such a line does not stop a run, while an id in neither list still throws.
-export const SKILLING_MODIFIER_IDS = Object.freeze(Object.values(talismanModifierDetailMap)
-    .map((d) => modifierId(d.hrid)).filter((id) => !TALISMAN_MODIFIERS[id]));
-const SKILLING = new Set(SKILLING_MODIFIER_IDS);
+export const SKILLING_MODIFIER_IDS = [];
+const SKILLING = new Set();
+
+function buildTables() {
+    for (const key of Object.keys(TALISMAN_MODIFIERS)) delete TALISMAN_MODIFIERS[key];
+    Object.values(talismanModifierDetailMap)
+        .filter((d) => d.talismanTypeHrid === COMBAT_TALISMAN && d.targetHrid === COMBAT_STAT_TARGET)
+        .sort((x, y) => x.sortIndex - y.sortIndex)
+        .forEach((d) => { TALISMAN_MODIFIERS[modifierId(d.hrid)] = Object.freeze({
+            name: d.name,
+            unique: d.groupHrid === SPECIAL_GROUP,
+            grades: d.gradeValues,
+            effects: d.keys.map((key) => ({ stat: key.charAt(0).toLowerCase() + key.slice(1) })),
+        }); });
+    SKILLING_MODIFIER_IDS.length = 0;
+    SKILLING_MODIFIER_IDS.push(...Object.values(talismanModifierDetailMap).map((d) => modifierId(d.hrid)).filter((id) => !TALISMAN_MODIFIERS[id]));
+    SKILLING.clear();
+    for (const id of SKILLING_MODIFIER_IDS) SKILLING.add(id);
+}
+buildTables();
+onRulesSwap(buildTables);
 
 // How talisman power scales a grade value. ONE line, the only place the formula lives.
 const scaleByPower = (value, power) => value * (1 + power); // checked against the game's own combat stats at two talisman powers (power 0 = the raw grade value)
@@ -179,12 +193,11 @@ export const uniqueValue = (unit, id) => unit?.talismanStats?.[id] ?? 0;
 // Smite: is this unit a boss. Zone sets spawnedAsBoss / spawnedInFixedWave (zone.js) when it spawns a monster.
 export const isBoss = (unit) => !!unit && !unit.isPlayer && (unit.spawnedAsBoss === true || (UNIQUE_SETTINGS.SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES && unit.spawnedInFixedWave === true));
 
-// Smite: the damage multiplier of source on target (1 when it does not apply). Live: bosses only, x(1 + v). Test server
-// (PATCH_RULES.SMITE_BY_MAX_HP): any target, x(1 + v x min(1, max HP / 10,000)).
+// Smite: the live damage multiplier of source on target (1 when it does not apply): bosses only, x(1 + v). The test server's
+// Smite (PATCH_RULES.SMITE_BY_MAX_HP) is upstream's formula, in combatUtilities.js processAttack.
 export function smiteMultiplier(source, target) {
     const v = uniqueValue(source, 'smite');
     if (!v) return 1;
-    if (PATCH_RULES.SMITE_BY_MAX_HP) return 1 + v * Math.min(1, (target?.combatDetails?.maxHitpoints ?? 0) / 10000);
     return isBoss(target) ? 1 + v : 1;
 }
 
@@ -207,12 +220,12 @@ export function fortifyBuffs(unit, now) {
     const make = (type, slot, stacks) => ({ uniqueHrid: fortifyHrid(type, slot), typeHrid: `/buff_types/${type}`, ratioBoost: stacks * v, flatBoost: 0, duration: FORTIFY_DURATION, stacks });
     if (UNIQUE_SETTINGS.FORTIFY_NEW_STACK_RESTARTS_ALL) {
         const cur = buffs[fortifyHrid('armor')];
-        const stacks = live(cur, now) ? Math.min((cur.stacks ?? 1) + 1, FORTIFY_MAX_STACKS) : 1;
+        const stacks = live(cur, now) ? Math.min((cur.stacks ?? 1) + 1, fortifyMaxStacks()) : 1;
         return FORTIFY_TYPES.map((t) => make(t, undefined, stacks));
     }
     // Each stack its own buff and timer: a free (absent or run-out) slot, else the oldest.
     let slot = -1, oldest = Infinity;
-    for (let i = 0; i < FORTIFY_MAX_STACKS; i++) {
+    for (let i = 0; i < fortifyMaxStacks(); i++) {
         const b = buffs[fortifyHrid('armor', i)];
         if (!live(b, now)) { slot = i; break; }
         if (b.startTime < oldest) { oldest = b.startTime; slot = i; }
@@ -224,7 +237,7 @@ export function fortifyStacks(unit, now) {
     const buffs = unit?.combatBuffs ?? {};
     if (UNIQUE_SETTINGS.FORTIFY_NEW_STACK_RESTARTS_ALL) { const b = buffs[fortifyHrid('armor')]; return live(b, now) ? b.stacks : 0; }
     let n = 0;
-    for (let i = 0; i < FORTIFY_MAX_STACKS; i++) if (live(buffs[fortifyHrid('armor', i)], now)) n++;
+    for (let i = 0; i < fortifyMaxStacks(); i++) if (live(buffs[fortifyHrid('armor', i)], now)) n++;
     return n;
 }
 
@@ -249,9 +262,18 @@ export function overkillStore(unit, excess, attack) {
 // Consistency: the raise of a hit's minimum damage, in the units of the damage roll before the multiplier (upstream's formula):
 // value x the hit's damage ratio x the maximum auto-attack damage; 0 when the unit has none or the hit is out of scope.
 export function consistencyMinRaise(source, damageRatio, autoAttackMaxDamage, isAbility) {
+    if (PATCH_RULES.CONSISTENCY_SHARE_OF_MAX) return 0; // the test server's reading is consistencyMinDamage
     const v = uniqueValue(source, 'consistency');
     if (!v || (isAbility && !UNIQUE_SETTINGS.CONSISTENCY_ON_ABILITIES)) return 0;
     return damageRatio * autoAttackMaxDamage * v;
+}
+
+// Consistency on the test server (PATCH_RULES.CONSISTENCY_SHARE_OF_MAX, upstream fix-belt febf252): an auto attack's minimum roll is at
+// least value x its maximum roll (before a crit). Live: the minimum unchanged here (consistencyMinRaise has already raised it).
+export function consistencyMinDamage(source, minDamage, maxDamage, isAbility) {
+    if (!PATCH_RULES.CONSISTENCY_SHARE_OF_MAX || isAbility) return minDamage;
+    const v = uniqueValue(source, 'consistency');
+    return v > 0 ? Math.max(minDamage, maxDamage * v) : minDamage;
 }
 
 // Echo: the one roll of an ability cast at the unit's line value; no random call for a unit without the line.

@@ -1,7 +1,9 @@
 // "Rules: live / test server": the game data set and the patch rules, one setting. data/*.json hold the test server's maps
-// (upstream fix-belt 8f50d73); data/live/*.json the live server's copy of the maps the patch changed (the fork's main at 18e92f2).
+// (upstream fix-belt 8f50d73; actionDetailMap, combatMonsterDetailMap and talismanModifierDetailMap from fix-belt febf252); data/live/*.json
+// the live server's copy of the maps the patch changed (the fork's main at 18e92f2; talismanModifierDetailMap at eaacebf).
 // Every module keeps importing data/*.json; useRules swaps those map objects' contents in place, and sets PATCH_RULES with them.
-// A module that builds anything from a map when it loads must import this module, so the swap comes first. A module importing a map
+// A module that builds anything from a map when it loads must import this module, so the swap comes first, and rebuild it on a later
+// swap through onRulesSwap (a web worker swaps when its start message comes, after its modules loaded). A module importing a map
 // natively with { type: 'json' } gets its own instance, which this swap does not reach.
 // The setting is read once, when this module loads (rulesSetting.mjs: MWI_RULES or --rules in Node, localStorage on the page; a web
 // worker gets it in its start message, worker.js extra.rules). Default live. The what-if tools read their own maps through
@@ -17,6 +19,7 @@ import combatTriggerConditionDetailMap from './data/combatTriggerConditionDetail
 import damageTypeDetailMap from './data/damageTypeDetailMap.json';
 import itemDetailMap from './data/itemDetailMap.json';
 import personalBuffTypeDetailMap from './data/personalBuffTypeDetailMap.json';
+import talismanModifierDetailMap from './data/talismanModifierDetailMap.json';
 import liveAbilityDetailMap from './data/live/abilityDetailMap.json';
 import liveActionDetailMap from './data/live/actionDetailMap.json';
 import liveCombatMonsterDetailMap from './data/live/combatMonsterDetailMap.json';
@@ -25,6 +28,7 @@ import liveCombatTriggerConditionDetailMap from './data/live/combatTriggerCondit
 import liveDamageTypeDetailMap from './data/live/damageTypeDetailMap.json';
 import liveItemDetailMap from './data/live/itemDetailMap.json';
 import livePersonalBuffTypeDetailMap from './data/live/personalBuffTypeDetailMap.json';
+import liveTalismanModifierDetailMap from './data/live/talismanModifierDetailMap.json';
 
 export { RULES_STORAGE_KEY };
 const PAIRS = [
@@ -36,10 +40,15 @@ const PAIRS = [
     [damageTypeDetailMap, liveDamageTypeDetailMap],
     [itemDetailMap, liveItemDetailMap],
     [personalBuffTypeDetailMap, livePersonalBuffTypeDetailMap],
+    [talismanModifierDetailMap, liveTalismanModifierDetailMap],
 ];
 const TEST_MAPS = PAIRS.map(([map]) => ({ ...map })); // the test set, kept before any swap
 let current = 'test'; // what the map objects hold right now
 let locked = false;
+const swapHooks = [];
+
+// fn runs after every swap of the map contents (a module's tables built from a map are rebuilt there).
+export function onRulesSwap(fn) { swapHooks.push(fn); }
 
 // Switches the data set and the patch rules: 'test' or 'live' (anything else = live).
 export function useRules(rules) {
@@ -53,6 +62,7 @@ export function useRules(rules) {
     });
     current = next;
     setPatchRules(next === 'test');
+    for (const fn of swapHooks) fn();
 }
 
 export const currentRules = () => current;

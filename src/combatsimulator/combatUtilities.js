@@ -1,5 +1,11 @@
-import { smiteMultiplier, shatterPenetration, consistencyMinRaise, overkillSpend, overkillStore, uniqueValue, UNIQUE_SETTINGS } from "./talismans";
+import { smiteMultiplier, shatterPenetration, consistencyMinRaise, consistencyMinDamage, overkillSpend, overkillStore, uniqueValue, UNIQUE_SETTINGS } from "./talismans";
 import { PATCH_RULES } from "./patchRules";
+
+// Smite on the test server (PATCH_RULES.SMITE_BY_MAX_HP, upstream's formula): owner's damage on foe x(1 + smite x min(1, foe's max HP / 10,000)),
+// any foe, on hits, thorns and retaliation alike. Live: talismans.js smiteMultiplier (bosses only).
+const smiteByMaxHp = (owner, foe) => 1 + uniqueValue(owner, 'smite') * Math.min(1, foe.combatDetails.maxHitpoints / 10000);
+// Task Damage applies against this foe: live always; the test server only against a task monster (PATCH_RULES.TASK_DAMAGE_TASK_MONSTER_ONLY).
+const taskDamageApplies = (foe) => !PATCH_RULES.TASK_DAMAGE_TASK_MONSTER_ONLY || !!foe.isTaskMonster;
 
 class CombatUtilities {
     static getTarget(enemies) {
@@ -198,6 +204,8 @@ class CombatUtilities {
         const consistency = consistencyMinRaise(source, baseDamageRatio, sourceAutoAttackMaxDamage, !!abilityEffect);
         let sourceMinDamage = sourceDamageMultiplier * (1 + consistency + baseDamageFlat + armorDamageRatioFlat + overallResistanceDamageRatioFlat);
         let sourceMaxDamage = sourceDamageMultiplier * (baseDamageRatio * sourceAutoAttackMaxDamage + baseDamageFlat + armorDamageRatioFlat + overallResistanceDamageRatioFlat);
+        // Consistency on the test server: an auto attack's minimum is at least a share of its maximum (talismans.js consistencyMinDamage).
+        sourceMinDamage = consistencyMinDamage(source, sourceMinDamage, sourceMaxDamage, !!abilityEffect);
 
         // Dragonbreath (patch data): the minimum roll is half the maximum.
         if (combatStyle == "/combat_styles/dragonbreath") {
@@ -216,14 +224,18 @@ class CombatUtilities {
 
         let damageRoll = echo?.roll ? echo.roll.damageRollRaw : CombatUtilities.randomInt(sourceMinDamage, sourceMaxDamage);
         const damageRollRaw = damageRoll;
-        damageRoll *= (1 + source.combatDetails.combatStats.taskDamage);
+        if (taskDamageApplies(target)) damageRoll *= (1 + source.combatDetails.combatStats.taskDamage);
         damageRoll *= (1 + target.combatDetails.combatStats.damageTaken);
-        // Smite (talisman): bosses only live, any target by its max HP on the test server (talismans.js smiteMultiplier).
-        const smite = smiteMultiplier(source, target);
-        if (smite !== 1) damageRoll *= smite;
+        // Smite (talisman): bosses only live (talismans.js smiteMultiplier), any target by its max HP on the test server (smiteByMaxHp).
+        if (PATCH_RULES.SMITE_BY_MAX_HP) {
+            if (uniqueValue(source, 'smite') > 0) damageRoll *= smiteByMaxHp(source, target);
+        } else {
+            const smite = smiteMultiplier(source, target);
+            if (smite !== 1) damageRoll *= smite;
+        }
         if (!abilityEffect) {
             damageRoll += damageRoll * source.combatDetails.combatStats.autoAttackDamage;
-        } else {
+        } else if (!abilityEffect.ignoreAbilityDamage) { // Blaze on the test server (combatSimulator.js tryUseAbility, PATCH_RULES.BLAZE_PLAIN_HIT)
             damageRoll *= (1 + source.combatDetails.combatStats.abilityDamage);
         }
         // Echo (talisman): the repeat's roll at its strength (half), before armor.
@@ -253,7 +265,10 @@ class CombatUtilities {
             damageDone = hitDamageDone;
             // Overkill (talisman, from the in-game text): a direct attack's first landed hit adds the stored true damage; a kill fills the store.
             const direct = !isParry || UNIQUE_SETTINGS.OVERKILL_PARRY_IS_DIRECT;
-            const trueDamage = direct ? overkillSpend(source, attack) : 0;
+            // Test server: Echo's repeat never spends the store (PATCH_RULES.ECHO_REPEAT_BARE_HIT), nor an ability's targets after its
+            // first (PATCH_RULES.OVERKILL_FIRST_TARGET_COUNTS: combatSimulator.js marks attack.firstTargetDone).
+            const spends = direct && !(echo && PATCH_RULES.ECHO_REPEAT_BARE_HIT) && !(attack?.firstTargetDone && PATCH_RULES.OVERKILL_FIRST_TARGET_COUNTS);
+            const trueDamage = spends ? overkillSpend(source, attack) : 0;
             if (trueDamage > 0) damageDone += Math.min(trueDamage, hpBefore - hitDamageDone);
             target.combatDetails.currentHitpoints -= damageDone;
             if (direct && hpBefore > 0 && target.combatDetails.currentHitpoints <= 0 && uniqueValue(source, 'overkill')
@@ -283,9 +298,10 @@ class CombatUtilities {
                 sourceDamageTakenRatio = (100 - penetratedSourceResistance) / 100;
             }
 
-            let targetTaskDamageMultiplier = 1.0 + target.combatDetails.combatStats.taskDamage;
+            let targetTaskDamageMultiplier = taskDamageApplies(source) ? 1.0 + target.combatDetails.combatStats.taskDamage : 1.0;
             let sourceDamageTakenMultiplier = 1.0 + source.combatDetails.combatStats.damageTaken;
-            let targetDamageDoneMultiplier = targetTaskDamageMultiplier * sourceDamageTakenMultiplier * (reflectRules ? targetDamageMultiplier : 1);
+            let targetDamageDoneMultiplier = targetTaskDamageMultiplier * sourceDamageTakenMultiplier * (reflectRules ? targetDamageMultiplier : 1)
+                * (PATCH_RULES.SMITE_BY_MAX_HP ? smiteByMaxHp(target, source) : 1);
 
             let thornsMinDamage = 1;
             let thornsMaxDamage = targetDamageDoneMultiplier
@@ -300,8 +316,8 @@ class CombatUtilities {
 
             let thornsDamageRoll = CombatUtilities.randomInt(thornsMinDamage, thornsMaxDamage);
 
-            // Smite (talisman): the thorns a player deals to a boss.
-            if (UNIQUE_SETTINGS.SMITE_ON_REFLECT) {
+            // Smite (talisman): the thorns a player deals to a boss (live; the test server's is in the multiplier above).
+            if (UNIQUE_SETTINGS.SMITE_ON_REFLECT && !PATCH_RULES.SMITE_BY_MAX_HP) {
                 const smiteThorns = smiteMultiplier(target, source);
                 if (smiteThorns !== 1) thornsDamageRoll *= smiteThorns;
             }
@@ -335,10 +351,11 @@ class CombatUtilities {
                     sourceDamageTakenRatio = (100.0 - sourceEffectiveArmor) / 100.0;
                 }
 
-                let targetTaskDamageMultiplier = 1.0 + target.combatDetails.combatStats.taskDamage;
+                let targetTaskDamageMultiplier = taskDamageApplies(source) ? 1.0 + target.combatDetails.combatStats.taskDamage : 1.0;
                 let sourceDamageTakenMultiplier = 1.0 + source.combatDetails.combatStats.damageTaken;
                 let targetPhysicalAmplify = reflectRules ? 1.0 + target.combatDetails.combatStats.physicalAmplify : 1.0;
-                let retaliationDamageMultiplier = targetTaskDamageMultiplier * sourceDamageTakenMultiplier * targetPhysicalAmplify;
+                let retaliationDamageMultiplier = targetTaskDamageMultiplier * sourceDamageTakenMultiplier * targetPhysicalAmplify
+                    * (PATCH_RULES.SMITE_BY_MAX_HP ? smiteByMaxHp(target, source) : 1);
 
                 let premitigatedDamage = damageRoll;
                 premitigatedDamage = Math.min(premitigatedDamage, target.combatDetails.defensiveMaxDamage * 5);
@@ -352,8 +369,8 @@ class CombatUtilities {
                 }
 
                 let retaliationDamageRoll = CombatUtilities.randomInt(retaliationMinDamage, retaliationMaxDamage);
-                // Smite (talisman): the retaliation a player deals to a boss.
-                if (UNIQUE_SETTINGS.SMITE_ON_REFLECT) {
+                // Smite (talisman): the retaliation a player deals to a boss (live; the test server's is in the multiplier above).
+                if (UNIQUE_SETTINGS.SMITE_ON_REFLECT && !PATCH_RULES.SMITE_BY_MAX_HP) {
                     const smiteRetaliation = smiteMultiplier(target, source);
                     if (smiteRetaliation !== 1) retaliationDamageRoll *= smiteRetaliation;
                 }
@@ -369,7 +386,8 @@ class CombatUtilities {
 
         let lifeStealHeal = 0;
         if (!abilityEffect && didHit && source.combatDetails.combatStats.lifeSteal > 0) {
-            lifeStealHeal = source.addHitpoints(Math.floor(source.combatDetails.combatStats.lifeSteal * hitDamageDone));
+            // Test server: Overkill's true damage counts too (PATCH_RULES.OVERKILL_FIRST_TARGET_COUNTS).
+            lifeStealHeal = source.addHitpoints(Math.floor(source.combatDetails.combatStats.lifeSteal * (PATCH_RULES.OVERKILL_FIRST_TARGET_COUNTS ? damageDone : hitDamageDone)));
         }
 
         let hpDrain = 0;
@@ -422,7 +440,8 @@ class CombatUtilities {
         let minHeal = healingAmplify * (1 + baseHealFlat);
         let maxHeal = healingAmplify * (baseHealRatio * magicMaxDamage + baseHealFlat);
 
-        let heal = this.randomInt(minHeal, maxHeal);
+        // Test server: a revive restores its maximum, no roll (PATCH_RULES.REVIVE_HEALS_MAX).
+        let heal = PATCH_RULES.REVIVE_HEALS_MAX ? maxHeal : this.randomInt(minHeal, maxHeal);
         let amountHealed = target.addHitpoints(heal);
         target.combatDetails.currentManapoints = target.combatDetails.maxManapoints;
         target.clearCCs();

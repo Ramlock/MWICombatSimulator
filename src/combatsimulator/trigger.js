@@ -1,4 +1,16 @@
 import combatTriggerDependencyDetailMap from "./data/combatTriggerDependencyDetailMap.json";
+import { PATCH_RULES } from "./patchRules";
+
+// Test server (PATCH_RULES.BUFFS_PER_CASTER): a unit may carry one kind of buff from several casters; a trigger reads the strongest.
+function strongestBuff(unit, matches) {
+    let strongest, strongestStrength = -1;
+    for (const buff of Object.values(unit.combatBuffs)) {
+        if (!matches(buff)) continue;
+        const strength = Math.abs(buff.ratioBoost ?? 0) + Math.abs(buff.flatBoost ?? 0);
+        if (strength > strongestStrength) { strongest = buff; strongestStrength = strength; }
+    }
+    return strongest;
+}
 
 class Trigger {
     constructor(dependencyHrid, conditionHrid, comparatorHrid, value = 0) {
@@ -6,6 +18,9 @@ class Trigger {
         this.conditionHrid = conditionHrid;
         this.comparatorHrid = comparatorHrid;
         this.value = value;
+        // The strength of the buff this trigger's cast would give (ability.js updateExpectedBuffStrength, test server only);
+        // null = an "is inactive" trigger passes only when the buff is off.
+        this.expectedStrength = null;
     }
 
     static createFromDTO(dto) {
@@ -116,6 +131,7 @@ class Trigger {
             case "/combat_trigger_conditions/maim":
             case "/combat_trigger_conditions/curse":
             case "/combat_trigger_conditions/weaken":
+                if (PATCH_RULES.BUFFS_PER_CASTER) return strongestBuff(source, (buff) => buff.uniqueHrid == this.getBuffHrid());
                 return source.combatBuffs[this.getBuffHrid()];
             case "/combat_trigger_conditions/critical_aura":
             case "/combat_trigger_conditions/critical_coffee":
@@ -135,6 +151,7 @@ class Trigger {
             case "/combat_trigger_conditions/toughness":
             case "/combat_trigger_conditions/enrage":
                 const buffPrefix = this.getBuffHrid();
+                if (PATCH_RULES.BUFFS_PER_CASTER) return strongestBuff(source, (buff) => buff.uniqueHrid?.startsWith(buffPrefix));
                 for (const buff in source.combatBuffs) {
                     if (buff.startsWith(buffPrefix)) {
                         return source.combatBuffs[buff];
@@ -183,6 +200,11 @@ class Trigger {
             case "/combat_trigger_comparators/is_active":
                 return !!dependencyValue;
             case "/combat_trigger_comparators/is_inactive":
+                // Test server: a buff weaker than the one this cast would give counts as inactive, so the caster upgrades it.
+                if (PATCH_RULES.TRIGGER_UPGRADES_WEAKER_BUFF && this.expectedStrength != null) {
+                    if (!dependencyValue || typeof dependencyValue !== "object") return true;
+                    return Math.abs(dependencyValue.ratioBoost ?? 0) + Math.abs(dependencyValue.flatBoost ?? 0) < this.expectedStrength;
+                }
                 return !dependencyValue;
             default:
                 throw new Error("Unknown comparatorHrid in trigger: " + this.comparatorHrid);

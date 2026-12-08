@@ -1,6 +1,8 @@
 import Buff from "./buff";
 import abilityDetailMap from "./data/abilityDetailMap.json";
 import Trigger from "./trigger";
+import { scaleAbilityBuff } from "./buffScaling";
+import { PATCH_RULES } from "./patchRules";
 
 const abilityFromCombatStat = {
     "blaze":
@@ -211,6 +213,8 @@ class Ability {
             return true;
         }
 
+        if (PATCH_RULES.TRIGGER_UPGRADES_WEAKER_BUFF) this.updateExpectedBuffStrength(source);
+
         let shouldTrigger = true;
         for (let i = 0; i < this.triggers.length; i++) {
             if (!this.triggers[i].isActive(source, target, friendlies, enemies, currentTime)) {
@@ -220,6 +224,25 @@ class Ability {
         }
 
         return shouldTrigger;
+    }
+
+    // Test server (PATCH_RULES.TRIGGER_UPGRADES_WEAKER_BUFF): each "is inactive" trigger learns the strength (|ratio| + |flat|) of the
+    // strongest buff of its kind this ability would give now (scaled as the cast scales it), so trigger.js lets the cast upgrade a weaker one.
+    updateExpectedBuffStrength(source) {
+        for (const trigger of this.triggers) {
+            if (trigger.comparatorHrid != "/combat_trigger_comparators/is_inactive") continue;
+            const prefix = "/buff_uniques" + trigger.conditionHrid.slice(trigger.conditionHrid.lastIndexOf("/"));
+            let strongest = null;
+            for (const abilityEffect of this.abilityEffects) {
+                for (const buff of abilityEffect.buffs ?? []) {
+                    if (!buff.uniqueHrid.startsWith(prefix)) continue;
+                    const scaled = scaleAbilityBuff(buff, this, source);
+                    const strength = Math.abs(scaled.ratioBoost) + Math.abs(scaled.flatBoost);
+                    if (strongest == null || strength > strongest) strongest = strength;
+                }
+            }
+            trigger.expectedStrength = strongest;
+        }
     }
 }
 
