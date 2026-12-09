@@ -1,0 +1,109 @@
+// Test: savings and Coin per day in the talisman roll planner (tools/talisman/rollplan/budget.mjs, and the income in solver.mjs).
+// Closed forms, the anchors (savings large = unlimited Coin; no savings with income = the income-only plan), the Lagrangian bound,
+// and the worker threads against one thread. Synthetic values only (no player data).
+// Usage: node tools/test/talisman-budget.mjs        Exit code 0 on pass, 1 on fail. Uses every core for about a minute.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { makeRules, drawProb } from '../talisman/rollplan/rules.mjs';
+import { makeClasses } from '../talisman/rollplan/collapse.mjs';
+import { buildModel, solveValues, propagate, evaluate, movePrices } from '../talisman/rollplan/solver.mjs';
+import { collapsedIndex } from '../talisman/rollplan/rollout.mjs';
+import { solveBudget, makePool } from '../talisman/rollplan/budget.mjs';
+
+let failed = 0;
+const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
+const D = fileURLToPath(new URL('../../src/combatsimulator/data/', import.meta.url));
+const rules = makeRules(JSON.parse(readFileSync(D + 'talismanModifierDetailMap.json', 'utf8')), JSON.parse(readFileSync(D + 'talismanInfo.json', 'utf8')));
+const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));
+const M = (x) => (x / 1e6).toFixed(4) + 'M';
+const prices = Object.fromEntries(['basic_talisman_core', 'advanced_talisman_core', 'expert_talisman_core', 'reshaping_orb', 'reforging_orb', 'mutation_orb', 'exchange_orb', 'binding_orb', 'attunement_orb', 'focus_orb'].map((x, i) => ['/items/' + x, [20e3, 300e3, 600e3, 10e3, 300e3, 400e3, 300e3, 500e3, 500e3, 250e3][i]]));
+const pool = makePool();
+
+// ---- closed forms: one valued modifier, Reforging the only move that can be paid ----
+{
+    const target = rules.mods.find((m) => !m.unique && m.weight === 1).id, other = rules.mods.find((m) => !m.unique && m.id !== target).id;
+    const big = Object.fromEntries(Object.keys(prices).map((k) => [k, 1e15]));
+    big['/items/reforging_orb'] = 300e3;
+    const mp = movePrices(rules, big), c = 300e3, H = 1000;
+    // valued at G6 only: from "other G1" every roll is a fresh draw of the line, kept only on the target at G6
+    {
+        const cls = makeClasses(rules, { [target]: [0, 0, 0, 0, 0, 1e6] }, null, { tiers: 1, uniques: 0 }), model = buildModel(rules, cls);
+        const start = collapsedIndex(model, cls, { lines: [{ id: other, grade: 1 }], lock: -1 }), p = drawProb(rules, new Set(), target) * rules.gradeOdds(6)[5], q = 1 - p;
+        // savings b and no income: n = floor(b / c) orbs at most; V = (H x 1e6 - c / p) x (1 - q^n), Coin c (1 - q^n) / p
+        const levels = 601, r = await solveBudget(model, mp, H, { income: 0, levels, capture: [0, 30, 299, 300, 600], pool });
+        let ok = true, why = '';
+        for (const L of [0, 30, 299, 300, 600]) {
+            const n = Math.floor((L * 1e4) / c), hit = 1 - q ** n, want = (H * 1e6 - c / p) * hit, got = r.capture.get(L);
+            if (!near(got.V[start], want, 1e-9) || !near(got.X[start], (c * hit) / p, 1e-9) || !near(got.P[start], 1e6 * hit, 1e-9)) { ok = false; why = JSON.stringify({ L, V: got.V[start], want, X: got.X[start], P: got.P[start] }); }
+        }
+        check('closed form, savings only: value (H x profit - cost) x (1 - (1 - p)^n), Coin and profit too, for 0 to 20 orbs paid for', ok, why);
+        // income I, no savings: each orb waits c / I days; V = d (p H 1e6 - c) / (1 - d + d p), d = e^(-c / (I H)); Coin c / p; days c / (p I)
+        const I = 2e6, d = Math.exp(-c / (I * H)), sol = solveValues(model, mp, H, { income: I }), pr = propagate(model, sol, { state: start }), ev = evaluate(model, sol);
+        const want = (d * (p * H * 1e6 - c)) / (1 - d + d * p);
+        check(`closed form, income only: value ${M(sol.V[start])} = ${M(want)}, Coin ${M(pr.cost)} = c / p, days ${pr.days.toFixed(1)} = c / (p I)`, near(sol.V[start], want, 1e-9) && near(pr.cost, c / p, 1e-9) && near(pr.days, c / (p * I), 1e-9) && near(ev.X[start], c / p, 1e-9) && near(ev.T[start], c / (p * I), 1e-9), JSON.stringify({ V: sol.V[start], want }));
+    }
+    // valued at G5 (f) and G6: from the target at G5 the talisman earns f per day while the orbs are bought, and only G6 is kept
+    {
+        const f = 0.1e6, cls = makeClasses(rules, { [target]: [0, 0, 0, 0, f, 1e6] }, null, { tiers: 1, uniques: 0 }), model = buildModel(rules, cls);
+        const start = collapsedIndex(model, cls, { lines: [{ id: target, grade: 5 }], lock: -1 }), p = drawProb(rules, new Set(), target) * rules.gradeOdds(6)[5];
+        const I = 1e6, d = Math.exp(-c / (I * H)), want = (H * f * (1 - d) - c * d + d * p * H * 1e6) / (1 - d + d * p);
+        const sol = solveValues(model, mp, H, { income: I });
+        check(`closed form, profit while waiting: value ${M(sol.V[start])} = ${M(want)} (stopping is worth ${M(H * f)})`, near(sol.V[start], want, 1e-9) && want > H * f, JSON.stringify({ V: sol.V[start], want }));
+        // and the budget pass at b = 0 (every move waits on the income) gives the same
+        const r = await solveBudget(model, mp, H, { income: I, levels: 1, capture: [0], pool });
+        check('closed form, profit while waiting: the budget pass with no savings gives the same value', near(r.capture.get(0).V[start], want, 1e-9));
+    }
+}
+
+// ---- the anchors and the bound on a small model (four valued modifiers in one tier) ----
+const values = {};
+rules.mods.filter((m) => !m.unique).slice(0, 4).forEach((m, i) => { values[m.id] = [1, 1.5, 2, 2.5, 3, 4].map((x) => (x / 4) * (1.3e6 - i * 0.1e6)); });
+const cls = makeClasses(rules, values, null, { tiers: 1, uniques: 0 }), model = buildModel(rules, cls), mp = movePrices(rules, prices), H = 20;
+const unl = solveValues(model, mp, H), unlR = propagate(model, unl, { fresh: true }), unlV = Math.max(0, unl.keyV[model.createKey]);
+const levels = Math.ceil((2.5 * unlR.cost) / 1e4) + 1, top = levels - 1;
+console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${M(unlV)}, Coin ${M(unlR.cost)}; ${levels} levels (to ${M(top * 1e4)} of savings)`);
+{
+    const r = await solveBudget(model, mp, H, { income: 0, levels, pool });
+    check(`savings only, large savings: value ${M(r.fresh.V[top])} within 0.1 % of unlimited Coin ${M(unlV)}`, r.fresh.V[top] <= unlV * (1 + 1e-9) && r.fresh.V[top] >= unlV * 0.999);
+    let mono = true, within = true;
+    for (let L = 1; L < levels; L++) { if (r.fresh.V[L] < r.fresh.V[L - 1] - 1e-6) mono = false; if (r.fresh.X[L] > L * 1e4 * (1 + 1e-9) + 1e-6) within = false; }
+    check('savings only: more savings is never worth less', mono);
+    check('savings only: the plan never spends more than the savings (expected Coin <= savings at every level)', within);
+    // Lagrangian bound: with the Coin priced at 1 + lambda, V_b <= (H / H') V_H' + (H / H' - 1) b for every H' <= H
+    const bounds = [1, 2, 3, 5, 7, 10, 15, 20].map((h) => Math.max(0, solveValues(model, mp, h).keyV[model.createKey]) * (H / h));
+    let under = true, why = '', gapMin = Infinity, gapMax = 0;
+    for (let L = 0; L < levels; L++) {
+        const b = L * 1e4, hs = [1, 2, 3, 5, 7, 10, 15, 20], bound = Math.min(...bounds.map((x, i) => x + (H / hs[i] - 1) * b));
+        if (r.fresh.V[L] > bound * (1 + 1e-9) + 1e-6) { under = false; why = JSON.stringify({ L, V: r.fresh.V[L], bound }); }
+        if (L > 0 && r.fresh.V[L] > 0) { const gp = bound / r.fresh.V[L] - 1; gapMin = Math.min(gapMin, gp); gapMax = Math.max(gapMax, gp); }
+    }
+    check(`savings only: the exact value under the Lagrangian bound at every level (bound above it by ${(100 * gapMin).toFixed(2)} % to ${(100 * gapMax).toFixed(1)} %)`, under, why);
+}
+{
+    const I = 2e5, r = await solveBudget(model, mp, H, { income: I, levels, capture: [0], pool }), s0 = r.base.sol, c0 = r.capture.get(0), r0 = propagate(model, s0, { fresh: true });
+    let worst = 0;
+    for (let s = 0; s < model.nS; s++) worst = Math.max(worst, Math.abs(c0.V[s] - s0.V[s]) / Math.max(1, Math.abs(s0.V[s])));
+    check(`savings and income, no savings: every state's value is the income-only plan's (worst ${worst.toExponential(1)} relative)`, worst < 1e-9);
+    check(`savings and income, no savings: value ${M(r.fresh.V[0])}, Coin ${M(r.fresh.X[0])}, days ${r.fresh.T[0].toFixed(2)} = the income-only plan's ${M(Math.max(0, s0.keyV[model.createKey]))}, ${M(r0.cost)}, ${r0.days.toFixed(2)}`, near(r.fresh.V[0], Math.max(0, s0.keyV[model.createKey]), 1e-9) && near(r.fresh.X[0], r0.cost, 1e-6) && near(r.fresh.T[0], r0.days, 1e-6));
+    check(`savings and income, large savings: value ${M(r.fresh.V[top])} within 0.1 % of unlimited Coin ${M(unlV)}`, r.fresh.V[top] <= unlV * (1 + 1e-9) && r.fresh.V[top] >= unlV * 0.999);
+    let mono = true; for (let L = 1; L < levels; L++) if (r.fresh.V[L] < r.fresh.V[L - 1] - 1e-6) mono = false;
+    check('savings and income: more savings is never worth less', mono);
+    const savingsOnly = await solveBudget(model, mp, H, { income: 0, levels: Math.min(levels, 400), pool });
+    let above = true; for (let L = 0; L < savingsOnly.levels; L++) if (r.fresh.V[L] < savingsOnly.fresh.V[L] - 1e-6) above = false;
+    check('savings and income: income on top of the same savings is never worth less', above);
+    // the income-only plan tends to the unlimited plan as the income grows
+    const fast = solveValues(model, mp, H, { income: 1e13 });
+    check(`income-only plan, income without bound: value ${M(Math.max(0, fast.keyV[model.createKey]))} tends to unlimited Coin ${M(unlV)}`, near(Math.max(0, fast.keyV[model.createKey]), unlV, 1e-6));
+}
+// ---- the worker threads give exactly what one thread gives ----
+{
+    let same = true;
+    for (const I of [0, 2e5]) {
+        const a = await solveBudget(model, mp, H, { income: I, levels: 300 }), b = await solveBudget(model, mp, H, { income: I, levels: 300, pool, base: a.base });
+        for (let L = 0; L < 300; L++) if (a.fresh.V[L] !== b.fresh.V[L] || a.fresh.P[L] !== b.fresh.P[L] || a.fresh.X[L] !== b.fresh.X[L] || a.fresh.T[L] !== b.fresh.T[L]) same = false;
+    }
+    check(`worker threads (${pool.size + 1}) and one thread: the same values at every level, bit for bit (savings only, and with income)`, same);
+}
+await pool.close();
+console.log(failed ? `\n${failed} FAILED` : '\nall passed');
+process.exit(failed ? 1 : 0);

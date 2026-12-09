@@ -207,8 +207,22 @@ const keyPrice = (mp, move) => (move === MOVE.REFORGING ? mp.reforging : move ==
 // Returns { H, V, move, arg, keyV (each shared key's fixed point), sweeps, sorted } ; arg = bind target, focus option, or key id.
 // opts.stop: the value of stopping in each state (default H x profit(s)); the whole-belt planner adds what the later slots can still
 // earn to it.
+//
+// opts.income: Coin per day put into rolling, spent as it comes in (default Infinity: every move at once, the plan above). With a
+// finite income I, H is also a discount of 1/H per day: a move that costs c waits c / I days, during which the talisman held earns
+// its profit per day (opts.flow, default model.profit), and what comes after is worth e^(-days / H) as much; Coin is counted when spent,
+// at the same discount. Stopping is still worth H x profit, the discounted worth of that profit for ever. A move's value is then
+//   H x flow(s) x (1 - d) - c x d + d x (what it leads to),   d = e^(-c / (I H)),
+// which is the plan above when d = 1. A rejected reroll returns to s, so a reroll's fixed point depends on flow(s): each state solves
+// its own (sol.perState), where with unlimited income one fixed point per shared key serves every state.
+export const discountFor = (H, income) => (Number.isFinite(income) ? (c) => Math.exp(-c / (income * H)) : () => 1);
 export function solveValues(model, mp, H, opts = {}) {
     const { nS, nK, keyLists, profit } = model;
+    const income = opts.income ?? Infinity, perState = Number.isFinite(income);
+    if (perState && !(income > 0)) throw new Error('income must be above 0 (or Infinity)');
+    const flow = opts.flow ?? profit, dOf = discountFor(H, income);
+    const dBind = dOf(mp.bind), dUpg = mp.upgrade.map(dOf), dMut = dOf(mp.mutation), dAtt = dOf(mp.attunement), dExc = dOf(mp.exchange);
+    const dKey = Float64Array.from({ length: nK }, (_, k) => dOf(keyPrice(mp, model.keyMove[k])));
     const stop = opts.stop ?? null;
     const stopV = stop ? (s) => stop[s] : (s) => H * profit[s];
     const V = new Float64Array(nS);
@@ -239,11 +253,12 @@ export function solveValues(model, mp, H, opts = {}) {
             }
             if (shifts < 0) ord.set(Array.from(ord).sort((a, b) => V[idx[b]] - V[idx[a]]));
             let sp = 0, spx = 0, best = -Infinity;
-            const c = keyPrice(mp, model.keyMove[k]);
+            const c = keyPrice(mp, model.keyMove[k]), d = dKey[k];
             for (let j = 0; j < n; j++) {
                 const i = ord[j], x = V[idx[i]], p = L.p[i];
                 sIdx[o + j] = idx[i]; sX[o + j] = x; sp += p; spx += p * x; cP[o + j] = sp; cPX[o + j] = spx;
-                const r = (spx - c) / sp; if (r > best) best = r;
+                // keep the top j + 1 outcomes; with finite income this is the value from a state earning nothing (no talisman)
+                const r = perState ? (d * (spx - c)) / (1 - d + d * sp) : (spx - c) / sp; if (r > best) best = r;
             }
             keyV[k] = best;
         }
@@ -251,8 +266,22 @@ export function solveValues(model, mp, H, opts = {}) {
     // number of outcomes of key k with value > v (binary search on the descending list)
     const above = (k, v) => { let lo = kOff[k], hi = kOff[k + 1]; while (lo < hi) { const m = (lo + hi) >> 1; if (sX[m] > v) lo = m + 1; else hi = m; } return lo - kOff[k]; };
     const eps = (v) => 1e-12 * Math.abs(v) + 1e-9;
-    // fixed point of v = -c + sum_j w_j E_j[max(v, X)] over key lists, from v0; returns v0 when the move does not beat v0
-    const fixedMix = (s, c, v0) => {
+    // The fixed points below solve v = A + d x E[max(v, X)], A = H x flow(s) x (1 - d) - c x d (= -c with unlimited income, d = 1),
+    // from v0 by Newton's method from below; each returns v0 when the move does not beat v0.
+    // one shared key, from one state (finite income only)
+    const fixedKey = (k, A, d, v0) => {
+        let v = v0;
+        const o = kOff[k];
+        for (let it = 0; it < 200; it++) {
+            const na = above(k, v), tp = na ? cP[o + na - 1] : 0, tpx = na ? cPX[o + na - 1] : 0;
+            const g = A + d * (tpx + v * (1 - tp)) - v;
+            if (g <= eps(v)) return v;
+            v += g / Math.max(1e-300, 1 - d * (1 - tp));
+        }
+        return v;
+    };
+    // a mix of key lists (Mutation)
+    const fixedMix = (s, A, d, v0) => {
         const { off, a, b } = model.mut;
         let v = v0;
         for (let it = 0; it < 200; it++) {
@@ -262,21 +291,21 @@ export function solveValues(model, mp, H, opts = {}) {
                 const tp = na ? cP[o + na - 1] : 0, tpx = na ? cPX[o + na - 1] : 0;
                 e += w * (tpx + v * (1 - tp)); F += w * (1 - tp);
             }
-            const g = -c + e - v;
+            const g = A + d * e - v;
             if (g <= eps(v)) return v;
-            v += g / Math.max(1e-300, 1 - F);
+            v += g / Math.max(1e-300, 1 - d * F);
         }
         return v;
     };
-    const fixedExplicit = (t, s, c, v0) => {
+    const fixedExplicit = (t, s, A, d, v0) => {
         const { off, a, b } = t;
         let v = v0;
         for (let it = 0; it < 200; it++) {
             let e = 0, F = 0;
             for (let j = off[s]; j < off[s + 1]; j++) { const x = V[a[j]]; if (x > v) e += b[j] * x; else { e += b[j] * v; F += b[j]; } }
-            const g = -c + e - v;
+            const g = A + d * e - v;
             if (g <= eps(v)) return v;
-            v += g / Math.max(1e-300, 1 - F);
+            v += g / Math.max(1e-300, 1 - d * F);
         }
         return v;
     };
@@ -290,20 +319,30 @@ export function solveValues(model, mp, H, opts = {}) {
         const cv = keyV[model.createKey];
         for (const s of order) {
             let best = stopV(s), mv = MOVE.STOP, ag = -1;
+            // what a move of price c (discount d) is worth before what it leads to: -c with unlimited income (fl = 0, d = 1)
+            const fl = perState ? H * flow[s] : 0, pre = (c, d) => fl * (1 - d) - c * d;
             const consider = (v, m, a) => { if (v > best + eps(best)) { best = v; mv = m; ag = a; } };
+            const keyMv = (k, m) => {
+                if (k < 0) return;
+                if (!perState) { if (keyV[k] > best) consider(keyV[k], m, k); return; }
+                if (keyV[k] === -Infinity) return;
+                const d = dKey[k];
+                consider(fixedKey(k, pre(keyPrice(mp, model.keyMove[k]), d), d, best), m, k);
+            };
             if (model.unlockT[s] >= 0) consider(V[model.unlockT[s]], MOVE.UNLOCK, model.unlockT[s]);
-            for (let j = model.bind.off[s]; j < model.bind.off[s + 1]; j++) consider(V[model.bind.a[j]] - mp.bind, MOVE.BIND, model.bind.a[j]);
+            for (let j = model.bind.off[s]; j < model.bind.off[s + 1]; j++) consider(pre(mp.bind, dBind) + dBind * V[model.bind.a[j]], MOVE.BIND, model.bind.a[j]);
             if (model.upg.off[s + 1] > model.upg.off[s]) {
+                const nl = model.nLines[s] + 1;
                 let e = 0; for (let j = model.upg.off[s]; j < model.upg.off[s + 1]; j++) e += model.upg.b[j] * V[model.upg.a[j]];
-                consider(e - mp.upgrade[model.nLines[s] + 1], MOVE.UPGRADE, -1);
+                consider(pre(mp.upgrade[nl], dUpg[nl]) + dUpg[nl] * e, MOVE.UPGRADE, -1);
             }
-            consider(cv, MOVE.CREATE, model.createKey);
-            if (model.refK[s] >= 0) consider(keyV[model.refK[s]], MOVE.REFORGING, model.refK[s]);
-            if (model.reshK[s] >= 0) consider(keyV[model.reshK[s]], MOVE.RESHAPING, model.reshK[s]);
-            for (let f = 0; f < model.nF; f++) { const k = model.focK[s * model.nF + f]; if (k >= 0 && keyV[k] > best) consider(keyV[k], MOVE.FOCUS, k); }
-            if (model.mut.off[s + 1] > model.mut.off[s]) consider(fixedMix(s, mp.mutation, best), MOVE.MUTATION, -1);
-            if (model.att.off[s + 1] > model.att.off[s]) consider(fixedExplicit(model.att, s, mp.attunement, best), MOVE.ATTUNEMENT, -1);
-            if (model.exc.off[s + 1] > model.exc.off[s]) consider(fixedExplicit(model.exc, s, mp.exchange, best), MOVE.EXCHANGE, -1);
+            if (perState) keyMv(model.createKey, MOVE.CREATE); else consider(cv, MOVE.CREATE, model.createKey);
+            keyMv(model.refK[s], MOVE.REFORGING);
+            keyMv(model.reshK[s], MOVE.RESHAPING);
+            for (let f = 0; f < model.nF; f++) keyMv(model.focK[s * model.nF + f], MOVE.FOCUS);
+            if (model.mut.off[s + 1] > model.mut.off[s]) consider(fixedMix(s, pre(mp.mutation, dMut), dMut, best), MOVE.MUTATION, -1);
+            if (model.att.off[s + 1] > model.att.off[s]) consider(fixedExplicit(model.att, s, pre(mp.attunement, dAtt), dAtt, best), MOVE.ATTUNEMENT, -1);
+            if (model.exc.off[s + 1] > model.exc.off[s]) consider(fixedExplicit(model.exc, s, pre(mp.exchange, dExc), dExc, best), MOVE.EXCHANGE, -1);
             const d = Math.abs(best - V[s]);
             if (d > maxD) maxD = d;
             if (Math.abs(best) > scale) scale = Math.abs(best);
@@ -312,12 +351,13 @@ export function solveValues(model, mp, H, opts = {}) {
         if (maxD <= tol * scale) { sweeps++; break; }
     }
     sortKeys();
-    return { H, mp, V, move, arg, keyV, sweeps, kOff, sIdx, sX, cP, cPX, above, eps };
+    return { H, mp, income, perState, flow, V, move, arg, keyV, sweeps, kOff, sIdx, sX, cP, cPX, above, eps };
 }
 
 // ---- exact forward pass under the solved policy ----
 // start: { state: idx } or { fresh: true } (no talisman: create while it pays). Returns the expected Coin spent, the expected profit
-// per day of the talisman it ends on, the expected number of each move, and final (probability of ending on each state).
+// per day of the talisman it ends on, the expected number of each move, final (probability of ending on each state), and with a finite
+// income the expected days the rolling takes (Coin / income).
 // opts.profit: the profit per day of each state, when it differs from the model's (default model.profit).
 export function propagate(model, sol, start, opts = {}) {
     const { nS, nK } = model;
@@ -336,6 +376,14 @@ export function propagate(model, sol, start, opts = {}) {
     }
     const take = (k, v) => above(k, v + eps(v));
     const add = (m, c) => { uses[m] += 0; cost += c; useCost[m] += c; };
+    // a shared key used from state value v (the key's own value from no talisman): the orbs until an outcome above v comes
+    const keyFrom = (k, v, m) => {
+        const na = take(k, v), o = kOff[k];
+        if (!na) throw new Error('a key with no better outcome was chosen');
+        const pt = cP[o + na - 1], mv = model.keyMove[k], c = keyPrice(mp, mv);
+        uses[mv] += m / pt; add(mv, (m * c) / pt);
+        for (let j = 0; j < na; j++) { const x = o + j, p = (j ? cP[x] - cP[x - 1] : cP[x]); mass[sIdx[x]] += (m * p) / pt; }
+    };
     for (let pass = 0; pass < (opts.maxPasses ?? 500); pass++) {
         let moved = 0;
         for (const node of sol.order) {
@@ -343,11 +391,7 @@ export function propagate(model, sol, start, opts = {}) {
                 const k = node - nS, m = kmass[k];
                 if (m <= 0) continue;
                 kmass[k] = 0; moved += m;
-                const na = take(k, keyV[k]), o = kOff[k];
-                if (!na) throw new Error('a key with no better outcome was chosen');
-                const pt = cP[o + na - 1], mv = model.keyMove[k], c = keyPrice(mp, mv);
-                uses[mv] += m / pt; add(mv, (m * c) / pt);
-                for (let j = 0; j < na; j++) { const x = o + j, p = (j ? cP[x] - cP[x - 1] : cP[x]); mass[sIdx[x]] += (m * p) / pt; }
+                keyFrom(k, keyV[k], m);
                 continue;
             }
             const s = node, m = mass[s];
@@ -380,7 +424,8 @@ export function propagate(model, sol, start, opts = {}) {
                     for (let j = t.off[s]; j < t.off[s + 1]; j++) if (V[t.a[j]] > v) mass[t.a[j]] += (m * t.b[j]) / pt;
                     break;
                 }
-                default: kmass[arg[s]] += m; // a shared-key move: the key node spends the orbs
+                default: // a shared-key move: with unlimited income the key node spends the orbs, else the state's own fixed point does
+                    if (sol.perState) keyFrom(arg[s], V[s], m); else kmass[arg[s]] += m;
             }
         }
         if (moved < (opts.massTol ?? 1e-13)) break;
@@ -389,5 +434,62 @@ export function propagate(model, sol, start, opts = {}) {
     const prof = opts.profit ?? model.profit;
     for (let s = 0; s < nS; s++) { profit += final[s] * prof[s]; left += mass[s]; }
     for (let k = 0; k < nK; k++) left += kmass[k];
-    return { cost, profit, uses, useCost, final, left };
+    const days = Number.isFinite(sol.income) ? cost / sol.income : 0;
+    return { cost, profit, days, uses, useCost, final, left };
+}
+
+// ---- every state's expectations under the solved policy ----
+// For each state: the expected profit per day it ends on (P, from opts.end, default model.profit: what stopping in a state leaves; the
+// whole belt adds the later slots' to it), the expected Coin still spent (X) and, with a finite income, the expected days (T), with
+// opts.endX / opts.endT what stopping in a state still costs (the later slots). A reroll repeats until an outcome above the state's own
+// value comes (a rejected roll returns to the state), so its share is solved in closed form; the rest (upgrade, whose outcomes can be
+// worth less) by sweeps in descending value until nothing moves.
+export function evaluate(model, sol, opts = {}) {
+    const { nS } = model, { V, move, arg, mp, kOff, sIdx, cP, above, eps } = sol;
+    const income = sol.income ?? Infinity, perDay = Number.isFinite(income) ? 1 / income : 0;
+    const end = opts.end ?? model.profit, endX = opts.endX ?? null, endT = opts.endT ?? null;
+    const P = new Float64Array(nS), X = new Float64Array(nS), T = new Float64Array(nS);
+    const order = Int32Array.from({ length: nS }, (_, i) => i).sort((a, b) => V[b] - V[a]);
+    const tol = opts.tol ?? 1e-12;
+    let sweeps = 0;
+    for (; sweeps < (opts.maxSweeps ?? 500); sweeps++) {
+        let maxD = 0;
+        for (const s of order) {
+            let p = 0, x = 0, t = 0;
+            const m = move[s];
+            const key = (k, v, c) => {
+                const na = above(k, v + eps(v)), o = kOff[k], pt = cP[o + na - 1];
+                for (let j = 0; j < na; j++) { const q = o + j, w = (j ? cP[q] - cP[q - 1] : cP[q]) / pt, y = sIdx[q]; p += w * P[y]; x += w * X[y]; t += w * T[y]; }
+                x += c / pt; t += (c * perDay) / pt;
+            };
+            if (m === MOVE.STOP) { p = end[s]; x = endX ? endX[s] : 0; t = endT ? endT[s] : 0; }
+            else if (m === MOVE.UNLOCK) { const y = arg[s]; p = P[y]; x = X[y]; t = T[y]; }
+            else if (m === MOVE.BIND) { const y = arg[s]; p = P[y]; x = mp.bind + X[y]; t = mp.bind * perDay + T[y]; }
+            else if (m === MOVE.UPGRADE) {
+                const c = mp.upgrade[model.nLines[s] + 1];
+                for (let j = model.upg.off[s]; j < model.upg.off[s + 1]; j++) { const y = model.upg.a[j], w = model.upg.b[j]; p += w * P[y]; x += w * X[y]; t += w * T[y]; }
+                x += c; t += c * perDay;
+            } else if (m === MOVE.MUTATION) {
+                const v = V[s], c = mp.mutation;
+                let pt = 0;
+                for (let j = model.mut.off[s]; j < model.mut.off[s + 1]; j++) { const k = model.mut.a[j], na = above(k, v + eps(v)); if (na) pt += model.mut.b[j] * cP[kOff[k] + na - 1]; }
+                for (let j = model.mut.off[s]; j < model.mut.off[s + 1]; j++) {
+                    const k = model.mut.a[j], w0 = model.mut.b[j], na = above(k, v + eps(v)), o = kOff[k];
+                    for (let q = 0; q < na; q++) { const z = o + q, w = (w0 * (q ? cP[z] - cP[z - 1] : cP[z])) / pt, y = sIdx[z]; p += w * P[y]; x += w * X[y]; t += w * T[y]; }
+                }
+                x += c / pt; t += (c * perDay) / pt;
+            } else if (m === MOVE.ATTUNEMENT || m === MOVE.EXCHANGE) {
+                const tb = m === MOVE.ATTUNEMENT ? model.att : model.exc, c = m === MOVE.ATTUNEMENT ? mp.attunement : mp.exchange, v = V[s] + eps(V[s]);
+                let pt = 0;
+                for (let j = tb.off[s]; j < tb.off[s + 1]; j++) if (V[tb.a[j]] > v) pt += tb.b[j];
+                for (let j = tb.off[s]; j < tb.off[s + 1]; j++) { const y = tb.a[j]; if (V[y] > v) { const w = tb.b[j] / pt; p += w * P[y]; x += w * X[y]; t += w * T[y]; } }
+                x += c / pt; t += (c * perDay) / pt;
+            } else key(arg[s], V[s], keyPrice(mp, model.keyMove[arg[s]]));
+            const d = Math.max(Math.abs(p - P[s]) / Math.max(1, Math.abs(p)), Math.abs(x - X[s]) / Math.max(1, Math.abs(x)));
+            if (d > maxD) maxD = d;
+            P[s] = p; X[s] = x; T[s] = t;
+        }
+        if (maxD <= tol) { sweeps++; break; }
+    }
+    return { P, X, T, sweeps };
 }
