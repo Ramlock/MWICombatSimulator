@@ -1,4 +1,12 @@
 {
+    "2026-12-09":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Combat tracker: an install link in the top bar (needs a userscript manager such as Tampermonkey)"
+        ]
+    },
     "2026-12-08":
     {
         "fork": "Ramlock",

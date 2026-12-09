@@ -8,6 +8,9 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-09": [
+        "战斗记录脚本：顶部栏新增安装链接（需要 Tampermonkey 等用户脚本管理器）",
+    ],
     "2026-12-08": [
         "测试服：加入测试服最新的战斗改动和游戏数据，包括新的符石数值和常青龙",
         "战斗属性：对当前配置没有效果的属性不再列出",
@@ -280,6 +283,9 @@ EN = [
 ]
 
 PT = [
+    [
+        "Rastreador de combate: um link de instalação na barra do topo (requer um gerenciador de userscripts como o Tampermonkey)",
+    ],
     [
         "Servidor de teste: entram as mudanças de combate e os dados de jogo mais recentes do servidor de teste, incluindo novos valores de talismã e o Dragão Perene",
         "Atributos de Combate: um atributo sem efeito na configuração não é mais listado",

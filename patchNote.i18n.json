@@ -755,6 +755,21 @@
             ]
         }
     },
+    "2026-12-09": {
+        "from": "en",
+        "zh": {
+            "title": "2026年12月9日",
+            "notes": [
+                "战斗记录脚本：顶部栏新增安装链接（需要 Tampermonkey 等用户脚本管理器）"
+            ]
+        },
+        "pt": {
+            "title": "09/12/2026",
+            "notes": [
+                "Rastreador de combate: um link de instalação na barra do topo (requer um gerenciador de userscripts como o Tampermonkey)"
+            ]
+        }
+    },
     "2026-12-08": {
         "from": "en",
         "zh": {
