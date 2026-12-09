@@ -1,4 +1,13 @@
 {
+    "2026-12-08":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Test server: the test server's newest combat changes and game data are in, including new talisman values and the Evergreen Dragon",
+            "Combat Stats: a stat with no effect for the build is no longer listed"
+        ]
+    },
     "2026-12-05":
     {
         "fork": "Ramlock",
@@ -180,6 +189,14 @@
             "Community XP and combat drop buffs are on by default at level 20, and can be edited"
         ]
     },
+    "2026年12月7日":
+    [
+        "相关战斗逻辑优化"
+    ],
+    "2026年12月6日":
+    [
+        "巨龙星球补丁更新"
+    ],
     "2026年12月5日":
     [
         "巨龙星球补丁"

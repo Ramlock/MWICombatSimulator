@@ -1,7 +1,7 @@
 // Test: the rules of upstream's test build fix-belt febf252, each behind its "Rules: live / test server" flag (src/combatsimulator/patchRules.js),
 // checked on both sides: the flag off keeps the live engine as it was (origin/main eaacebf), the flag on gives the test server's reading.
 // The other three rules of that build that moved existing flags (tier experience, the special abilities' first-cast window, Smite) are in
-// rules-switch.mjs. Also the Buff fix (a buff given per damage dealt keeps that mark). Direct calls on a generic setup, Math.random fixed where a
+// rules-switch.mjs. Also the Buff fix (a buff given per damage dealt keeps that mark), and upstream's Echo repeat on the test side (ECHO_HALVES_RATIOS). Direct calls on a generic setup, Math.random fixed where a
 // roll matters; no private data. Each check catches its own error, so a missing function fails only its own line.
 // Usage: node tools/test/patch-rules-1207.mjs        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -254,6 +254,28 @@ const nextCast = (p, s) => s.eventQueue.getMatching((e) => e.type == AbilityCast
     const maxOf = () => { const p = caster(); const ae = new Ability('/abilities/revive', 30).abilityEffects[0]; return (1 + p.combatDetails.combatStats.healingAmplify) * (ae.damageRatio * p.combatDetails.magicMaxDamage + ae.damageFlat); };
     check('revive: live, it rolls its heal (rolls 0.01 and 0.99 heal differently)', () => live('REVIVE_HEALS_MAX', () => [revived(0.01) !== revived(0.99) && revived(0.01) < maxOf(), `${revived(0.01)} ${revived(0.99)} of ${maxOf()}`]));
     check('revive: test, it restores its maximum whatever the roll', () => test('REVIVE_HEALS_MAX', () => [Math.abs(revived(0.01) - maxOf()) <= 1 && revived(0.01) === revived(0.99), `${revived(0.01)} ${revived(0.99)} of ${maxOf()}`]));
+}
+
+// ECHO_HALVES_RATIOS (asked for after the merge: the test side reads as upstream's Echo): a repeat at half strength, its roll range
+// (no crit) and what it deals or heals at either end of that range. Upstream halves the ratios and keeps the "+1" of the minimum whole.
+{
+    const ECHO = { strength: 0.5 };
+    const atEnd = (end, fn) => { const real = CombatUtilities.randomInt; CombatUtilities.randomInt = (a, b) => Math.floor(end === 'min' ? Math.min(a, b) : Math.max(a, b)); try { return fn(); } finally { CombatUtilities.randomInt = real; } };
+    const hitEffect = () => new Ability('/abilities/entangle', 30).abilityEffects[0];
+    const healEffect = () => new Ability('/abilities/heal', 30).abilityEffects[0];
+    const hitRange = (strength) => { const p = player(), m = monster(); return withRandom(0.99, () => spy(CombatUtilities, 'randomInt', () => CombatUtilities.processAttack(p, m, hitEffect(), {}, false, strength === 1 ? null : { strength })))[0]; };
+    const dealt = (end) => { const p = player(), m = monster(); return atEnd(end, () => withRandom(0.01, () => CombatUtilities.processAttack(p, m, hitEffect(), {}, false, ECHO).damageDone)); };
+    const caster = () => { const p = player(); p.combatDetails.magicMaxDamage = 250; return p; };
+    const healRange = (strength) => { const p = caster(), t = player([], 'player2'); t.combatDetails.currentHitpoints = 1; return spy(CombatUtilities, 'randomInt', () => CombatUtilities.processHeal(p, healEffect(), t, strength))[0]; };
+    const healed = (end) => { const p = caster(), t = player([], 'player2'); t.combatDetails.currentHitpoints = 1; return atEnd(end, () => CombatUtilities.processHeal(p, healEffect(), t, 0.5)); };
+    check('echo ratios: live, the repeat rolls the full range', () => live('ECHO_HALVES_RATIOS', () => { const f = hitRange(1), e = hitRange(0.5); return [near(e[0], f[0]) && near(e[1], f[1]), JSON.stringify({ f, e })]; }));
+    check('echo ratios: test, the range has half the maximum and a minimum above half (the +1 whole)', () => test('ECHO_HALVES_RATIOS', () => { const f = hitRange(1), e = hitRange(0.5); return [near(e[1], f[1] / 2) && e[0] > f[0] / 2 + 0.25 && e[0] < f[0], JSON.stringify({ f, e })]; }));
+    check('echo ratios: at the top of the range the repeat deals the same on both sides (test halves the ratios once, not the roll again)', () => {
+        const l = live('ECHO_HALVES_RATIOS', () => dealt('max')), t = test('ECHO_HALVES_RATIOS', () => dealt('max'));
+        return [l > 0 && Math.abs(t - l) <= 1 + 0.01 * l, JSON.stringify({ l, t })];
+    });
+    check('echo ratios: live, a healing repeat rolls the full range and heals half the roll', () => live('ECHO_HALVES_RATIOS', () => { const f = healRange(1), e = healRange(0.5); return [near(e[0], f[0]) && near(e[1], f[1]) && healed('max') === Math.floor(Math.floor(f[1]) * 0.5), JSON.stringify({ f, e, max: healed('max') })]; }));
+    check('echo ratios: test, a healing repeat has half the maximum, a minimum above half, and heals its roll', () => test('ECHO_HALVES_RATIOS', () => { const f = healRange(1), e = healRange(0.5); return [near(e[1], f[1] / 2) && e[0] > f[0] / 2 + 0.25 && healed('max') === Math.floor(e[1]) && healed('min') === Math.floor(e[0]), JSON.stringify({ f, e, max: healed('max'), min: healed('min') })]; }));
 }
 
 // Buff fix: a buff given per damage dealt (Shield Bash in the test data) keeps that mark, so the engine scales it.

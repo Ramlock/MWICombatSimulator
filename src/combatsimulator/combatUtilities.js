@@ -193,12 +193,15 @@ class CombatUtilities {
 
         critChance = critChance + bonusCritChance;
 
-        let baseDamageFlat = abilityEffect ? abilityEffect.damageFlat : 0;
-        let baseDamageRatio = abilityEffect ? abilityEffect.damageRatio : 1;
+        // Echo's repeat on the test server: its strength on the ratios, before the roll (PATCH_RULES.ECHO_HALVES_RATIOS); live on the roll, below.
+        const echoOnRatios = !!echo && !echo.roll && PATCH_RULES.ECHO_HALVES_RATIOS;
+        const ratioShare = echoOnRatios ? echo.strength : 1;
+        let baseDamageFlat = (abilityEffect ? abilityEffect.damageFlat : 0) * ratioShare;
+        let baseDamageRatio = (abilityEffect ? abilityEffect.damageRatio : 1) * ratioShare;
 
-        let armorDamageRatioFlat = abilityEffect ? abilityEffect.armorDamageRatio * source.combatDetails.totalArmor : 0;
+        let armorDamageRatioFlat = abilityEffect ? abilityEffect.armorDamageRatio * ratioShare * source.combatDetails.totalArmor : 0;
         // A share of the source's Overall Resistance as damage (Shield Bash in the patch data; 0 for an ability without it).
-        let overallResistanceDamageRatioFlat = abilityEffect?.overallResistanceDamageRatio ? abilityEffect.overallResistanceDamageRatio * source.combatDetails.totalOverallResistance : 0;
+        let overallResistanceDamageRatioFlat = abilityEffect?.overallResistanceDamageRatio ? abilityEffect.overallResistanceDamageRatio * ratioShare * source.combatDetails.totalOverallResistance : 0;
 
         // Consistency (talisman, upstream's formula, not checked against fights): raises the minimum roll.
         const consistency = consistencyMinRaise(source, baseDamageRatio, sourceAutoAttackMaxDamage, !!abilityEffect);
@@ -238,8 +241,8 @@ class CombatUtilities {
         } else if (!abilityEffect.ignoreAbilityDamage) { // Blaze on the test server (combatSimulator.js tryUseAbility, PATCH_RULES.BLAZE_PLAIN_HIT)
             damageRoll *= (1 + source.combatDetails.combatStats.abilityDamage);
         }
-        // Echo (talisman): the repeat's roll at its strength (half), before armor.
-        if (echo) damageRoll *= echo.strength;
+        // Echo (talisman): the repeat's roll at its strength (half), before armor; on the test server already on the ratios (above).
+        if (echo && !echoOnRatios) damageRoll *= echo.strength;
 
         let damageDone = 0;
         let hitDamageDone = 0; // damageDone without Overkill's true damage: what life steal, HP drain and mana leech take
@@ -404,7 +407,8 @@ class CombatUtilities {
         return { damageDone, hitDamageDone, didHit, thornDamageDone, thornType, retaliationDamageDone, lifeStealHeal, hpDrain, manaLeechMana, isCrit, damageRollRaw };
     }
 
-    // strength: a factor on the heal roll (Echo's repeat, talisman), floored to whole HP.
+    // strength: a factor on the heal roll (Echo's repeat, talisman), floored to whole HP; on the test server a factor on the heal
+    // ratios before the roll (PATCH_RULES.ECHO_HALVES_RATIOS).
     static processHeal(source, abilityEffect, target, strength = 1) {
         if (abilityEffect.combatStyleHrid != "/combat_styles/magic") {
             throw new Error("Heal ability effect not supported for combat style: " + abilityEffect.combatStyleHrid);
@@ -413,14 +417,15 @@ class CombatUtilities {
         let healingAmplify = 1 + source.combatDetails.combatStats.healingAmplify;
         let magicMaxDamage = source.combatDetails.magicMaxDamage;
 
-        let baseHealFlat = abilityEffect.damageFlat;
-        let baseHealRatio = abilityEffect.damageRatio;
+        const onRatios = strength !== 1 && PATCH_RULES.ECHO_HALVES_RATIOS;
+        let baseHealFlat = abilityEffect.damageFlat * (onRatios ? strength : 1);
+        let baseHealRatio = abilityEffect.damageRatio * (onRatios ? strength : 1);
 
         let minHeal = healingAmplify * (1 + baseHealFlat);
         let maxHeal = healingAmplify * (baseHealRatio * magicMaxDamage + baseHealFlat);
 
         let heal = this.randomInt(minHeal, maxHeal);
-        if (strength !== 1) heal = Math.floor(heal * strength);
+        if (strength !== 1 && !onRatios) heal = Math.floor(heal * strength);
         let amountHealed = target.addHitpoints(heal);
 
         return amountHealed;

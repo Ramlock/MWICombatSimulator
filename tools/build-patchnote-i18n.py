@@ -8,6 +8,10 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-08": [
+        "测试服：加入测试服最新的战斗改动和游戏数据，包括新的符石数值和常青龙",
+        "战斗属性：对当前配置没有效果的属性不再列出",
+    ],
     "2026-12-05": [
         "规则：顶部新增正式服 / 测试服切换；测试服带来龙之星球内容和测试服的战斗规则",
         "测试服：尚未确认的规则列在切换下方，可选的规则作为可关闭的设置",
@@ -127,6 +131,8 @@ ZH = {
 }
 
 EN = [
+    ["Combat logic improvements"],
+    ["Dragon Planet patch update"],
     ["Dragon Planet patch"],
     [
         "New combat special modifier Consistency, used in auto attack damage",
@@ -275,6 +281,10 @@ EN = [
 
 PT = [
     [
+        "Servidor de teste: entram as mudanças de combate e os dados de jogo mais recentes do servidor de teste, incluindo novos valores de talismã e o Dragão Perene",
+        "Atributos de Combate: um atributo sem efeito na configuração não é mais listado",
+    ],
+    [
         "Regras: uma opção Servidor oficial / Servidor de teste no topo; o Servidor de teste traz o conteúdo do Planeta do Dragão e as regras de combate do servidor de teste",
         "Servidor de teste: as regras ainda não confirmadas aparecem sob a opção, as que têm alternativa como configurações que você pode desligar",
         "Talismãs: os cintos de talismã, com seus espaços e poder",
@@ -390,6 +400,8 @@ PT = [
         "O painel de Atributos de Combate mostra os atributos que a simulação usa, incluindo cômodos da casa, conquistas e buffs de guilda e da comunidade",
         "Os buffs comunitários de EXP e de loot de combate vêm ligados por padrão no nível 20 e podem ser editados",
     ],
+    ["Melhorias na lógica de combate"],
+    ["Atualização do patch do Planeta dos Dragões"],
     ["Patch do Planeta dos Dragões"],
     [
         "Novo modificador especial de combate Consistência, usado no dano de ataque automático",

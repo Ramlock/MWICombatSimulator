@@ -88,6 +88,16 @@ export const percentCombatStats = [
     "magicExperience"
 ];
 
+// The rows the panel hides: a stat of the three lists above (floored stats, floored combat stats, percentages) that is 0 for this
+// unit has no effect, so its row (label and value) is left out (upstream's page, fix-belt febf252). Levels and attack interval always show.
+export function getCombatStatsPanelZeroKeys(combatDetails) {
+    return [
+        ...flooredStats.filter((stat) => !combatDetails[stat]),
+        ...flooredCombatStats.filter((stat) => !combatDetails.combatStats[stat]),
+        ...percentCombatStats.filter((stat) => !combatDetails.combatStats[stat]),
+    ];
+}
+
 // The HTML of every numeric panel row, keyed by the element id's suffix (combatStat_<key>). Display text follows
 // src/numberFormat.js; each value carries its exact figure (hover title), so equal panels mean equal stats.
 export function getCombatStatsPanelValues(combatDetails) {

@@ -15,7 +15,7 @@ const { default: Equipment } = await import(src('combatsimulator/equipment.js'))
 const { default: Consumable } = await import(src('combatsimulator/consumable.js'));
 const { default: Ability } = await import(src('combatsimulator/ability.js'));
 const { getTimeZeroPlayer, buildExtraBuffs } = await import(src('simSetup.js'));
-const { getCombatStatsPanelValues } = await import(src('combatStatsPanel.js'));
+const { getCombatStatsPanelValues, getCombatStatsPanelZeroKeys } = await import(src('combatStatsPanel.js'));
 
 const ZONE = { zoneHrid: '/actions/combat/fly', difficultyTier: 0 };
 const EXTRA = { mooPass: false, comExp: 0, comDrop: 0, personalBuffs: [] };
@@ -62,5 +62,13 @@ const moved = ['attackInterval', 'castSpeed', 'magicMaxDamage', 'totalArmor', 'h
 if (moved.length < 5) { failures++; console.log(`FAIL: drinks and auras should change all of attackInterval, castSpeed, magicMaxDamage, totalArmor, healingAmplify; changed only: ${moved}`); }
 console.log(['attackInterval', 'castSpeed', 'magicMaxDamage', 'totalArmor', 'healingAmplify', 'magicLevel']
     .map((k) => `${k}: without ${noDrinksAuras[k]} | panel ${panel[k]} | combat ${combat[k]}`).join('\n'));
+// The rows the panel hides: a stat at 0 (this setup has no Task Damage and no Fury), never one with a value, never a level or the attack interval.
+{
+    const zero = getCombatStatsPanelZeroKeys(getTimeZeroPlayer(dto, ZONE, null, EXTRA).combatDetails);
+    const shown = ['magicMaxDamage', 'totalArmor', 'castSpeed', 'healingAmplify'];
+    const ok = zero.includes('taskDamage') && zero.includes('fury') && !shown.some((k) => zero.includes(k)) && !zero.includes('magicLevel') && !zero.includes('attackInterval');
+    if (!ok) failures++;
+    console.log((ok ? 'ok   ' : 'FAIL ') + 'hidden rows: the stats at 0 only (' + zero.length + ' rows)');
+}
 console.log(failures === 0 ? `PASS: panel equals the combat in all ${Object.keys(combat).length} rows.` : `FAIL: ${failures} problems.`);
 process.exit(failures === 0 ? 0 : 1);

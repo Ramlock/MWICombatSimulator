@@ -17,7 +17,7 @@ import GuildBuff from "./combatsimulator/guildBuff";
 import getImportedGuildBuffs from "./importGuildBuffs.js";
 import { getTimeZeroPlayer } from "./simSetup.js";
 import { isPlanetZone } from "./zones.mjs";
-import { getCombatStatsPanelValues } from "./combatStatsPanel.js";
+import { getCombatStatsPanelValues, getCombatStatsPanelZeroKeys } from "./combatStatsPanel.js";
 import { summarizeTriggerHolds } from "./combatsimulator/triggerHolds.js";
 import { hasHold, heldPopupHtml } from "./combatsimulator/heldPopup.js";
 import { rolledDrops, expectedDrops } from "./combatsimulator/lootPricing.js";
@@ -682,8 +682,12 @@ function updateCombatStatsUI() {
     }
     focusTrainingElement.innerHTML = focusTraining;
 
+    const zeroStats = new Set(getCombatStatsPanelZeroKeys(unit.combatDetails));
     for (const [stat, value] of Object.entries(getCombatStatsPanelValues(unit.combatDetails))) {
-        document.getElementById("combatStat_" + stat).innerHTML = value;
+        const element = document.getElementById("combatStat_" + stat);
+        element.innerHTML = value;
+        const row = element.closest(".row");
+        if (row) row.style.display = zeroStats.has(stat) ? "none" : "";
     }
     alignNumbers();
 }

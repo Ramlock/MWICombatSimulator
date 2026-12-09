@@ -4,6 +4,36 @@
         "zh": "机器翻译（Ramlock 提供）",
         "pt": "Tradução automática por Ramlock"
     },
+    "2026年12月7日": {
+        "from": "zh",
+        "en": {
+            "title": "2026-12-07",
+            "notes": [
+                "Combat logic improvements"
+            ]
+        },
+        "pt": {
+            "title": "07/12/2026",
+            "notes": [
+                "Melhorias na lógica de combate"
+            ]
+        }
+    },
+    "2026年12月6日": {
+        "from": "zh",
+        "en": {
+            "title": "2026-12-06",
+            "notes": [
+                "Dragon Planet patch update"
+            ]
+        },
+        "pt": {
+            "title": "06/12/2026",
+            "notes": [
+                "Atualização do patch do Planeta dos Dragões"
+            ]
+        }
+    },
     "2026年12月5日": {
         "from": "zh",
         "en": {
@@ -722,6 +752,23 @@
                 "Precisão reformulada para usar o nível de Ataque",
                 "TESTE: 10% da EXP de À Distância e de Magia agora vão para a EXP de Ataque!",
                 "Reformulação da EXP e equipamento de amuleto"
+            ]
+        }
+    },
+    "2026-12-08": {
+        "from": "en",
+        "zh": {
+            "title": "2026年12月8日",
+            "notes": [
+                "测试服：加入测试服最新的战斗改动和游戏数据，包括新的符石数值和常青龙",
+                "战斗属性：对当前配置没有效果的属性不再列出"
+            ]
+        },
+        "pt": {
+            "title": "08/12/2026",
+            "notes": [
+                "Servidor de teste: entram as mudanças de combate e os dados de jogo mais recentes do servidor de teste, incluindo novos valores de talismã e o Dragão Perene",
+                "Atributos de Combate: um atributo sem efeito na configuração não é mais listado"
             ]
         }
     },

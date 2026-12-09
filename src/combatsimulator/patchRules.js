@@ -80,6 +80,10 @@ export const PATCH_RULES = {
     // A revive always restores its maximum HP on the test server; live a roll between minimum and maximum (combatUtilities.js
     // processRevive). Heals keep their roll on both.
     REVIVE_HEALS_MAX: false,
+    // Echo's repeat (talisman) on the test server: the ability's damage and armor / Overall Resistance ratios at half, then its own
+    // roll, so the "+1" of the minimum stays whole; a healing repeat halves its heal ratios the same way. Live: the whole roll at half
+    // (combatUtilities.js processAttack, processHeal). A repeat that reuses the cast's roll (ECHO_OWN_DAMAGE_ROLL off) halves that roll.
+    ECHO_HALVES_RATIOS: false,
 };
 
 // Every flag at once: true = the test server's rules, false = the live server's. Called by dataSet.js useRules (with the data set).
