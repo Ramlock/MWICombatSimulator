@@ -47,6 +47,8 @@
         "importExport": "Importar/Exportar",
         "darkMode": "Modo escuro",
         "isoNumbers": "Números ISO",
+        "installTracker": "Instalar o rastreador de combate",
+        "installTrackerHint": "Requer um gerenciador de userscripts (Tampermonkey, Violentmonkey).",
         "load": "Carregar",
         "save": "Salvar",
         "delete": "Excluir",

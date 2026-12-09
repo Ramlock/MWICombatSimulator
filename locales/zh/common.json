@@ -47,6 +47,8 @@
         "importExport": "导入/导出",
         "darkMode": "黑暗模式",
         "isoNumbers": "ISO 数字格式",
+        "installTracker": "安装战斗记录脚本",
+        "installTrackerHint": "需要用户脚本管理器（Tampermonkey、Violentmonkey）。",
         "load": "加载",
         "save": "保存",
         "delete": "删除",

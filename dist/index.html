@@ -284,6 +284,8 @@
     </script>
     <!-- Top right: Dark Mode and ISO number toggles; js/i18n.js adds the language buttons after them. -->
     <div id="topRightControls" style="position: absolute; top: 10px; right: 10px; z-index: 1000; display: flex; align-items: center; gap: 12px;">
+        <!-- The combat tracker userscript: its own @downloadURL, so a userscript manager offers to install it. -->
+        <a id="installTrackerLink" class="btn btn-sm btn-outline-info" href="https://raw.githubusercontent.com/Ramlock/MWICombatSimulator/main/userscript/mwics-exporter.user.js" target="_blank" rel="noopener" data-i18n="common:controls.installTracker" data-i18n-title="common:controls.installTrackerHint" title="Needs a userscript manager (Tampermonkey, Violentmonkey).">Install the combat tracker</a>
         <div class="form-check form-switch m-0">
             <input class="form-check-input" type="checkbox" role="switch" id="darkModeToggle">
             <label class="form-check-label" for="darkModeToggle" data-i18n="common:controls.darkMode">Dark Mode</label>
@@ -2420,10 +2422,10 @@
         </div>
         <!-- #endregion -->
     </div>
-    <script src="js/i18n.js?v=62e48f6b"></script>
+    <script src="js/i18n.js?v=b4fa7da0"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.2.0/js/bootstrap.bundle.min.js" integrity="sha512-9GacT4119eY3AcosfWtHMsT5JyZudrexyEVzTBWV3viP/YfB9e2pEy3N7WXL3SV6ASXpTU0vzzSxsbfsuUH4sQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js" integrity="sha512-Y51n9mtKTVBh3Jbx5pZSJNDDMyY+yGe77DGtBPzRlgsf/YLCh13kSZ3JmfHGzYFCmOndraf0sQgfM654b7dJ3w==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <script src="bundle.62e48f6b.js" type="module"></script>
+    <script src="bundle.b4fa7da0.js" type="module"></script>
 </body>
 <footer>
     <div style="text-align: center;">

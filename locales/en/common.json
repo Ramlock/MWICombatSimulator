@@ -47,6 +47,8 @@
         "importExport": "Import/Export",
         "darkMode": "Dark Mode",
         "isoNumbers": "ISO numbers",
+        "installTracker": "Install the combat tracker",
+        "installTrackerHint": "Needs a userscript manager (Tampermonkey, Violentmonkey).",
         "load": "Load",
         "save": "Save",
         "delete": "Delete",
