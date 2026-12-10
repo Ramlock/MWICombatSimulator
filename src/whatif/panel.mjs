@@ -131,14 +131,14 @@ export function slotHasData(json) {
 
 // The window's player ticks when it opens. hasData: one boolean per player tab, in tab order (slotHasData of its slot). kept: what openTicks
 // returned at the last open, with `ticked` brought up to date by the window's own tick changes since; null on the page load's first open.
-// First open: the players whose slot holds a character. Every later open: the window's ticks as it was left (a close and reopen forgets
+// First open: the players whose slot holds a character, or the first player when none does. Every later open: the window's ticks as it was left (a close and reopen forgets
 // nothing), plus a player whose slot came to hold a character since the last open (a new import or setup). A slot that held one already
 // keeps its tick as left, even when a new import replaced it. Returns { ticked, hadData } (slot ids as strings), to keep for the next open.
 export function openTicks(hasData, kept) {
     const ids = hasData.map((_, i) => String(i + 1));
     const withData = ids.filter((_, i) => hasData[i]);
-    // Open: what to tick on a first open when no slot holds a character (his preference, the first player only, is asked of him; not built).
-    if (!kept) return { ticked: withData, hadData: withData };
+    // A first open with no slot holding a character ticks the first player.
+    if (!kept) return { ticked: withData.length ? withData : ids.slice(0, 1), hadData: withData };
     const had = new Set(kept.hadData);
     const left = new Set(kept.ticked);
     return { ticked: ids.filter((id) => left.has(id) || (withData.includes(id) && !had.has(id))), hadData: withData };

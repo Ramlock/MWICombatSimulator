@@ -86,7 +86,10 @@ check('variants.mjs re-exports the shared applyOps', variants.applyOps === apply
 {
     const first = panel.openTicks([true, false, true, false, false], null);
     check('openTicks: the first open ticks only the slots that hold a character', first.ticked.join() === '1,3' && first.hadData.join() === '1,3');
-    check('openTicks: the first open with no slot holding a character ticks none', panel.openTicks([false, false, false, false, false], null).ticked.join() === '');
+    const none = panel.openTicks([false, false, false, false, false], null);
+    check('openTicks: the first open with no slot holding a character ticks the first player', none.ticked.join() === '1' && none.hadData.join() === '');
+    check('openTicks: with no tab at all nothing is ticked', panel.openTicks([], null).ticked.join() === '');
+    check('openTicks: a reopen after the first player was unticked keeps it unticked', panel.openTicks([false, false, false, false, false], { ticked: [], hadData: [] }).ticked.join() === '');
     const left = { ticked: ['3', '5'], hadData: ['1', '3'] }; // the window was left with slot 1 unticked and the empty slot 5 ticked
     check('openTicks: a reopen keeps the ticks as the window was left, an untick and a tick of an empty slot alike', panel.openTicks([true, false, true, false, false], left).ticked.join() === '3,5');
     const imported = panel.openTicks([true, false, true, true, false], left);

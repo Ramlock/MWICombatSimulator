@@ -5422,14 +5422,14 @@ function slotHasData(json) {
 
 // The window's player ticks when it opens. hasData: one boolean per player tab, in tab order (slotHasData of its slot). kept: what openTicks
 // returned at the last open, with `ticked` brought up to date by the window's own tick changes since; null on the page load's first open.
-// First open: the players whose slot holds a character. Every later open: the window's ticks as it was left (a close and reopen forgets
+// First open: the players whose slot holds a character, or the first player when none does. Every later open: the window's ticks as it was left (a close and reopen forgets
 // nothing), plus a player whose slot came to hold a character since the last open (a new import or setup). A slot that held one already
 // keeps its tick as left, even when a new import replaced it. Returns { ticked, hadData } (slot ids as strings), to keep for the next open.
 function openTicks(hasData, kept) {
     const ids = hasData.map((_, i) => String(i + 1));
     const withData = ids.filter((_, i) => hasData[i]);
-    // Open: what to tick on a first open when no slot holds a character (his preference, the first player only, is asked of him; not built).
-    if (!kept) return { ticked: withData, hadData: withData };
+    // A first open with no slot holding a character ticks the first player.
+    if (!kept) return { ticked: withData.length ? withData : ids.slice(0, 1), hadData: withData };
     const had = new Set(kept.hadData);
     const left = new Set(kept.ticked);
     return { ticked: ids.filter((id) => left.has(id) || (withData.includes(id) && !had.has(id))), hadData: withData };
@@ -11317,9 +11317,10 @@ function whatIfPlayerNames() {
 
 // The window's own choices: a tick box per player tab, and a zone and a tier selector built from the page's. The ticks are the window's
 // own (whatIf.picks), whatever the page's ticks: when the window opens (fromPage) they come from openTicks (panel.mjs): on the page load's
-// first open every player whose slot holds a character (slotHasData: an import or a setup made by hand), on a later open the ticks as the
-// window was left plus a player whose slot came to hold a character since. The zone and tier are copied from the page when the window opens.
-// Otherwise (a language change) only the names are redrawn and the window's own picks are kept. Nothing here writes to the page.
+// first open every player whose slot holds a character (slotHasData: an import or a setup made by hand), or the first player when none does,
+// on a later open the ticks as the window was left plus a player whose slot came to hold a character since. The zone and tier go both ways:
+// copied from the page when the window opens, and a change of either in the window sets the page's at once (initWhatIf), so a reopen shows
+// what was left. Otherwise (a language change) only the names are redrawn and the window's own picks are kept. Nothing here writes to the page.
 function whatIfRenderChoices(fromPage) {
     const tabs = [...document.querySelectorAll('#playerTab .nav-link')];
     savePreviousPlayer(currentPlayerTabId);
@@ -11913,6 +11914,16 @@ async function initWhatIf() {
         if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value);
         whatIfRenderSetup(); whatIfCheckPlayers(); });
     document.getElementById('buttonWhatIfSearch').addEventListener('click', whatIfSearchButton);
+    // Zone and tier go both ways: a change in the window sets the page's select at once, with the page's own change event (its Combat Stats and
+    // the rest follow); the window takes the page's at each open (whatIfRenderChoices).
+    for (const [id, pageId] of [['selectWhatIfZone', 'selectZone'], ['selectWhatIfTier', 'selectDifficulty']]) {
+        document.getElementById(id).addEventListener('change', (event) => {
+            const page = document.getElementById(pageId);
+            if (page.value === event.target.value) return;
+            page.value = event.target.value;
+            page.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+    }
     // A setting changed in the window: the button reads Resume or Start on a stopped search (whatIfDrawSearchButton).
     for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.state === 'stopped') whatIfDrawSearchButton(); });
     document.getElementById('buttonWhatIfLoad').addEventListener('click', whatIfLoadResult);
@@ -13148,4 +13159,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.9a4d4e44.js.map
+//# sourceMappingURL=bundle.9b523c1b.js.map
