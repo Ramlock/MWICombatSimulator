@@ -12,7 +12,7 @@ import { solveBudget, makePool } from '../talisman/rollplan/budget.mjs';
 import { makeJointPlanner } from '../talisman/rollplan/joint.mjs';
 import { makeBudgetBelt } from '../talisman/rollplan/joint-budget.mjs';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -179,6 +179,16 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
         check(`saved and loaded (${nLoaded} slots): the same values at every level and the same lookup, nothing solved again`, rl.V.every((x, L) => x === r.V[L] && rl.P[L] === r.P[L] && rl.X[L] === r.X[L]) && again.action === want.action && again.value === want.value && rl.stats.passes === 0);
         let refused = false; try { makeBudgetBelt(jp, { H: Hb + 1, income: 0, levels: lv, pool }).load(join(dir, 'belt.bin')); } catch { refused = true; }
         check('a saved belt is refused for other inputs (here another H)', refused);
+        // the checkpoint: a run that writes its slots as it solves them, cut off part way (its file cut in the middle of a slot), and
+        // resumed from what it wrote: the same values at every level as the run never cut off
+        const ck = join(dir, 'belt.ckpt'), bc = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, checkpoint: ck }), rcp = await bc.plan(); bc.close();
+        const same = (a) => a.V.every((x, L) => x === r.V[L] && a.P[L] === r.P[L] && a.X[L] === r.X[L] && a.T[L] === r.T[L]);
+        const full = readFileSync(ck); writeFileSync(ck, full.subarray(0, Math.floor(0.6 * full.length)));
+        const bk = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, checkpoint: ck }), rk = await bk.plan(); bk.close();
+        const nBack = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool }).load(ck);
+        check(`checkpoint: a run cut off part way (${rk.stats.replayed} of ${rk.stats.solved} slots solved before the cut, the next cut while it was written) and resumed gives the values of a run never cut off at every level, bit for bit (resumed: ${rk.stats.passes} slot passes, uncut: ${rcp.stats.passes}); its file then holds every slot (${nBack})`,
+            same(rcp) && same(rk) && rk.stats.replayed > 0 && rk.stats.replayed < rk.stats.solved && rk.stats.passes > 0 && rk.stats.passes < rcp.stats.passes && nBack === rk.stats.solved,
+            JSON.stringify({ uncut: same(rcp), resumed: same(rk), replayed: rk.stats.replayed, solved: rk.stats.solved, passes: rk.stats.passes, nBack }));
     } finally { rmSync(dir, { recursive: true, force: true }); }
 
     // with income: the rollouts' days, profit and Coin against the plan's (the value is discounted, the rollouts' objective is not)

@@ -13,7 +13,7 @@
 // slot with more uniques or tier members used (its plan can be played here: what it counts as used is worth nothing to it), or else
 // at leaving the later slots empty (0): never at the optimistic estimate, so every value is backed by a plan that can really be played
 // and the expected profit and Coin carried with the values hold (value = H x profit - Coin with no income).
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, openSync, writeSync, closeSync, ftruncateSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { solveBudget, playSlot } from './budget.mjs';
 import { decodeDecision } from './budget-kernel.mjs';
@@ -21,7 +21,7 @@ import { seeded, rollout, collapsedIndex, classIn, fullProfit, meanCi } from './
 import { quantilesCi } from './joint.mjs';
 import { MOVE, MOVE_NAME } from './solver.mjs';
 
-export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, pool = null, reachTol = 0.02, rareShare = 0.01, runs = 2000, seed = 1, maxRounds = 30, sweepAll = true, sweepMin = 1, coarse = 1, log = null } = {}) {
+export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, pool = null, reachTol = 0.02, rareShare = 0.01, runs = 2000, seed = 1, maxRounds = 30, sweepAll = true, sweepMin = 1, coarse = 1, checkpoint = null, log = null } = {}) {
     const { tierCls, cls, mp } = jp, T = tierCls.length, zeroT = tierCls.map(() => 0);
     const tKey = (t) => t.join(','), wKey = (n, mask, t, f = 1) => n + '|' + mask + '|' + tKey(t) + (f > 1 ? '|' + f : '');
     // the solved slot at (n, mask, t): the belt's own lattice, else a coarse one (option coarse)
@@ -29,7 +29,7 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
     const solved = new Map(), rng = seeded(seed);
     const zero = () => ({ V: new Float64Array(levels), P: new Float64Array(levels), X: new Float64Array(levels), T: new Float64Array(levels) });
     const ZERO = zero();
-    const stats = { passes: 0, passMs: 0, rounds: 0, maxRssMB: 0, runs: 0, neighbourEnds: 0, emptyEnds: 0, cutRounds: 0, coarsePasses: 0, coarseLifted: 0 };
+    const stats = { passes: 0, passMs: 0, rounds: 0, maxRssMB: 0, runs: 0, neighbourEnds: 0, emptyEnds: 0, cutRounds: 0, coarsePasses: 0, coarseLifted: 0, replayed: 0 };
     // the nearest solved W(n, mask', t') with mask' holding mask and t' >= t (more used: never worth more), at most `cap` more in all
     const bits = (x) => { let c = 0; for (; x; x &= x - 1) c++; return c; };
     const neighbour = (n, mask, t, cap = 3, fineOnly = false) => {
@@ -47,7 +47,19 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
         if (n <= 0) return ZERO;
         const fine = solved.get(wKey(n, mask, t)), k = wKey(n, mask, t, f);
         if (fine) return fine;
-        if (!solved.has(k)) await entry(n, mask, t, dist, f);
+        if (solved.has(k)) return solved.get(k);
+        // a resumed run: the slot the cut-off run solved here. The cut-off run had, once it was solved, every slot solved before it
+        // (the later slots it reached on the way among them): they are all taken now, in the order they were solved in
+        const y = replay.get(k);
+        if (y) {
+            for (const z of [...replay.values()].filter((z) => z.seq <= y.seq).sort((a, b) => a.seq - b.seq)) {
+                if (z.seq !== solved.size) throw new Error(`resume: ${k} was solved as number ${y.seq}, and ${solved.size} slots are solved here`);
+                const kz = wKey(z.n, z.mask, z.t, z.f);
+                replay.delete(kz); solved.set(kz, z); stats.replayed++;
+            }
+            return y;
+        }
+        await entry(n, mask, t, dist, f);
         return solved.get(k);
     }
     // joint.mjs's optimistic estimate, level by level
@@ -75,7 +87,9 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
         // the options draw the same runs for the same plan and solve the same ends on the belt's own lattice
         const own = seeded((seed ^ parseInt(createHash('sha1').update(wKey(n, mask, t)).digest('hex').slice(0, 8), 16)) >>> 0);
         const { r, cont, skip } = await solveSlot(n, mask, t, Array.from(start, (L) => [-1, L]), dist, own, f);
-        solved.set(wKey(n, mask, t, f), { n, mask, t: t.slice(), best: jp.bestLeft(n, mask, t), V: r.fresh.V, P: r.fresh.P, X: r.fresh.X, T: r.fresh.T, created: r.fresh.created, cont, skip, f });
+        const y = { n, mask, t: t.slice(), best: jp.bestLeft(n, mask, t), V: r.fresh.V, P: r.fresh.P, X: r.fresh.X, T: r.fresh.T, created: r.fresh.created, cont, skip, f, seq: solved.size };
+        solved.set(wKey(n, mask, t, f), y);
+        if (journal !== null) writeSync(journal, record(y));
     }
     // a list over the belt's levels on a lattice f times coarser (level l = level l x f), and back (level L = coarse level floor(L / f):
     // the coarse plan for the Coin rounded down, which leaves the rest unspent, so it can be played at the true Coin)
@@ -234,31 +248,67 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
         return out;
     }
     // ---- what is solved, saved to a file and loaded again, so the rollouts and the lookup run on a long solve without redoing it ----
-    // The file: 4 bytes of header length, the header (JSON: the inputs' fingerprint, H, income, levels, g, slots, one entry per solved
-    // slot), then each entry's Float64 arrays: V, P, X, T, created, and what its last pass used for the later slots (V, P, X, T per end).
+    // The file: a block with the inputs (JSON: format, the inputs' fingerprint, H, income, levels, g, slots), then one block per solved
+    // slot in the order it was solved: the slot (JSON: n, mask, t, f, best, ends, skip, seq) and its Float64 arrays: V, P, X, T,
+    // created, and what its last pass used for the later slots (V, P, X, T per end). A block is 4 bytes of JSON length, the JSON, a pad
+    // to 8 bytes, and for a slot its arrays.
+    // The option checkpoint (a path) writes the same file as the solve goes, a slot as it is solved, and resumes from it: a run cut off
+    // finds the slots solved before the cut and takes them where it reaches them again (W), in the same order, so it gives the values an
+    // uncut run gives (the slots still being solved at the cut are solved again from their start; a slot cut while it was being written
+    // is dropped from the file).
+    const FORMAT = 2;
     const print = () => createHash('sha1').update(JSON.stringify([jp.values, mp, jp.rules.params, tierCls, cls.classes.map((c) => c.members), H, income, levels, g, slots])).digest('hex');
+    const block = (json, arrays = []) => {
+        const head = Buffer.from(JSON.stringify(json)), pad = (8 - ((4 + head.length) % 8)) % 8;
+        return Buffer.concat([Buffer.from(Uint32Array.of(head.length).buffer), head, Buffer.alloc(pad), ...arrays.map((a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength))]);
+    };
+    const fileHead = () => block({ format: FORMAT, print: print(), H, income, levels, g, slots });
+    const record = (y) => block({ n: y.n, mask: y.mask, t: y.t, f: y.f, best: y.best, ends: y.cont.V.length / levels, skip: y.skip ? wKey(y.skip.n, y.skip.mask, y.skip.t, y.skip.f) : null, seq: y.seq },
+        [y.V, y.P, y.X, y.T, Float64Array.from(y.created), y.cont.V, y.cont.P, y.cont.X, y.cont.T]);
+    // the slots in a file, in order, and the length of its whole blocks (a block cut off at the end is left out)
+    function readFile(path) {
+        const buf = readFileSync(path), out = [];
+        const json = (at) => { if (at + 4 > buf.length) return null; const hl = buf.readUInt32LE(at); if (at + 4 + hl > buf.length) return null; return [JSON.parse(buf.subarray(at + 4, at + 4 + hl).toString()), at + 4 + hl + ((8 - ((4 + hl) % 8)) % 8)]; };
+        const h = json(0);
+        if (!h || h[0].format !== FORMAT || h[0].print !== print()) throw new Error(`${path} was solved for other inputs (values, prices, rules, H, income, savings or slots) or by another version`);
+        let good = h[1];
+        for (let at = good; ;) {
+            let e; try { e = json(at); } catch { break; }
+            if (!e) break;
+            const [x, start] = e, size = 8 * levels * (5 + 4 * x.ends);
+            if (start + size > buf.length) break;
+            let p = start;
+            const take = (n) => { const a = new Float64Array(n); Buffer.from(a.buffer).set(buf.subarray(p, p + 8 * n)); p += 8 * n; return a; };
+            const y = { n: x.n, mask: x.mask, t: x.t, f: x.f ?? 1, best: x.best, seq: x.seq, V: take(levels), P: take(levels), X: take(levels), T: take(levels), created: Uint8Array.from(take(levels)), skipKey: x.skip };
+            y.cont = { endId: jp.getM(x.t).endId, V: take(x.ends * levels), P: take(x.ends * levels), X: take(x.ends * levels), T: take(x.ends * levels) };
+            out.push(y); at = good = p;
+        }
+        const byKey = new Map(out.map((y) => [wKey(y.n, y.mask, y.t, y.f), y]));
+        for (const y of out) { y.skip = y.skipKey ? byKey.get(y.skipKey) : null; delete y.skipKey; }
+        return { list: out, good };
+    }
     function save(path) {
-        const list = [...solved.values()], skipKey = (y) => (y.skip ? wKey(y.skip.n, y.skip.mask, y.skip.t, y.skip.f) : null);
-        const head = Buffer.from(JSON.stringify({ print: print(), H, income, levels, g, slots, entries: list.map((y) => ({ n: y.n, mask: y.mask, t: y.t, f: y.f, best: y.best, ends: y.cont.V.length / levels, skip: skipKey(y) })) }));
-        const parts = [Buffer.from(Uint32Array.of(head.length).buffer), head, Buffer.alloc((8 - ((4 + head.length) % 8)) % 8)];
-        for (const y of list) for (const a of [y.V, y.P, y.X, y.T, Float64Array.from(y.created), y.cont.V, y.cont.P, y.cont.X, y.cont.T]) parts.push(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
-        writeFileSync(path, Buffer.concat(parts));
+        writeFileSync(path, Buffer.concat([fileHead(), ...[...solved.values()].map(record)]));
     }
     function load(path) {
-        const buf = readFileSync(path), hl = buf.readUInt32LE(0), head = JSON.parse(buf.subarray(4, 4 + hl).toString());
-        if (head.print !== print()) throw new Error(`${path} was solved for other inputs (values, prices, rules, H, income, savings or slots)`);
-        let at = 4 + hl + ((8 - ((4 + hl) % 8)) % 8);
-        const take = (n) => { const a = new Float64Array(n); Buffer.from(a.buffer).set(buf.subarray(at, at + 8 * n)); at += 8 * n; return a; };
-        const pending = [];
-        for (const e of head.entries) {
-            const y = { n: e.n, mask: e.mask, t: e.t, f: e.f ?? 1, best: e.best, V: take(levels), P: take(levels), X: take(levels), T: take(levels), created: Uint8Array.from(take(levels)) };
-            y.cont = { endId: jp.getM(e.t).endId, V: take(e.ends * levels), P: take(e.ends * levels), X: take(e.ends * levels), T: take(e.ends * levels) };
-            solved.set(wKey(e.n, e.mask, e.t, y.f), y); pending.push([y, e.skip]);
-        }
-        for (const [y, k] of pending) y.skip = k ? solved.get(k) : null;
-        return head.entries.length;
+        const { list } = readFile(path);
+        for (const y of list) solved.set(wKey(y.n, y.mask, y.t, y.f), y);
+        return list.length;
     }
-    return { W, plan, rollouts, lookup, save, load, stats: () => ({ ...stats, solved: solved.size }) };
+    // the checkpoint: the slots it holds wait in replay until the solve reaches them; new ones are appended as they are solved
+    const replay = new Map();
+    let journal = null;
+    if (checkpoint) {
+        if (existsSync(checkpoint)) {
+            const { list, good } = readFile(checkpoint);
+            for (const y of list) replay.set(wKey(y.n, y.mask, y.t, y.f), y);
+            journal = openSync(checkpoint, 'r+'); ftruncateSync(journal, good); closeSync(journal);
+            journal = openSync(checkpoint, 'a');
+            if (log) log(`checkpoint ${checkpoint}: ${list.length} slots solved before, resuming`);
+        } else { journal = openSync(checkpoint, 'w'); writeSync(journal, fileHead()); }
+    }
+    const close = () => { if (journal !== null) { closeSync(journal); journal = null; } };
+    return { W, plan, rollouts, lookup, save, load, close, stats: () => ({ ...stats, solved: solved.size }) };
 }
 
 // the belt's profit per day from its talismans: each modifier once, at its best copy
