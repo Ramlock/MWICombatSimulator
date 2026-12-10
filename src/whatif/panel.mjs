@@ -189,10 +189,14 @@ export function parseExport(text) {
 }
 // What a player's budget box starts at while nobody typed in it: the liquid Coin of that player's kept character export (its `coin`, written by
 // the tracker; a party export carries none), as a whole number; '' (no limit) with no kept export or no `coin` in it.
+// A kept coin of 0 also gives '' (no limit: 0 means no limit to the search), and noCoinHeld says so under the box.
+const keptCoin = (kept) => { const coin = Number(kept?.coin); return kept && kept.coin !== undefined && kept.coin !== null && kept.coin !== '' && Number.isFinite(coin) && coin >= 0 ? Math.floor(coin) : null; };
 export function budgetDefault(kept) {
-    const coin = Number(kept?.coin);
-    return kept && kept.coin !== undefined && kept.coin !== null && Number.isFinite(coin) && coin >= 0 ? String(Math.floor(coin)) : '';
+    const coin = keptCoin(kept);
+    return coin ? String(coin) : '';
 }
+// Whether the kept export shows no Coin held (its coin is 0): the window then notes it under the empty box.
+export const noCoinHeld = (kept) => keptCoin(kept) === 0;
 
 // The mark under a player's budget: where that player's owned items and abilities come from. kept: the stored export or null.
 export function exportStatus(kept, t) {

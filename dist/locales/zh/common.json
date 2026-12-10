@@ -223,6 +223,7 @@
         "exportLeverOff": "需要角色导出，它来自 Tracker 导入。",
         "exportFromTracker": "物品和技能：Tracker 导入",
         "exportFromNone": "物品和技能：无",
+        "noCoinHeld": "Tracker：未持有金币",
         "levers": "搜索范围",
         "lever": {
             "equip": {

@@ -44,7 +44,7 @@ import { splitGroupImport, applyGroupSelection } from "./groupSelection.mjs";
 import { withSlotName, shownNames, uniqueSlotNames } from "./slotNames.mjs";
 import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
 import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minGain.mjs';
-import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
+import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
@@ -4231,7 +4231,12 @@ function whatIfKeepExport(name, data) {
 function whatIfFillBudgetDefaults() {
     for (const input of document.querySelectorAll('#whatIfBudgets input[data-player]')) {
         if (whatIf.budgets[input.dataset.player] === undefined) { input.value = whatIfBudgetDefault(whatIfKeptExport(input.dataset.player)); whatIfMarkBudget(input); }
+        whatIfShowNoCoin(input.dataset.player);
     }
+}
+function whatIfShowNoCoin(name) {
+    const note = document.querySelector(`#whatIfBudgets [data-no-coin="${CSS.escape(name)}"]`);
+    if (note) note.hidden = whatIf.budgets[name] !== undefined || !whatIfNoCoinHeld(whatIfKeptExport(name));
 }
 
 // Each player's mark under the budget: where the owned items and abilities come from (that player's kept export).
@@ -4295,11 +4300,17 @@ function whatIfRenderSetup() {
         input.dataset.player = slot.name;
         input.value = whatIf.budgets[slot.name] ?? whatIfBudgetDefault(whatIfKeptExport(slot.name));
         input.placeholder = whatIfT('budgetPlaceholder');
-        input.addEventListener('input', () => { whatIf.budgets[slot.name] = input.value; whatIfMarkBudget(input); });
+        input.addEventListener('input', () => { whatIf.budgets[slot.name] = input.value; whatIfMarkBudget(input); whatIfShowNoCoin(slot.name); });
+        // Under the box and its mark, while nobody typed in the box: the tracker shows no Coin held (a kept coin of 0; the box stays empty, no limit).
+        const noCoin = document.createElement('span');
+        noCoin.className = 'small whatif-dim whatif-nocoin';
+        noCoin.dataset.noCoin = slot.name;
+        noCoin.textContent = whatIfT('noCoinHeld');
         const status = document.createElement('span');
         status.className = 'whatif-chip whatif-pstatus';
         status.dataset.exportStatus = slot.name;
-        player.append(label, input, status);
+        player.append(label, input, status, noCoin);
+        noCoin.hidden = whatIf.budgets[slot.name] !== undefined || !whatIfNoCoinHeld(whatIfKeptExport(slot.name));
         budgets.append(player);
     }
     whatIfShowExportStatus();

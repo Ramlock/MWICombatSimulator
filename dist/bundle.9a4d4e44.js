@@ -5259,6 +5259,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   localizeDesc: () => (/* binding */ localizeDesc),
 /* harmony export */   marginText: () => (/* binding */ marginText),
 /* harmony export */   namesFrom: () => (/* binding */ namesFrom),
+/* harmony export */   noCoinHeld: () => (/* binding */ noCoinHeld),
 /* harmony export */   openTicks: () => (/* binding */ openTicks),
 /* harmony export */   opsFor: () => (/* binding */ opsFor),
 /* harmony export */   pageSetups: () => (/* binding */ pageSetups),
@@ -5479,10 +5480,14 @@ function parseExport(text) {
 }
 // What a player's budget box starts at while nobody typed in it: the liquid Coin of that player's kept character export (its `coin`, written by
 // the tracker; a party export carries none), as a whole number; '' (no limit) with no kept export or no `coin` in it.
+// A kept coin of 0 also gives '' (no limit: 0 means no limit to the search), and noCoinHeld says so under the box.
+const keptCoin = (kept) => { const coin = Number(kept?.coin); return kept && kept.coin !== undefined && kept.coin !== null && kept.coin !== '' && Number.isFinite(coin) && coin >= 0 ? Math.floor(coin) : null; };
 function budgetDefault(kept) {
-    const coin = Number(kept?.coin);
-    return kept && kept.coin !== undefined && kept.coin !== null && Number.isFinite(coin) && coin >= 0 ? String(Math.floor(coin)) : '';
+    const coin = keptCoin(kept);
+    return coin ? String(coin) : '';
 }
+// Whether the kept export shows no Coin held (its coin is 0): the window then notes it under the empty box.
+const noCoinHeld = (kept) => keptCoin(kept) === 0;
 
 // The mark under a player's budget: where that player's owned items and abilities come from. kept: the stored export or null.
 function exportStatus(kept, t) {
@@ -11381,7 +11386,12 @@ function whatIfKeepExport(name, data) {
 function whatIfFillBudgetDefaults() {
     for (const input of document.querySelectorAll('#whatIfBudgets input[data-player]')) {
         if (whatIf.budgets[input.dataset.player] === undefined) { input.value = (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.budgetDefault)(whatIfKeptExport(input.dataset.player)); whatIfMarkBudget(input); }
+        whatIfShowNoCoin(input.dataset.player);
     }
+}
+function whatIfShowNoCoin(name) {
+    const note = document.querySelector(`#whatIfBudgets [data-no-coin="${CSS.escape(name)}"]`);
+    if (note) note.hidden = whatIf.budgets[name] !== undefined || !(0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.noCoinHeld)(whatIfKeptExport(name));
 }
 
 // Each player's mark under the budget: where the owned items and abilities come from (that player's kept export).
@@ -11445,11 +11455,17 @@ function whatIfRenderSetup() {
         input.dataset.player = slot.name;
         input.value = whatIf.budgets[slot.name] ?? (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.budgetDefault)(whatIfKeptExport(slot.name));
         input.placeholder = whatIfT('budgetPlaceholder');
-        input.addEventListener('input', () => { whatIf.budgets[slot.name] = input.value; whatIfMarkBudget(input); });
+        input.addEventListener('input', () => { whatIf.budgets[slot.name] = input.value; whatIfMarkBudget(input); whatIfShowNoCoin(slot.name); });
+        // Under the box and its mark, while nobody typed in the box: the tracker shows no Coin held (a kept coin of 0; the box stays empty, no limit).
+        const noCoin = document.createElement('span');
+        noCoin.className = 'small whatif-dim whatif-nocoin';
+        noCoin.dataset.noCoin = slot.name;
+        noCoin.textContent = whatIfT('noCoinHeld');
         const status = document.createElement('span');
         status.className = 'whatif-chip whatif-pstatus';
         status.dataset.exportStatus = slot.name;
-        player.append(label, input, status);
+        player.append(label, input, status, noCoin);
+        noCoin.hidden = whatIf.budgets[slot.name] !== undefined || !(0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.noCoinHeld)(whatIfKeptExport(slot.name));
         budgets.append(player);
     }
     whatIfShowExportStatus();
@@ -13132,4 +13148,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.78dbb1e7.js.map
+//# sourceMappingURL=bundle.9a4d4e44.js.map

@@ -224,6 +224,7 @@
         "exportLeverOff": "Precisa da exportação do personagem, que vem de uma importação do Tracker.",
         "exportFromTracker": "itens e técnicas: importação do Tracker",
         "exportFromNone": "itens e técnicas: nenhum",
+        "noCoinHeld": "Tracker: nenhuma Moeda guardada",
         "levers": "O que buscar",
         "lever": {
             "equip": {

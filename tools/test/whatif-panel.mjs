@@ -100,6 +100,7 @@ check('variants.mjs re-exports the shared applyOps', variants.applyOps === apply
     check('parseExport keeps the export\'s coin', kept.ok && kept.data.coin === 1234.7);
     check('budgetDefault: a kept export with coin gives that coin as a whole number', panel.budgetDefault(kept.data) === '1234');
     check('budgetDefault: no kept export gives an empty box', panel.budgetDefault(null) === '');
+    check('budgetDefault: a kept coin of 0 gives an empty box (0 would read as no limit) and noCoinHeld says no Coin is held; a coin above 0 or none does not', panel.budgetDefault({ coin: 0, inventory: [] }) === '' && panel.noCoinHeld({ coin: 0, inventory: [] }) === true && panel.noCoinHeld(kept.data) === false && panel.noCoinHeld({ inventory: [] }) === false && panel.noCoinHeld(null) === false);
     check('budgetDefault: a kept export without coin gives an empty box', panel.budgetDefault({ inventory: [], learnedAbilities: [] }) === '' && panel.budgetDefault({ coin: 'x', inventory: [] }) === '');
 }
 

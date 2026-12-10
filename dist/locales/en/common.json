@@ -224,6 +224,7 @@
         "exportLeverOff": "Needs the character export, which comes from a Tracker import.",
         "exportFromTracker": "items and abilities: Tracker import",
         "exportFromNone": "items and abilities: none",
+        "noCoinHeld": "Tracker: no Coin held",
         "levers": "What to search",
         "lever": {
             "equip": {
