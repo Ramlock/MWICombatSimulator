@@ -17,5 +17,6 @@ parentPort.on('message', (msg) => {
         Atomics.add(ctl, CTL.DONE, 1);
         Atomics.notify(ctl, CTL.DONE);
     }
+    globalThis.gc?.();
     parentPort.postMessage('ended');
 });

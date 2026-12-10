@@ -9,6 +9,8 @@ import { makeClasses } from '../talisman/rollplan/collapse.mjs';
 import { buildModel, solveValues, propagate, evaluate, movePrices } from '../talisman/rollplan/solver.mjs';
 import { collapsedIndex } from '../talisman/rollplan/rollout.mjs';
 import { solveBudget, makePool } from '../talisman/rollplan/budget.mjs';
+import { makeJointPlanner } from '../talisman/rollplan/joint.mjs';
+import { makeBudgetBelt } from '../talisman/rollplan/joint-budget.mjs';
 
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
@@ -103,6 +105,21 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
         for (let L = 0; L < 300; L++) if (a.fresh.V[L] !== b.fresh.V[L] || a.fresh.P[L] !== b.fresh.P[L] || a.fresh.X[L] !== b.fresh.X[L] || a.fresh.T[L] !== b.fresh.T[L]) same = false;
     }
     check(`worker threads (${pool.size + 1}) and one thread: the same values at every level, bit for bit (savings only, and with income)`, same);
+}
+// ---- the whole belt with savings: three uniques of near-equal value and a small tier (joint.mjs's belt test, at a small scale) ----
+{
+    const mult = [1, 1.5, 2, 2.5, 3, 4].map((x) => x / 4), v = {};
+    rules.mods.filter((m) => m.unique).slice(0, 3).forEach((m, i) => { v[m.id] = mult.map((x) => 0.02 * x * [3e6, 2.6e6, 2.2e6][i]); });
+    rules.mods.filter((m) => !m.unique).slice(0, 3).forEach((m) => { v[m.id] = mult.map((x) => 0.02 * x * 2.8e6); });
+    const jp = makeJointPlanner({ rules, values: v, prices, opts: { tiers: 1 } }), Hb = 20, today = jp.planA(Hb, 3, true);
+    const lv = Math.ceil((2.5 * today.cost) / 1e4) + 1, topb = lv - 1;
+    const bb = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool }), r = await bb.plan();
+    check(`belt, savings only, large savings (${M(topb * 1e4)}): value ${M(r.V[topb])} within 0.1 % of today's belt ${M(today.value)} (${r.stats.passes} slot passes)`, r.V[topb] >= today.value * 0.999 && r.V[topb] <= today.value * 1.001);
+    let mono = true, within = true;
+    for (let L = 1; L < lv; L++) { if (r.V[L] < r.V[L - 1] - 1e-6) mono = false; if (r.X[L] > L * 1e4 * (1 + 1e-9) + 1e-6) within = false; }
+    check('belt, savings only: more savings is never worth less, and the belt never spends more than the savings', mono && within);
+    let dev = 0; r.V.forEach((x, L) => { if (x > 0) dev = Math.max(dev, Math.abs(x - (Hb * r.P[L] - r.X[L])) / x); });
+    check(`belt, savings only: value = H x profit - Coin at every level, the expectations carried with the values (worst ${(100 * dev).toExponential(1)} %, ${r.stats.estimatedEnds} ends left at the estimate)`, r.stats.estimatedEnds > 0 || dev < 1e-9, String(dev));
 }
 await pool.close();
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

@@ -327,7 +327,7 @@ export function makeJointPlanner({ rules, values, prices, opts = {} }) {
     const importW = (H, list) => { for (const x of list) atH(H).W.set(wKey(x.n, x.mask, x.t), x); };
     const dropH = (H) => perH.delete(H);
     const stats = () => ({ solves, solveSeconds, models: models.size });
-    return { cls: cls0, C, cmap, uniqueCls, tierCls, getM, profitFor, entry, W, planA, planB, lookup, exportW, importW, dropH, stats };
+    return { rules, values, cls: cls0, C, cmap, uniqueCls, tierCls, mp, getM, profitFor, bestLeft, maskOfTalisman, label, entry, W, planA, planB, lookup, exportW, importW, dropH, stats };
 }
 
 // The 99 % confidence interval of the p10, p50, p90 and p99 of a sorted sample (order statistics, normal approximation of the binomial).

@@ -14,10 +14,11 @@
 //
 //   S = 0 with I > 0 is the income-only plan; I = 0 is a pure budget; S large is the plan with unlimited Coin (solveValues).
 import os from 'node:os';
+import v8 from 'node:v8';
 import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { solveValues, evaluate, MOVE } from './solver.mjs';
-import { makeKernel } from './budget-kernel.mjs';
+import { makeKernel, decodeDecision } from './budget-kernel.mjs';
 import { PHASE, CTL, runShare } from './budget-phase.mjs';
 
 const alloc = (Ctor, n) => new Ctor(new SharedArrayBuffer(Math.max(1, n) * Ctor.BYTES_PER_ELEMENT));
@@ -26,8 +27,24 @@ const memo = new WeakMap();
 const share = (src) => { let a = memo.get(src); if (!a) { a = alloc(src.constructor, src.length); a.set(src); memo.set(src, a); } return a; };
 const sharedOf = (Ctor, src) => { const a = alloc(Ctor, src.length); a.set(src); return a; };
 
-// Worker threads for the level passes: one per core but the main thread's, which takes its share too.
+// The big arrays of a pass (the ring, the sorted outcomes, what is kept) are reused from pass to pass: per pool, one buffer per name,
+// grown when too small. So a solve's keep is valid until the next solve with the same pool.
+const spaces = new WeakMap(), noPool = {};
+const workspace = (pool) => {
+    const key = pool ?? noPool;
+    let w = spaces.get(key);
+    if (!w) { w = new Map(); spaces.set(key, w); }
+    return (name, Ctor, n) => {
+        let b = w.get(name);
+        if (!b || b.Ctor !== Ctor || b.cap < n) { w.delete(name); b = { Ctor, cap: n, sab: new SharedArrayBuffer(Math.max(1, n) * Ctor.BYTES_PER_ELEMENT) }; w.set(name, b); }
+        return new Ctor(b.sab, 0, n);
+    };
+};
+
+// Worker threads for the level passes: one per core but the main thread's, which takes its share too. Each worker collects its garbage
+// after a solve (it sits in Atomics.wait otherwise and would keep every shared array it was sent).
 export function makePool(n = os.availableParallelism() - 1) {
+    v8.setFlagsFromString('--expose-gc');
     const workers = Array.from({ length: Math.max(0, n) }, () => new Worker(new URL('./budget-worker.mjs', import.meta.url)));
     return { workers, size: workers.length, close: () => Promise.all(workers.map((w) => w.terminate())) };
 }
@@ -42,7 +59,10 @@ function flatKeys(model) {
     for (let k = 0; k < nK; k++) kOff[k + 1] = kOff[k] + model.keyLists[k].idx.length;
     const total = kOff[nK], kIdx = alloc(Int32Array, total), kP = alloc(Float64Array, total);
     for (let k = 0; k < nK; k++) { kIdx.set(model.keyLists[k].idx, kOff[k]); kP.set(model.keyLists[k].p, kOff[k]); }
-    f = { kOff, kIdx, kP, total };
+    // cumulative odds of each key's outcomes, for sampling one (playSlot)
+    const cum = new Float64Array(total);
+    for (let k = 0; k < nK; k++) { let a = 0; for (let j = kOff[k]; j < kOff[k + 1]; j++) { a += kP[j]; cum[j] = a; } }
+    f = { kOff, kIdx, kP, cum, total };
     memo.set(model.keyLists, f);
     return f;
 }
@@ -54,7 +74,8 @@ function flatKeys(model) {
 //   opts.ends    the later slots: { endId (per state), V, P, X, T (Float64Array, per end and level: end * levels + L) }
 //   opts.skip    no talisman on this slot: { V, P, X, T } per level (default: nothing, 0)
 //   opts.pool    a makePool() (default: this thread alone)   opts.capture  levels whose values are copied out ({ V, P, X, T })
-//   opts.keep    keep every level's values (Float32, levels x states) for a forward pass
+//   opts.keep    keep every level's values (Float32) and decisions (one byte), levels x states, for a forward pass (playSlot); valid
+//                until the next solve with the same pool
 //   opts.base    the income-only plan at b = 0, when already solved ({ sol, ev })
 export async function solveBudget(model, mp, H, opts = {}) {
     const t0 = Date.now();
@@ -88,7 +109,8 @@ export async function solveBudget(model, mp, H, opts = {}) {
     // the income-only plan at b = 0: its values, every state's expectations, and each key's outcomes sorted by its values
     let base = null;
     const V0 = alloc(Float64Array, nS), P0 = alloc(Float64Array, nS), X0 = alloc(Float64Array, nS), T0 = alloc(Float64Array, nS);
-    const s0 = ['V', 'P', 'PV', 'PP', 'PX', 'PT'].map(() => alloc(Float64Array, I > 0 ? total : 0));
+    const ws = workspace(opts.pool);
+    const s0 = ['V', 'P', 'PV', 'PP', 'PX', 'PT'].map((x) => ws('s0' + x, Float64Array, I > 0 ? total : 0));
     const tb = Date.now();
     if (I > 0) {
         const c0 = (arr, s) => (ends ? arr[ends.endId[s] * levels] : 0);
@@ -116,9 +138,10 @@ export async function solveBudget(model, mp, H, opts = {}) {
         lists = { unl: sharedOf(Int32Array, u), lck: sharedOf(Int32Array, l) };
         memo.set(model.lock, lists);
     }
-    const ord = alloc(Int32Array, total);
+    const ord = ws('ord', Int32Array, total);
     for (let k = 0; k < nK; k++) for (let j = kOff[k]; j < kOff[k + 1]; j++) ord[j] = j - kOff[k];
-    const ring = () => alloc(Float64Array, Wn * nS), keep = opts.keep ? alloc(Float32Array, levels * nS) : null;
+    const ring = (x) => ws('ring' + x, Float64Array, Wn * nS);
+    const keep = opts.keep ? { V: ws('keepV', Float32Array, levels * nS), M: ws('keepM', Uint8Array, levels * nS) } : null;
     const ctx = {
         nS, nK, nF, Wn, createKey: model.createKey, levels, H, I, g,
         nLines: share(model.nLines), unlockT: share(model.unlockT), refK: share(model.refK), reshK: share(model.reshK), focK: share(model.focK),
@@ -128,9 +151,9 @@ export async function solveBudget(model, mp, H, opts = {}) {
         kOff, kIdx, kP, kU, kC, kDis, cUpg, uUpg, cBind: mp.bind, uBind, cMut: mp.mutation, uMut, cAtt: mp.attunement, uAtt, cExc: mp.exchange, uExc,
         flowH, stopV, stopP, endId, contV, contP, contX, contT,
         V0, P0, X0, T0, s0V: s0[0], s0P: s0[1], s0PV: s0[2], s0PP: s0[3], s0PX: s0[4], s0PT: s0[5],
-        RV: ring(), RP: ring(), RX: ring(), RT: ring(),
-        ord, sV: alloc(Float64Array, total), cP: alloc(Float64Array, total), cPV: alloc(Float64Array, total), cPP: alloc(Float64Array, total), cPX: alloc(Float64Array, total), cPT: alloc(Float64Array, total),
-        keep, unl: lists.unl, lck: lists.lck,
+        RV: ring('V'), RP: ring('P'), RX: ring('X'), RT: ring('T'),
+        ord, sV: ws('sV', Float64Array, total), cP: ws('cP', Float64Array, total), cPV: ws('cPV', Float64Array, total), cPP: ws('cPP', Float64Array, total), cPX: ws('cPX', Float64Array, total), cPT: ws('cPT', Float64Array, total),
+        keepV: keep?.V ?? null, keepM: keep?.M ?? null, unl: lists.unl, lck: lists.lck,
     };
     const kernel = makeKernel(ctx), ctl = alloc(Int32Array, CTL.SIZE), workers = opts.pool?.workers ?? [], nW = workers.length;
     if (nW) {
@@ -164,7 +187,36 @@ export async function solveBudget(model, mp, H, opts = {}) {
     }
     const msPass = Date.now() - tp;
     return {
-        H, income: I, g, levels, Wn, threads: nW + 1, fresh, base, capture, keep,
+        H, income: I, g, levels, Wn, threads: nW + 1, fresh, base, capture, keep, units: { kU, uUpg, uBind, uMut, uAtt, uExc },
         ms: { total: Date.now() - t0, base: msBase, pass: msPass, perLevel: msPass / levels }, rssMB: Math.round(process.memoryUsage().rss / 2 ** 20),
     };
+}
+
+// ---- one run of a slot under a kept solve, on the collapsed states ----
+// From no talisman with Coin on hand at level L: create (or leave the slot empty when the plan does), then follow the kept decisions;
+// a reroll is kept when its outcome is worth more than the state at the level the purchase lands on. Returns { s (the state it stops
+// on, -1 for an empty slot), L (the level left), steps }.
+export function playSlot(model, r, L, rng, maxSteps = 1e6) {
+    if (!r.keep) throw new Error('playSlot needs a solve with keep');
+    if (!r.fresh.created[L]) return { s: -1, L, steps: 0 };
+    const { nS } = model, kv = r.keep.V, km = r.keep.M, U = r.units, { kOff, kIdx, cum } = flatKeys(model);
+    const sampleKey = (k) => { const o = kOff[k], n = kOff[k + 1] - o, u = rng() * cum[o + n - 1]; let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (cum[o + m] > u) hi = m; else lo = m + 1; } return kIdx[o + lo]; };
+    const sampleCsr = (t, s) => { let tot = 0; for (let j = t.off[s]; j < t.off[s + 1]; j++) tot += t.b[j]; let u = rng() * tot; for (let j = t.off[s]; j < t.off[s + 1]; j++) { u -= t.b[j]; if (u < 0) return j; } return t.off[s + 1] - 1; };
+    const ck = model.createKey, land = (u) => (u <= L ? L - u : 0);
+    let s = sampleKey(ck);
+    L = land(U.kU[ck]);
+    for (let steps = 1; steps < maxSteps; steps++) {
+        const [m, a, wait] = decodeDecision(model, km[L * nS + s], s), to = (u) => (wait ? 0 : L - u);
+        if (m === MOVE.STOP) return { s, L, steps };
+        if (m === MOVE.UNLOCK) { s = a; continue; }
+        if (m === MOVE.BIND) { s = a; L = to(U.uBind); continue; }
+        if (m === MOVE.UPGRADE) { const u = U.uUpg[model.nLines[s] + 1]; s = model.upg.a[sampleCsr(model.upg, s)]; L = to(u); continue; }
+        let x, u;
+        if (m === MOVE.ATTUNEMENT || m === MOVE.EXCHANGE) { const t = m === MOVE.ATTUNEMENT ? model.att : model.exc; x = t.a[sampleCsr(t, s)]; u = m === MOVE.ATTUNEMENT ? U.uAtt : U.uExc; }
+        else if (m === MOVE.MUTATION) { x = sampleKey(model.mut.a[sampleCsr(model.mut, s)]); u = U.uMut; }
+        else { x = sampleKey(a); u = U.kU[a]; }
+        L = to(u);
+        if (kv[L * nS + x] > kv[L * nS + s]) s = x;
+    }
+    return { s, L, steps: maxSteps, truncated: true };
 }
