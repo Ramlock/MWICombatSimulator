@@ -174,7 +174,7 @@ const prices = Object.fromEntries(['basic_talisman_core', 'advanced_talisman_cor
     rules.mods.filter((m) => m.unique).slice(0, 3).forEach((m, i) => { v[m.id] = mult.map((x) => x * [3e6, 2.6e6, 2.2e6][i]); });
     const plain = rules.mods.filter((m) => !m.unique).slice(0, 15).map((m) => m.id), uniq = Object.keys(v);
     plain.forEach((id, i) => { v[id] = mult.map((x) => x * ((i < 7 ? 1e6 : i < 9 ? 0.65e6 : 0.5e6) - i * 1e3)); });
-    const groups = makeJointPlanner({ rules, values: v, prices, opts: { tiers: 2 } }), choosy = makeJointPlanner({ rules, values: v, prices, opts: { tiers: 2, top: 9 } });
+    const groups = makeJointPlanner({ rules, values: v, prices, opts: { tiers: 2, top: 0 } }), choosy = makeJointPlanner({ rules, values: v, prices, opts: { tiers: 2, top: 9 } });
     const tier = (jp, n) => jp.cls.classes.find((c) => c.name === n).members.slice().sort().join();
     check('choosier Focus: the first group is exactly the 9 best plain lines and the second the rest (the near-equal split: the 7 top ones)', tier(choosy, 'tier1') === plain.slice(0, 9).sort().join() && tier(choosy, 'tier2') === plain.slice(9).sort().join() && tier(groups, 'tier1') === plain.slice(0, 7).sort().join());
     // the last talisman: six top lines on the belt, this one has the seventh and two fair lines at G6 under its unique

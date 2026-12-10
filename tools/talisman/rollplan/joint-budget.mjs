@@ -6,13 +6,22 @@
 //
 // As in joint.mjs, W is solved only where the plan goes: an end nobody solved yet counts at an optimistic estimate (joint.mjs's bound,
 // level by level), the slot is solved, the ends its plan reaches (at least reachTol of the runs) are solved, and the slot is solved
-// again until every end it reaches is exact. What a slot reaches comes from runs of its kept decisions on the collapsed states
-// (playSlot), from the levels the slot is entered at (the top slot: every level, so the whole curve over savings is checked; a later
-// slot: where the runs before it left off). Once no end above reachTol is left unsolved, every end any run reached is solved too, and
-// the slot again, until no run reaches an unsolved end. Then one last pass, where an end no run reached counts at the nearest solved
-// slot with more uniques or tier members used (its plan can be played here: what it counts as used is worth nothing to it), or else
-// at leaving the later slots empty (0): never at the optimistic estimate, so every value is backed by a plan that can really be played
-// and the expected profit and Coin carried with the values hold (value = H x profit - Coin with no income).
+// again until every end it reaches that often is exact. What a slot reaches comes from runs of its kept decisions on the collapsed
+// states (playSlot; 2,000 runs a pass), from the levels the slot is entered at (the top slot: every level, so the whole curve over
+// savings is checked; a later slot: where the runs before it left off). Then one last pass, where an end left unsolved counts at the
+// nearest solved slot with more uniques or tier members used (its plan can be played here: what it counts as used is worth nothing to
+// it), or else at leaving the later slots empty (0): never at the optimistic estimate, so every value is backed by a plan that can
+// really be played and the expected profit and Coin carried with the values hold (value = H x profit - Coin with no income).
+//
+// What the belt solve is, by default (picked 2026-12-10: "A (Recommended): exact for every end the test runs reach; rare ends borrow
+// the nearest"): each talisman's own roll plan exact over Coin on hand; the later talismans exact at every end the plan's runs
+// reach at least reachTol of the time (2 % of 2,000 runs); a rarer end plays the nearest solved plan with more used, or leaves the
+// later slots empty. What it is not: the exact belt. On the test belt it is 0.70 % below the exact belt at the top level; at 4M of
+// savings, 0.12 % below option (d) at the top. Its values are still exact for the plan it gives (a plan that can be played).
+// Options, off by default: sweepAll (the exact belt, option (b): after the often-reached ends, every end any run reached is solved
+// too, and the slot again, until no run reaches an unsolved end; sweepMin: only ends reached by at least that many runs), coarse (with
+// sweepAll: the ends only the sweep reaches solved on a coarser Coin lattice, prices rounded up; such an end plays, at each level, the better of
+// that and its fallback). Each slot draws its runs from its own random stream, so the options solve the same often-reached ends.
 import { readFileSync, writeFileSync, existsSync, openSync, writeSync, closeSync, ftruncateSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { solveBudget, playSlot } from './budget.mjs';
@@ -21,7 +30,7 @@ import { seeded, rollout, collapsedIndex, classIn, fullProfit, meanCi } from './
 import { quantilesCi } from './joint.mjs';
 import { MOVE, MOVE_NAME } from './solver.mjs';
 
-export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, pool = null, reachTol = 0.02, rareShare = 0.01, runs = 2000, seed = 1, maxRounds = 30, sweepAll = true, sweepMin = 1, coarse = 1, checkpoint = null, log = null } = {}) {
+export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, pool = null, reachTol = 0.02, rareShare = 0.01, runs = 2000, seed = 1, maxRounds = 30, sweepAll = false, sweepMin = 1, coarse = 1, checkpoint = null, log = null } = {}) {
     const { tierCls, cls, mp } = jp, T = tierCls.length, zeroT = tierCls.map(() => 0);
     const tKey = (t) => t.join(','), wKey = (n, mask, t, f = 1) => n + '|' + mask + '|' + tKey(t) + (f > 1 ? '|' + f : '');
     // the solved slot at (n, mask, t): the belt's own lattice, else a coarse one (option coarse)

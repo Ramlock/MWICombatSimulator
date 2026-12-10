@@ -23,7 +23,10 @@ import { collapsedIndex, classIn, fullProfit, rollout, seeded, meanCi } from './
 import { foldPaths } from './paths.mjs';
 
 export function makeJointPlanner({ rules, values, prices, opts = {} }) {
-    const cls0 = makeClasses(rules, values, null, { tiers: opts.tiers ?? 2, uniques: opts.uniques ?? Infinity, top: opts.top ?? 0 });
+    // opts.top, the choosier Focus (collapse.mjs): by default the 9 best plain lines (3 slots of 3 lines) are the first group, with two
+    // groups or more; 0 turns it off (the near-equal split)
+    const nTiers = opts.tiers ?? 2;
+    const cls0 = makeClasses(rules, values, null, { tiers: nTiers, uniques: opts.uniques ?? Infinity, top: opts.top ?? (nTiers >= 2 ? 9 : 0) });
     const mp = movePrices(rules, prices);
     const G = rules.maxGrade, C = cls0.classes.length;
     const uniqueCls = cls0.classes.map((_, i) => i).filter((i) => i >= FIRST_KEPT && cls0.classes[i].unique);

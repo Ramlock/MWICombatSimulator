@@ -117,7 +117,8 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
     rules.mods.filter((m) => !m.unique).slice(0, 3).forEach((m) => { v[m.id] = mult.map((x) => 0.02 * x * 2.8e6); });
     const jp = makeJointPlanner({ rules, values: v, prices, opts: { tiers: 1 } }), Hb = 20, today = jp.planA(Hb, 3, true);
     const lv = Math.ceil((2.5 * today.cost) / 1e4) + 1, topb = lv - 1;
-    const bb = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool }), r = await bb.plan();
+    // the exact belt (option sweepAll, (b)); the default (no sweep, (A)) is checked against it below
+    const bb = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, sweepAll: true }), r = await bb.plan();
     check(`belt, savings only, large savings (${M(topb * 1e4)}): value ${M(r.V[topb])} within 0.1 % of today's belt ${M(today.value)} (${r.stats.passes} slot passes)`, r.V[topb] >= today.value * 0.999 && r.V[topb] <= today.value * 1.001);
     let mono = true, within = true;
     for (let L = 1; L < lv; L++) { if (r.V[L] < r.V[L - 1] - 1e-6) mono = false; if (r.X[L] > L * 1e4 * (1 + 1e-9) + 1e-6) within = false; }
@@ -125,9 +126,10 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
     let dev = 0; r.V.forEach((x, L) => { if (x > 0) dev = Math.max(dev, Math.abs(x - (Hb * r.P[L] - r.X[L])) / x); });
     check(`belt, savings only: value = H x profit - Coin at every level, the expectations carried with the values (worst ${(100 * dev).toExponential(1)} %; ends no run reached: ${r.stats.neighbourEnds} at a solved neighbour, ${r.stats.emptyEnds} left empty)`, dev < 1e-9, String(dev));
     check('belt, savings only: every end any run reached is solved (no slot stopped at the round limit)', r.stats.cutRounds === 0, String(r.stats.cutRounds));
+    const bn = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool }); // the default: no sweep
     // option coarse: the ends only the sweep reaches solved on a 10x coarser Coin lattice, prices rounded up
     {
-        const rc = await makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, coarse: 10 }).plan();
+        const rc = await makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, sweepAll: true, coarse: 10 }).plan();
         let devc = 0, lost = 0, under = true, wc = true;
         rc.V.forEach((x, L) => {
             if (x > 0) devc = Math.max(devc, Math.abs(x - (Hb * rc.P[L] - rc.X[L])) / x);
@@ -138,14 +140,23 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
         check(`belt, option coarse 10 (${rc.stats.passes} slot passes, ${rc.stats.coarsePasses} coarse): value = H x profit - Coin at every level (worst ${(100 * devc).toExponential(1)} %), never above the full belt and within 1 % of it (worst ${(100 * lost).toFixed(3)} %), never spends more than the savings`, devc < 1e-9 && under && lost < 0.01 && wc, JSON.stringify({ devc, under, lost, wc }));
         // a coarse end plays the better of its coarse value and the fallback (a solved neighbour, or the later slots empty), so the
         // options coarse and sweepMin are never below the belt with no sweep
-        const rd = await makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, coarse: 10, sweepMin: 2 }).plan();
-        const rn = await makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, sweepAll: false }).plan();
+        const rd = await makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, sweepAll: true, coarse: 10, sweepMin: 2 }).plan();
+        const rn = await bn.plan();
+        // the default, no sweep: a plan that can be played (value = H x profit - Coin), never above the exact belt, within 1 % of it
+        let devn = 0, lostn = 0, undern = true, wn = true;
+        rn.V.forEach((x, L) => {
+            if (x > 0) devn = Math.max(devn, Math.abs(x - (Hb * rn.P[L] - rn.X[L])) / x);
+            if (x > r.V[L] * (1 + 1e-9) + 1e-6) undern = false;
+            if (r.V[L] > 0) lostn = Math.max(lostn, (r.V[L] - x) / r.V[L]);
+            if (rn.X[L] > L * 1e4 * (1 + 1e-9) + 1e-6) wn = false;
+        });
+        check(`belt, the default (no sweep; ${rn.stats.passes} slot passes, against ${r.stats.passes} exact): value = H x profit - Coin at every level (worst ${(100 * devn).toExponential(1)} %), never above the exact belt and within 1 % of it (worst ${(100 * lostn).toFixed(3)} %, at the top ${(100 * (r.V[topb] - rn.V[topb]) / r.V[topb]).toFixed(3)} %), never spends more than the savings`, devn < 1e-9 && undern && lostn < 0.01 && wn, JSON.stringify({ devn, undern, lostn, wn }));
         let devd = 0, worst = Infinity;
         rd.V.forEach((x, L) => {
             if (x > 0) devd = Math.max(devd, Math.abs(x - (Hb * rd.P[L] - rd.X[L])) / x);
             if (rn.V[L] > 0) worst = Math.min(worst, (rc.V[L] - rn.V[L]) / rn.V[L], (x - rn.V[L]) / rn.V[L]);
         });
-        check(`belt, options coarse 10 (${rc.stats.coarseLifted} coarse ends lifted) and coarse 10 with sweepMin 2 (${rd.stats.passes} slot passes, ${rd.stats.coarseLifted} lifted): never below the belt with no sweep (${rn.stats.passes} slot passes) at any level (closest ${(100 * worst).toFixed(3)} % above); value = H x profit - Coin (worst ${(100 * devd).toExponential(1)} %)`, worst >= -1e-9 && devd < 1e-9, JSON.stringify({ worst, devd }));
+        check(`belt, options coarse 10 (${rc.stats.coarseLifted} coarse ends lifted) and coarse 10 with sweepMin 2 (${rd.stats.passes} slot passes, ${rd.stats.coarseLifted} lifted): never below the default, no sweep, at any level (closest ${(100 * worst).toFixed(3)} % above); value = H x profit - Coin (worst ${(100 * devd).toExponential(1)} %)`, worst >= -1e-9 && devd < 1e-9, JSON.stringify({ worst, devd }));
     }
 
     // the plan rolled out on the full talismans: the plan's exact expectations inside the rollouts' 99 % margins
@@ -171,20 +182,20 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
         writeFileSync(join(dir, 'values.json'), JSON.stringify(v)); writeFileSync(join(dir, 'prices.json'), JSON.stringify(prices));
         const coin = Math.round(0.3 * topb) * 1e4, spec = tal.lines.map((l) => l.id + ':' + l.grade).join(',');
         const cli = (...a) => JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('../talisman/rollplan/lookup.mjs', import.meta.url)), '--values', join(dir, 'values.json'), '--prices', join(dir, 'prices.json'), '--H', String(Hb), '--tiers', '1', '--json', ...a], { encoding: 'utf8' }));
-        const got = cli('--talisman', spec, '--coin', String(coin)), want = await bb.lookup(tal, [], coin);
+        const got = cli('--talisman', spec, '--coin', String(coin)), want = await bn.lookup(tal, [], coin); // the command runs the default belt
         check(`lookup command with --coin: the planner's answer (${want.action}, value ${M(want.value)}; the command's ${got.action}, ${M(got.value)})`, got.action === want.action && near(got.value, want.value, 1e-3));
         // what is solved, saved and loaded again: the same plan and the same lookup with no slot solved again
         bb.save(join(dir, 'belt.bin'));
-        const bl = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool }), nLoaded = bl.load(join(dir, 'belt.bin')), rl = await bl.plan(), again = await bl.lookup(tal, [], coin);
-        check(`saved and loaded (${nLoaded} slots): the same values at every level and the same lookup, nothing solved again`, rl.V.every((x, L) => x === r.V[L] && rl.P[L] === r.P[L] && rl.X[L] === r.X[L]) && again.action === want.action && again.value === want.value && rl.stats.passes === 0);
+        const wantB = await bb.lookup(tal, [], coin), bl = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, sweepAll: true }), nLoaded = bl.load(join(dir, 'belt.bin')), rl = await bl.plan(), again = await bl.lookup(tal, [], coin);
+        check(`saved and loaded (${nLoaded} slots): the same values at every level and the same lookup, nothing solved again`, rl.V.every((x, L) => x === r.V[L] && rl.P[L] === r.P[L] && rl.X[L] === r.X[L]) && again.action === wantB.action && again.value === wantB.value && rl.stats.passes === 0);
         let refused = false; try { makeBudgetBelt(jp, { H: Hb + 1, income: 0, levels: lv, pool }).load(join(dir, 'belt.bin')); } catch { refused = true; }
         check('a saved belt is refused for other inputs (here another H)', refused);
         // the checkpoint: a run that writes its slots as it solves them, cut off part way (its file cut in the middle of a slot), and
         // resumed from what it wrote: the same values at every level as the run never cut off
-        const ck = join(dir, 'belt.ckpt'), bc = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, checkpoint: ck }), rcp = await bc.plan(); bc.close();
+        const ck = join(dir, 'belt.ckpt'), bc = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, sweepAll: true, checkpoint: ck }), rcp = await bc.plan(); bc.close();
         const same = (a) => a.V.every((x, L) => x === r.V[L] && a.P[L] === r.P[L] && a.X[L] === r.X[L] && a.T[L] === r.T[L]);
         const full = readFileSync(ck); writeFileSync(ck, full.subarray(0, Math.floor(0.6 * full.length)));
-        const bk = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, checkpoint: ck }), rk = await bk.plan(); bk.close();
+        const bk = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, sweepAll: true, checkpoint: ck }), rk = await bk.plan(); bk.close();
         const nBack = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool }).load(ck);
         check(`checkpoint: a run cut off part way (${rk.stats.replayed} of ${rk.stats.solved} slots solved before the cut, the next cut while it was written) and resumed gives the values of a run never cut off at every level, bit for bit (resumed: ${rk.stats.passes} slot passes, uncut: ${rcp.stats.passes}); its file then holds every slot (${nBack})`,
             same(rcp) && same(rk) && rk.stats.replayed > 0 && rk.stats.replayed < rk.stats.solved && rk.stats.passes > 0 && rk.stats.passes < rcp.stats.passes && nBack === rk.stats.solved,

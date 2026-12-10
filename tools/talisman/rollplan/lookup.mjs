@@ -10,7 +10,8 @@
 //   --prices    JSON { itemHrid: Coin } (default: each item's sell price in the game data)
 //   --tiers     groups of near-equal plain modifiers (default 2)
 //   --top       the choosier Focus: the first group is exactly this many of the best plain modifiers (3 per slot: 9 for a belt of
-//               three), so each talisman aims at the best lines still free and the last takes exactly the last three (default 0: off)
+//               three), so each talisman aims at the best lines still free and the last takes exactly the last three (default:
+//               3 per slot with --tiers 2 or more; 0: off)
 //   --cache     a folder to keep what the later slots are worth, so the next question at the same H and values answers in seconds
 //               (with unlimited Coin only: not with --coin or --income)
 //   --coin      the Coin on hand now: the plan never spends more than this, plus what --income brings (default: unlimited Coin)
@@ -20,6 +21,8 @@
 //
 // The first question at a new H solves the later slots too, which can take minutes (with --coin, longer for more Coin: one pass per
 // 10k Coin, on every core). Run every --talisman of one slot with the same --belt.
+// With --coin or --income the later slots come from the belt solve with Coin on hand (joint-budget.mjs, its default: exact for this
+// talisman, the later talismans exact at every end its plan reaches often, rarer ends at the nearest solved plan; not the exact belt).
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -58,7 +61,7 @@ function parseTalisman(text) {
     return { lines, lock };
 }
 
-const H = Number(args.H), slots = Number(args.slots ?? 3), tiers = Number(args.tiers ?? 2), top = Number(args.top ?? 0);
+const H = Number(args.H), slots = Number(args.slots ?? 3), tiers = Number(args.tiers ?? 2), top = Number(args.top ?? (tiers >= 2 ? 3 * slots : 0));
 if (!(top >= 0) || (top > 0 && tiers < 2)) fail('--top is a count of plain modifiers (0: off), and needs --tiers 2 or more');
 const belt = (args.belt ?? '').split(';').filter((x) => x.trim()).map(parseTalisman).filter(Boolean);
 const planner = makeJointPlanner({ rules, values, prices, opts: { tiers, top } });
