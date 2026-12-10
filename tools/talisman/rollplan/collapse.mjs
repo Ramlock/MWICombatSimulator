@@ -27,7 +27,9 @@ export function tiersOf(vals, k) {
     return cuts;
 }
 
-// Build the classes for one slot. opts: { tiers: 3, uniques: 2 } (how many plain tiers, how many unique classes at most).
+// Build the classes for one slot. opts: { tiers: 3, uniques: 2, top: 0 } (how many plain tiers, how many unique classes at most; top > 0:
+// the first tier is exactly the top best plain modifiers and the rest make the other tiers: the choosier Focus, which with top = 3 x
+// slots aims each talisman at the best lines still free, so the last one takes exactly the last three of them).
 // Returns { classes: [{ name, members, m, wPerType, unique, valueG }], classOf: Map(id -> class index), focusOptions: [[class idx]] }.
 // Class 0 is "other" (plain), class 1 "other unique".
 export function makeClasses(rules, values, pool = null, opts = {}) {
@@ -45,7 +47,9 @@ export function makeClasses(rules, values, pool = null, opts = {}) {
         { name: 'other', members: other.map((m) => m.id), m: other.length, wPerType: avgW(other), unique: false, valueG: new Array(rules.maxGrade).fill(0) },
         { name: 'other unique', members: otherU.map((m) => m.id), m: otherU.length, wPerType: avgW(otherU), unique: true, valueG: new Array(rules.maxGrade).fill(0) },
     ];
-    tiersOf(plain.map((m) => g6(m.id)), nTiers).forEach(([i, j], t) => {
+    if (opts.top > 0 && nTiers < 2) throw new Error('top needs at least two tiers: the top lines and the rest');
+    const top = Math.min(opts.top ?? 0, plain.length), rest = top ? tiersOf(plain.slice(top).map((m) => g6(m.id)), nTiers - 1).map(([i, j]) => [i + top, j + top]) : [];
+    (top ? [[0, top], ...rest] : tiersOf(plain.map((m) => g6(m.id)), nTiers)).forEach(([i, j], t) => {
         const ids = plain.slice(i, j).map((m) => m.id);
         classes.push({ name: 'tier' + (t + 1), members: ids, m: ids.length, wPerType: 1, unique: false, valueG: mean(ids) });
     });

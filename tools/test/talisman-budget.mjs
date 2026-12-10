@@ -125,6 +125,18 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
     let dev = 0; r.V.forEach((x, L) => { if (x > 0) dev = Math.max(dev, Math.abs(x - (Hb * r.P[L] - r.X[L])) / x); });
     check(`belt, savings only: value = H x profit - Coin at every level, the expectations carried with the values (worst ${(100 * dev).toExponential(1)} %; ends no run reached: ${r.stats.neighbourEnds} at a solved neighbour, ${r.stats.emptyEnds} left empty)`, dev < 1e-9, String(dev));
     check('belt, savings only: every end any run reached is solved (no slot stopped at the round limit)', r.stats.cutRounds === 0, String(r.stats.cutRounds));
+    // option coarse: the ends only the sweep reaches solved on a 10x coarser Coin lattice, prices rounded up
+    {
+        const rc = await makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, coarse: 10 }).plan();
+        let devc = 0, lost = 0, under = true, wc = true;
+        rc.V.forEach((x, L) => {
+            if (x > 0) devc = Math.max(devc, Math.abs(x - (Hb * rc.P[L] - rc.X[L])) / x);
+            if (x > r.V[L] * (1 + 1e-9) + 1e-6) under = false;
+            if (r.V[L] > 0) lost = Math.max(lost, (r.V[L] - x) / r.V[L]);
+            if (rc.X[L] > L * 1e4 * (1 + 1e-9) + 1e-6) wc = false;
+        });
+        check(`belt, option coarse 10 (${rc.stats.passes} slot passes, ${rc.stats.coarsePasses} coarse): value = H x profit - Coin at every level (worst ${(100 * devc).toExponential(1)} %), never above the full belt and within 1 % of it (worst ${(100 * lost).toFixed(3)} %), never spends more than the savings`, devc < 1e-9 && under && lost < 0.01 && wc, JSON.stringify({ devc, under, lost, wc }));
+    }
 
     // the plan rolled out on the full talismans: the plan's exact expectations inside the rollouts' 99 % margins
     const inCi = (a, c) => Math.abs(a - c.mean) <= c.half99 + 1e-9 * Math.abs(a), ci = (c) => `${M(c.mean)} ± ${M(c.half99)}`;

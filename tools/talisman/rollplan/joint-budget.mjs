@@ -21,13 +21,15 @@ import { seeded, rollout, collapsedIndex, classIn, fullProfit, meanCi } from './
 import { quantilesCi } from './joint.mjs';
 import { MOVE, MOVE_NAME } from './solver.mjs';
 
-export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, pool = null, reachTol = 0.02, rareShare = 0.01, runs = 2000, seed = 1, maxRounds = 30, log = null } = {}) {
+export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, pool = null, reachTol = 0.02, rareShare = 0.01, runs = 2000, seed = 1, maxRounds = 30, sweepAll = true, sweepMin = 1, coarse = 1, log = null } = {}) {
     const { tierCls, cls, mp } = jp, T = tierCls.length, zeroT = tierCls.map(() => 0);
-    const tKey = (t) => t.join(','), wKey = (n, mask, t) => n + '|' + mask + '|' + tKey(t);
+    const tKey = (t) => t.join(','), wKey = (n, mask, t, f = 1) => n + '|' + mask + '|' + tKey(t) + (f > 1 ? '|' + f : '');
+    // the solved slot at (n, mask, t): the belt's own lattice, else a coarse one (option coarse)
+    const got = (n, mask, t) => solved.get(wKey(n, mask, t)) ?? (coarse > 1 ? solved.get(wKey(n, mask, t, coarse)) : undefined);
     const solved = new Map(), rng = seeded(seed);
     const zero = () => ({ V: new Float64Array(levels), P: new Float64Array(levels), X: new Float64Array(levels), T: new Float64Array(levels) });
     const ZERO = zero();
-    const stats = { passes: 0, passMs: 0, rounds: 0, maxRssMB: 0, runs: 0, neighbourEnds: 0, emptyEnds: 0, cutRounds: 0 };
+    const stats = { passes: 0, passMs: 0, rounds: 0, maxRssMB: 0, runs: 0, neighbourEnds: 0, emptyEnds: 0, cutRounds: 0, coarsePasses: 0 };
     // the nearest solved W(n, mask', t') with mask' holding mask and t' >= t (more used: never worth more), at most `cap` more in all
     const bits = (x) => { let c = 0; for (; x; x &= x - 1) c++; return c; };
     const neighbour = (n, mask, t, cap = 3) => {
@@ -40,10 +42,12 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
         return bd <= cap ? best : null;
     };
 
-    async function W(n, mask, t, dist) {
+    // f: the lattice of the solve, f x g Coin per level (1: the belt's own; coarse: an end only the sweep reaches, see solveSlot)
+    async function W(n, mask, t, dist, f = 1) {
         if (n <= 0) return ZERO;
-        const k = wKey(n, mask, t);
-        if (!solved.has(k)) await entry(n, mask, t, dist);
+        const fine = solved.get(wKey(n, mask, t)), k = wKey(n, mask, t, f);
+        if (fine) return fine;
+        if (!solved.has(k)) await entry(n, mask, t, dist, f);
         return solved.get(k);
     }
     // joint.mjs's optimistic estimate, level by level
@@ -56,7 +60,7 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
         if (n > 1) { const a = await bound(n - 1, mask, t), c = await bound(1, mask, t); for (let L = 0; L < levels; L++) b[L] = a[L] + c[L]; }
         const left = jp.bestLeft(n, mask, t);
         for (const y of solved.values()) {
-            if (y.n !== n) continue;
+            if (y.n !== n || y.f > 1) continue; // a coarse value is below the exact one: no bound
             if (y.best.lines <= left.lines) { const f = Math.min(1, left.profit / Math.max(1e-9, y.best.profit)); for (let L = 0; L < levels; L++) gap[L] = Math.min(gap[L], 0.9 * (H * y.best.profit - y.V[L]) * f); }
             if ((y.mask & mask) === y.mask && y.t.every((q, j) => q <= t[j])) for (let L = 0; L < levels; L++) if (y.V[L] < b[L]) b[L] = y.V[L];
         }
@@ -65,53 +69,68 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
         return out;
     }
     // a slot with n slots to go and (mask, t) already on the belt, entered at the levels in dist (a sample of levels; null: any)
-    async function entry(n, mask, t, dist) {
+    async function entry(n, mask, t, dist, f = 1) {
         const start = dist && dist.length ? dist : Int32Array.of(levels - 1);
-        const { r, cont, skip } = await solveSlot(n, mask, t, Array.from(start, (L) => [-1, L]), dist);
-        solved.set(wKey(n, mask, t), { n, mask, t: t.slice(), best: jp.bestLeft(n, mask, t), V: r.fresh.V, P: r.fresh.P, X: r.fresh.X, T: r.fresh.T, created: r.fresh.created, cont, skip });
+        const { r, cont, skip } = await solveSlot(n, mask, t, Array.from(start, (L) => [-1, L]), dist, rng, f);
+        solved.set(wKey(n, mask, t, f), { n, mask, t: t.slice(), best: jp.bestLeft(n, mask, t), V: r.fresh.V, P: r.fresh.P, X: r.fresh.X, T: r.fresh.T, created: r.fresh.created, cont, skip, f });
     }
+    // a list over the belt's levels on a lattice f times coarser (level l = level l x f), and back (level L = coarse level floor(L / f):
+    // the coarse plan for the Coin rounded down, which leaves the rest unspent, so it can be played at the true Coin)
+    const down = (a, f, nE = 1) => { const lc = Math.floor((levels - 1) / f) + 1, o = new a.constructor(nE * lc); for (let e = 0; e < nE; e++) for (let l = 0; l < lc; l++) o[e * lc + l] = a[e * levels + l * f]; return o; };
+    const up = (a, f) => { const o = new a.constructor(levels); for (let L = 0; L < levels; L++) o[L] = a[Math.floor(L / f)]; return o; };
     // the slot solved for runs from starts ([state, level]; state -1: no talisman yet), every end those runs reach solved; returns the
     // last pass and what it used for the later slots
-    async function solveSlot(n, mask, t, starts, dist, rr = rng) {
+    // With f > 1 the slot is solved on a lattice f times coarser, prices rounded up to whole steps (a plan that can be played, worth a
+    // little less): the option coarse, for the ends only the sweep reaches. Its ends reached by at least reachTol of the runs are solved
+    // on the same lattice as it.
+    async function solveSlot(n, mask, t, starts, dist, rr = rng, f = 1) {
         const M = jp.getM(t), { model, endId, endsList } = M, prof = jp.profitFor(M, mask), nE = endsList.length;
         const ends = endsList.map((x) => ({ mask: mask | x.bit, t: x.tc.map((q, j) => t[j] + q) }));
         const possible = ends.map((x) => x.t.every((q, j) => q <= cls.classes[tierCls[j]].m));
-        const skip = n > 1 ? await W(n - 1, mask, t, dist) : null;
+        const skip = n > 1 ? await W(n - 1, mask, t, dist, f) : null, lv = f > 1 ? Math.floor((levels - 1) / f) + 1 : levels;
+        const skipF = skip && f > 1 ? { V: down(skip.V, f), P: down(skip.P, f), X: down(skip.X, f), T: down(skip.T, f) } : skip;
         const nRuns = Math.max(runs, 4 * starts.length);
         let r = null, cont = null, last = false, sweep = false;
         for (let round = 0; ; round++) {
             cont = { endId, V: new Float64Array(nE * levels), P: new Float64Array(nE * levels), X: new Float64Array(nE * levels), T: new Float64Array(nE * levels) };
             if (n > 1) for (let e = 0; e < nE; e++) {
                 if (!possible[e]) continue;
-                const w = solved.get(wKey(n - 1, ends[e].mask, ends[e].t));
+                const w = got(n - 1, ends[e].mask, ends[e].t);
                 // the last pass: an end no run reached plays the nearest solved slot with more used, or leaves the later slots empty
                 const y = w ?? (last ? neighbour(n - 1, ends[e].mask, ends[e].t, Infinity) : null);
                 if (y) { cont.V.set(y.V, e * levels); cont.P.set(y.P, e * levels); cont.X.set(y.X, e * levels); cont.T.set(y.T, e * levels); if (!w) stats.neighbourEnds++; }
                 else if (last) stats.emptyEnds++;
                 else cont.V.set(await bound(n - 1, ends[e].mask, ends[e].t), e * levels);
             }
-            r = await solveBudget(model, mp, H, { income, g, levels, flow: prof, ends: cont, skip, keep: n > 1 && !last, pool });
+            const contF = f > 1 ? { endId, V: down(cont.V, f, nE), P: down(cont.P, f, nE), X: down(cont.X, f, nE), T: down(cont.T, f, nE) } : cont;
+            r = await solveBudget(model, mp, H, { income, g: g * f, levels: lv, roundUp: f > 1, flow: prof, ends: contF, skip: skipF, keep: n > 1 && !last, pool });
+            if (f > 1) stats.coarsePasses++;
             stats.passes++; stats.passMs += r.ms.total; stats.maxRssMB = Math.max(stats.maxRssMB, r.rssMB);
-            if (log) log(`slot with ${n} to go, uniques ${mask}, tiers ${tKey(t)}, ${last ? 'last pass' : 'round ' + round}: ${levels} levels in ${(r.ms.total / 1000).toFixed(1)} s, ${r.rssMB} MB; value at the top ${(r.fresh.V[levels - 1] / 1e6).toFixed(3)}M`);
+            if (log) log(`slot with ${n} to go, uniques ${mask}, tiers ${tKey(t)}, ${last ? 'last pass' : 'round ' + round}: ${lv} levels in ${(r.ms.total / 1000).toFixed(1)} s, ${r.rssMB} MB; value at the top ${(r.fresh.V[lv - 1] / 1e6).toFixed(3)}M`);
             if (n === 1 || last) break;
             stats.rounds++;
             // the ends this slot's plan reaches, and the levels it leaves them at
             const count = new Int32Array(nE), at = Array.from({ length: nE }, () => []);
             for (let i = 0; i < nRuns; i++) {
-                const [s0, L0] = starts[Math.floor(rr() * starts.length)], res = playSlot(model, r, L0, rr, 1e6, s0);
+                const [s0, L0] = starts[Math.floor(rr() * starts.length)], res = playSlot(model, r, Math.floor(L0 / f), rr, 1e6, s0);
                 if (res.s < 0) continue;
-                const e = endId[res.s]; count[e]++; at[e].push(res.L);
+                const e = endId[res.s]; count[e]++; at[e].push(res.L * f);
             }
             stats.runs += nRuns;
             r.keep = null; globalThis.gc?.();
             // first the ends reached by at least reachTol of the runs; once none is left, every end any run reached
-            const needAt = (th) => { const q = []; for (let e = 0; e < nE; e++) if (possible[e] && count[e] >= th && !solved.has(wKey(n - 1, ends[e].mask, ends[e].t))) q.push(e); return q; };
-            let need = needAt(sweep ? 1 : Math.max(1, reachTol * nRuns));
-            if (!need.length && !sweep) { sweep = true; need = needAt(1); }
+            // an end reached by at least reachTol of the runs is solved on this slot's lattice; one only the sweep reaches, on the coarse one
+            const often = (e) => count[e] >= Math.max(1, reachTol * nRuns), latt = (e) => (often(e) ? f : Math.max(f, coarse));
+            const has = (e) => (latt(e) === 1 ? solved.has(wKey(n - 1, ends[e].mask, ends[e].t)) : !!got(n - 1, ends[e].mask, ends[e].t));
+            const needAt = (th) => { const q = []; for (let e = 0; e < nE; e++) if (possible[e] && count[e] >= th && !has(e)) q.push(e); return q; };
+            // the sweep solves only ends reached by at least sweepMin runs (option sweepMin: 1 = every end any run reached)
+            let need = needAt(sweep ? sweepMin : Math.max(1, reachTol * nRuns));
+            if (!need.length && !sweep && sweepAll) { sweep = true; need = needAt(sweepMin); }
             if (round >= maxRounds && need.length) stats.cutRounds++;
             if (!need.length || round >= maxRounds) { last = true; continue; }
-            for (const e of need) await W(n - 1, ends[e].mask, ends[e].t, Int32Array.from(at[e]));
+            for (const e of need) await W(n - 1, ends[e].mask, ends[e].t, Int32Array.from(at[e]), latt(e));
         }
+        if (f > 1) r = { ...r, fresh: { V: up(r.fresh.V, f), P: up(r.fresh.P, f), X: up(r.fresh.X, f), T: up(r.fresh.T, f), created: up(r.fresh.created, f) } };
         return { r, cont, skip };
     }
     // the slot's plan solved again with what its last round used, keeping every level's decisions (for the rollouts and the lookup)
@@ -144,7 +163,7 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
                 if (!solved.has(key)) {
                     let best = null, bd = Infinity;
                     if (list.length / n < rareShare) for (const y of solved.values()) {
-                        if (y.n !== nn || y.mask !== mask || !y.t.every((q, j) => q >= t[j])) continue;
+                        if (y.n !== nn || y.f > 1 || y.mask !== mask || !y.t.every((q, j) => q >= t[j])) continue;
                         const d = y.t.reduce((a, q, j) => a + q - t[j], 0);
                         if (d < bd) { bd = d; best = y; }
                     }
@@ -200,10 +219,10 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
     // ---- what is solved, saved to a file and loaded again, so the rollouts and the lookup run on a long solve without redoing it ----
     // The file: 4 bytes of header length, the header (JSON: the inputs' fingerprint, H, income, levels, g, slots, one entry per solved
     // slot), then each entry's Float64 arrays: V, P, X, T, created, and what its last pass used for the later slots (V, P, X, T per end).
-    const print = () => createHash('sha1').update(JSON.stringify([jp.values, mp, jp.rules.params, tierCls, H, income, levels, g, slots])).digest('hex');
+    const print = () => createHash('sha1').update(JSON.stringify([jp.values, mp, jp.rules.params, tierCls, cls.classes.map((c) => c.members), H, income, levels, g, slots])).digest('hex');
     function save(path) {
-        const list = [...solved.values()], skipKey = (y) => (y.skip ? wKey(y.skip.n, y.skip.mask, y.skip.t) : null);
-        const head = Buffer.from(JSON.stringify({ print: print(), H, income, levels, g, slots, entries: list.map((y) => ({ n: y.n, mask: y.mask, t: y.t, best: y.best, ends: y.cont.V.length / levels, skip: skipKey(y) })) }));
+        const list = [...solved.values()], skipKey = (y) => (y.skip ? wKey(y.skip.n, y.skip.mask, y.skip.t, y.skip.f) : null);
+        const head = Buffer.from(JSON.stringify({ print: print(), H, income, levels, g, slots, entries: list.map((y) => ({ n: y.n, mask: y.mask, t: y.t, f: y.f, best: y.best, ends: y.cont.V.length / levels, skip: skipKey(y) })) }));
         const parts = [Buffer.from(Uint32Array.of(head.length).buffer), head, Buffer.alloc((8 - ((4 + head.length) % 8)) % 8)];
         for (const y of list) for (const a of [y.V, y.P, y.X, y.T, Float64Array.from(y.created), y.cont.V, y.cont.P, y.cont.X, y.cont.T]) parts.push(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
         writeFileSync(path, Buffer.concat(parts));
@@ -215,9 +234,9 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
         const take = (n) => { const a = new Float64Array(n); Buffer.from(a.buffer).set(buf.subarray(at, at + 8 * n)); at += 8 * n; return a; };
         const pending = [];
         for (const e of head.entries) {
-            const y = { n: e.n, mask: e.mask, t: e.t, best: e.best, V: take(levels), P: take(levels), X: take(levels), T: take(levels), created: Uint8Array.from(take(levels)) };
+            const y = { n: e.n, mask: e.mask, t: e.t, f: e.f ?? 1, best: e.best, V: take(levels), P: take(levels), X: take(levels), T: take(levels), created: Uint8Array.from(take(levels)) };
             y.cont = { endId: jp.getM(e.t).endId, V: take(e.ends * levels), P: take(e.ends * levels), X: take(e.ends * levels), T: take(e.ends * levels) };
-            solved.set(wKey(e.n, e.mask, e.t), y); pending.push([y, e.skip]);
+            solved.set(wKey(e.n, e.mask, e.t, y.f), y); pending.push([y, e.skip]);
         }
         for (const [y, k] of pending) y.skip = k ? solved.get(k) : null;
         return head.entries.length;

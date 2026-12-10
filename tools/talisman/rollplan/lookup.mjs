@@ -9,6 +9,8 @@
 //   --slots     how many slots the belt has, the finished ones included (default 3)
 //   --prices    JSON { itemHrid: Coin } (default: each item's sell price in the game data)
 //   --tiers     groups of near-equal plain modifiers (default 2)
+//   --top       the choosier Focus: the first group is exactly this many of the best plain modifiers (3 per slot: 9 for a belt of
+//               three), so each talisman aims at the best lines still free and the last takes exactly the last three (default 0: off)
 //   --cache     a folder to keep what the later slots are worth, so the next question at the same H and values answers in seconds
 //               (with unlimited Coin only: not with --coin or --income)
 //   --coin      the Coin on hand now: the plan never spends more than this, plus what --income brings (default: unlimited Coin)
@@ -28,7 +30,7 @@ import { makeBudgetBelt } from './joint-budget.mjs';
 const args = {};
 for (let i = 2; i < process.argv.length; i++) { const k = process.argv[i].replace(/^--/, ''); args[k] = k === 'json' ? true : process.argv[++i]; }
 const fail = (m) => { console.error(m); process.exit(2); };
-if (!args.values || !(Number(args.H) > 0) || !args.talisman) fail('usage: lookup.mjs --values <file> --H <days> --talisman "modifier:grade,modifier:grade*" | none  [--player --belt --slots --prices --tiers --cache --json]');
+if (!args.values || !(Number(args.H) > 0) || !args.talisman) fail('usage: lookup.mjs --values <file> --H <days> --talisman "modifier:grade,modifier:grade*" | none  [--player --belt --slots --prices --tiers --top --cache --coin --income --server --json]');
 
 const json = (p) => JSON.parse(readFileSync(p, 'utf8')), server = args.server ?? 'live';
 if (server !== 'live' && server !== 'test') fail('--server is live or test');
@@ -56,13 +58,14 @@ function parseTalisman(text) {
     return { lines, lock };
 }
 
-const H = Number(args.H), slots = Number(args.slots ?? 3), tiers = Number(args.tiers ?? 2);
+const H = Number(args.H), slots = Number(args.slots ?? 3), tiers = Number(args.tiers ?? 2), top = Number(args.top ?? 0);
+if (!(top >= 0) || (top > 0 && tiers < 2)) fail('--top is a count of plain modifiers (0: off), and needs --tiers 2 or more');
 const belt = (args.belt ?? '').split(';').filter((x) => x.trim()).map(parseTalisman).filter(Boolean);
-const planner = makeJointPlanner({ rules, values, prices, opts: { tiers } });
+const planner = makeJointPlanner({ rules, values, prices, opts: { tiers, top } });
 const budget = args.coin !== undefined || args.income !== undefined, coin = Number(args.coin ?? 0), income = Number(args.income ?? 0);
 if (budget && !(coin >= 0 && income >= 0)) fail('--coin and --income are amounts of Coin (0 or more)');
 if (budget && args.cache) fail('--cache keeps only plans with unlimited Coin; leave it out with --coin or --income');
-const cacheFile = args.cache && !budget ? join(args.cache, 'later-' + createHash('sha1').update(JSON.stringify([values, prices, H, tiers, rules.params])).digest('hex').slice(0, 16) + '.json') : null;
+const cacheFile = args.cache && !budget ? join(args.cache, 'later-' + createHash('sha1').update(JSON.stringify([values, prices, H, tiers, top, rules.params])).digest('hex').slice(0, 16) + '.json') : null;
 if (cacheFile && existsSync(cacheFile)) planner.importW(H, json(cacheFile));
 const talisman = parseTalisman(args.talisman);
 let r;

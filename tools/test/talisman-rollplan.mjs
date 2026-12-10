@@ -167,6 +167,29 @@ const prices = Object.fromEntries(['basic_talisman_core', 'advanced_talisman_cor
         check(`lookup command: same answer as the planner for a locked talisman (${want.action}${want.focus ? ' ' + want.focus.join(', ') : ''})`, got.action === want.action && JSON.stringify(got.focus) === JSON.stringify(want.focus));
     } finally { rmSync(dir, { recursive: true, force: true }); }
 }
+{
+    // ---- the choosier Focus (option top): the first group is exactly the 3 x 3 best plain lines ----
+    // seven top lines, two good ones, six fair ones: the near-equal split puts the two good lines with the fair ones
+    const mult = [1, 1.5, 2, 2.5, 3, 4].map((x) => x / 4), v = {}, H = 1000;
+    rules.mods.filter((m) => m.unique).slice(0, 3).forEach((m, i) => { v[m.id] = mult.map((x) => x * [3e6, 2.6e6, 2.2e6][i]); });
+    const plain = rules.mods.filter((m) => !m.unique).slice(0, 15).map((m) => m.id), uniq = Object.keys(v);
+    plain.forEach((id, i) => { v[id] = mult.map((x) => x * ((i < 7 ? 1e6 : i < 9 ? 0.65e6 : 0.5e6) - i * 1e3)); });
+    const groups = makeJointPlanner({ rules, values: v, prices, opts: { tiers: 2 } }), choosy = makeJointPlanner({ rules, values: v, prices, opts: { tiers: 2, top: 9 } });
+    const tier = (jp, n) => jp.cls.classes.find((c) => c.name === n).members.slice().sort().join();
+    check('choosier Focus: the first group is exactly the 9 best plain lines and the second the rest (the near-equal split: the 7 top ones)', tier(choosy, 'tier1') === plain.slice(0, 9).sort().join() && tier(choosy, 'tier2') === plain.slice(9).sort().join() && tier(groups, 'tier1') === plain.slice(0, 7).sort().join());
+    // the last talisman: six top lines on the belt, this one has the seventh and two fair lines at G6 under its unique
+    const done = [0, 1].map((k) => ({ lines: [{ id: uniq[k], grade: 6 }, ...plain.slice(3 * k, 3 * k + 3).map((id) => ({ id, grade: 6 }))], lock: 0 }));
+    const last = { lines: [{ id: uniq[2], grade: 6 }, { id: plain[6], grade: 6 }, { id: plain[9], grade: 6 }, { id: plain[10], grade: 6 }], lock: 0 };
+    const g = groups.lookup(H, last, done, 3), c = choosy.lookup(H, last, done, 3);
+    check(`choosier Focus: the last talisman, with the seventh top line and two fair ones -> two groups: ${g.action}; choosier: ${c.action} on ${(c.focus ?? []).join(', ')} (exactly the last three of the 9 best)`, g.action === 'stop' && c.action === 'focus' && (c.focus ?? []).slice().sort().join() === plain.slice(6, 9).sort().join());
+    const dir = mkdtempSync(join(tmpdir(), 'rollplan-'));
+    try {
+        writeFileSync(join(dir, 'values.json'), JSON.stringify(v));
+        const spec = (t) => t.lines.map((l, i) => l.id + ':' + l.grade + (i === t.lock ? '*' : '')).join(',');
+        const got = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('../talisman/rollplan/lookup.mjs', import.meta.url)), '--values', join(dir, 'values.json'), '--H', String(H), '--top', '9', '--talisman', spec(last), '--belt', done.map(spec).join(';'), '--json'], { encoding: 'utf8' }));
+        check('choosier Focus: the lookup command with --top 9 gives the same answer', got.action === c.action && JSON.stringify(got.focus) === JSON.stringify(c.focus));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+}
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

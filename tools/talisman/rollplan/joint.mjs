@@ -23,7 +23,7 @@ import { collapsedIndex, classIn, fullProfit, rollout, seeded, meanCi } from './
 import { foldPaths } from './paths.mjs';
 
 export function makeJointPlanner({ rules, values, prices, opts = {} }) {
-    const cls0 = makeClasses(rules, values, null, { tiers: opts.tiers ?? 2, uniques: opts.uniques ?? Infinity });
+    const cls0 = makeClasses(rules, values, null, { tiers: opts.tiers ?? 2, uniques: opts.uniques ?? Infinity, top: opts.top ?? 0 });
     const mp = movePrices(rules, prices);
     const G = rules.maxGrade, C = cls0.classes.length;
     const uniqueCls = cls0.classes.map((_, i) => i).filter((i) => i >= FIRST_KEPT && cls0.classes[i].unique);
