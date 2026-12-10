@@ -5246,6 +5246,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   age: () => (/* binding */ age),
 /* harmony export */   applyToSlots: () => (/* binding */ applyToSlots),
 /* harmony export */   bestBlock: () => (/* binding */ bestBlock),
+/* harmony export */   budgetDefault: () => (/* binding */ budgetDefault),
 /* harmony export */   diffLabel: () => (/* binding */ diffLabel),
 /* harmony export */   diffSetups: () => (/* binding */ diffSetups),
 /* harmony export */   diffValue: () => (/* binding */ diffValue),
@@ -5258,6 +5259,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   localizeDesc: () => (/* binding */ localizeDesc),
 /* harmony export */   marginText: () => (/* binding */ marginText),
 /* harmony export */   namesFrom: () => (/* binding */ namesFrom),
+/* harmony export */   openTicks: () => (/* binding */ openTicks),
 /* harmony export */   opsFor: () => (/* binding */ opsFor),
 /* harmony export */   pageSetups: () => (/* binding */ pageSetups),
 /* harmony export */   parseExport: () => (/* binding */ parseExport),
@@ -5417,6 +5419,21 @@ function slotHasData(json) {
     return Object.values(s.abilities || {}).some((a) => a && a.abilityHrid);
 }
 
+// The window's player ticks when it opens. hasData: one boolean per player tab, in tab order (slotHasData of its slot). kept: what openTicks
+// returned at the last open, with `ticked` brought up to date by the window's own tick changes since; null on the page load's first open.
+// First open: the players whose slot holds a character. Every later open: the window's ticks as it was left (a close and reopen forgets
+// nothing), plus a player whose slot came to hold a character since the last open (a new import or setup). A slot that held one already
+// keeps its tick as left, even when a new import replaced it. Returns { ticked, hadData } (slot ids as strings), to keep for the next open.
+function openTicks(hasData, kept) {
+    const ids = hasData.map((_, i) => String(i + 1));
+    const withData = ids.filter((_, i) => hasData[i]);
+    // Open: what to tick on a first open when no slot holds a character (his preference, the first player only, is asked of him; not built).
+    if (!kept) return { ticked: withData, hadData: withData };
+    const had = new Set(kept.hadData);
+    const left = new Set(kept.ticked);
+    return { ticked: ids.filter((id) => left.has(id) || (withData.includes(id) && !had.has(id))), hadData: withData };
+}
+
 // The request body of POST /api/search (delivery design, section 10). budgets: { "<player>": coin }.
 // marketplace: the market snapshot fetched when the search starts ({ marketData, timestamp }), sent as it came.
 function searchBody({ slots, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules }) {
@@ -5460,6 +5477,13 @@ function parseExport(text) {
     } catch (e) { /* not JSON */ }
     return { ok: false };
 }
+// What a player's budget box starts at while nobody typed in it: the liquid Coin of that player's kept character export (its `coin`, written by
+// the tracker; a party export carries none), as a whole number; '' (no limit) with no kept export or no `coin` in it.
+function budgetDefault(kept) {
+    const coin = Number(kept?.coin);
+    return kept && kept.coin !== undefined && kept.coin !== null && Number.isFinite(coin) && coin >= 0 ? String(Math.floor(coin)) : '';
+}
+
 // The mark under a player's budget: where that player's owned items and abilities come from. kept: the stored export or null.
 function exportStatus(kept, t) {
     return t(kept ? 'exportFromTracker' : 'exportFromNone');
@@ -11216,7 +11240,10 @@ function initErrorHandling() {
 // the logic is in src/whatif/panel.mjs, the interface in docs/codebase/whatif-window.md. Every figure shown is the
 // runner's or the result's own; the window computes none.
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
-const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null };
+const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, budgets: {} };
+// whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
+// text typed in each player's budget box (by player name), kept the same way, also across an untick and a tick again; a box nobody typed in shows
+// whatIfBudgetDefault (that player's kept liquid Coin, else empty).
 
 // The search chart (src/whatif/chartView.mjs): one block per stage and pool, above the rounds tables. Its history is the search's round records: the status' `rounds` while the
 // search runs (kept in whatIf.rounds), GET /api/results/<id>/rounds for a finished or an earlier one; both go through buildHistory, so a finished search draws what the live one drew.
@@ -11283,19 +11310,18 @@ function whatIfPlayerNames() {
     return (0,_slotNames_mjs__WEBPACK_IMPORTED_MODULE_41__.shownNames)(tabs.map((_, i) => playerDataMap[i + 1]), tabs.map((tab) => tab.textContent));
 }
 
-// The window's own choices: a tick box per player tab, and a zone and a tier selector built from the page's. When the window
-// opens (fromPage) every player whose slot holds a character (slotHasData: an import or a setup made by hand) starts ticked and
-// every other unticked, whatever the page's own ticks (a reload does not keep them, and an import may set none); the zone and
-// tier are copied from the page. Otherwise (a language change) only the names are redrawn and the window's own picks are kept.
-// Nothing here writes to the page.
+// The window's own choices: a tick box per player tab, and a zone and a tier selector built from the page's. The ticks are the window's
+// own (whatIf.picks), whatever the page's ticks: when the window opens (fromPage) they come from openTicks (panel.mjs): on the page load's
+// first open every player whose slot holds a character (slotHasData: an import or a setup made by hand), on a later open the ticks as the
+// window was left plus a player whose slot came to hold a character since. The zone and tier are copied from the page when the window opens.
+// Otherwise (a language change) only the names are redrawn and the window's own picks are kept. Nothing here writes to the page.
 function whatIfRenderChoices(fromPage) {
     const tabs = [...document.querySelectorAll('#playerTab .nav-link')];
     savePreviousPlayer(currentPlayerTabId);
     const shownNames = whatIfPlayerNames();
     const players = document.getElementById('whatIfPlayers');
-    const ticked = new Set(fromPage
-        ? tabs.map((_, i) => i + 1).filter((i) => (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.slotHasData)(playerDataMap[i])).map(String)
-        : [...players.querySelectorAll('input:checked')].map((c) => c.value));
+    if (fromPage || !whatIf.picks) whatIf.picks = (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.openTicks)(tabs.map((_, i) => (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.slotHasData)(playerDataMap[i + 1])), whatIf.picks);
+    const ticked = new Set(whatIf.picks.ticked);
     players.replaceChildren();
     // One row of equal columns, one per player (a long name is cut with an ellipsis, its title holds the whole name).
     players.style.setProperty('--whatif-n', String(Math.max(tabs.length, 1)));
@@ -11347,7 +11373,15 @@ function whatIfKeepExport(name, data) {
         try { localStorage.setItem((0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.exportKey)(name), JSON.stringify(parsed.data)); } catch (e) { /* storage full or blocked: the mark below says none */ }
     }
     whatIfShowExportStatus();
+    whatIfFillBudgetDefaults();
     whatIfApplyExportLevers();
+}
+
+// A box nobody typed in follows its default (a kept export that came while the window shows it); a typed one is never touched.
+function whatIfFillBudgetDefaults() {
+    for (const input of document.querySelectorAll('#whatIfBudgets input[data-player]')) {
+        if (whatIf.budgets[input.dataset.player] === undefined) { input.value = (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.budgetDefault)(whatIfKeptExport(input.dataset.player)); whatIfMarkBudget(input); }
+    }
 }
 
 // Each player's mark under the budget: where the owned items and abilities come from (that player's kept export).
@@ -11393,7 +11427,6 @@ function whatIfMarkBudget(input) {
 
 function whatIfRenderSetup() {
     const budgets = document.getElementById('whatIfBudgets');
-    const typed = Object.fromEntries([...budgets.querySelectorAll('input')].map((i) => [i.dataset.player, i.value]));
     budgets.replaceChildren();
     for (const slot of whatIfSlots(true)) {
         // One cell per player, side by side: name, budget, the mark saying where owned items and abilities come from.
@@ -11410,9 +11443,9 @@ function whatIfRenderSetup() {
         input.autocomplete = 'off';
         input.className = 'form-control form-control-sm';
         input.dataset.player = slot.name;
-        input.value = typed[slot.name] ?? '';
+        input.value = whatIf.budgets[slot.name] ?? (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.budgetDefault)(whatIfKeptExport(slot.name));
         input.placeholder = whatIfT('budgetPlaceholder');
-        input.addEventListener('input', () => whatIfMarkBudget(input));
+        input.addEventListener('input', () => { whatIf.budgets[slot.name] = input.value; whatIfMarkBudget(input); });
         const status = document.createElement('span');
         status.className = 'whatif-chip whatif-pstatus';
         status.dataset.exportStatus = slot.name;
@@ -11860,7 +11893,9 @@ async function initWhatIf() {
     document.getElementById('whatIfModal').addEventListener('show.bs.modal', () => {
         whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfLoadList(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); });
     document.getElementById('buttonWhatIfEditSetup').addEventListener('click', () => { whatIf.setupOpen = !whatIf.setupOpen; whatIfShowSetup(); });
-    document.getElementById('whatIfPlayers').addEventListener('change', () => { whatIfRenderSetup(); whatIfCheckPlayers(); });
+    document.getElementById('whatIfPlayers').addEventListener('change', () => {
+        if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value);
+        whatIfRenderSetup(); whatIfCheckPlayers(); });
     document.getElementById('buttonWhatIfSearch').addEventListener('click', whatIfSearchButton);
     // A setting changed in the window: the button reads Resume or Start on a stopped search (whatIfDrawSearchButton).
     for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.state === 'stopped') whatIfDrawSearchButton(); });
@@ -13097,4 +13132,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.5ef3a66a.js.map
+//# sourceMappingURL=bundle.78dbb1e7.js.map

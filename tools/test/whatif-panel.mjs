@@ -82,6 +82,27 @@ check('variants.mjs re-exports the shared applyOps', variants.applyOps === apply
     check('slotHasData: bad JSON and nothing hold none', !panel.slotHasData('{') && !panel.slotHasData(undefined) && !panel.slotHasData('null'));
 }
 
+// The window's ticks across opens (openTicks): the first open ticks the slots holding a character; a later one keeps the window's ticks as left.
+{
+    const first = panel.openTicks([true, false, true, false, false], null);
+    check('openTicks: the first open ticks only the slots that hold a character', first.ticked.join() === '1,3' && first.hadData.join() === '1,3');
+    check('openTicks: the first open with no slot holding a character ticks none', panel.openTicks([false, false, false, false, false], null).ticked.join() === '');
+    const left = { ticked: ['3', '5'], hadData: ['1', '3'] }; // the window was left with slot 1 unticked and the empty slot 5 ticked
+    check('openTicks: a reopen keeps the ticks as the window was left, an untick and a tick of an empty slot alike', panel.openTicks([true, false, true, false, false], left).ticked.join() === '3,5');
+    const imported = panel.openTicks([true, false, true, true, false], left);
+    check('openTicks: a slot that came to hold a character since the last open (a new import) starts ticked; one that held one keeps its tick as left', imported.ticked.join() === '3,4,5' && imported.hadData.join() === '1,3,4');
+    check('openTicks: a three-tab page drops the ticks of tabs it no longer has', panel.openTicks([true, false, true], left).ticked.join() === '3');
+}
+
+// A budget box nobody typed in starts at the kept export's liquid Coin (budgetDefault); no export, or one with no coin (a party export), is empty (no limit).
+{
+    const kept = panel.parseExport(JSON.stringify({ coin: 1234.7, inventory: [], learnedAbilities: [] }));
+    check('parseExport keeps the export\'s coin', kept.ok && kept.data.coin === 1234.7);
+    check('budgetDefault: a kept export with coin gives that coin as a whole number', panel.budgetDefault(kept.data) === '1234');
+    check('budgetDefault: no kept export gives an empty box', panel.budgetDefault(null) === '');
+    check('budgetDefault: a kept export without coin gives an empty box', panel.budgetDefault({ inventory: [], learnedAbilities: [] }) === '' && panel.budgetDefault({ coin: 'x', inventory: [] }) === '');
+}
+
 {
     const body = panel.searchBody({ slots, goal: 'profit', budgets: { Alpha: 1e6, Beta: 0 }, levers: ['equip', 'houses'], zone: '/actions/combat/x', tier: '4' });
     check('search body: setups carry the tab names', body.setups.map((s) => s.name).join() === 'Alpha,Beta');

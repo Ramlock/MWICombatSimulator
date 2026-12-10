@@ -220,7 +220,7 @@
         "players": "Jogadores",
         "zone": "Zona",
         "tier": "Nível",
-        "choicesNote": "Os jogadores cuja aba tem uma configuração começam marcados ao abrir esta janela; mudanças aqui afetam só esta busca.",
+        "choicesNote": "Os jogadores cuja aba tem uma configuração começam marcados; suas marcações ficam quando esta janela é fechada e aberta de novo. Mudanças aqui afetam só esta busca.",
         "exportLeverOff": "Precisa da exportação do personagem, que vem de uma importação do Tracker.",
         "exportFromTracker": "itens e técnicas: importação do Tracker",
         "exportFromNone": "itens e técnicas: nenhum",

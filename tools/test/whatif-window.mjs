@@ -248,9 +248,18 @@ try {
     check('a page with every player ticked gives a window with only the player that holds data ticked, and the page keeps its ticks', await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join() === 'true,false,false,false,false' && document.getElementById('whatIfMessage').textContent === '' && document.querySelectorAll('#whatIfBudgets input').length === 1 && [...document.querySelectorAll('.player-checkbox')].every((c) => c.checked)`) &&
         await js(`document.getElementById('selectWhatIfZone').value === ${JSON.stringify(pageChoices.zone)} && document.getElementById('selectWhatIfTier').value === '2'`));
     await js(`(() => { for (const c of document.querySelectorAll('.player-checkbox')) c.checked = c.id === 'player2'; return true; })()`);
+    // A close and reopen forgets none of the window's picks: an untick stays, a player with no data ticked stays ticked, a typed budget stays (also across an untick and a tick again).
     await js(`document.getElementById('whatIfPlayer_1').click(), true`);
     await js(reopen);
-    check('opening again copies the page again, dropping the window\'s edits', await js(`document.getElementById('whatIfPlayer_1').checked && document.getElementById('whatIfMessage').textContent === '' && !!document.querySelector('#whatIfBudgets input[data-player="Player 1"]')`));
+    check('opening again keeps the window\'s own untick of the player that holds data', await js(`!document.getElementById('whatIfPlayer_1').checked && document.getElementById('whatIfMessage').textContent === 'Tick at least one player to simulate.' && document.querySelectorAll('#whatIfBudgets input').length === 0`));
+    await js(`(() => { document.getElementById('whatIfPlayer_2').click(); const b = document.querySelector('#whatIfBudgets input[data-player="Player 2"]'); b.value = '777'; b.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await js(reopen);
+    check('opening again keeps a player with no data ticked in the window, and the budget typed for it', await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join() === 'false,true,false,false,false' && document.querySelector('#whatIfBudgets input[data-player="Player 2"]')?.value === '777'`));
+    await js(`document.getElementById('whatIfPlayer_2').click(), document.getElementById('whatIfPlayer_2').click(), true`);
+    check('an untick and a tick again keep the typed budget', await js(`document.querySelector('#whatIfBudgets input[data-player="Player 2"]')?.value === '777'`));
+    await js(`(() => { const b = document.querySelector('#whatIfBudgets input[data-player="Player 2"]'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('whatIfPlayer_2').click(); document.getElementById('whatIfPlayer_1').click(); return true; })()`);
+    await js(reopen);
+    check('opening again after ticking back the player that holds data shows it ticked alone', await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join() === 'true,false,false,false,false' && document.getElementById('whatIfMessage').textContent === '' && !!document.querySelector('#whatIfBudgets input[data-player="Player 1"]')`));
     // The window's own zone and tier for the request (a zone and tier other than the page's).
     const windowZone = await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = s.options[4].value; s.dispatchEvent(new Event('change', { bubbles: true })); const t = document.getElementById('selectWhatIfTier'); t.value = '1'; return s.value; })()`);
     check('the window lists nine levers (foods and drinks apart, shrines last), all ticked but the two that need an export (disabled, unticked, with a reason); no pairs or skills box', await js(`document.querySelectorAll('#whatIfLevers input').length === 9 && document.getElementById('whatIfLever_shrines') && document.getElementById('inputWhatIfShrineCap')?.value === '' && !document.getElementById('whatIfLever_pairs') && !document.getElementById('whatIfLever_skills') && [...document.querySelectorAll('#whatIfLevers input')].filter((i) => !i.checked).map((i) => i.value).sort().join() === 'abilities,owned' && ['owned', 'abilities'].every((id) => document.getElementById('whatIfLever_' + id).disabled && document.getElementById('whatIfLever_' + id).title !== '')`));
@@ -265,6 +274,11 @@ try {
     await js(`(localStorage.setItem('whatIfExport:Player 1', ${JSON.stringify(JSON.stringify(exportOf('Player 1', 5)))}), true)`);
     await js(`(document.getElementById('whatIfPlayer_2').click(), true)`);
     check('a player with a kept export reads "Tracker import"; a player ticked later has a mark of their own and none', (await stored('Player 1')) === JSON.stringify(exportOf('Player 1', 5)) && (await statusOf('Player 1')) === 'items and abilities: Tracker import' && (await statusOf('Player 2')) === 'items and abilities: none', (await statusOf('Player 2')) + ' / ' + (await statusOf('Player 1')));
+    check('a budget box nobody typed in starts at the kept export\'s liquid Coin; a player with no kept export has an empty box', await js(`document.querySelector('#whatIfBudgets input[data-player="Player 1"]').value === '5' && document.querySelector('#whatIfBudgets input[data-player="Player 2"]').value === ''`));
+    await js(`(() => { const b = document.querySelector('#whatIfBudgets input[data-player="Player 1"]'); b.value = '42'; b.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await js(`(localStorage.setItem('whatIfExport:Player 1', ${JSON.stringify(JSON.stringify(exportOf('Player 1', 9)))}), document.getElementById('whatIfPlayer_2').click(), document.getElementById('whatIfPlayer_2').click(), true)`);
+    check('a typed budget is never replaced by the Coin of a kept export', await js(`document.querySelector('#whatIfBudgets input[data-player="Player 1"]').value === '42'`));
+    await js(`(() => { localStorage.setItem('whatIfExport:Player 1', ${JSON.stringify(JSON.stringify(exportOf('Player 1', 5)))}); const b = document.querySelector('#whatIfBudgets input[data-player="Player 1"]'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     check('with the kept export, Items you own and Abilities come back ticked', await js(`['owned', 'abilities'].every((id) => { const c = document.getElementById('whatIfLever_' + id); return !c.disabled && c.checked; })`));
     // Owned items ticked by default once an export is kept; a user's untick stays across a window reopen.
     const ownedBox = `(() => { const c = document.getElementById('whatIfLever_owned'); return [c.disabled, c.checked]; })()`;
@@ -272,7 +286,7 @@ try {
     await js(reopen);
     check('an untick of Items you own stays when the window opens again', JSON.stringify(await js(ownedBox)) === '[false,false]');
     await js(`document.getElementById('whatIfLever_owned').click(), true`);
-    // The reopen copied the page's zone, tier and ticks back: the window's own zone and tier again, and Player 2 ticked as before.
+    // The reopen copied the page's zone and tier back (the ticks it keeps): the window's own zone and tier again, and Player 2 ticked as before.
     await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = ${JSON.stringify(windowZone)}; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('selectWhatIfTier').value = '1'; const p2 = document.getElementById('whatIfPlayer_2'); if (!p2.checked) p2.click(); return true; })()`);
     await js(`document.getElementById('whatIfPlayer_2').click(), true`);
     // Layout: five, three and one players at 1920x1080, 1500x900 and 1100x900; the budgets one cell per player side by side in the right
@@ -962,6 +976,12 @@ try {
     await js(reopen);
     const shownLabels = await js(`[...document.querySelectorAll('#whatIfPlayers label')].map((l) => l.textContent).join()`);
     check('the window shows an import\'s character name instead of Player N; two slots with the same name keep their tab names', shownLabels === 'Alpha,Player 2,Player 3,Player 4,Player 5', shownLabels + ' ' + JSON.stringify(importInfo));
+    // A new import while the window is closed: the slot that came to hold a character starts ticked at the next open; the window's other ticks stay as left.
+    await js(`document.getElementById('whatIfPlayer_1').click(), true`);
+    await js(`(() => { document.getElementById('group-combat-tab').click(); document.getElementById('inputSetGroupCombatAll').value = JSON.stringify({ 4: { player: { staminaLevel: 20 } } }); document.getElementById('buttonImportSet').click(); return true; })()`);
+    await js(reopen);
+    const afterImport = await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join()`);
+    check('a slot imported while the window was closed starts ticked at the next open; an untick of the window stays', afterImport === 'false,false,false,true,false', afterImport);
     page.close();
 } finally {
     await chrome.close();

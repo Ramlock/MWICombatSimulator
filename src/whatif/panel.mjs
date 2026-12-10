@@ -129,6 +129,21 @@ export function slotHasData(json) {
     return Object.values(s.abilities || {}).some((a) => a && a.abilityHrid);
 }
 
+// The window's player ticks when it opens. hasData: one boolean per player tab, in tab order (slotHasData of its slot). kept: what openTicks
+// returned at the last open, with `ticked` brought up to date by the window's own tick changes since; null on the page load's first open.
+// First open: the players whose slot holds a character. Every later open: the window's ticks as it was left (a close and reopen forgets
+// nothing), plus a player whose slot came to hold a character since the last open (a new import or setup). A slot that held one already
+// keeps its tick as left, even when a new import replaced it. Returns { ticked, hadData } (slot ids as strings), to keep for the next open.
+export function openTicks(hasData, kept) {
+    const ids = hasData.map((_, i) => String(i + 1));
+    const withData = ids.filter((_, i) => hasData[i]);
+    // Open: what to tick on a first open when no slot holds a character (his preference, the first player only, is asked of him; not built).
+    if (!kept) return { ticked: withData, hadData: withData };
+    const had = new Set(kept.hadData);
+    const left = new Set(kept.ticked);
+    return { ticked: ids.filter((id) => left.has(id) || (withData.includes(id) && !had.has(id))), hadData: withData };
+}
+
 // The request body of POST /api/search (delivery design, section 10). budgets: { "<player>": coin }.
 // marketplace: the market snapshot fetched when the search starts ({ marketData, timestamp }), sent as it came.
 export function searchBody({ slots, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules }) {
@@ -172,6 +187,13 @@ export function parseExport(text) {
     } catch (e) { /* not JSON */ }
     return { ok: false };
 }
+// What a player's budget box starts at while nobody typed in it: the liquid Coin of that player's kept character export (its `coin`, written by
+// the tracker; a party export carries none), as a whole number; '' (no limit) with no kept export or no `coin` in it.
+export function budgetDefault(kept) {
+    const coin = Number(kept?.coin);
+    return kept && kept.coin !== undefined && kept.coin !== null && Number.isFinite(coin) && coin >= 0 ? String(Math.floor(coin)) : '';
+}
+
 // The mark under a player's budget: where that player's owned items and abilities come from. kept: the stored export or null.
 export function exportStatus(kept, t) {
     return t(kept ? 'exportFromTracker' : 'exportFromNone');
