@@ -29,13 +29,13 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
     const solved = new Map(), rng = seeded(seed);
     const zero = () => ({ V: new Float64Array(levels), P: new Float64Array(levels), X: new Float64Array(levels), T: new Float64Array(levels) });
     const ZERO = zero();
-    const stats = { passes: 0, passMs: 0, rounds: 0, maxRssMB: 0, runs: 0, neighbourEnds: 0, emptyEnds: 0, cutRounds: 0, coarsePasses: 0 };
+    const stats = { passes: 0, passMs: 0, rounds: 0, maxRssMB: 0, runs: 0, neighbourEnds: 0, emptyEnds: 0, cutRounds: 0, coarsePasses: 0, coarseLifted: 0 };
     // the nearest solved W(n, mask', t') with mask' holding mask and t' >= t (more used: never worth more), at most `cap` more in all
     const bits = (x) => { let c = 0; for (; x; x &= x - 1) c++; return c; };
-    const neighbour = (n, mask, t, cap = 3) => {
+    const neighbour = (n, mask, t, cap = 3, fineOnly = false) => {
         let best = null, bd = Infinity;
         for (const y of solved.values()) {
-            if (y.n !== n || (y.mask & mask) !== mask || !y.t.every((q, j) => q >= t[j])) continue;
+            if (y.n !== n || (fineOnly && y.f > 1) || (y.mask & mask) !== mask || !y.t.every((q, j) => q >= t[j])) continue;
             const d = y.t.reduce((a, q, j) => a + q - t[j], 0) + bits(y.mask & ~mask);
             if (d < bd) { bd = d; best = y; }
         }
@@ -71,7 +71,10 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
     // a slot with n slots to go and (mask, t) already on the belt, entered at the levels in dist (a sample of levels; null: any)
     async function entry(n, mask, t, dist, f = 1) {
         const start = dist && dist.length ? dist : Int32Array.of(levels - 1);
-        const { r, cont, skip } = await solveSlot(n, mask, t, Array.from(start, (L) => [-1, L]), dist, rng, f);
+        // each slot's runs drawn from its own stream (seeded by the slot, the same on any lattice and whatever was solved before), so
+        // the options draw the same runs for the same plan and solve the same ends on the belt's own lattice
+        const own = seeded((seed ^ parseInt(createHash('sha1').update(wKey(n, mask, t)).digest('hex').slice(0, 8), 16)) >>> 0);
+        const { r, cont, skip } = await solveSlot(n, mask, t, Array.from(start, (L) => [-1, L]), dist, own, f);
         solved.set(wKey(n, mask, t, f), { n, mask, t: t.slice(), best: jp.bestLeft(n, mask, t), V: r.fresh.V, P: r.fresh.P, X: r.fresh.X, T: r.fresh.T, created: r.fresh.created, cont, skip, f });
     }
     // a list over the belt's levels on a lattice f times coarser (level l = level l x f), and back (level L = coarse level floor(L / f):
@@ -96,9 +99,23 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
             if (n > 1) for (let e = 0; e < nE; e++) {
                 if (!possible[e]) continue;
                 const w = got(n - 1, ends[e].mask, ends[e].t);
-                // the last pass: an end no run reached plays the nearest solved slot with more used, or leaves the later slots empty
-                const y = w ?? (last ? neighbour(n - 1, ends[e].mask, ends[e].t, Infinity) : null);
-                if (y) { cont.V.set(y.V, e * levels); cont.P.set(y.P, e * levels); cont.X.set(y.X, e * levels); cont.T.set(y.T, e * levels); if (!w) stats.neighbourEnds++; }
+                // the last pass: an end no run reached plays the nearest solved slot with more used, or leaves the later slots empty.
+                // An end solved on a coarse lattice (option coarse) plays, at each level, the better of that and those fallbacks: the
+                // Coin is known at the end, so the choice is made per level, and each is a plan that can be played.
+                const fb = !w ? (last ? [neighbour(n - 1, ends[e].mask, ends[e].t, Infinity), neighbour(n - 1, ends[e].mask, ends[e].t, Infinity, true)] : []) : w.f > 1 ? [w, neighbour(n - 1, ends[e].mask, ends[e].t, Infinity), neighbour(n - 1, ends[e].mask, ends[e].t, Infinity, true)] : [w];
+                const ys = fb.filter(Boolean);
+                if (ys.length === 1) { const y = ys[0]; cont.V.set(y.V, e * levels); cont.P.set(y.P, e * levels); cont.X.set(y.X, e * levels); cont.T.set(y.T, e * levels); if (!w) stats.neighbourEnds++; }
+                else if (ys.length > 1) {
+                    let lifted = false;
+                    for (let L = 0; L < levels; L++) {
+                        let y = ys[0];
+                        for (const z of ys) if (z.V[L] > y.V[L]) y = z;
+                        const o = e * levels + L;
+                        if (y.V[L] > 0) { cont.V[o] = y.V[L]; cont.P[o] = y.P[L]; cont.X[o] = y.X[L]; cont.T[o] = y.T[L]; }
+                        if (w && y !== w) lifted = true;
+                    }
+                    if (!w) stats.neighbourEnds++; else if (lifted) stats.coarseLifted++;
+                }
                 else if (last) stats.emptyEnds++;
                 else cont.V.set(await bound(n - 1, ends[e].mask, ends[e].t), e * levels);
             }

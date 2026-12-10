@@ -136,6 +136,16 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
             if (rc.X[L] > L * 1e4 * (1 + 1e-9) + 1e-6) wc = false;
         });
         check(`belt, option coarse 10 (${rc.stats.passes} slot passes, ${rc.stats.coarsePasses} coarse): value = H x profit - Coin at every level (worst ${(100 * devc).toExponential(1)} %), never above the full belt and within 1 % of it (worst ${(100 * lost).toFixed(3)} %), never spends more than the savings`, devc < 1e-9 && under && lost < 0.01 && wc, JSON.stringify({ devc, under, lost, wc }));
+        // a coarse end plays the better of its coarse value and the fallback (a solved neighbour, or the later slots empty), so the
+        // options coarse and sweepMin are never below the belt with no sweep
+        const rd = await makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, coarse: 10, sweepMin: 2 }).plan();
+        const rn = await makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, sweepAll: false }).plan();
+        let devd = 0, worst = Infinity;
+        rd.V.forEach((x, L) => {
+            if (x > 0) devd = Math.max(devd, Math.abs(x - (Hb * rd.P[L] - rd.X[L])) / x);
+            if (rn.V[L] > 0) worst = Math.min(worst, (rc.V[L] - rn.V[L]) / rn.V[L], (x - rn.V[L]) / rn.V[L]);
+        });
+        check(`belt, options coarse 10 (${rc.stats.coarseLifted} coarse ends lifted) and coarse 10 with sweepMin 2 (${rd.stats.passes} slot passes, ${rd.stats.coarseLifted} lifted): never below the belt with no sweep (${rn.stats.passes} slot passes) at any level (closest ${(100 * worst).toFixed(3)} % above); value = H x profit - Coin (worst ${(100 * devd).toExponential(1)} %)`, worst >= -1e-9 && devd < 1e-9, JSON.stringify({ worst, devd }));
     }
 
     // the plan rolled out on the full talismans: the plan's exact expectations inside the rollouts' 99 % margins
