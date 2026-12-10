@@ -1,23 +1,29 @@
 // Test: the talisman roll planner (tools/talisman/rollplan/): the grade odds, the draw odds, the outcome tables of Method A's model, one case with a closed
 // form, and Method A's expected cost and profit against Method B's rollouts on the full talisman. Synthetic values only (no player data).
 // Usage: node tools/test/talisman-rollplan.mjs        Exit code 0 on pass, 1 on fail.
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { makeRules, drawWeights, drawProb, applyMove } from '../talisman/rollplan/rules.mjs';
+import { drawWeights, drawProb, applyMove } from '../talisman/rollplan/rules.mjs';
+import { loadRules, dataPath, DATA } from '../talisman/rollplan/game-data.mjs';
 import { makeClasses } from '../talisman/rollplan/collapse.mjs';
 import { buildModel, solveValues, propagate, movePrices } from '../talisman/rollplan/solver.mjs';
 import { collapsedIndex, seeded } from '../talisman/rollplan/rollout.mjs';
 import { makeJointPlanner } from '../talisman/rollplan/joint.mjs';
 import { toDot } from '../talisman/rollplan/paths.mjs';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
-const D = fileURLToPath(new URL('../../src/combatsimulator/data/', import.meta.url));
-const rules = makeRules(JSON.parse(readFileSync(D + 'talismanModifierDetailMap.json', 'utf8')), JSON.parse(readFileSync(D + 'talismanInfo.json', 'utf8')));
+const rules = loadRules();
+// ---- the records: the live server's rules by default (data/live/ where the tree has it; data/ holds the test server's there) ----
+{
+    const split = existsSync(DATA + 'live/talismanModifierDetailMap.json'), p = dataPath('talismanModifierDetailMap.json');
+    check(`records: the planner reads the live server's talisman map by default (${split ? 'data/live/' : 'data/, a tree from before main moved it to live/'}; Armor and Smite at the live grades)`,
+        (!split || p === DATA + 'live/talismanModifierDetailMap.json') && rules.byId.armor.gradeValues.join() === '2,3,4,5,6,8' && rules.byId.smite.gradeValues.join() === '0.03,0.045,0.06,0.075,0.09,0.12',
+        p + ' ' + rules.byId.armor.gradeValues + ' ' + rules.byId.smite.gradeValues);
+}
 const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));
 const rng = seeded(12345);
 
@@ -25,7 +31,7 @@ const rng = seeded(12345);
 {
     let ok = true, why = '';
     for (const ratio of [1.5, 2, 3]) {
-        const r = makeRules(JSON.parse(readFileSync(D + 'talismanModifierDetailMap.json', 'utf8')), JSON.parse(readFileSync(D + 'talismanInfo.json', 'utf8')), { gradeRatio: ratio });
+        const r = loadRules({ gradeRatio: ratio });
         for (let cap = 1; cap <= r.maxGrade; cap++) {
             const o = r.gradeOdds(cap);
             if (!near(o.reduce((a, b) => a + b, 0), 1)) { ok = false; why = `sum ratio ${ratio} cap ${cap}`; }

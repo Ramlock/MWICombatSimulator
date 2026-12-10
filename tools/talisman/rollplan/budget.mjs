@@ -1,7 +1,9 @@
 // Savings and Coin per day: the exact plan when the player has savings S to put into talismans at once and Coin per day I from then on.
 //
 // The objective is the solver's (solver.mjs): H x (profit per day of what the slot ends on) - Coin spent, with a finite income also
-// discounted by 1/H per day and the profit earned while waiting counted. Coin on hand b enters the state, on a lattice of g Coin (every
+// discounted by 1/H per day and the profit earned while waiting counted. Coin spent counts at its discounted worth when it is spent,
+// e^(-days / H), the same discount as profit (the rule used: profit and Coin are counted alike, and the large-income limit is today's
+// plan exactly). Coin on hand b enters the state, on a lattice of g Coin (every
 // price is a whole number of steps, so the lattice is exact). A move the player can pay for is paid at once and lowers b; one that costs
 // more than b waits for the income, (c - b) / I days, and leaves b = 0, where the plan is the income-only one (solveValues with that
 // income, the proposal's option 1). With no income a move above b cannot be made. Every priced move lowers b and the one free move
@@ -196,15 +198,15 @@ export async function solveBudget(model, mp, H, opts = {}) {
 // From no talisman with Coin on hand at level L: create (or leave the slot empty when the plan does), then follow the kept decisions;
 // a reroll is kept when its outcome is worth more than the state at the level the purchase lands on. Returns { s (the state it stops
 // on, -1 for an empty slot), L (the level left), steps }.
-export function playSlot(model, r, L, rng, maxSteps = 1e6) {
+export function playSlot(model, r, L, rng, maxSteps = 1e6, s0 = -1) {
     if (!r.keep) throw new Error('playSlot needs a solve with keep');
-    if (!r.fresh.created[L]) return { s: -1, L, steps: 0 };
+    if (s0 < 0 && !r.fresh.created[L]) return { s: -1, L, steps: 0 };
     const { nS } = model, kv = r.keep.V, km = r.keep.M, U = r.units, { kOff, kIdx, cum } = flatKeys(model);
     const sampleKey = (k) => { const o = kOff[k], n = kOff[k + 1] - o, u = rng() * cum[o + n - 1]; let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (cum[o + m] > u) hi = m; else lo = m + 1; } return kIdx[o + lo]; };
     const sampleCsr = (t, s) => { let tot = 0; for (let j = t.off[s]; j < t.off[s + 1]; j++) tot += t.b[j]; let u = rng() * tot; for (let j = t.off[s]; j < t.off[s + 1]; j++) { u -= t.b[j]; if (u < 0) return j; } return t.off[s + 1] - 1; };
     const ck = model.createKey, land = (u) => (u <= L ? L - u : 0);
-    let s = sampleKey(ck);
-    L = land(U.kU[ck]);
+    let s = s0;
+    if (s < 0) { s = sampleKey(ck); L = land(U.kU[ck]); }
     for (let steps = 1; steps < maxSteps; steps++) {
         const [m, a, wait] = decodeDecision(model, km[L * nS + s], s), to = (u) => (wait ? 0 : L - u);
         if (m === MOVE.STOP) return { s, L, steps };

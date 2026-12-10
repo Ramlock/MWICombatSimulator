@@ -8,9 +8,13 @@
 // level by level), the slot is solved, the ends its plan reaches (at least reachTol of the runs) are solved, and the slot is solved
 // again until every end it reaches is exact. What a slot reaches comes from runs of its kept decisions on the collapsed states
 // (playSlot), from the levels the slot is entered at (the top slot: every level, so the whole curve over savings is checked; a later
-// slot: where the runs before it left off). Then one last pass, where an end still unsolved (reached by under reachTol of the runs)
-// counts at the nearest solved slot with a few more uniques or tier members used (as joint.mjs's rare groups do, uniques aside): a plan
-// that can really be played, so the expected profit and Coin carried with the values hold (value = H x profit - Coin with no income).
+// slot: where the runs before it left off). Once no end above reachTol is left unsolved, every end any run reached is solved too, and
+// the slot again, until no run reaches an unsolved end. Then one last pass, where an end no run reached counts at the nearest solved
+// slot with more uniques or tier members used (its plan can be played here: what it counts as used is worth nothing to it), or else
+// at leaving the later slots empty (0): never at the optimistic estimate, so every value is backed by a plan that can really be played
+// and the expected profit and Coin carried with the values hold (value = H x profit - Coin with no income).
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { solveBudget, playSlot } from './budget.mjs';
 import { decodeDecision } from './budget-kernel.mjs';
 import { seeded, rollout, collapsedIndex, classIn, fullProfit, meanCi } from './rollout.mjs';
@@ -23,17 +27,17 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
     const solved = new Map(), rng = seeded(seed);
     const zero = () => ({ V: new Float64Array(levels), P: new Float64Array(levels), X: new Float64Array(levels), T: new Float64Array(levels) });
     const ZERO = zero();
-    const stats = { passes: 0, passMs: 0, rounds: 0, maxRssMB: 0, runs: 0, estimatedEnds: 0 };
-    // the nearest solved W(n, mask', t') with mask' holding mask and t' >= t (more used: never worth more), at most 3 more in all
+    const stats = { passes: 0, passMs: 0, rounds: 0, maxRssMB: 0, runs: 0, neighbourEnds: 0, emptyEnds: 0, cutRounds: 0 };
+    // the nearest solved W(n, mask', t') with mask' holding mask and t' >= t (more used: never worth more), at most `cap` more in all
     const bits = (x) => { let c = 0; for (; x; x &= x - 1) c++; return c; };
-    const neighbour = (n, mask, t) => {
+    const neighbour = (n, mask, t, cap = 3) => {
         let best = null, bd = Infinity;
         for (const y of solved.values()) {
             if (y.n !== n || (y.mask & mask) !== mask || !y.t.every((q, j) => q >= t[j])) continue;
             const d = y.t.reduce((a, q, j) => a + q - t[j], 0) + bits(y.mask & ~mask);
             if (d < bd) { bd = d; best = y; }
         }
-        return bd <= 3 ? best : null;
+        return bd <= cap ? best : null;
     };
 
     async function W(n, mask, t, dist) {
@@ -62,20 +66,29 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
     }
     // a slot with n slots to go and (mask, t) already on the belt, entered at the levels in dist (a sample of levels; null: any)
     async function entry(n, mask, t, dist) {
+        const start = dist && dist.length ? dist : Int32Array.of(levels - 1);
+        const { r, cont, skip } = await solveSlot(n, mask, t, Array.from(start, (L) => [-1, L]), dist);
+        solved.set(wKey(n, mask, t), { n, mask, t: t.slice(), best: jp.bestLeft(n, mask, t), V: r.fresh.V, P: r.fresh.P, X: r.fresh.X, T: r.fresh.T, created: r.fresh.created, cont, skip });
+    }
+    // the slot solved for runs from starts ([state, level]; state -1: no talisman yet), every end those runs reach solved; returns the
+    // last pass and what it used for the later slots
+    async function solveSlot(n, mask, t, starts, dist, rr = rng) {
         const M = jp.getM(t), { model, endId, endsList } = M, prof = jp.profitFor(M, mask), nE = endsList.length;
         const ends = endsList.map((x) => ({ mask: mask | x.bit, t: x.tc.map((q, j) => t[j] + q) }));
         const possible = ends.map((x) => x.t.every((q, j) => q <= cls.classes[tierCls[j]].m));
         const skip = n > 1 ? await W(n - 1, mask, t, dist) : null;
-        const start = dist && dist.length ? dist : Int32Array.of(levels - 1);
-        let r = null, cont = null, last = false;
+        const nRuns = Math.max(runs, 4 * starts.length);
+        let r = null, cont = null, last = false, sweep = false;
         for (let round = 0; ; round++) {
             cont = { endId, V: new Float64Array(nE * levels), P: new Float64Array(nE * levels), X: new Float64Array(nE * levels), T: new Float64Array(nE * levels) };
             if (n > 1) for (let e = 0; e < nE; e++) {
                 if (!possible[e]) continue;
                 const w = solved.get(wKey(n - 1, ends[e].mask, ends[e].t));
-                const y = w ?? (last ? neighbour(n - 1, ends[e].mask, ends[e].t) : null);
-                if (y) { cont.V.set(y.V, e * levels); cont.P.set(y.P, e * levels); cont.X.set(y.X, e * levels); cont.T.set(y.T, e * levels); }
-                else { cont.V.set(await bound(n - 1, ends[e].mask, ends[e].t), e * levels); if (last) stats.estimatedEnds++; }
+                // the last pass: an end no run reached plays the nearest solved slot with more used, or leaves the later slots empty
+                const y = w ?? (last ? neighbour(n - 1, ends[e].mask, ends[e].t, Infinity) : null);
+                if (y) { cont.V.set(y.V, e * levels); cont.P.set(y.P, e * levels); cont.X.set(y.X, e * levels); cont.T.set(y.T, e * levels); if (!w) stats.neighbourEnds++; }
+                else if (last) stats.emptyEnds++;
+                else cont.V.set(await bound(n - 1, ends[e].mask, ends[e].t), e * levels);
             }
             r = await solveBudget(model, mp, H, { income, g, levels, flow: prof, ends: cont, skip, keep: n > 1 && !last, pool });
             stats.passes++; stats.passMs += r.ms.total; stats.maxRssMB = Math.max(stats.maxRssMB, r.rssMB);
@@ -84,23 +97,26 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
             stats.rounds++;
             // the ends this slot's plan reaches, and the levels it leaves them at
             const count = new Int32Array(nE), at = Array.from({ length: nE }, () => []);
-            for (let i = 0; i < runs; i++) {
-                const res = playSlot(model, r, start[Math.floor(rng() * start.length)], rng);
+            for (let i = 0; i < nRuns; i++) {
+                const [s0, L0] = starts[Math.floor(rr() * starts.length)], res = playSlot(model, r, L0, rr, 1e6, s0);
                 if (res.s < 0) continue;
                 const e = endId[res.s]; count[e]++; at[e].push(res.L);
             }
-            stats.runs += runs;
+            stats.runs += nRuns;
             r.keep = null; globalThis.gc?.();
-            const need = [];
-            for (let e = 0; e < nE; e++) if (possible[e] && count[e] >= reachTol * runs && !solved.has(wKey(n - 1, ends[e].mask, ends[e].t))) need.push(e);
+            // first the ends reached by at least reachTol of the runs; once none is left, every end any run reached
+            const needAt = (th) => { const q = []; for (let e = 0; e < nE; e++) if (possible[e] && count[e] >= th && !solved.has(wKey(n - 1, ends[e].mask, ends[e].t))) q.push(e); return q; };
+            let need = needAt(sweep ? 1 : Math.max(1, reachTol * nRuns));
+            if (!need.length && !sweep) { sweep = true; need = needAt(1); }
+            if (round >= maxRounds && need.length) stats.cutRounds++;
             if (!need.length || round >= maxRounds) { last = true; continue; }
             for (const e of need) await W(n - 1, ends[e].mask, ends[e].t, Int32Array.from(at[e]));
         }
-        solved.set(wKey(n, mask, t), { n, mask, t: t.slice(), best: jp.bestLeft(n, mask, t), V: r.fresh.V, P: r.fresh.P, X: r.fresh.X, T: r.fresh.T, created: r.fresh.created, cont, skip });
+        return { r, cont, skip };
     }
     // the slot's plan solved again with what its last round used, keeping every level's decisions (for the rollouts and the lookup)
-    async function policy(n, mask, t, capture = []) {
-        const x = solved.get(wKey(n, mask, t)), M = jp.getM(t);
+    async function policy(n, mask, t, capture = [], x = solved.get(wKey(n, mask, t))) {
+        const M = jp.getM(t);
         return { M, r: await solveBudget(M.model, mp, H, { income, g, levels, flow: jp.profitFor(M, mask), ends: x.cont, skip: x.skip, keep: true, capture, pool }) };
     }
 
@@ -166,7 +182,10 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
         await W(n, mask, t, Int32Array.of(L));
         const x = solved.get(wKey(n, mask, t));
         if (!talisman) return x.created[L] ? { action: 'create', value: x.V[L], expected: { profit: x.P[L], cost: x.X[L], days: x.T[L] } } : { action: 'leave empty', value: x.V[L] };
-        const { M, r } = await policy(n, mask, t, [L]), model = M.model, s = collapsedIndex(model, jp.cmap, talisman, used), c = r.capture.get(L);
+        // the slot solved again from this talisman, so every end its plan reaches from here is solved too (the belt's own plan, from no
+        // talisman, may never pass through it); its runs are seeded by the talisman and the Coin, so the same question gets the same answer
+        const M0 = jp.getM(t), s = collapsedIndex(M0.model, jp.cmap, talisman, used), local = await solveSlot(n, mask, t, [[s, L]], Int32Array.of(L), seeded(seed + 7919 * (L + 1) + s));
+        const { M, r } = await policy(n, mask, t, [L], local), model = M.model, c = r.capture.get(L);
         const [m, a, wait] = decodeDecision(model, r.keep.M[L * model.nS + s], s);
         const out = { action: m === MOVE.STOP ? 'stop' : MOVE_NAME[m], value: c.V[s], wait, coin: L * g, state: jp.label(M, s), expected: { profit: c.P[s], cost: c.X[s], days: c.T[s] } };
         if (m === MOVE.FOCUS) out.focus = M.cls.focusOptions[model.keyFocus[a]].flatMap((q) => M.cls.classes[q].members).filter((id) => !used.has(id));
@@ -178,7 +197,32 @@ export function makeBudgetBelt(jp, { H, income = 0, levels, g = 1e4, slots = 3, 
         }
         return out;
     }
-    return { W, plan, rollouts, lookup, stats: () => ({ ...stats, solved: solved.size }) };
+    // ---- what is solved, saved to a file and loaded again, so the rollouts and the lookup run on a long solve without redoing it ----
+    // The file: 4 bytes of header length, the header (JSON: the inputs' fingerprint, H, income, levels, g, slots, one entry per solved
+    // slot), then each entry's Float64 arrays: V, P, X, T, created, and what its last pass used for the later slots (V, P, X, T per end).
+    const print = () => createHash('sha1').update(JSON.stringify([jp.values, mp, jp.rules.params, tierCls, H, income, levels, g, slots])).digest('hex');
+    function save(path) {
+        const list = [...solved.values()], skipKey = (y) => (y.skip ? wKey(y.skip.n, y.skip.mask, y.skip.t) : null);
+        const head = Buffer.from(JSON.stringify({ print: print(), H, income, levels, g, slots, entries: list.map((y) => ({ n: y.n, mask: y.mask, t: y.t, best: y.best, ends: y.cont.V.length / levels, skip: skipKey(y) })) }));
+        const parts = [Buffer.from(Uint32Array.of(head.length).buffer), head, Buffer.alloc((8 - ((4 + head.length) % 8)) % 8)];
+        for (const y of list) for (const a of [y.V, y.P, y.X, y.T, Float64Array.from(y.created), y.cont.V, y.cont.P, y.cont.X, y.cont.T]) parts.push(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
+        writeFileSync(path, Buffer.concat(parts));
+    }
+    function load(path) {
+        const buf = readFileSync(path), hl = buf.readUInt32LE(0), head = JSON.parse(buf.subarray(4, 4 + hl).toString());
+        if (head.print !== print()) throw new Error(`${path} was solved for other inputs (values, prices, rules, H, income, savings or slots)`);
+        let at = 4 + hl + ((8 - ((4 + hl) % 8)) % 8);
+        const take = (n) => { const a = new Float64Array(n); Buffer.from(a.buffer).set(buf.subarray(at, at + 8 * n)); at += 8 * n; return a; };
+        const pending = [];
+        for (const e of head.entries) {
+            const y = { n: e.n, mask: e.mask, t: e.t, best: e.best, V: take(levels), P: take(levels), X: take(levels), T: take(levels), created: Uint8Array.from(take(levels)) };
+            y.cont = { endId: jp.getM(e.t).endId, V: take(e.ends * levels), P: take(e.ends * levels), X: take(e.ends * levels), T: take(e.ends * levels) };
+            solved.set(wKey(e.n, e.mask, e.t), y); pending.push([y, e.skip]);
+        }
+        for (const [y, k] of pending) y.skip = k ? solved.get(k) : null;
+        return head.entries.length;
+    }
+    return { W, plan, rollouts, lookup, save, load, stats: () => ({ ...stats, solved: solved.size }) };
 }
 
 // the belt's profit per day from its talismans: each modifier once, at its best copy

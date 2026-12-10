@@ -10,28 +10,34 @@
 //   --prices    JSON { itemHrid: Coin } (default: each item's sell price in the game data)
 //   --tiers     groups of near-equal plain modifiers (default 2)
 //   --cache     a folder to keep what the later slots are worth, so the next question at the same H and values answers in seconds
+//               (with unlimited Coin only: not with --coin or --income)
+//   --coin      the Coin on hand now: the plan never spends more than this, plus what --income brings (default: unlimited Coin)
+//   --income    Coin per day from now on, spent on talismans as it comes (default 0 with --coin; with --income alone, --coin is 0)
+//   --server    whose rules: live (default) or test (src/combatsimulator/data/live/ holds the live server's records where it exists)
 //   --json      print the answer as JSON
 //
-// The first question at a new H solves the later slots too, which can take minutes. Run every --talisman of one slot with the same --belt.
+// The first question at a new H solves the later slots too, which can take minutes (with --coin, longer for more Coin: one pass per
+// 10k Coin, on every core). Run every --talisman of one slot with the same --belt.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { makeRules } from './rules.mjs';
+import { loadRules, readItems } from './game-data.mjs';
 import { makeJointPlanner } from './joint.mjs';
+import { makeBudgetBelt } from './joint-budget.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) { const k = process.argv[i].replace(/^--/, ''); args[k] = k === 'json' ? true : process.argv[++i]; }
 const fail = (m) => { console.error(m); process.exit(2); };
 if (!args.values || !(Number(args.H) > 0) || !args.talisman) fail('usage: lookup.mjs --values <file> --H <days> --talisman "modifier:grade,modifier:grade*" | none  [--player --belt --slots --prices --tiers --cache --json]');
 
-const D = fileURLToPath(new URL('../../../src/combatsimulator/data/', import.meta.url)), json = (p) => JSON.parse(readFileSync(p, 'utf8'));
-const rules = makeRules(json(D + 'talismanModifierDetailMap.json'), json(D + 'talismanInfo.json'));
+const json = (p) => JSON.parse(readFileSync(p, 'utf8')), server = args.server ?? 'live';
+if (server !== 'live' && server !== 'test') fail('--server is live or test');
+const rules = loadRules({}, { server });
 const file = json(args.values), values = file.values ? file.values[args.player] : file;
 if (!values) fail(`no values for --player ${args.player}; the file has: ${Object.keys(file.values).join(', ')}`);
 let prices = args.prices ? json(args.prices) : null;
 if (!prices) {
-    const items = json(D + 'itemDetailMap.json');
+    const items = readItems(server);
     prices = Object.fromEntries([rules.create, rules.bind, ...Object.values(rules.upgrade), ...Object.values(rules.orbs)].map((x) => [x.item, items[x.item].sellPrice]));
 }
 
@@ -53,9 +59,19 @@ function parseTalisman(text) {
 const H = Number(args.H), slots = Number(args.slots ?? 3), tiers = Number(args.tiers ?? 2);
 const belt = (args.belt ?? '').split(';').filter((x) => x.trim()).map(parseTalisman).filter(Boolean);
 const planner = makeJointPlanner({ rules, values, prices, opts: { tiers } });
-const cacheFile = args.cache ? join(args.cache, 'later-' + createHash('sha1').update(JSON.stringify([values, prices, H, tiers, rules.params])).digest('hex').slice(0, 16) + '.json') : null;
+const budget = args.coin !== undefined || args.income !== undefined, coin = Number(args.coin ?? 0), income = Number(args.income ?? 0);
+if (budget && !(coin >= 0 && income >= 0)) fail('--coin and --income are amounts of Coin (0 or more)');
+if (budget && args.cache) fail('--cache keeps only plans with unlimited Coin; leave it out with --coin or --income');
+const cacheFile = args.cache && !budget ? join(args.cache, 'later-' + createHash('sha1').update(JSON.stringify([values, prices, H, tiers, rules.params])).digest('hex').slice(0, 16) + '.json') : null;
 if (cacheFile && existsSync(cacheFile)) planner.importW(H, json(cacheFile));
-const talisman = parseTalisman(args.talisman), r = planner.lookup(H, talisman, belt, slots);
+const talisman = parseTalisman(args.talisman);
+let r;
+if (budget) {
+    // Coin on hand on a lattice of 10k Coin (every price is a whole number of steps), rounded down
+    const { makePool } = await import('./budget.mjs'), g = 1e4, pool = makePool();
+    try { r = await makeBudgetBelt(planner, { H, income, levels: Math.max(2, Math.floor(coin / g + 1e-9) + 1), g, slots, pool }).lookup(talisman, belt, coin); }
+    finally { await pool.close(); }
+} else r = planner.lookup(H, talisman, belt, slots);
 if (cacheFile) { mkdirSync(args.cache, { recursive: true }); writeFileSync(cacheFile, JSON.stringify(planner.exportW(H))); }
 
 if (args.json) console.log(JSON.stringify(r));
@@ -68,6 +84,9 @@ else {
     };
     console.log('Next: ' + (say[r.action] ?? r.action[0].toUpperCase() + r.action.slice(1) + ' Orb.'));
     if (r.state) console.log('The planner sees: ' + r.state);
-    if (r.expected && r.action !== 'stop') console.log(`From here this slot is expected to cost ${M(r.expected.cost)} more Coin and end at ${M(r.expected.profit)} profit per day (exact expectation of the plan, not a measured figure).`);
-    if (!['stop', 'leave empty', 'create', 'upgrade', 'unlock', 'bind'].includes(r.action)) console.log('After the roll, ask again with the new lines: keep the roll only if its value (--json, "value") is higher than ' + r.value.toFixed(0) + '.');
+    if (r.wait) console.log(`The Coin on hand does not cover it: wait for the income (${M(r.coin)} on hand now), then buy it.`);
+    if (r.coinAfter !== undefined && !r.wait) console.log(`Coin on hand after paying: ${M(r.coinAfter)}.`);
+    if (budget && r.expected) console.log(`From here the belt is expected to end at ${M(r.expected.profit)} profit per day, for ${M(r.expected.cost)} more Coin` + (income > 0 ? ` over ${r.expected.days.toFixed(1)} days` : '') + ' (exact expectation of the plan, not a measured figure).');
+    else if (r.expected && r.action !== 'stop') console.log(`From here this slot is expected to cost ${M(r.expected.cost)} more Coin and end at ${M(r.expected.profit)} profit per day (exact expectation of the plan, not a measured figure).`);
+    if (!['stop', 'leave empty', 'create', 'upgrade', 'unlock', 'bind'].includes(r.action)) console.log('After the roll, ask again with the new lines: keep the roll only if its value (--json, "value") is higher than ' + (r.keepAbove ?? r.value).toFixed(0) + (r.coinAfter !== undefined ? ` (ask with --coin ${r.coinAfter})` : '') + '.');
 }

@@ -1,21 +1,25 @@
 // Test: savings and Coin per day in the talisman roll planner (tools/talisman/rollplan/budget.mjs, and the income in solver.mjs).
 // Closed forms, the anchors (savings large = unlimited Coin; no savings with income = the income-only plan), the Lagrangian bound,
-// and the worker threads against one thread. Synthetic values only (no player data).
-// Usage: node tools/test/talisman-budget.mjs        Exit code 0 on pass, 1 on fail. Uses every core for about a minute.
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { makeRules, drawProb } from '../talisman/rollplan/rules.mjs';
+// the worker threads against one thread, and the whole belt with savings (its plan rolled out on the full talismans, the lookup with
+// Coin on hand and its command line). Synthetic values only (no player data).
+// Usage: node tools/test/talisman-budget.mjs        Exit code 0 on pass, 1 on fail. Uses every core for several minutes.
+import { drawProb } from '../talisman/rollplan/rules.mjs';
+import { loadRules } from '../talisman/rollplan/game-data.mjs';
 import { makeClasses } from '../talisman/rollplan/collapse.mjs';
 import { buildModel, solveValues, propagate, evaluate, movePrices } from '../talisman/rollplan/solver.mjs';
 import { collapsedIndex } from '../talisman/rollplan/rollout.mjs';
 import { solveBudget, makePool } from '../talisman/rollplan/budget.mjs';
 import { makeJointPlanner } from '../talisman/rollplan/joint.mjs';
 import { makeBudgetBelt } from '../talisman/rollplan/joint-budget.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
-const D = fileURLToPath(new URL('../../src/combatsimulator/data/', import.meta.url));
-const rules = makeRules(JSON.parse(readFileSync(D + 'talismanModifierDetailMap.json', 'utf8')), JSON.parse(readFileSync(D + 'talismanInfo.json', 'utf8')));
+const rules = loadRules();
 const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));
 const M = (x) => (x / 1e6).toFixed(4) + 'M';
 const prices = Object.fromEntries(['basic_talisman_core', 'advanced_talisman_core', 'expert_talisman_core', 'reshaping_orb', 'reforging_orb', 'mutation_orb', 'exchange_orb', 'binding_orb', 'attunement_orb', 'focus_orb'].map((x, i) => ['/items/' + x, [20e3, 300e3, 600e3, 10e3, 300e3, 400e3, 300e3, 500e3, 500e3, 250e3][i]]));
@@ -119,7 +123,48 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
     for (let L = 1; L < lv; L++) { if (r.V[L] < r.V[L - 1] - 1e-6) mono = false; if (r.X[L] > L * 1e4 * (1 + 1e-9) + 1e-6) within = false; }
     check('belt, savings only: more savings is never worth less, and the belt never spends more than the savings', mono && within);
     let dev = 0; r.V.forEach((x, L) => { if (x > 0) dev = Math.max(dev, Math.abs(x - (Hb * r.P[L] - r.X[L])) / x); });
-    check(`belt, savings only: value = H x profit - Coin at every level, the expectations carried with the values (worst ${(100 * dev).toExponential(1)} %, ${r.stats.estimatedEnds} ends left at the estimate)`, r.stats.estimatedEnds > 0 || dev < 1e-9, String(dev));
+    check(`belt, savings only: value = H x profit - Coin at every level, the expectations carried with the values (worst ${(100 * dev).toExponential(1)} %; ends no run reached: ${r.stats.neighbourEnds} at a solved neighbour, ${r.stats.emptyEnds} left empty)`, dev < 1e-9, String(dev));
+    check('belt, savings only: every end any run reached is solved (no slot stopped at the round limit)', r.stats.cutRounds === 0, String(r.stats.cutRounds));
+
+    // the plan rolled out on the full talismans: the plan's exact expectations inside the rollouts' 99 % margins
+    const inCi = (a, c) => Math.abs(a - c.mean) <= c.half99 + 1e-9 * Math.abs(a), ci = (c) => `${M(c.mean)} ± ${M(c.half99)}`;
+    for (const L of [topb, Math.round(0.1 * topb)]) {
+        const b = await bb.rollouts(2000, 7, L);
+        check(`belt rollouts from ${M(L * 1e4)} of savings: the plan's value ${M(r.V[L])}, profit per day ${M(r.P[L])} and Coin ${M(r.X[L])} inside the rollouts' margins (${ci(b.objective)}, ${ci(b.realProfit)}, ${ci(b.cost)}); no run spends above the savings`,
+            inCi(r.V[L], b.objective) && inCi(r.P[L], b.realProfit) && inCi(r.X[L], b.cost) && b.overspent === 0 && b.truncated === 0);
+    }
+    // the lookup with Coin on hand
+    const ids = Object.keys(v), tal = { lines: [{ id: ids[0], grade: 3 }, { id: ids[3], grade: 2 }], lock: -1 };
+    const none = await bb.lookup(null, [], topb * 1e4), broke = await bb.lookup(null, [], 0);
+    check('lookup with Coin on hand: no talisman -> create, at the value the belt plan gives that Coin; no Coin and no income -> leave empty', none.action === 'create' && none.value === r.V[topb] && broke.action === 'leave empty' && broke.value === 0);
+    let prev = -Infinity, rising = true, paid = true;
+    for (const f of [0, 0.02, 0.05, 0.1, 0.3, 1]) {
+        const coin = Math.round(f * topb) * 1e4, a = await bb.lookup(tal, [], coin);
+        if (a.value < prev - 1e-6) rising = false; prev = a.value;
+        if (a.wait || (a.coinAfter !== undefined && a.coinAfter < 0)) paid = false;
+    }
+    check('lookup with Coin on hand: a talisman is worth more with more Coin, and with no income every step it names is paid from the Coin on hand', rising && paid);
+    const dir = mkdtempSync(join(tmpdir(), 'rollplan-budget-'));
+    try {
+        writeFileSync(join(dir, 'values.json'), JSON.stringify(v)); writeFileSync(join(dir, 'prices.json'), JSON.stringify(prices));
+        const coin = Math.round(0.3 * topb) * 1e4, spec = tal.lines.map((l) => l.id + ':' + l.grade).join(',');
+        const cli = (...a) => JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('../talisman/rollplan/lookup.mjs', import.meta.url)), '--values', join(dir, 'values.json'), '--prices', join(dir, 'prices.json'), '--H', String(Hb), '--tiers', '1', '--json', ...a], { encoding: 'utf8' }));
+        const got = cli('--talisman', spec, '--coin', String(coin)), want = await bb.lookup(tal, [], coin);
+        check(`lookup command with --coin: the planner's answer (${want.action}, value ${M(want.value)}; the command's ${got.action}, ${M(got.value)})`, got.action === want.action && near(got.value, want.value, 1e-3));
+        // what is solved, saved and loaded again: the same plan and the same lookup with no slot solved again
+        bb.save(join(dir, 'belt.bin'));
+        const bl = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool }), nLoaded = bl.load(join(dir, 'belt.bin')), rl = await bl.plan(), again = await bl.lookup(tal, [], coin);
+        check(`saved and loaded (${nLoaded} slots): the same values at every level and the same lookup, nothing solved again`, rl.V.every((x, L) => x === r.V[L] && rl.P[L] === r.P[L] && rl.X[L] === r.X[L]) && again.action === want.action && again.value === want.value && rl.stats.passes === 0);
+        let refused = false; try { makeBudgetBelt(jp, { H: Hb + 1, income: 0, levels: lv, pool }).load(join(dir, 'belt.bin')); } catch { refused = true; }
+        check('a saved belt is refused for other inputs (here another H)', refused);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+
+    // with income: the rollouts' days, profit and Coin against the plan's (the value is discounted, the rollouts' objective is not)
+    const ib = makeBudgetBelt(jp, { H: Hb, income: 5e4, levels: lv, pool }), ri = await ib.plan(), Li = Math.round(0.1 * topb), bi = await ib.rollouts(2000, 7, Li);
+    check(`belt with income 0.05M per day, from ${M(Li * 1e4)} of savings: the plan's profit per day ${M(ri.P[Li])}, Coin ${M(ri.X[Li])} and days ${ri.T[Li].toFixed(2)} inside the rollouts' margins (${ci(bi.realProfit)}, ${ci(bi.cost)}, ${bi.days.mean.toFixed(2)} ± ${bi.days.half99.toFixed(2)})`,
+        inCi(ri.P[Li], bi.realProfit) && inCi(ri.X[Li], bi.cost) && inCi(ri.T[Li], bi.days) && bi.truncated === 0);
+    const w = await ib.lookup(null, [], 0);
+    check('lookup with income and no Coin: create, paid with the income (a wait)', w.action === 'create' && w.expected.days > 0);
 }
 await pool.close();
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
