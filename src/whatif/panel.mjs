@@ -344,6 +344,8 @@ function stageButtons(t, acceptable, key, pressed, stopping = false) {
 }
 // The Search progress table's column widths (a fixed layout: no state, badge, count, bar or text of a row moves a column; the Details column takes the rest
 // of the width and cuts a long text, its whole text in its tooltip). One per column of `cols` below, in order; null = the rest. Each title fits its column on one line in en, pt and zh (whatif-window.mjs, "column titles").
+// Each width is a CSS variable's fallback (--whatif-col-<i>): a narrower window (under 1700 px, index.html) sets narrower widths there, so Details keeps room
+// and the buttons stay in their column (whatif-window.mjs, "at 1366").
 export const PART_COL_WIDTHS = ['1.75rem', '10rem', '10.5rem', '4rem', '5.5rem', '6rem', '6rem', '5.5rem', '6.5rem', '8rem', null, '16rem'];
 // Markup to plain text, for a title attribute (escaped again where it is put in one).
 const plainOf = (html) => String(html).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
@@ -422,7 +424,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
     }).join('');
     const cols = ['', 'stage', 'state', 'round', 'runs', 'hours', 'contending', 'paused', 'dropped', 'progress', 'detail', ''];
     const head = cols.map((c, i) => `<th${i >= 3 && i <= 8 ? ' class="num"' : ''}>${c ? esc(t('progress.col.' + c)) : ''}${c === 'progress' ? help(esc(t('progress.col.progressTip'))) : ''}</th>`).join('');
-    const colgroup = `<colgroup>${PART_COL_WIDTHS.map((w) => (w ? `<col style="width: ${w}">` : '<col>')).join('')}</colgroup>`;
+    const colgroup = `<colgroup>${PART_COL_WIDTHS.map((w, i) => (w ? `<col style="width: var(--whatif-col-${i}, ${w})">` : '<col>')).join('')}</colgroup>`;
     const figs = [];
     if (running >= 0) figs.push(fig(t('progress.col.part'), `${num(running + 1)} / ${num(parts.length)}`));
     if (p.secondsPerRun !== undefined && p.secondsPerRun !== null) figs.push(fig(t('progress.secondsPerRunCap'), `<span title="${esc(p.secondsPerRun)}">${esc(Number(p.secondsPerRun).toFixed(2))}</span>`));
@@ -780,6 +782,14 @@ export function bestBlock(result, t, names = null, running = false, floor = null
 // that opens the body with id `id` (none when `id` is null: a heading with nothing to open). `show` / `hide` are the toggle's two texts (plain).
 // The window's small parts, shared with the places block (placesPanel.mjs): one helper each, so both draw alike.
 export { chip, help, fig, esc, num, pm as pmHtml, foldLine };
+// When an earlier search or run of places was saved, as the lists show it: the local date and time to the minute ("2026-12-11 02:04"). The runner sends an ISO
+// time (UTC); a text that is no time is shown as it came.
+export function whenText(iso) {
+    const d = new Date(iso ?? '');
+    if (!Number.isFinite(d.getTime())) return String(iso ?? '');
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 function foldLine(id, heading, note, show, hide, n = null) {
     const toggle = id ? `<button type="button" class="btn btn-link btn-sm p-0 whatif-fold" data-whatif-more="${id}" data-show="${esc(show)}" data-hide="${esc(hide)}">${esc(show)}</button>` : '';
     return `<div class="whatif-fold-line"><span class="fw-bold">${heading}</span>${n !== null ? chip(num(n), 'whatif-chip-n') : ''}${help(note)}${toggle}</div>`;

@@ -125,7 +125,7 @@ const server = http.createServer((req, res) => {
         const sendRounds = search.state === 'running' && pendingRounds.length ? { rounds: pendingRounds.splice(0) } : {};
         return send(res, 200, { state: search.state, progress: progress(), ...(search.request ? { request: search.request } : {}), ...sendRounds, ...(search.state === 'done' ? { result } : search.state === 'running' && live && live.version > since ? { partial: live.partial, partialVersion: live.version } : {}), ...(search.state === 'running' && rounds && rounds.version > since ? { round: rounds.round, roundVersion: rounds.version } : {}) });
     }
-    if (url.pathname === '/api/results') return send(res, 200, [...(serveStopped ? [{ id: 'search-stopped', finished: '2026-01-02 09:00', goal: 'profit', players: ['Player 1'], stopped: true }] : []), ...(search?.state === 'done' ? [{ id: search.id, finished: '2026-01-01 12:00', goal: 'profit', players: ['Player 1'] }] : [])]);
+    if (url.pathname === '/api/results') return send(res, 200, [...(serveStopped ? [{ id: 'search-stopped', finished: '2026-01-02 09:00', goal: 'profit', players: ['Player 1'], stopped: true }] : []), ...(search?.state === 'done' ? [{ id: search.id, finished: '2026-01-01T12:00:00.000Z', goal: 'profit', players: ['Player 1'] }] : [])]);
     if (/^\/api\/results\/[^/]+\/rounds$/.test(url.pathname)) { roundsFetches++; return send(res, 200, savedRounds); }
     if (url.pathname === '/api/results/search-stopped') return send(res, 200, stoppedReport());
     if (url.pathname === '/api/results/search-other') return send(res, 200, { ...result, request: otherRequest });
@@ -560,6 +560,24 @@ try {
             const ref = JSON.stringify(seen[0].cols), moved = seen.filter((x) => JSON.stringify(x.cols) !== ref || x.scroll);
             check(`columns at ${w}x${h}: every header's left edge and width are the same across ${states.length} states of a row in en, pt and zh, and no horizontal scroll`, seen.length === states.length * 3 && seen[0].cols.length === 12 && moved.length === 0, JSON.stringify(moved.slice(0, 2).map((x) => [x.l, x.name, x.cols, x.scroll])) + ' ref ' + ref);
         }
+        // At 1366 wide the table's narrower columns (index.html, under 1700 px) leave Details room: no title or cell is cut (a title may take two lines), the
+        // buttons stay inside their column, and Details is at least 200 px wide, in every state of a row, in en, pt and zh.
+        {
+            await page.send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
+            await new Promise((r) => setTimeout(r, 300));
+            const bad = []; let detailMin = Infinity;
+            for (const l of ['en', 'pt', 'zh']) for (const [name, row, searchState] of states) {
+                const html = panelM.renderParts({ state: searchState, progress: { elapsedSeconds: 123456, secondsPerRun: 12.34, parts: [row] } }, tOf(l));
+                const m = await js(`(() => { const box = document.getElementById('whatIfProgress'); let t = document.getElementById('__narrowTest'); if (!t) { t = document.createElement('div'); t.id = '__narrowTest'; box.after(t); } t.innerHTML = ${JSON.stringify(html)};
+                    const cut = [...t.querySelectorAll('thead th, tbody td:not(.whatif-part-detail)')].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent.trim().slice(0, 30) || c.className);
+                    const td = t.querySelector('td.whatif-part-btns'), tr = td?.getBoundingClientRect(); const out = td ? [...td.querySelectorAll('.btn')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.left < tr.left - 0.5 || r.right > tr.right + 0.5); }).map((b) => b.textContent) : [];
+                    return { cut, out, detail: Math.round(t.querySelector('td.whatif-part-detail').getBoundingClientRect().width) }; })()`);
+                detailMin = Math.min(detailMin, m.detail);
+                if (m.cut.length || m.out.length || m.detail < 200) bad.push({ l, name, ...m });
+            }
+            await js(`document.getElementById('__narrowTest')?.remove()`);
+            check(`at 1366x768 the progress table leaves Details at least 200 px (narrowest ${detailMin} px), cuts no title or cell and keeps its buttons in their column, in every state, in en, pt and zh`, bad.length === 0, JSON.stringify(bad.map((b) => [b.l, b.name, b.cut, b.out, b.detail])));
+        }
         // Every column title of the progress table on one line and whole, none cut by its column (his ask: "Make the titles all fit single-line as well"), its help mark included, in en, pt and zh,
         // at the window's normal width (1920x1080); --shots saves the header in each language (progress-header-<lng>.png).
         {
@@ -872,6 +890,7 @@ try {
     await js(reopen);
     const entries = `[...document.getElementById('selectWhatIfResult').options].map((o) => [o.value, o.textContent])`;
     check('Earlier searches lists the stopped search, marked as stopped, beside the finished one', await until(`(() => { const e = ${entries}; return e.length === 2 && e[0][0] === 'search-stopped' && e[0][1].endsWith(' · Stopped') && e[1][0] === 'search-1' && !e[1][1].includes('Stopped'); })()`), JSON.stringify(await js(entries)));
+    check('Earlier searches shows the runner\'s ISO time as Earlier runs of places does: the local date and time to the minute', await js(`(() => { const d = new Date('2026-01-01T12:00:00.000Z'), p = (n) => String(n).padStart(2, '0'); const want = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ' · '; const e = ${entries}; return e[1][1].startsWith(want) && !/T\\d\\d:|Z/.test(e[1][1]); })()`), JSON.stringify(await js(entries)));
     const listShot = async (name) => {
         // The select's own drop-down is drawn by the browser outside the page (no picture has it): for the picture it is shown as an open list (size).
         await js(`(() => { const s = document.getElementById('selectWhatIfResult'); s.size = s.options.length; s.value = 'search-stopped'; document.querySelector('#whatIfModal .modal-body').scrollTop = 0; return true; })()`);

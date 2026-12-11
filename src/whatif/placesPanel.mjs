@@ -1,7 +1,7 @@
 // The What-if window's places block, DOM-free so it is tested in Node: a run of places (tools/whatif/places.mjs, driven by the runner's places job)
 // is started from the window's own request, shown live and reopened later. The window computes no figure: every number is a field of the record
 // (`GET /api/places/<id>`), drawn by panel.mjs's helpers. Code doc: docs/codebase/whatif-window.md, "Places".
-import { chip, help, fig, esc, num, pmHtml, foldLine, halfOf } from './panel.mjs';
+import { chip, help, fig, esc, num, pmHtml, foldLine, halfOf, whenText } from './panel.mjs';
 import { placeKey, placeOf, TIERS, SURVIVAL_LEVERS } from './placeKey.mjs';
 import { formatNumber } from '../numberFormat.js';
 
@@ -153,7 +153,7 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
 }
 
 // One entry of the "Earlier runs of places" list: when, the goal, the home place, its state.
-export const placesEntry = (r, t, zoneName) => [String(r.updated ?? '').replace('T', ' ').slice(0, 16), t('goal.' + (r.goal === 'exp' ? 'exp' : 'profit')), r.home ? placeName(r.home, zoneName) : '', t('stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[r.state] || 'idle'))].filter(Boolean).join(' · ');
+export const placesEntry = (r, t, zoneName) => [whenText(r.updated), t('goal.' + (r.goal === 'exp' ? 'exp' : 'profit')), r.home ? placeName(r.home, zoneName) : '', t('stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[r.state] || 'idle'))].filter(Boolean).join(' · ');
 
 // What an Apply on a place sets: the place's whole change from the party as it stood (home, survival, its own: the record's `ops`), and the
 // window's and the page's Zone and Tier (his answer to question 3). null for a place not searched.
