@@ -5424,7 +5424,8 @@ function slotHasData(json) {
 // returned at the last open, with `ticked` brought up to date by the window's own tick changes since; null on the page load's first open.
 // First open: the players whose slot holds a character, or the first player when none does. Every later open: the window's ticks as it was left (a close and reopen forgets
 // nothing), plus a player whose slot came to hold a character since the last open (a new import or setup). A slot that held one already
-// keeps its tick as left, even when a new import replaced it. Returns { ticked, hadData } (slot ids as strings), to keep for the next open.
+// keeps its tick as left, even when a new import replaced it; one that held a character and holds none now (its tab cleared, or a group import
+// that did not carry it) is unticked. Returns { ticked, hadData } (slot ids as strings), to keep for the next open.
 function openTicks(hasData, kept) {
     const ids = hasData.map((_, i) => String(i + 1));
     const withData = ids.filter((_, i) => hasData[i]);
@@ -5432,7 +5433,10 @@ function openTicks(hasData, kept) {
     if (!kept) return { ticked: withData.length ? withData : ids.slice(0, 1), hadData: withData };
     const had = new Set(kept.hadData);
     const left = new Set(kept.ticked);
-    return { ticked: ids.filter((id) => left.has(id) || (withData.includes(id) && !had.has(id))), hadData: withData };
+    // A slot that held a character at the last open and holds none now (cleared, or emptied by a group import) is unticked; a slot ticked
+    // by hand that never held one stays ticked.
+    const has = (id) => withData.includes(id);
+    return { ticked: ids.filter((id) => (left.has(id) && (has(id) || !had.has(id))) || (has(id) && !had.has(id))), hadData: withData };
 }
 
 // The request body of POST /api/search (delivery design, section 10). budgets: { "<player>": coin }.
@@ -10176,6 +10180,7 @@ function onTabChange(event) {
 document.querySelectorAll('#playerTab .nav-link').forEach(tab => {
     tab.addEventListener('shown.bs.tab', onTabChange);
 });
+document.querySelectorAll('#playerTab .player-clear').forEach((button) => button.addEventListener('click', () => clearPlayerTab(button.dataset.player)));
 
 function initSimulationControls() {
     let simulationTimeInput = document.getElementById("inputSimulationTime");
@@ -12151,6 +12156,9 @@ function doGroupImport() {
     // (the per-player fields carry neither, so nothing is applied for them).
     const { slots: importMap, selected, fight, exports } = (0,_groupSelection_mjs__WEBPACK_IMPORTED_MODULE_40__.splitGroupImport)(value.trim() ? JSON.parse(value) : groupFromPlayerBoxes());
     importGroupSlots(importMap);
+    // A party pasted in the all-players field empties every tab it does not carry (the blank player of a fresh page), so no character of an
+    // earlier party stays behind in a tab the new one does not fill.
+    if (value.trim() && Object.keys(importMap).length) emptySlots(PLAYER_SLOT_IDS.filter((id) => !(id in importMap)));
     const applied = (0,_groupSelection_mjs__WEBPACK_IMPORTED_MODULE_40__.applyGroupSelection)(document, { selected, fight });
     if (applied.skipped.length) console.info("Group import: left as it is (the page does not offer it): " + applied.skipped.join(", "));
     return exports;
@@ -12175,6 +12183,31 @@ function browserStorage() {
 function saveImportedGroup() {
     savePreviousPlayer(currentPlayerTabId);
     (0,_savedGroup_mjs__WEBPACK_IMPORTED_MODULE_42__.keepGroup)(browserStorage(), playerDataMap);
+}
+
+const PLAYER_SLOT_IDS = ['1', '2', '3', '4', '5'];
+
+// The one place a slot is emptied (a group import that does not carry it, or its tab's Clear button): it becomes the blank player a fresh
+// page shows and its tab is named Player N again; the screen is reloaded when it shows one of them. The caller saves the screen first.
+function emptySlots(ids) {
+    const tabs = document.querySelectorAll('#playerTab .nav-link');
+    for (const id of ids) {
+        playerDataMap[id] = EMPTY_PLAYER_DATA;
+        const tab = tabs[Number(id) - 1];
+        if (tab) { tab.textContent = 'Player ' + id; delete tab.dataset.slotName; }
+    }
+    if (ids.includes(currentPlayerTabId)) updateNextPlayer(currentPlayerTabId);
+}
+
+// A tab's Clear button: that tab becomes the blank player, no confirm step. A kept group is rewritten so a reload keeps it blank; with none
+// kept (nothing imported yet) nothing is kept.
+function clearPlayerTab(id) {
+    savePreviousPlayer(currentPlayerTabId);
+    emptySlots([id]);
+    applySlotNames();
+    updateState();
+    updateUI();
+    if ((0,_savedGroup_mjs__WEBPACK_IMPORTED_MODULE_42__.loadKeptGroup)(browserStorage())) saveImportedGroup();
 }
 
 // On page load: the kept group (when it is there and of the shape this page writes) goes through the same function as an
@@ -13159,4 +13192,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.9b523c1b.js.map
+//# sourceMappingURL=bundle.1008341f.js.map

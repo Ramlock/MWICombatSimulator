@@ -29,6 +29,7 @@
         "presets": "Presets"
     },
     "player": "Player",
+    "clearPlayer": "Clear",
     "trigger": "Trigger",
     "getPrices": "Get Prices",
     "editPrices": "Edit Prices",

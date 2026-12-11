@@ -990,6 +990,23 @@ try {
     await js(reopen);
     const afterImport = await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join()`);
     check('a slot imported while the window was closed starts ticked at the next open; an untick of the window stays', afterImport === 'false,false,false,true,false', afterImport);
+    // That party paste carried only slot 4: the others are the blank player now, named Player N again (Alpha's slot 1 included).
+    const afterEmpty = await js(`[...document.querySelectorAll('#whatIfPlayers label')].map((l) => l.textContent).join()`);
+    check('a party paste empties the tabs it does not carry: the window names them Player N', afterEmpty === 'Player 1,Player 2,Player 3,Player 4,Player 5', afterEmpty);
+    // A tab's Clear button empties the ticked slot 4: it holds no character now, so the next open unticks it.
+    await js(`document.querySelector('#playerTab .player-clear[data-player="4"]').click(), true`);
+    await js(reopen);
+    const afterClear = await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join()`);
+    check('a ticked slot cleared with its tab\'s Clear button is unticked at the next open', afterClear === 'false,false,false,false,false', afterClear);
+    // A party paste that leaves out a ticked slot: that slot is emptied and unticked at the next open; the one it carries keeps its tick.
+    const paste = (party) => js(`(() => { document.getElementById('group-combat-tab').click(); document.getElementById('inputSetGroupCombatAll').value = ${JSON.stringify(JSON.stringify(party))}; document.getElementById('buttonImportSet').click(); return true; })()`);
+    await paste({ 2: { player: { staminaLevel: 20 } }, 3: { player: { staminaLevel: 30 } } });
+    await js(reopen);
+    const twoNew = await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join()`);
+    await paste({ 3: { player: { staminaLevel: 31 } } });
+    await js(reopen);
+    const oneLeft = await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join()`);
+    check('a ticked slot a party paste leaves out is emptied and unticked at the next open; the slot it carries stays ticked', twoNew === 'false,true,true,false,false' && oneLeft === 'false,false,true,false,false', twoNew + ' | ' + oneLeft);
     page.close();
 } finally {
     await chrome.close();

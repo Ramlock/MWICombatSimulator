@@ -3021,6 +3021,7 @@ function onTabChange(event) {
 document.querySelectorAll('#playerTab .nav-link').forEach(tab => {
     tab.addEventListener('shown.bs.tab', onTabChange);
 });
+document.querySelectorAll('#playerTab .player-clear').forEach((button) => button.addEventListener('click', () => clearPlayerTab(button.dataset.player)));
 
 function initSimulationControls() {
     let simulationTimeInput = document.getElementById("inputSimulationTime");
@@ -4996,6 +4997,9 @@ function doGroupImport() {
     // (the per-player fields carry neither, so nothing is applied for them).
     const { slots: importMap, selected, fight, exports } = splitGroupImport(value.trim() ? JSON.parse(value) : groupFromPlayerBoxes());
     importGroupSlots(importMap);
+    // A party pasted in the all-players field empties every tab it does not carry (the blank player of a fresh page), so no character of an
+    // earlier party stays behind in a tab the new one does not fill.
+    if (value.trim() && Object.keys(importMap).length) emptySlots(PLAYER_SLOT_IDS.filter((id) => !(id in importMap)));
     const applied = applyGroupSelection(document, { selected, fight });
     if (applied.skipped.length) console.info("Group import: left as it is (the page does not offer it): " + applied.skipped.join(", "));
     return exports;
@@ -5020,6 +5024,31 @@ function browserStorage() {
 function saveImportedGroup() {
     savePreviousPlayer(currentPlayerTabId);
     keepGroup(browserStorage(), playerDataMap);
+}
+
+const PLAYER_SLOT_IDS = ['1', '2', '3', '4', '5'];
+
+// The one place a slot is emptied (a group import that does not carry it, or its tab's Clear button): it becomes the blank player a fresh
+// page shows and its tab is named Player N again; the screen is reloaded when it shows one of them. The caller saves the screen first.
+function emptySlots(ids) {
+    const tabs = document.querySelectorAll('#playerTab .nav-link');
+    for (const id of ids) {
+        playerDataMap[id] = EMPTY_PLAYER_DATA;
+        const tab = tabs[Number(id) - 1];
+        if (tab) { tab.textContent = 'Player ' + id; delete tab.dataset.slotName; }
+    }
+    if (ids.includes(currentPlayerTabId)) updateNextPlayer(currentPlayerTabId);
+}
+
+// A tab's Clear button: that tab becomes the blank player, no confirm step. A kept group is rewritten so a reload keeps it blank; with none
+// kept (nothing imported yet) nothing is kept.
+function clearPlayerTab(id) {
+    savePreviousPlayer(currentPlayerTabId);
+    emptySlots([id]);
+    applySlotNames();
+    updateState();
+    updateUI();
+    if (loadKeptGroup(browserStorage())) saveImportedGroup();
 }
 
 // On page load: the kept group (when it is there and of the shape this page writes) goes through the same function as an

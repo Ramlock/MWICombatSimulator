@@ -29,6 +29,7 @@
         "presets": "预设"
     },
     "player": "玩家",
+    "clearPlayer": "清空",
     "trigger": "触发条件",
     "getPrices": "获取价格",
     "editPrices": "编辑价格",

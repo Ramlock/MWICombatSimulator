@@ -133,7 +133,8 @@ export function slotHasData(json) {
 // returned at the last open, with `ticked` brought up to date by the window's own tick changes since; null on the page load's first open.
 // First open: the players whose slot holds a character, or the first player when none does. Every later open: the window's ticks as it was left (a close and reopen forgets
 // nothing), plus a player whose slot came to hold a character since the last open (a new import or setup). A slot that held one already
-// keeps its tick as left, even when a new import replaced it. Returns { ticked, hadData } (slot ids as strings), to keep for the next open.
+// keeps its tick as left, even when a new import replaced it; one that held a character and holds none now (its tab cleared, or a group import
+// that did not carry it) is unticked. Returns { ticked, hadData } (slot ids as strings), to keep for the next open.
 export function openTicks(hasData, kept) {
     const ids = hasData.map((_, i) => String(i + 1));
     const withData = ids.filter((_, i) => hasData[i]);
@@ -141,7 +142,10 @@ export function openTicks(hasData, kept) {
     if (!kept) return { ticked: withData.length ? withData : ids.slice(0, 1), hadData: withData };
     const had = new Set(kept.hadData);
     const left = new Set(kept.ticked);
-    return { ticked: ids.filter((id) => left.has(id) || (withData.includes(id) && !had.has(id))), hadData: withData };
+    // A slot that held a character at the last open and holds none now (cleared, or emptied by a group import) is unticked; a slot ticked
+    // by hand that never held one stays ticked.
+    const has = (id) => withData.includes(id);
+    return { ticked: ids.filter((id) => (left.has(id) && (has(id) || !had.has(id))) || (has(id) && !had.has(id))), hadData: withData };
 }
 
 // The request body of POST /api/search (delivery design, section 10). budgets: { "<player>": coin }.

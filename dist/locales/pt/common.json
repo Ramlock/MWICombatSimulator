@@ -29,6 +29,7 @@
         "presets": "Predefinições"
     },
     "player": "Jogador",
+    "clearPlayer": "Limpar",
     "trigger": "Gatilho",
     "getPrices": "Buscar preços",
     "editPrices": "Editar preços",

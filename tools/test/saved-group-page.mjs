@@ -126,26 +126,49 @@ try {
         await picture('saved-group-tabs-after-reload.png');
     } else await closeWhatIf();
 
-    // A new import replaces the kept group (and the page itself holds it the same way: a slot the import does not carry stays as it was).
+    // A new party paste replaces the kept group, and the tabs it does not carry become the blank player (on the page and in the kept group).
+    await goTab(2);
     await all({ 1: set('Dan', 44, 0) }); await click();
+    check('a party paste: the tabs it does not carry are Player N at once', same(await tabs(), ['Dan', 'Player 2', 'Player 3', 'Player 4', 'Player 5']), JSON.stringify(await tabs()));
+    check('a party paste: the Select Players labels follow', same(await labels(), ['Dan', 'Player 2', 'Player 3', 'Player 4', 'Player 5']), JSON.stringify(await labels()));
+    check('a party paste: the tab on screen that it did not carry shows the blank player', (await screen()).attack === '1' && (await screen()).food === '', JSON.stringify(await screen()));
     const replaced = JSON.parse(await kept());
-    check('a new import replaces the kept group', JSON.parse(replaced.slots[1]).name === 'Dan' && JSON.parse(replaced.slots[2]).name === 'Bob', JSON.stringify(replaced).slice(0, 200));
+    check('a new import replaces the kept group; the slots it did not carry are kept blank', JSON.parse(replaced.slots[1]).name === 'Dan' && [2, 3].every((i) => !JSON.parse(replaced.slots[i]).name && JSON.parse(replaced.slots[i]).player.attackLevel == 1), JSON.stringify(replaced).slice(0, 200));
     await load();
-    check('after another reload: the new import shows, the slots it did not carry are as the page held them', same(await tabs(), ['Dan', 'Bob', 'Cara', 'Player 4', 'Player 5']), JSON.stringify(await tabs()));
+    check('after another reload: the new import shows, the slots it did not carry stay blank', same(await tabs(), ['Dan', 'Player 2', 'Player 3', 'Player 4', 'Player 5']), JSON.stringify(await tabs()));
     check('after another reload: the new setup shows', (await screen()).attack === '44');
+    await goTab(2);
+    check('after another reload: an emptied slot shows the blank player', (await screen()).attack === '1' && (await screen()).ability === '', JSON.stringify(await screen()));
 
-    // Solo and the per-player boxes keep too.
+    // Solo and the per-player boxes keep too, and empty nothing.
     await goTab(5);
     await solo(set('Eve', 55, 0)); await click();
     await load();
-    check('solo: the imported player is kept with the name', same(await tabs(), ['Dan', 'Bob', 'Cara', 'Player 4', 'Eve']), JSON.stringify(await tabs()));
+    check('solo: the imported player is kept with the name', same(await tabs(), ['Dan', 'Player 2', 'Player 3', 'Player 4', 'Eve']), JSON.stringify(await tabs()));
     await goTab(5);
     check('solo: and its setup', (await screen()).attack === '55');
     await boxes({ 2: set('Fay', 66, 1) }); await click();
     await load();
-    check('per-player boxes: the imported player is kept with the name', same(await tabs(), ['Dan', 'Fay', 'Cara', 'Player 4', 'Eve']), JSON.stringify(await tabs()));
+    check('per-player boxes: the imported player is kept with the name', same(await tabs(), ['Dan', 'Fay', 'Player 3', 'Player 4', 'Eve']), JSON.stringify(await tabs()));
     await goTab(2);
     check('per-player boxes: and its setup', (await screen()).attack === '66');
+
+    // Each tab's Clear button: that tab becomes the blank player at once, no confirm step; the kept group follows, so a reload keeps it blank.
+    check('each tab has a Clear button', (await js(`[...document.querySelectorAll('#playerTab .player-clear')].map((b) => b.dataset.player + b.textContent.trim()).join()`)) === '1Clear,2Clear,3Clear,4Clear,5Clear');
+    const clear = async (n) => { await js(`document.querySelector('#playerTab .player-clear[data-player="${n}"]').click(), true`); await sleep(400); };
+    thrown = [];
+    await clear(2);
+    check('Clear on the tab on screen: its name is Player N and the screen is the blank player', same(await tabs(), ['Dan', 'Player 2', 'Player 3', 'Player 4', 'Eve']) && (await screen()).attack === '1' && (await screen()).food === '', JSON.stringify({ tabs: await tabs(), screen: await screen() }));
+    check('Clear: the Select Players label follows', (await labels())[1] === 'Player 2', JSON.stringify(await labels()));
+    await clear(5);
+    check('Clear on another tab: that tab is Player N, the screen stays on its own tab', same(await tabs(), ['Dan', 'Player 2', 'Player 3', 'Player 4', 'Player 5']) && (await js(`document.querySelector('#playerTab .nav-link.active').id`)) === 'player2-tab', JSON.stringify(await tabs()));
+    check('Clear: no error', thrown.length === 0, JSON.stringify(thrown));
+    const afterClear = JSON.parse(await kept());
+    check('Clear: the kept group holds the cleared slots blank', [2, 5].every((i) => !JSON.parse(afterClear.slots[i]).name && JSON.parse(afterClear.slots[i]).player.attackLevel == 1) && JSON.parse(afterClear.slots[1]).name === 'Dan', JSON.stringify(afterClear).slice(0, 200));
+    await load();
+    check('Clear: after a reload the cleared tabs stay blank and the others stay', same(await tabs(), ['Dan', 'Player 2', 'Player 3', 'Player 4', 'Player 5']) && (await screen()).attack === '44', JSON.stringify(await tabs()));
+    await goTab(5);
+    check('Clear: after a reload a cleared slot shows the blank player', (await screen()).attack === '1');
 
     // A kept value that is not usable is ignored: the page starts blank, no error.
     const ignored = async (name, value) => {
@@ -161,6 +184,8 @@ try {
     await ignored('a slot that is not a player', JSON.stringify({ v: 1, slots: { 1: JSON.stringify({ name: 'Alice' }) } }));
     await ignored('an empty value', '');
     await ignored('null', 'null');
+    await js(`document.querySelector('#playerTab .player-clear[data-player="1"]').click(), true`); await sleep(400);
+    check('Clear with no group kept keeps nothing', (await kept()) === 'null', await kept());
     // After an ignored value, an import works and keeps again.
     await all(party); await click();
     check('after an ignored value: an import keeps again', JSON.parse(await kept()).v === 1);

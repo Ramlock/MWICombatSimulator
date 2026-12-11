@@ -94,6 +94,9 @@ check('variants.mjs re-exports the shared applyOps', variants.applyOps === apply
     check('openTicks: a reopen keeps the ticks as the window was left, an untick and a tick of an empty slot alike', panel.openTicks([true, false, true, false, false], left).ticked.join() === '3,5');
     const imported = panel.openTicks([true, false, true, true, false], left);
     check('openTicks: a slot that came to hold a character since the last open (a new import) starts ticked; one that held one keeps its tick as left', imported.ticked.join() === '3,4,5' && imported.hadData.join() === '1,3,4');
+    const cleared = panel.openTicks([true, false, false, false, false], { ticked: ['1', '3', '5'], hadData: ['1', '3'] });
+    check('openTicks: a ticked slot that held a character and holds none now (cleared) is unticked; a hand tick of a slot that never held one stays', cleared.ticked.join() === '1,5' && cleared.hadData.join() === '1');
+    check('openTicks: a cleared slot that comes to hold a character again is ticked again', panel.openTicks([true, false, true, false, false], cleared).ticked.join() === '1,3,5');
     check('openTicks: a three-tab page drops the ticks of tabs it no longer has', panel.openTicks([true, false, true], left).ticked.join() === '3');
 }
 
