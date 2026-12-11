@@ -70,6 +70,12 @@ try {
     const def = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5'];
 
     check('the page loads', await load());
+    // Combat Stats after a zone change: the training rows show the skill's name, never its raw id (the stats are redrawn with no translation pass after).
+    const training = () => js(`document.getElementById('combatStat_primaryTraining').textContent.trim() + '|' + document.getElementById('combatStat_focusTraining').textContent.trim()`);
+    const trainingBefore = await training();
+    await js(`(() => { const z = document.getElementById('selectZone'); z.value = z.options[Math.min(6, z.options.length - 1)].value; z.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`); await sleep(500);
+    const trainingAfter = await training();
+    check('Combat Stats after a zone change: Primary and Focus Training show names, not ids', trainingAfter === trainingBefore && trainingAfter === 'Melee|Empty', trainingBefore + ' -> ' + trainingAfter);
     // Item names the page offers (a food, an ability), so the setups below are ones the page can show.
     const food = await js(`[...document.querySelectorAll('#selectFood_0 option')].map((o) => o.value).filter(Boolean).slice(0, 3)`);
     const ability = await js(`[...document.querySelectorAll('#selectAbility_1 option')].map((o) => o.value).filter(Boolean).slice(0, 3)`);

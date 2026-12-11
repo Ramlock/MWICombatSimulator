@@ -668,19 +668,19 @@ function updateCombatStatsUI() {
     damageTypeElement.setAttribute("data-i18n", "damageTypeNames." + damageType.hrid);
     damageTypeElement.innerHTML = damageType.name;
 
+    // The two training rows are written already translated (their data-i18n key through i18next): the stats are redrawn on a zone, tier or
+    // buff change (initCombatStatsRefresh) with no translation pass after, so a raw hrid written here would stay on screen.
+    const translated = (key, raw) => (i18next.isInitialized ? i18next.t(key) : raw);
     let primaryTrainingElement = document.getElementById("combatStat_primaryTraining");
     let primaryTraining = unit.combatDetails.combatStats.primaryTraining;
     primaryTrainingElement.setAttribute("data-i18n", "skillNames." + primaryTraining);
-    primaryTrainingElement.innerHTML = primaryTraining;
+    primaryTrainingElement.textContent = translated("skillNames." + primaryTraining, primaryTraining);
 
     let focusTrainingElement = document.getElementById("combatStat_focusTraining");
     let focusTraining = unit.combatDetails.combatStats.focusTraining;
-    if (focusTraining) {
-        focusTrainingElement.setAttribute("data-i18n", "skillNames." + focusTraining);
-    } else {
-        focusTrainingElement.setAttribute("data-i18n", "characterSelectPage.slots.empty");
-    }
-    focusTrainingElement.innerHTML = focusTraining;
+    const focusKey = focusTraining ? "skillNames." + focusTraining : "characterSelectPage.slots.empty";
+    focusTrainingElement.setAttribute("data-i18n", focusKey);
+    focusTrainingElement.textContent = translated(focusKey, focusTraining ?? "");
 
     const zeroStats = new Set(getCombatStatsPanelZeroKeys(unit.combatDetails));
     for (const [stat, value] of Object.entries(getCombatStatsPanelValues(unit.combatDetails))) {

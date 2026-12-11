@@ -755,6 +755,21 @@
             ]
         }
     },
+    "2026-12-11": {
+        "from": "en",
+        "zh": {
+            "title": "2026年12月11日",
+            "notes": [
+                "战斗属性：更改区域、难度或增益后，主修训练和专注训练仍显示名称"
+            ]
+        },
+        "pt": {
+            "title": "11/12/2026",
+            "notes": [
+                "Atributos de Combate: Treino Principal e Treino de Foco mantêm o nome depois de mudar a zona, o nível ou um bônus"
+            ]
+        }
+    },
     "2026-12-10": {
         "from": "en",
         "zh": {
