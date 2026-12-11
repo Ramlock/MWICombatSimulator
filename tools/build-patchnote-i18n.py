@@ -8,6 +8,14 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-10": [
+        "假设分析：关闭再打开窗口后，玩家勾选和输入的预算都会保留",
+        "假设分析：没有设置任何玩家时，勾选玩家 1",
+        "假设分析：预算默认为战斗记录脚本显示持有的金币；显示没有金币时会有提示",
+        "假设分析：在窗口中更改区域或难度也会更改页面上的，反之亦然",
+        "导入：粘贴整个队伍会清空它没有填入的玩家标签页",
+        "玩家标签页：每个标签页都有清空按钮",
+    ],
     "2026-12-09": [
         "战斗记录脚本：顶部栏新增安装链接（需要 Tampermonkey 等用户脚本管理器）",
     ],
@@ -283,6 +291,14 @@ EN = [
 ]
 
 PT = [
+    [
+        "What-if: os jogadores marcados e os orçamentos digitados ficam quando a janela é fechada e aberta de novo",
+        "What-if: sem nenhum jogador configurado, o Jogador 1 fica marcado",
+        "What-if: o orçamento começa nas Moedas que o rastreador de combate mostra guardadas, com um aviso quando não mostra nenhuma",
+        "What-if: mudar a Zona ou o Nível na janela também muda os da página, e vice-versa",
+        "Importar: colar um grupo inteiro esvazia as abas de jogador que ele não preenche",
+        "Abas de jogador: um botão Limpar em cada aba",
+    ],
     [
         "Rastreador de combate: um link de instalação na barra do topo (requer um gerenciador de userscripts como o Tampermonkey)",
     ],

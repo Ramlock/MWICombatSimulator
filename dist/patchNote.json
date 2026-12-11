@@ -1,4 +1,17 @@
 {
+    "2026-12-10":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: the player ticks and typed budgets stay when the window is closed and opened again",
+            "What-if: with no player set up, Player 1 is ticked",
+            "What-if: a budget starts at the Coin the combat tracker shows held, with a note when it shows none",
+            "What-if: a Zone or Tier change in the window also changes the page's, and the other way round",
+            "Import: a full party paste empties the player tabs it does not fill",
+            "Player tabs: a Clear button on each tab"
+        ]
+    },
     "2026-12-09":
     {
         "fork": "Ramlock",
