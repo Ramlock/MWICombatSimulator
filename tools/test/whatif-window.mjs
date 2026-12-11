@@ -1128,6 +1128,8 @@ try {
         check('places: the death threshold is labelled a placeholder value', /Death threshold\s*0.5 \(placeholder value\)/.test(await js(`document.querySelector('#whatIfPlacesRun .whatif-chip-warn')?.textContent ?? ''`)));
         check('places: the progress line shows the looks, the survival searches and the searches, with the running look\'s runs', /First look\s*\d+\/\d+.*Survival searches\s*0\/1.*Searches\s*1\/\d+.*runs\s*12 \/ 48/.test(await js(`document.getElementById('whatIfPlacesProgress').textContent`)), await js(`document.getElementById('whatIfPlacesProgress').textContent`));
         check('places: the Places button reads Stop while it runs', (await js(`document.getElementById('buttonWhatIfPlaces').textContent`)) === 'Stop');
+        const headChip = `document.getElementById('whatIfState').dataset.state + ':' + document.getElementById('whatIfState').textContent`;
+        check('places: while the window follows a running run of places, the title bar\'s state chip reads Searching, not the inner search\'s Stopped by you', (await js(headChip)) === 'searching:Searching', await js(headChip));
         await shot('places-midrun-1920.png');
         await size(1366, 900); await shot('places-midrun-1366.png'); await size(1920, 1080);
         // Search anyway while it runs: 409 { busy }, said plainly.
@@ -1136,11 +1138,13 @@ try {
         // Stop, then Resume.
         await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
         check('places: Stop reads Stopping at once, then Resume once the run reads stopped', (await js(`document.getElementById('buttonWhatIfPlaces').textContent`)) === 'Stopping…' && await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Resume'`) && stopsPosted === 1);
+        check('places: the run stopped by the user: the title bar\'s state chip reads Stopped by you', (await js(headChip)).startsWith('stopped:'), await js(headChip));
         await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
         check('places: Resume continues the same run (the stop endpoint again, no new run posted) and reads Stop', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 2);
         // Done: Apply sets the changes and the window's and page's Zone and Tier; Open shows the place's search; Search anyway goes through.
         rec = buildRec('done');
         check('places: the done run reads Done and offers Search places again', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done' && document.getElementById('buttonWhatIfPlaces').textContent === 'Search places'`));
+        check('places: the title bar\'s state chip reads Done with the done run', (await js(headChip)) === 'done:Done', await js(headChip));
         await shot('places-done-1920.png');
         await size(1366, 900); await shot('places-done-1366.png'); await size(1920, 1080);
         const magicBefore = await js(`document.getElementById('inputLevel_magic').value`), staminaBefore = await js(`document.getElementById('inputLevel_stamina').value`);

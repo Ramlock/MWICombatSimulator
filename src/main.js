@@ -4462,6 +4462,14 @@ function whatIfDrawProgress() {
 }
 
 // The one state indicator in the window's title bar: idle, starting, searching, stopping, stopped (by you), done or error.
+// It follows what the window follows: the window's own search, or, from a run of places followed (whatIf.pl.following: set by whatIfPlacesFollow,
+// cleared by a Start or Resume of the window's own search), that run's state and its pending press; never the state of the run's inner search,
+// which a run stops or ends at each of its steps without the user stopping anything.
+const WHATIF_STATE_CHIP = { running: 'searching', stopped: 'stopped', done: 'done', error: 'error' };
+function whatIfDrawState() {
+    const pl = whatIf.pl;
+    whatIfSetState(whatIf.pending || (pl?.following ? pl.pending || WHATIF_STATE_CHIP[pl.status?.state] : WHATIF_STATE_CHIP[whatIf.state]) || 'idle');
+}
 function whatIfSetState(key) {
     const chip = document.getElementById('whatIfState');
     chip.dataset.state = key;
@@ -4503,7 +4511,7 @@ function whatIfShowStatus(status) {
 // ones that search was started with (whatIf.sentKey, settingsKey in panel.mjs: the request without its prices), and a click continues it with
 // its stored runs (the runner restarts it from its own saved request); once a setting differs it reads Start (a new search). A finished
 // search reads Start. whatIf.pending is the click not yet shown ('starting' / 'stopping'); a failed start or stop clears it, so the button is
-// back to what it was. It also sets the title bar's state chip (whatIfSetState) from the same state, so the two never disagree.
+// back to what it was. It also redraws the title bar's state chip (whatIfDrawState) from the same state, so the two never disagree.
 function whatIfDrawSearchButton() {
     const button = document.getElementById('buttonWhatIfSearch'), pending = whatIf.pending, state = whatIf.state;
     const action = pending ? null : state === 'running' ? 'stop' : state === 'stopped' && whatIf.sentKey && whatIf.sentKey === whatIfSettingsKeyNow() ? 'resume' : 'start';
@@ -4512,7 +4520,7 @@ function whatIfDrawSearchButton() {
     button.disabled = !!pending;
     button.classList.toggle('btn-primary', look === 'start');
     button.classList.toggle('btn-outline-danger', look === 'stop');
-    whatIfSetState(pending || { running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[state] || 'idle');
+    whatIfDrawState();
     return action;
 }
 
@@ -4586,6 +4594,7 @@ async function whatIfPoll(w) {
 // Start: the button reads Starting at the click; once a search is watched the status it reports draws the button (whatIfShowStatus); a start
 // that ends with no search watched (a check, the prices or the runner failed; its message is shown) puts the button back to Start.
 async function whatIfStart() {
+    whatIf.pl.following = false; // the window's own search (a run of places that holds the runner is followed again by its 409)
     whatIf.pending = 'starting'; whatIfDrawSearchButton();
     try { await whatIfPostSearch(); }
     finally { if (!whatIf.watch && whatIf.pending === 'starting') { whatIf.pending = null; whatIfDrawSearchButton(); } }
@@ -4653,6 +4662,7 @@ async function whatIfPostSearch() {
 async function whatIfStopOrResume() {
     if (!whatIf.searchId || whatIf.pending) return;
     const resuming = whatIf.state === 'stopped';
+    if (resuming) whatIf.pl.following = false;
     whatIf.pending = resuming ? 'starting' : 'stopping'; whatIfDrawSearchButton(); whatIfDrawProgress(); // until the runner's state shows (whatIfShowStatus); Stopping disables the stage buttons
     const failed = (message) => { whatIf.pending = null; whatIfDrawSearchButton(); whatIfDrawProgress(); whatIfMessage(message); };
     try {
@@ -4728,8 +4738,9 @@ function whatIfApply(key) {
 // Search over places (src/whatif/placesPanel.mjs; the runner's run of places, docs/codebase/whatif-places.md). whatIf.pl: picked (the ticked place keys;
 // null = every place, the default, until a tick changes), survival (the ticked survival levers), id and status (the run on show and its last
 // GET /api/places/<id>), watch (its poll loop, one request at a time), pending ('starting' / 'stopping': the click not yet shown), sentKey (the
-// body key of the run this window started, for Resume against Start), list ("Earlier runs of places").
-whatIf.pl = { picked: null, survival: [...WHATIF_SURVIVAL_LEVERS], id: null, status: null, watch: null, pending: null, sentKey: null, list: [] };
+// body key of the run this window started, for Resume against Start), list ("Earlier runs of places"), following (the title bar's state chip follows
+// this run, whatIfDrawState).
+whatIf.pl = { picked: null, survival: [...WHATIF_SURVIVAL_LEVERS], id: null, status: null, watch: null, pending: null, sentKey: null, list: [], following: false };
 const whatIfZoneName = (hrid) => i18next.t('actionNames.' + hrid);
 // The picker's planets: the window's zone options the Planets only test marks (data-planet), in the list's order.
 function whatIfPlanets() { return [...document.getElementById('selectWhatIfZone').options].filter((o) => o.dataset.planet === '1').map((o) => ({ zone: o.value, name: whatIfZoneName(o.value) })); }
@@ -4773,6 +4784,7 @@ function whatIfDrawPlacesButton() {
     b.disabled = !!p.pending;
     b.classList.toggle('btn-primary', look === 'start');
     b.classList.toggle('btn-outline-danger', look === 'stop');
+    whatIfDrawState();
     return action;
 }
 function whatIfPlacesButton() {
@@ -4802,7 +4814,7 @@ async function whatIfPlacesStart() {
         else {
             whatIfMessage(whatIfPlacesRefusal(answer));
             if (answer.places) { p.sentKey = null; whatIfPlacesFollow(answer.places); } // the run that holds the runner is followed
-            else if (answer.running && answer.running !== whatIf.searchId) whatIfWatch(answer.running); // and so is the search
+            else if (answer.running) { p.following = false; whatIfDrawState(); if (answer.running !== whatIf.searchId) whatIfWatch(answer.running); } // and so is the search
         }
     } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
     finally { if (p.pending === 'starting' && !p.watch) { p.pending = null; whatIfDrawPlacesButton(); } }
@@ -4825,6 +4837,7 @@ function whatIfPlacesFollow(id) {
     whatIfPlacesStopWatching();
     if (id !== whatIf.pl.id) whatIf.pl.status = null;
     whatIf.pl.id = id;
+    whatIf.pl.following = true;
     whatIf.pl.watch = { timer: null };
     whatIfPlacesPoll(whatIf.pl.watch);
 }
