@@ -7017,7 +7017,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"1":"a29a5da4","2":"1ff65ecd","3":"13e65304","5":"2da5b75d","src_multiWorker_js-_004d1":"4d63b7bb","src_multiWorker_js-_004d2":"4d63b7bb","src_multiWorker_js-_004d3":"4d63b7bb","src_multiWorker_js-_004d0":"4d63b7bb","src_multiWorker_js-_004d4":"4d63b7bb"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"1":"bb90e380","2":"b111977b","3":"b65b169b","5":"796921ed","src_multiWorker_js-_004d1":"2feb6df8","src_multiWorker_js-_004d2":"2feb6df8","src_multiWorker_js-_004d3":"2feb6df8","src_multiWorker_js-_004d0":"2feb6df8","src_multiWorker_js-_004d4":"2feb6df8"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -10434,12 +10434,7 @@ function startSimulation(selectedPlayers) {
 
         if (simAllZonesToggle.checked) {
             Object.values(_combatsimulator_data_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_27__)
-                .filter(a =>
-                    a.type === "/action_types/combat" &&
-                    a.category !== "/action_categories/combat/dungeons" &&
-                    a.combatZoneInfo.fightInfo.randomSpawnInfo.maxSpawnCount > 1 &&
-                    document.getElementById(a.hrid)?.checked
-                )
+                .filter(a => (0,_zones_mjs__WEBPACK_IMPORTED_MODULE_17__.isPlanetZone)(a) && document.getElementById(a.hrid)?.checked)
                 .forEach(a => { targetHrids[a.hrid] = a; });
         }
 
@@ -10600,11 +10595,7 @@ document.getElementById("buttonUploadJSONSimulate").addEventListener("click", (e
 
                     if (simAllZonesToggle.checked) {
                         Object.values(_combatsimulator_data_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_27__)
-                            .filter(a =>
-                                a.type === "/action_types/combat" &&
-                                a.category !== "/action_categories/combat/dungeons" &&
-                                a.combatZoneInfo.fightInfo.randomSpawnInfo.maxSpawnCount > 1
-                            )
+                            .filter(a => (0,_zones_mjs__WEBPACK_IMPORTED_MODULE_17__.isPlanetZone)(a))
                             .forEach(a => { targetHrids[a.hrid] = a; });
                     }
 
@@ -13192,4 +13183,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.3919d9d2.js.map
+//# sourceMappingURL=bundle.0dee5cf5.js.map

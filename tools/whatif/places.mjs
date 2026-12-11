@@ -1,0 +1,172 @@
+// The what-if search over places (one place = one planet zone at one tier), pure: no fs, no process, nothing run here. The design is the private
+// repo's docs/proposals/whatif-zones-and-tiers.md; the runner drives it (tools/whatif/runner/places-job.mjs), and a page search could drive the same
+// module. Code doc: docs/codebase/whatif-places.md.
+//
+// The order of a run of places:
+//   1. first look   every place, on the party as it stands: the base party only, FIGURE_MIN_SEEDS seeds x 50 h each. It only picks the home place.
+//   2. home         the place with the best first-look figure for the goal (XP or Profit): the normal search there, with the window's ticks; its
+//                   result is applied (its confirmation's changes, `homeOps`), then a closing look measures it (its total).
+//   3. second look  every other place, with the home result applied, the same size as the first look. The cut and the survival rule read it.
+//   4. per place    in descending order of the second-look figure:
+//                   - a place the party dies in (deaths per player-hour at or above the threshold, a placeholder) gets a survival search first
+//                     (abilities, order, triggers and foods, on the home result) and a closing look of it; still dying, it is dropped ("dies after
+//                     survival search");
+//                   - the cut, applied again before each place: a place whose look's upper end plus the allowance (2x the gain the home search
+//                     confirmed) is below the best confirmed lower end so far (the closing looks' totals, home included) is dropped;
+//                   - otherwise the search with the window's ticks, on the home result (and the survival result), then a closing look: its total.
+//   A dropped place can be searched anyway (forced): it skips the survival rule and the cut.
+// The closing look measures a place's final changes on the confirmation's own seeds and hours (16 x 300 h by default), so it reuses the
+// confirmation's runs (one run key, runkey.mjs); comparison is on that total, and its deaths decide the survival rule after a survival search.
+import { isPlanetZone } from '../../src/zones.mjs';
+import { FIGURE_MIN_SEEDS } from '../../src/whatif/figure.mjs';
+import { tMult } from './rounds.mjs';
+
+export const TIERS = [0, 1, 2, 3, 4, 5];
+// Deaths per player-hour at or above which the party "dies in" a place. A placeholder value (design section 3), not decided.
+export const DEATHS_PLACEHOLDER = 0.5;
+// The levers of a survival search (his answer, turn 8bc73166: "Those, plus food").
+export const SURVIVAL_LEVERS = ['abilities', 'order', 'triggers', 'foods'];
+// The first and second looks: the figure minimum of seeds (src/whatif/figure.mjs) at the search's unit hours.
+export const LOOK = Object.freeze({ seeds: FIGURE_MIN_SEEDS, hours: 50, from: 1 });
+export const COVERAGE = 0.99;
+
+export const placeKey = (p) => `${p.zone}#${p.tier}`;
+export const placeOf = (key) => { const i = key.lastIndexOf('#'); return { zone: key.slice(0, i), tier: Number(key.slice(i + 1)) }; };
+
+// Every place of the game map the Rules switch picks (the caller passes it): each planet (isPlanetZone, the one test) in the game's own order, at
+// every tier. 66 places on live rules, 72 on test rules (Dragon Planet).
+export function placeList(actionDetailMap, tiers = TIERS) {
+    return Object.values(actionDetailMap).filter(isPlanetZone).sort((a, b) => a.sortIndex - b.sortIndex)
+        .flatMap((a) => tiers.map((tier) => ({ zone: a.hrid, tier })));
+}
+
+// `n` seeds from `from` on.
+export const seedsFrom = (from, n) => Array.from({ length: n }, (_, i) => from + i);
+
+// The goal's figure of one run's checkpoint: the party's profit after tax per day, or its EXP per hour (the search's own metric).
+export const goalValue = (cp, goal) => (goal === 'exp' ? cp.party.expPerHour : cp.party.profitAfterTaxPerDay);
+
+// A look's figure from its runs' checkpoints (one per seed, at the look's hours): the goal's mean, its standard error, the range at `coverage`
+// (a t range, n - 1 degrees of freedom), and deaths per player-hour (the party's deaths per hour over the players).
+export function figureOf(cps, goal, players, coverage = COVERAGE) {
+    const n = cps.length;
+    if (!n) return null;
+    const vs = cps.map((cp) => goalValue(cp, goal)), mean = vs.reduce((a, b) => a + b, 0) / n;
+    const sd = n > 1 ? Math.sqrt(vs.reduce((a, v) => a + (v - mean) ** 2, 0) / (n - 1)) : 0;
+    const se = sd / Math.sqrt(n), half = n > 1 ? tMult(coverage, n - 1) * se : Infinity;
+    const deaths = cps.reduce((a, cp) => a + cp.party.deathsPerHour, 0) / n / players;
+    return { value: mean, se, lo: mean - half, hi: mean + half, n, hours: cps[0].simHours ?? null, deathsPerPlayerHour: deaths };
+}
+
+export const survives = (fig, threshold = DEATHS_PLACEHOLDER) => fig.deathsPerPlayerHour < threshold;
+// No place is assumed to gain more than twice what the home search confirmed (a loss or no change counts as 0).
+export const allowanceOf = (gain) => 2 * Math.max(0, Number(gain) || 0);
+// The cut: null when the place can still win, else why it is dropped.
+export const cutOf = (fig, bestLo, allowance) => (bestLo != null && fig.hi + allowance < bestLo ? { hi: fig.hi, allowance, bestLo } : null);
+
+// The home place: the best first-look figure (the first in list order on a tie).
+export function pickHome(record) {
+    let best = null;
+    for (const k of record.places) { const f = record.rows[k].first; if (f && (best === null || f.value > record.rows[best].first.value)) best = k; }
+    return best;
+}
+
+// The best confirmed lower end so far: the closing looks' totals (home included).
+export function bestLo(record) {
+    let lo = null;
+    for (const k of record.places) { const t = record.rows[k].total; if (t && (lo === null || t.lo > lo)) lo = t.lo; }
+    return lo;
+}
+
+// A new record. places: [{ zone, tier }]; levers: the window's ticks; confirm: { seeds, hours, from } of the searches' confirmation (the closing look).
+export function newRecord({ id, goal, players, places, levers, survivalLevers = SURVIVAL_LEVERS, threshold = DEATHS_PLACEHOLDER, confirm = { seeds: 16, hours: 300, from: 10001 } }) {
+    const keys = places.map(placeKey);
+    return {
+        version: 1, id, goal, players, levers: [...levers], survivalLevers: [...survivalLevers], threshold, thresholdPlaceholder: threshold === DEATHS_PLACEHOLDER, confirm,
+        look: { ...LOOK }, places: keys, phase: 'first', home: null, homeOps: [], allowance: null, order: [],
+        rows: Object.fromEntries(keys.map((k) => [k, { ...placeOf(k), status: 'waiting' }])),
+    };
+}
+
+// The changes on top of which a place's next search starts: the home result, then its survival result.
+const baseOps = (record, row) => [...record.homeOps, ...(row.survival?.ops ?? [])];
+
+// The next step of a run of places, from its record alone; the driver runs it and folds its outcome back (foldStep).
+//   { kind: 'look', name: 'first' | 'second', places, ops }                       a look of these places with `ops` applied
+//   { kind: 'search', role: 'home' | 'survival' | 'search', place, levers, ops }  an ordinary search at the place, on the party with `ops` applied
+//   { kind: 'close', role: 'home' | 'survival' | 'search', place, searchId }      the closing look of that search's result
+//   { kind: 'mark', place, status, reason }                                       a verdict, nothing run
+//   { kind: 'done' }
+export function nextStep(record) {
+    const R = record.rows;
+    if (record.phase === 'first') return { kind: 'look', name: 'first', places: record.places, ops: [] };
+    if (record.phase === 'home') {
+        const row = R[record.home];
+        if (!row.search) return { kind: 'search', role: 'home', place: record.home, levers: record.levers, ops: [] };
+        return { kind: 'close', role: 'home', place: record.home, searchId: row.search.id };
+    }
+    if (record.phase === 'second') return { kind: 'look', name: 'second', places: record.places.filter((k) => k !== record.home), ops: record.homeOps };
+    if (record.phase === 'places') {
+        for (const k of record.order) {
+            const row = R[k];
+            if (row.status !== 'waiting') continue;
+            if (row.search) return { kind: 'close', role: 'search', place: k, searchId: row.search.id };
+            if (!row.forced) {
+                if (row.survival && !row.survival.close) return { kind: 'close', role: 'survival', place: k, searchId: row.survival.id };
+                const look = row.survival?.close ?? row.second;
+                if (!survives(look, record.threshold)) {
+                    if (!row.survival) return { kind: 'search', role: 'survival', place: k, levers: record.survivalLevers, ops: record.homeOps };
+                    return { kind: 'mark', place: k, status: 'dies', reason: { deathsPerPlayerHour: look.deathsPerPlayerHour, threshold: record.threshold } };
+                }
+                const cut = cutOf(look, bestLo(record), record.allowance);
+                if (cut) return { kind: 'mark', place: k, status: 'dropped', reason: cut };
+            }
+            return { kind: 'search', role: 'search', place: k, levers: record.levers, ops: baseOps(record, row) };
+        }
+        return { kind: 'done' };
+    }
+    return { kind: 'done' };
+}
+
+// A search's own result as the record keeps it: its confirmation's changes (none when it took no step) and the gain it confirmed.
+export const searchOutcome = (id, result) => ({ id, ops: result?.confirmation?.ops ?? [], gain: result?.confirmation?.gain ?? 0, se: result?.confirmation?.se ?? null, accepted: !!result?.confirmation?.accepted });
+
+// Folds a step's outcome into a copy of the record. A look's outcome: { <place key>: figure }; a search's: searchOutcome(); a close's: a figure.
+export function foldStep(record0, step, outcome) {
+    const record = structuredClone(record0), R = record.rows;
+    if (step.kind === 'look' && step.name === 'first') {
+        for (const k of step.places) R[k].first = outcome[k] ?? null;
+        record.home = pickHome(record);
+        record.phase = record.home ? 'home' : 'done';
+    } else if (step.kind === 'look' && step.name === 'second') {
+        for (const k of step.places) R[k].second = outcome[k] ?? null;
+        record.order = step.places.filter((k) => R[k].second).sort((a, b) => R[b].second.value - R[a].second.value);
+        record.phase = 'places';
+    } else if (step.kind === 'search') {
+        const row = R[step.place];
+        if (step.role === 'survival') row.survival = { ...outcome };
+        else row.search = { ...outcome };
+        if (step.role === 'home') { record.homeOps = outcome.ops; record.allowance = allowanceOf(outcome.gain); }
+    } else if (step.kind === 'close') {
+        const row = R[step.place];
+        if (step.role === 'survival') row.survival.close = outcome;
+        else {
+            row.total = outcome; row.status = 'searched';
+            row.ops = step.role === 'home' ? record.homeOps : [...baseOps(record, row), ...row.search.ops];
+            if (step.role === 'home') { row.home = true; record.phase = 'second'; }
+        }
+    } else if (step.kind === 'mark') {
+        R[step.place].status = step.status; R[step.place].reason = step.reason;
+    } else if (step.kind === 'done') record.phase = 'done';
+    return record;
+}
+
+// "Search anyway" on a dropped place (the cut, or dies after its survival search): it goes back to waiting, forced, and gets the full search.
+export function forcePlace(record0, key) {
+    const record = structuredClone(record0), row = record.rows[key];
+    if (!row) throw new Error('no such place ' + key);
+    if (row.status !== 'dropped' && row.status !== 'dies') return record;
+    row.status = 'waiting'; row.forced = true; delete row.reason;
+    if (record.phase === 'done' && record.order.includes(key)) record.phase = 'places';
+    return record;
+}

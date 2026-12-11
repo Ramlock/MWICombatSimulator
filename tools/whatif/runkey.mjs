@@ -1,0 +1,14 @@
+// The run key: the name a run is stored under (runs.jsonl, `key` + `#` + seed), one function for every reader. The search (core.mjs) and the
+// places look (look.mjs) both key their runs here, so a look of a place's result finds the runs of that search's confirmation in its run store.
+// Pure: no fs, no process (core.mjs imports it). Code doc: docs/codebase/whatif-runner.md, section "Places".
+import { applyOps } from '../../src/whatif/applyOps.mjs';
+
+// The options a run is made with, in the key's own order (comdrop, comexp, tier, zone, prices): a run process reads them as they are.
+export const runOptions = ({ comdrop, comexp, tier, zone }, prices) => ({ comdrop, comexp, tier, zone, prices });
+
+// The options inside the key: the prices file relative to the checkout (so runs cached in one worktree match in another), and the rules set
+// when it is test (a test-rules run never matches a live one).
+export const keyOptionsOf = (options, pricesKey, rules) => ({ ...options, prices: pricesKey, ...(rules === 'test' ? { rules: 'test' } : {}) });
+
+// The key of the party `setups` with `ops` applied, under `keyOptions`; `hash` is the sha1 hex of a text.
+export const runKey = (hash, setups, ops, keyOptions) => hash(JSON.stringify({ s: applyOps(setups, ops), o: keyOptions })).slice(0, 16);

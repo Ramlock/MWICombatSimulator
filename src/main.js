@@ -3275,12 +3275,7 @@ function startSimulation(selectedPlayers) {
 
         if (simAllZonesToggle.checked) {
             Object.values(actionDetailMap)
-                .filter(a =>
-                    a.type === "/action_types/combat" &&
-                    a.category !== "/action_categories/combat/dungeons" &&
-                    a.combatZoneInfo.fightInfo.randomSpawnInfo.maxSpawnCount > 1 &&
-                    document.getElementById(a.hrid)?.checked
-                )
+                .filter(a => isPlanetZone(a) && document.getElementById(a.hrid)?.checked)
                 .forEach(a => { targetHrids[a.hrid] = a; });
         }
 
@@ -3441,11 +3436,7 @@ document.getElementById("buttonUploadJSONSimulate").addEventListener("click", (e
 
                     if (simAllZonesToggle.checked) {
                         Object.values(actionDetailMap)
-                            .filter(a =>
-                                a.type === "/action_types/combat" &&
-                                a.category !== "/action_categories/combat/dungeons" &&
-                                a.combatZoneInfo.fightInfo.randomSpawnInfo.maxSpawnCount > 1
-                            )
+                            .filter(a => isPlanetZone(a))
                             .forEach(a => { targetHrids[a.hrid] = a; });
                     }
 

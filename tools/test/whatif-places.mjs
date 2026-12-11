@@ -1,0 +1,179 @@
+// Test: the what-if search over places. (1) The pure module (tools/whatif/places.mjs): the place list by the Rules switch, a look's figure, the
+// order of steps, the survival rule, the cut applied again before each place, Search anyway. (2) The shared run key (tools/whatif/runkey.mjs).
+// (3) A whole run of places through the runner (tools/whatif/runner/places-job.mjs) on the synthetic scenario (tools/whatif/synthetic.mjs, with
+// per-place figures): the real optimizer and the real look process, no engine run. Generic setups only, no private data; a temporary folder, removed.
+// Usage: node tools/test/run-tests.mjs whatif-places.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const mod = (p) => import(pathToFileURL(path.join(root, p)).href);
+const P = await mod('tools/whatif/places.mjs');
+const K = await mod('tools/whatif/runkey.mjs');
+const { gameMapFor } = await mod('tools/whatif/gameData.mjs');
+const { applyOps } = await mod('src/whatif/applyOps.mjs');
+let fails = 0;
+const check = (ok, what, extra = '') => { if (!ok) { fails++; console.log('FAIL', what, extra); } else console.log('ok  ', what); };
+const near = (a, b, e) => Math.abs(a - b) <= e;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- (1) The pure module ----
+{
+    const live = P.placeList(gameMapFor('actionDetailMap', 'live')), test = P.placeList(gameMapFor('actionDetailMap', 'test'));
+    check(live.length === 66 && test.length === 72, 'place list: 11 planets x T0-T5 on live rules, 12 x T0-T5 on test rules (Dragon Planet)', `${live.length} ${test.length}`);
+    check(test.some((p) => p.zone === '/actions/combat/dragon_planet') && !live.some((p) => p.zone === '/actions/combat/dragon_planet'), 'place list: Dragon Planet only on test rules');
+    check(live.slice(0, 6).every((p, i) => p.zone === live[0].zone && p.tier === i), 'place list: one planet at every tier, T0 first');
+    check(P.placeKey(P.placeOf('/actions/combat/x#3')) === '/actions/combat/x#3' && P.placeOf('/actions/combat/x#3').tier === 3, 'place key: zone#tier both ways');
+}
+{
+    // Four runs of 10, 12, 14, 16 on a 2-player party, 1 party death per hour: mean 13, sd 2.582, se 1.291, t(99 %, 3 df) 5.841 -> range +-7.54; 0.5 deaths per player-hour.
+    const cp = (v, d = 1) => ({ simHours: 50, party: { profitAfterTaxPerDay: v, expPerHour: v * 10, deathsPerHour: d } });
+    const f = P.figureOf([10, 12, 14, 16].map((v) => cp(v)), 'profit', 2);
+    check(near(f.value, 13, 1e-9) && near(f.se, 1.2910, 1e-3) && near(f.hi - f.value, 7.541, 0.01) && near(f.lo, 13 - 7.541, 0.01) && f.n === 4, 'figure: mean, error and the 99 % t range of four runs', JSON.stringify(f));
+    check(near(f.deathsPerPlayerHour, 0.5, 1e-12) && !P.survives(f) && P.survives({ deathsPerPlayerHour: 0.49 }), 'deaths per player-hour: the party\'s over the players; at 0.5 (the placeholder) the party dies in the place');
+    check(near(P.figureOf([10, 12, 14, 16].map((v) => cp(v)), 'exp', 2).value, 130, 1e-9), 'figure: the EXP goal reads EXP per hour');
+    check(P.allowanceOf(5) === 10 && P.allowanceOf(-3) === 0 && P.allowanceOf(undefined) === 0, 'allowance: twice the confirmed gain, a loss counts as none');
+    check(P.cutOf({ hi: 9 }, 20, 10) !== null && P.cutOf({ hi: 10 }, 20, 10) === null && P.cutOf({ hi: 0 }, null, 0) === null, 'cut: dropped only when the upper end plus the allowance is below the best lower end');
+}
+{
+    // A walk through the steps with made-up outcomes. Places A..E: B has the best first look (home); its search confirms a gain of 5.
+    const fig = (value, half = 1, deaths = 0) => ({ value, se: half / 3, lo: value - half, hi: value + half, n: 4, deathsPerPlayerHour: deaths });
+    const pl = ['A', 'B', 'C', 'D', 'E'].map((z) => ({ zone: z, tier: 0 }));
+    let r = P.newRecord({ id: 'x', goal: 'profit', players: 2, places: pl, levers: ['equip', 'foods'] });
+    let s = P.nextStep(r);
+    check(s.kind === 'look' && s.name === 'first' && s.places.length === 5 && s.ops.length === 0, 'steps: the first look, every place, nothing applied');
+    r = P.foldStep(r, s, { 'A#0': fig(50), 'B#0': fig(60), 'C#0': fig(40), 'D#0': fig(55, 1, 2), 'E#0': fig(30) });
+    check(r.home === 'B#0', 'steps: the home place is the best first look');
+    s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'home' && s.place === 'B#0' && s.levers.join() === 'equip,foods', 'steps: the normal search at the home place, with the window\'s ticks');
+    const homeOps = [{ op: 'enhance', player: 'p', slot: 'head', delta: 1 }];
+    r = P.foldStep(r, s, P.searchOutcome('h1', { confirmation: { ops: homeOps, gain: 5, se: 1, accepted: true } }));
+    check(r.allowance === 10 && r.homeOps.length === 1, 'steps: the home result is applied, the allowance is twice its confirmed gain');
+    s = P.nextStep(r);
+    check(s.kind === 'close' && s.role === 'home' && s.searchId === 'h1', 'steps: the closing look of the home search');
+    r = P.foldStep(r, s, fig(65, 1));
+    s = P.nextStep(r);
+    check(s.kind === 'look' && s.name === 'second' && s.places.length === 4 && !s.places.includes('B#0') && s.ops === r.homeOps, 'steps: the second look, every other place, the home result applied');
+    // Second look: A 58, D 57 (dies), C 52 (cut: 53 + 10 < 64), E 54 (not cut: 55 + 10 >= 64 at first; cut once A's total raises the best).
+    r = P.foldStep(r, s, { 'A#0': fig(58), 'C#0': fig(52), 'D#0': fig(57, 1, 1), 'E#0': fig(54) });
+    check(r.order.join() === 'A#0,D#0,E#0,C#0', 'steps: the places in descending order of the second look', r.order.join());
+    s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'search' && s.place === 'A#0' && s.ops.length === 1, 'steps: A survives and can still win: its search, on the home result');
+    r = P.foldStep(r, s, P.searchOutcome('a1', { confirmation: { ops: [{ op: 'enhance', player: 'p', slot: 'body', delta: 1 }], gain: 9 } }));
+    s = P.nextStep(r);
+    check(s.kind === 'close' && s.place === 'A#0', 'steps: the closing look of A');
+    r = P.foldStep(r, s, fig(70, 1));
+    check(r.rows['A#0'].status === 'searched' && r.rows['A#0'].ops.length === 2, 'steps: A searched; its changes are the home result then its own');
+    s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'survival' && s.place === 'D#0' && s.levers.join() === 'abilities,order,triggers,foods', 'steps: D, where the party dies: a survival search first (abilities, order, triggers, foods)');
+    r = P.foldStep(r, s, P.searchOutcome('d1', { confirmation: { ops: [{ op: 'food', player: 'p', index: 0, item: 'x' }], gain: 1 } }));
+    s = P.nextStep(r);
+    check(s.kind === 'close' && s.role === 'survival', 'steps: the closing look of the survival search');
+    r = P.foldStep(r, s, fig(57, 1, 0.9));
+    s = P.nextStep(r);
+    check(s.kind === 'mark' && s.status === 'dies' && s.place === 'D#0', 'steps: still dying after its survival search: dropped as dies');
+    r = P.foldStep(r, s, null);
+    s = P.nextStep(r);
+    check(s.kind === 'mark' && s.status === 'dropped' && s.place === 'E#0' && s.reason.bestLo === 69, 'steps: the cut applied again: E is dropped against A\'s total, the best so far', JSON.stringify(s));
+    r = P.foldStep(r, s, null);
+    s = P.nextStep(r); r = P.foldStep(r, s, null);
+    check(r.rows['C#0'].status === 'dropped', 'steps: C dropped by the cut');
+    s = P.nextStep(r);
+    check(s.kind === 'done', 'steps: done once no place waits');
+    r = P.foldStep(r, s, null);
+    r = P.forcePlace(r, 'D#0');
+    s = P.nextStep(r);
+    check(r.phase === 'places' && s.kind === 'search' && s.role === 'search' && s.place === 'D#0' && s.ops.length === 2, 'Search anyway: D gets the full search on the home and survival results, no survival rule, no cut');
+}
+{
+    // A survival search that works: the place is then judged by the cut on its closing look.
+    const fig = (value, deaths = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths });
+    let r = P.newRecord({ id: 'y', goal: 'profit', players: 1, places: [{ zone: 'A', tier: 0 }, { zone: 'B', tier: 0 }], levers: ['equip'] });
+    r = P.foldStep(r, P.nextStep(r), { 'A#0': fig(10), 'B#0': fig(5) });
+    r = P.foldStep(r, P.nextStep(r), P.searchOutcome('h', null));
+    check(r.homeOps.length === 0 && r.allowance === 0, 'a home search that took no step: nothing applied, allowance 0');
+    r = P.foldStep(r, P.nextStep(r), fig(10));
+    r = P.foldStep(r, P.nextStep(r), { 'B#0': fig(9, 2) });
+    r = P.foldStep(r, P.nextStep(r), P.searchOutcome('s', { confirmation: { ops: [{ op: 'food', player: 'p', index: 0, item: 'x' }], gain: 1 } }));
+    r = P.foldStep(r, P.nextStep(r), fig(9.5, 0.1));
+    const s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'search' && s.ops.length === 1, 'survival fixed: the closing look survives and can still win, so the full search follows on the survival result');
+}
+
+// ---- (2) The run key ----
+{
+    const hash = (t) => createHash('sha1').update(t).digest('hex');
+    const setups = [{ name: 'a', player: { equipment: [{ itemLocationHrid: '/item_locations/head', itemHrid: '/items/x', enhancementLevel: 1 }] } }];
+    const o = K.runOptions({ zone: 'z', tier: 2, comexp: 20, comdrop: 20 }, 'f.json');
+    check(Object.keys(o).join() === 'comdrop,comexp,tier,zone,prices', 'run options: in the key\'s own order whatever order they come in');
+    const ko = K.keyOptionsOf(o, 'rel/f.json', 'live'), op = [{ op: 'enhance', player: 'a', slot: 'head', delta: 1 }];
+    check(K.runKey(hash, setups, op, ko) === K.runKey(hash, applyOps(setups, op), [], ko), 'run key: a party with a change applied keys as the change on the party (the closing look finds the search\'s runs)');
+    check(K.runKey(hash, setups, [], ko) !== K.runKey(hash, setups, [], K.keyOptionsOf(o, 'rel/f.json', 'test')), 'run key: a test-rules run never matches a live one');
+    check(K.runKey(hash, setups, [], ko) === hash(JSON.stringify({ s: setups, o: { comdrop: 20, comexp: 20, tier: 2, zone: 'z', prices: 'rel/f.json' } })).slice(0, 16), 'run key: the key the search had before the move (same text, same hash)');
+}
+
+// ---- (3) A whole run of places through the runner, synthetic ----
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'whatif-places-test-'));
+try {
+    const R = await mod('tools/whatif/runner/server.mjs');
+    const sc = JSON.parse(readFileSync(path.join(root, 'tools/test/synthetic/scenario.json'), 'utf8'));
+    const live = P.placeList(gameMapFor('actionDetailMap', 'live'));
+    const [pA, pB, pC, pD] = [live[0], live[6], live[12], live[18]].map((p) => ({ zone: p.zone, tier: 0 }));
+    const k = P.placeKey;
+    // B is the best place (home); A is close behind (searched); C is far below (cut); D is good but the party dies there (3 deaths per hour, 3 players).
+    sc.model.msPerRun = 0;
+    sc.request = { ...sc.request, levers: ['equip'], 'max-steps': 1 }; // short searches: one step of equipment each
+    sc.places = { [k(pA)]: { lootPerDay: 3480000 }, [k(pB)]: { lootPerDay: 3500000 }, [k(pC)]: { lootPerDay: 500000 }, [k(pD)]: { lootPerDay: 3200000, deathsPerHour: 3 } };
+    const scFile = path.join(tmp, 'scenario.json');
+    writeFileSync(scFile, JSON.stringify(sc));
+    const runner = R.createRunner({ resultsDir: path.join(tmp, 'results'), synthetic: scFile, lowPriority: false });
+    const url = await runner.listen(0);
+    const api = async (p, body) => { const r = await fetch(url + p.slice(1), body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0 } }, places: [pA, pB, pC, pD], survivalLevers: ['order'] };
+    const t0 = Date.now();
+    const st = await api('/api/places', body);
+    check(st.status === 200 && /^[0-9a-f]{12}$/.test(st.body.id), 'places: started', JSON.stringify(st.body));
+    const id = st.body.id;
+    const blocked = await api('/api/search', { setups: sc.players, options: { zone: pA.zone, tier: 0 }, goal: 'profit' });
+    check(blocked.status === 409 && blocked.body.places === id, 'places: a window search waits while a run of places runs (409, names it)');
+    let s;
+    for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id)).body; if (s.state !== 'running') break; await sleep(200); }
+    console.log(`     (run of places: ${((Date.now() - t0) / 1000).toFixed(1)} s, state ${s.state}${s.error ? ': ' + s.error : ''})`);
+    check(s.state === 'done', 'places: the run finished by itself', s.error ?? s.state);
+    check(s.home === k(pB) && s.rows[k(pB)].status === 'searched' && s.rows[k(pB)].home, 'places: the home place is the best first look (B), searched');
+    check(s.rows[k(pA)].status === 'searched' && s.rows[k(pA)].total && s.rows[k(pA)].search?.id, 'places: A, close behind, can still win: searched, with its total');
+    check(s.rows[k(pC)].status === 'dropped' && s.rows[k(pC)].reason?.bestLo != null, 'places: C, far below, dropped by the cut', JSON.stringify(s.rows[k(pC)].reason));
+    check(s.rows[k(pD)].status === 'dies' && s.rows[k(pD)].survival?.id && near(s.rows[k(pD)].survival.close.deathsPerPlayerHour, 1, 1e-9), 'places: D, where the party dies (1 death per player-hour), got a survival search and still dies', JSON.stringify(s.rows[k(pD)].status));
+    check(s.order.join() === [k(pA), k(pD), k(pC)].join(), 'places: the second look orders the other places best first', s.order.join());
+    const home = s.rows[k(pB)];
+    check(home.search.ops.length > 0 && home.total.runsReused === 16 && home.total.runsMade === 0, 'closing look: the confirmation\'s 16 runs of the result are reused, none run again', JSON.stringify({ reused: home.total.runsReused, made: home.total.runsMade }));
+    check(s.looks.first.runsMade === 16 && s.looks.second.runsMade === 12, 'looks: 4 seeds per place, 4 places then the 3 others', JSON.stringify(s.looks));
+    check(JSON.stringify(s.rows[k(pA)].ops.slice(0, home.ops.length)) === JSON.stringify(home.ops), 'places: a place\'s changes start with the home result');
+    const again = await api('/api/places', body);
+    check(again.status === 200 && again.body.id === id && !again.body.resumed, 'places: the same request again returns the finished run');
+    const list = (await api('/api/places')).body;
+    check(list.length === 1 && list[0].id === id && list[0].state === 'done', 'places: listed');
+    const anyway = await api(`/api/places/${id}/anyway`, { place: k(pC) });
+    check(anyway.status === 200 && anyway.body.resumed, 'Search anyway on a finished run: it goes on for that place');
+    for (let i = 0; i < 900; i++) { s = (await api('/api/places/' + id)).body; if (s.state !== 'running') break; await sleep(200); }
+    check(s.state === 'done' && s.rows[k(pC)].status === 'searched' && s.rows[k(pC)].forced, 'Search anyway: C searched', s.error ?? s.rows[k(pC)].status);
+    // Stop and resume: a new run (other survival levers, another id), stopped in its first steps, then resumed from its record.
+    const body2 = { ...body, survivalLevers: ['order', 'equip'] };
+    const id2 = (await api('/api/places', body2)).body.id;
+    for (let i = 0; i < 300; i++) { s = (await api('/api/places/' + id2)).body; if (s.step?.kind === 'search') break; await sleep(50); }
+    const stp = await api(`/api/places/${id2}/stop`, {});
+    for (let i = 0; i < 300; i++) { s = (await api('/api/places/' + id2)).body; if (s.state !== 'running') break; await sleep(100); }
+    check(stp.body.stopping && s.state === 'stopped', 'stop: the run stops with the step running now', s.state);
+    const res = await api(`/api/places/${id2}/stop`, {});
+    check(res.body.resumed, 'stop on a stopped run: resumes it');
+    for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id2)).body; if (s.state !== 'running') break; await sleep(200); }
+    check(s.state === 'done' && s.home === k(pB), 'resume: the run goes on from its record and finishes', s.error ?? s.state);
+    await runner.close();
+} finally {
+    rmSync(tmp, { recursive: true, force: true });
+}
+process.exit(fails ? 1 : 0);

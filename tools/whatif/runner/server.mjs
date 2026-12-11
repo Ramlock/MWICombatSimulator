@@ -21,6 +21,12 @@
 //   GET  /api/results/<id>         one result.json, or a stopped search's partial.json, with `request` (requestShown) when its request.json is there
 //   Every status above carries `request` too (requestShown: goal, zone, tier, budgets, players, levers, maxPayback; the window's summary bar)
 //   GET  /api/results/<id>/rounds  the saved search's round records (rounds.jsonl as one array; the live status carries `rounds` the same way)
+//   POST /api/places               body { request (a /api/search body), places?, survivalLevers?, threshold? }: a run of places (places-job.mjs); answer { id }.
+//                                  One at a time, and no window search while it runs (409 { error, places }); the same body again resumes it.
+//   GET  /api/places               runs of places, newest first: [{ id, state, goal, home, updated }]
+//   GET  /api/places/<id>          its record (places.mjs) with { state: running|stopped|done|error, step, live: { searchId, progress } | null }
+//   POST /api/places/<id>/stop     stops it (the look or search running now keeps its runs); on a stopped run, resumes it
+//   POST /api/places/<id>/anyway   body { place: '<zone>#<tier>' }: search a dropped place anyway
 // Requests come only from the runner's own page: a Host that is not the loopback address and port, or an Origin
 // that is not the runner's own, is refused with 403.
 import http from 'node:http';
@@ -32,6 +38,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSy
 import { fileURLToPath } from 'node:url';
 import { isMarketplace } from '../../../src/marketplace.mjs';
 import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
+import { createPlacesJob } from './places-job.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '..', '..', '..');
@@ -74,28 +81,39 @@ export function pricesPath(name) {
 // demo.runs is passed as --cache-from (the optimizer reads it into its run store, never writes it); demo.prices replaces the request's
 // price snapshot and is used in place (the run keys hold the price file's path relative to the checkout, so saved runs hit only
 // when that path is the one they were made with).
-export function buildArgs(body, outDir, demo = {}) {
-    if (!body || typeof body !== 'object') throw new Error('body must be a JSON object');
-    const setups = body.setups;
+// The party's setups as files in `setupsDir` (one <name>.json each, and party.txt in their order): a search's own folder, and a run of places' base.
+export function writeSetups(setups, setupsDir) {
     if (!Array.isArray(setups) || !setups.length || setups.some((s) => !s || typeof s.name !== 'string' || !SAFE_NAME.test(s.name) || !s.player)) throw new Error('setups: a list of setups, each with a name and a player');
-    const setupsDir = path.join(outDir, 'setups');
     mkdirSync(setupsDir, { recursive: true });
     for (const s of setups) writeFileSync(path.join(setupsDir, s.name + '.json'), JSON.stringify(s));
     writeFileSync(path.join(setupsDir, 'party.txt'), setups.map((s) => s.name).join('\n') + '\n');
-    const args = ['--out', outDir, '--setups', setupsDir, '--low-priority'];
-    const flags = { ...(body.options || {}), ...body };
+}
+
+// The price snapshot file a request uses in folder `outDir`, or null for the optimizer's own default. The window's market snapshot (delivery design
+// section 3) is saved once in the folder and used from there; a resume finds it and keeps it (the run cache's key holds the price file, so it must
+// not change). A run of places' closing look reads a search's prices the same way, so its run keys are the search's.
+export function searchPrices(body, outDir, demo = {}) {
     const market = body.options?.marketplace;
-    if (demo.runs) args.push('--cache-from', demo.runs);
-    if (demo.prices) args.push('--prices', demo.prices);
-    else if (market != null) {
-        // The window's market snapshot (delivery design section 3): saved once in the search's folder and used from
-        // there; a resume finds it and keeps it (the run cache's key holds the price file, so it must not change).
+    if (demo.prices) return demo.prices;
+    if (market != null) {
         if (body.options.prices != null) throw new Error('options: prices or marketplace, not both');
         if (!isMarketplace(market)) throw new Error('options.marketplace: the marketplace.json body, { marketData, timestamp }');
         const f = path.join(outDir, MARKETPLACE_FILE);
         if (!existsSync(f)) writeFileSync(f, JSON.stringify(market));
-        args.push('--prices', f);
-    } else if (body.options?.prices != null) args.push('--prices', pricesPath(body.options.prices));
+        return f;
+    }
+    return body.options?.prices != null ? pricesPath(body.options.prices) : null;
+}
+
+export function buildArgs(body, outDir, demo = {}) {
+    if (!body || typeof body !== 'object') throw new Error('body must be a JSON object');
+    const setups = body.setups, setupsDir = path.join(outDir, 'setups');
+    writeSetups(setups, setupsDir);
+    const args = ['--out', outDir, '--setups', setupsDir, '--low-priority'];
+    const flags = { ...(body.options || {}), ...body };
+    if (demo.runs) args.push('--cache-from', demo.runs);
+    const prices = searchPrices(body, outDir, demo);
+    if (prices) args.push('--prices', prices);
     if (body.budgets != null) {
         if (typeof body.budgets !== 'object') throw new Error('budgets: { "<player>": <coin> }');
         const list = Object.entries(body.budgets).map(([p, v]) => { if (!SAFE_NAME.test(p) || p.includes(',') || p.includes('=') || !(Number(v) >= 0)) throw new Error(`budgets: bad entry ${p}`); return `${p}=${Number(v)}`; });
@@ -196,16 +214,18 @@ export function createRunner(opts = {}) {
         if (existsSync(path.join(dir, 'request.json'))) return { state: 'stopped', progress };
         return null;
     }
-    function start(body0) {
+    // fromPlaces: a search a run of places starts (its request is final: the scenario is already in it); any other search waits for the run of places.
+    function start(body0, fromPlaces = false) {
         // --synthetic (test tooling): the scenario's party and prices replace the window's request, the optimizer is told to answer its runs from the scenario.
-        const body = scenario ? applyScenarioToRequest(body0, scenario) : body0;
+        const body = scenario && !fromPlaces ? applyScenarioToRequest(body0, scenario) : body0;
         if (running) return { status: 409, body: { error: 'a search is running', id: running, running } }; // the window reads id
+        if (!fromPlaces && places.active()) return { status: 409, body: { error: 'a run of places is running', places: places.active() } };
         const id = searchId(body), dir = dirOf(id);
         if (existsSync(path.join(dir, 'result.json'))) return { status: 200, body: { id } }; // finished already
         mkdirSync(dir, { recursive: true });
         const args = buildArgs(body, dir, { runs: opts.demoRuns, prices: opts.demoPrices });
         writeFileSync(path.join(dir, 'request.json'), JSON.stringify(body));
-        const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null, request: requestShown(body) };
+        const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null, request: requestShown(body), waiters: [] };
         searches.set(id, s);
         running = id;
         if (scenario) args.push('--synthetic', synthFile);
@@ -219,9 +239,18 @@ export function createRunner(opts = {}) {
             if (code === 0 && existsSync(path.join(dir, 'result.json'))) s.state = 'done';
             else if (code === 3) s.state = 'stopped';
             else { s.state = 'error'; s.error = `optimizer exited ${code}: ${String(tail || '').split(/\r?\n/).filter((l) => l.trim() && !/^\s+at |^Node\.js v/.test(l)).slice(-4).join(' | ')}`; }
+            for (const w of s.waiters.splice(0)) w(endOf(id));
         };
         return { status: 200, body: { id } };
     }
+    // How a search ended, for a run of places that waits on it: { state, result? (done), error? }.
+    const endOf = (id) => { const st = status(id); return { state: st?.state ?? 'error', ...(st?.result ? { result: st.result } : {}), ...(st?.error ? { error: st.error } : {}) }; };
+    const waitSearch = (id) => { const s = searches.get(id); return s?.state === 'running' ? new Promise((r) => s.waiters.push(r)) : Promise.resolve(endOf(id)); };
+    const places = createPlacesJob({
+        startSearch: (b) => start(b, true), waitSearch, stopSearch: (id) => searches.get(id)?.handle.stop(), searchDir: dirOf, running: () => running,
+        writeSetups, searchPrices: (b, d) => searchPrices(b, d, { prices: opts.demoPrices }),
+    }, { dir: path.join(resultsDir, 'places'), launchLook: opts.launchLook, synthetic: synthFile });
+
     // The list of earlier searches: finished ones (result.json) and stopped ones (partial.json, what the search got to; entry `stopped: true`),
     // one path for both (savedReport). The search running now is left out (a resumed one still holds its old partial.json). A report is read (in
     // full: it is one JSON) only when it is new or changed since the last list (its size and time), so opening the window does not parse every saved
@@ -321,6 +350,16 @@ export function createRunner(opts = {}) {
                 const request = requestOf(dirOf(m[1]));
                 return send(res, 200, request ? { ...readJson(saved.file), request } : readJson(saved.file));
             }
+            if (req.method === 'POST' && p === '/api/places') {
+                if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Content-Type must be application/json' });
+                const b = await readBody(req);
+                const r = places.start(scenario && b?.request ? { ...b, request: applyScenarioToRequest(b.request, scenario) } : b);
+                return send(res, r.status, r.body);
+            }
+            if (req.method === 'GET' && p === '/api/places') return send(res, 200, places.list());
+            if (req.method === 'GET' && (m = /^\/api\/places\/([^/]+)$/.exec(p))) { const s = places.status(m[1]); return s ? send(res, 200, s) : send(res, 404, { error: 'no such run of places' }); }
+            if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/stop$/.exec(p))) { const r = places.stop(m[1]); return send(res, r.status, r.body); }
+            if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/anyway$/.exec(p))) { const r = places.anyway(m[1], (await readBody(req))?.place); return send(res, r.status, r.body); }
             if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)\/rounds$/.exec(p))) return savedReport(dirOf(m[1])) ? send(res, 200, roundsOf(m[1])) : send(res, 404, { error: 'no such result' });
             return send(res, 404, { error: 'no such endpoint' });
         } catch (e) {
@@ -335,7 +374,8 @@ export function createRunner(opts = {}) {
             server.once('error', reject);
             server.listen(p, host, () => { port = server.address().port; resolve(`http://${host}:${port}/`); });
         }),
-        close: () => new Promise((r) => { for (const s of searches.values()) if (s.state === 'running') s.handle.stop(); server.close(() => r()); server.closeAllConnections?.(); }),
+        places,
+        close: () => new Promise((r) => { places.close(); for (const s of searches.values()) if (s.state === 'running') s.handle.stop(); server.close(() => r()); server.closeAllConnections?.(); }),
     };
 }
 

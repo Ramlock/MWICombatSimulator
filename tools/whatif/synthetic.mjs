@@ -8,6 +8,7 @@
 // Scenario:
 //   name, players (the setups, each with its name), market ({ marketData, timestamp }), budgets { <player>: coin },
 //   request   the search's own flags/levers the runner puts over the window's request (applyScenarioToRequest)
+//   places    optional { '<zone>#<tier>': { lootPerDay, deathsPerHour, ... } }: model fields that differ at that place (the places search's tests)
 //   model     { lootPerDay (party loot after tax per day), lootSd50 (its sd at 50 sim hours; falls as 1/sqrt(hours/50)), supplies { <player>: per day },
 //               suppliesSd50, need { <player>: { hp, mp } per hour }, deathsPerHour, encountersPerHour, expPerHour, msPerRun (pause per run, for a page run) }
 //   effects   [{ match: { op, player, slot|index, delta|item ... }, loot, supplies, searchBonus, noiseSd, note }]: what one op of a task changes, the first match wins, an op
@@ -38,7 +39,8 @@ export const walk = (text, h) => Math.sqrt(50 / h) * gauss(text);
 
 // One checkpoint of a task at `h` sim hours: the model's base figures plus the ops' effects plus noise (walk above).
 export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
-    const m = scenario.model, names = scenario.players.map((p) => p.name);
+    // `places` (optional, the places search's tests): { '<zone>#<tier>': { model fields } } over the model for a run at that place.
+    const m = { ...scenario.model, ...(scenario.places?.[`${task.options?.zone}#${task.options?.tier}`] ?? {}) }, names = scenario.players.map((p) => p.name);
     const eff = task.ops.map((op) => effectOf(scenario, op));
     const search = task.seed <= confirmOffset;
     const sdLoot50 = Math.sqrt(m.lootSd50 ** 2 + eff.reduce((a, e) => a + (e?.noiseSd ?? 0) ** 2, 0));

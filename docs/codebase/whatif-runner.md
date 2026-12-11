@@ -4,6 +4,8 @@
 
 **Version:** `/api/version` answers `{ runner: '<RUNNER_VERSION>+<commit>', engine }`; the commit is `buildCommit()` (`server.mjs`): the build's own stamp, `VERSION.txt` at the root of an unpacked build or zip (`commit <short sha>`), and git's HEAD only when there is no stamp (a checkout), so an unpacked exe inside some other repository never names that repository's commit. A stamp without a commit names none. Tests: `tools/test/whatif-runner.mjs` (block "runner version"), `tools/test/whatif-runner-exe.mjs` (the exe's answer names its `VERSION.txt` commit).
 
+**Places:** a run of places (one party over many zones and tiers, `/api/places`) is the runner's job `tools/whatif/runner/places-job.mjs`, which drives ordinary searches and looks: `whatif-places.md`. The run key the search and the look share is `tools/whatif/runkey.mjs` (the core's `keyOf` calls it).
+
 ## Core and shell
 
 The search is one function, `main(settings, seams)` in `tools/whatif/core.mjs`, which imports no `fs`, `process`, `os` or `child_process` (nor does anything it imports: the game tables are static JSON imports, the engine's `Equipment` a static import in `dominated.mjs`). `tools/whatif/optimize.mjs` is the Node shell: it turns the command line into flags (`options.mjs`: `parseFlags`, `makeArg`), loads the data, and hands the core the Node side of each seam from `tools/whatif/node-shell.mjs`. The shell imports `engine.mjs` first (it registers the loader hooks) and the core after it. A test of the search code reads `core.mjs` as text (the search no longer runs on import).

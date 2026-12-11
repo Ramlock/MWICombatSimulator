@@ -13,11 +13,16 @@ export const RULES = startRules();
 const maps = new Map();
 
 // name: the map's file name without .json, e.g. 'itemDetailMap'.
-export function gameMap(name) {
-    if (!maps.has(name)) {
+export const gameMap = (name) => gameMapFor(name, RULES);
+
+// The same map under a rules set this process did not start on ('live' or 'test'): the runner reads a places run's zone list by its request's
+// Rules switch (tools/whatif/runner/places-job.mjs).
+export function gameMapFor(name, rules) {
+    const id = rules + ':' + name;
+    if (!maps.has(id)) {
         const live = path.join(DATA, 'live', name + '.json');
-        const file = RULES === 'live' && existsSync(live) ? live : path.join(DATA, name + '.json');
-        maps.set(name, JSON.parse(readFileSync(file, 'utf8')));
+        const file = rules === 'live' && existsSync(live) ? live : path.join(DATA, name + '.json');
+        maps.set(id, JSON.parse(readFileSync(file, 'utf8')));
     }
-    return maps.get(name);
+    return maps.get(id);
 }
