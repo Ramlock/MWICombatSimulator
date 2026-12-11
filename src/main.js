@@ -46,6 +46,8 @@ import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
 import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minGain.mjs';
 import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
+import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody } from "./whatif/panel.mjs";
+import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
@@ -4621,22 +4623,28 @@ function whatIfReadSettings(mark) {
         zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules() } };
 }
 
+// The search request with the market prices of now: the snapshot is fetched here and sent with the request; when the fetch fails nothing
+// starts (no older snapshot is used in its place) and null comes back, the message said. The one price fetch of a search's and a run of places' start.
+async function whatIfPricedRequest(params) {
+    whatIfMessage(whatIfSaid('fetchingPrices'));
+    const request = await whatIfSearchRequest(params, () => fetchMarketplace());
+    if (request.error) { whatIfMessage(whatIfSaid('pricesFailed', { error: request.error })); return null; }
+    whatIfMessage('');
+    return request.body;
+}
+
 async function whatIfPostSearch() {
     whatIfMessage('');
     const read = whatIfReadSettings(true);
     if (read.message) { whatIfMessage(read.message); return; }
     whatIfClearResult();
-    // The search runs on the market prices of now: the snapshot is fetched here and sent with the request; when the
-    // fetch fails no search starts (no older snapshot is used in its place).
-    whatIfMessage(whatIfSaid('fetchingPrices'));
-    const request = await whatIfSearchRequest(read.params, () => fetchMarketplace());
-    if (request.error) { whatIfMessage(whatIfSaid('pricesFailed', { error: request.error })); return; }
-    whatIfMessage('');
-    const body = request.body;
+    const body = await whatIfPricedRequest(read.params);
+    if (!body) return;
     try {
         const { ok, body: answer } = await whatIfRequest(WHATIF_API.search, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         // whatIf.sentKey: the settings this search was started with, so a stop of it offers Resume while they stay the same.
         if (ok) { whatIf.sentKey = whatIfSettingsKey(read.params); whatIfWatch(answer.id); }
+        else if (answer.places) { whatIfMessage(whatIfSaid('places.placesRunning')); whatIfPlacesFollow(answer.places); } // a run of places holds the runner: the window follows it
         else if (answer.id) { whatIf.sentKey = null; whatIfMessage(whatIfSaid('alreadyRunning')); whatIfWatch(answer.id); }
         else whatIfMessage(answer.error || whatIfSaid('runnerError'));
     } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
@@ -4681,9 +4689,9 @@ function whatIfDrawList() {
     if (whatIf.earlier.some((r) => r.id === keep)) select.value = keep;
 }
 
-async function whatIfLoadResult() {
-    const id = document.getElementById('selectWhatIfResult').value;
-    if (!id) return;
+// Show a saved search: the one picked in "Earlier searches", or `id` (a place's [Open] in the places table).
+async function whatIfLoadResult(id = document.getElementById('selectWhatIfResult').value) {
+    if (!id || typeof id !== 'string') return;
     try {
         const { ok, body } = await whatIfRequest(WHATIF_API.result(id));
         // A stopped search (the runner sends its partial.json) is put on show as the window shows it right after Stop: its report with the
@@ -4699,17 +4707,224 @@ async function whatIfLoadResult() {
     } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
 }
 
-function whatIfApply(key) {
-    const ops = whatIfOpsFor(whatIf.result, key);
+// Writes ops into the page's slots, as an import does (false, with the message, when an op names a player no tab is named after: nothing applied).
+// The one apply path: a result's Apply buttons (whatIfApply) and a place's Apply (whatIfPlaceApplyClick).
+function whatIfApplyOps(ops) {
     const out = whatIfApplyToSlots(whatIfSlots(false), ops);
-    if (out.missing) { whatIfMessage(whatIfSaid('missingPlayer', { names: out.missing.join(', ') })); return; }
+    if (out.missing) { whatIfMessage(whatIfSaid('missingPlayer', { names: out.missing.join(', ') })); return false; }
     for (const [id, json] of Object.entries(out.slots)) playerDataMap[id] = json;
     updateNextPlayer(currentPlayerTabId);
     updateState();
     updateUI();
+    return true;
+}
+function whatIfApply(key) {
+    if (!whatIfApplyOps(whatIfOpsFor(whatIf.result, key))) return;
     whatIfMessage(whatIfSaid('applied'));
     whatIfShowDiff();
 }
+
+// #region What-if places
+// Search over places (src/whatif/placesPanel.mjs; the runner's run of places, docs/codebase/whatif-places.md). whatIf.pl: picked (the ticked place keys;
+// null = every place, the default, until a tick changes), survival (the ticked survival levers), id and status (the run on show and its last
+// GET /api/places/<id>), watch (its poll loop, one request at a time), pending ('starting' / 'stopping': the click not yet shown), sentKey (the
+// body key of the run this window started, for Resume against Start), list ("Earlier runs of places").
+whatIf.pl = { picked: null, survival: [...WHATIF_SURVIVAL_LEVERS], id: null, status: null, watch: null, pending: null, sentKey: null, list: [] };
+const whatIfZoneName = (hrid) => i18next.t('actionNames.' + hrid);
+// The picker's planets: the window's zone options the Planets only test marks (data-planet), in the list's order.
+function whatIfPlanets() { return [...document.getElementById('selectWhatIfZone').options].filter((o) => o.dataset.planet === '1').map((o) => ({ zone: o.value, name: whatIfZoneName(o.value) })); }
+function whatIfPicked() { const all = whatIfAllPlaces(whatIfPlanets()); return whatIf.pl.picked ? all.filter((k) => whatIf.pl.picked.has(k)) : all; }
+
+function whatIfDrawPlacesSetup() {
+    const setup = document.getElementById('whatIfPlacesSetup');
+    document.getElementById('whatIfPlacesFold').innerHTML = whatIfPlacesFold(whatIfT);
+    document.getElementById('whatIfPlacesPicker').innerHTML = whatIfRenderPicker(whatIfPlanets(), whatIfPicked(), whatIfT);
+    document.getElementById('whatIfSurvivalLevers').innerHTML = whatIfRenderSurvival(whatIf.pl.survival, whatIfT);
+    if (setup) whatIfSyncToggles(document.getElementById('whatIfPlaces'));
+    whatIfDrawPlacesButton();
+}
+// A tick in the picker: one place, a tier column (its head) or a planet's row (its name).
+function whatIfPickerChange(event) {
+    const box = event.target, d = box.dataset, planets = whatIfPlanets(), all = whatIfAllPlaces(planets);
+    const keys = d.place ? [d.place] : d.tierAll !== undefined ? all.filter((k) => k.endsWith('#' + d.tierAll)) : d.zoneAll ? whatIfAllPlaces([{ zone: d.zoneAll }]) : [];
+    const picked = new Set(whatIfPicked());
+    for (const k of keys) { if (box.checked) picked.add(k); else picked.delete(k); }
+    whatIf.pl.picked = picked;
+    whatIfDrawPlacesSetup();
+}
+
+function whatIfDrawPlacesRun() {
+    const box = document.getElementById('whatIfPlacesRun');
+    if (!box) return;
+    whatIfMorphInto(box, whatIfRenderPlacesRun(whatIf.pl.status, whatIfT, whatIfZoneName, !!whatIf.pl.pending));
+    alignNumbers();
+}
+// The body key a Start would send now, without prices (null when a start would refuse the window's settings).
+function whatIfPlacesKeyNow() {
+    const read = whatIfReadSettings(false);
+    return read.params ? whatIfPlacesKey(whatIfPlacesBody(whatIfSearchBody({ ...read.params, marketplace: null }), whatIfPicked(), whatIfPlanets(), whatIf.pl.survival)) : null;
+}
+// The one Places button (#buttonWhatIfPlaces): Search places, Starting, Stop, Stopping, Resume (placesAction decides); returns what a click does.
+function whatIfDrawPlacesButton() {
+    const b = document.getElementById('buttonWhatIfPlaces'), p = whatIf.pl, state = p.status?.state ?? null;
+    const action = whatIfPlacesAction(state, p.pending, p.sentKey, state === 'stopped' && p.sentKey ? whatIfPlacesKeyNow() : null);
+    const look = p.pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
+    b.textContent = p.pending ? whatIfT(p.pending) : whatIfT(action === 'start' ? 'places.start' : action);
+    b.disabled = !!p.pending;
+    b.classList.toggle('btn-primary', look === 'start');
+    b.classList.toggle('btn-outline-danger', look === 'stop');
+    return action;
+}
+function whatIfPlacesButton() {
+    const action = whatIfDrawPlacesButton();
+    if (action === 'start') whatIfPlacesStart();
+    else if (action) whatIfPlacesStopOrResume();
+}
+// A refusal of the runner, worded by its fields: a run of places holds the runner (409 places), a search does (409 running), a run that must be
+// stopped first (409 busy), else the runner's own text.
+const whatIfPlacesRefusal = (body) => (body?.running ? whatIfSaid('places.searchRunning') : body?.places ? whatIfSaid('places.placesRunning') : body?.busy ? whatIfSaid('places.anywayBusy') : body?.error || whatIfSaid('runnerError'));
+
+// Start: the window's own search request (its settings and fresh prices, as a search's Start) with the ticked places and survival levers.
+async function whatIfPlacesStart() {
+    const p = whatIf.pl;
+    p.pending = 'starting'; whatIfDrawPlacesButton();
+    try {
+        whatIfMessage('');
+        const read = whatIfReadSettings(true);
+        if (read.message) { whatIfMessage(read.message); return; }
+        const planets = whatIfPlanets(), picked = whatIfPicked();
+        if (!picked.length) { whatIfMessage(whatIfSaid('places.noPlaces')); return; }
+        const request = await whatIfPricedRequest(read.params);
+        if (!request) return;
+        const body = whatIfPlacesBody(request, picked, planets, p.survival);
+        const { ok, body: answer } = await whatIfRequest(PLACES_API.start, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (ok) { p.sentKey = whatIfPlacesKey(body); p.status = null; whatIfPlacesFollow(answer.id); } // the same id again (a resumed or finished run): its old record is not drawn as the new one
+        else {
+            whatIfMessage(whatIfPlacesRefusal(answer));
+            if (answer.places) { p.sentKey = null; whatIfPlacesFollow(answer.places); } // the run that holds the runner is followed
+            else if (answer.running && answer.running !== whatIf.searchId) whatIfWatch(answer.running); // and so is the search
+        }
+    } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
+    finally { if (p.pending === 'starting' && !p.watch) { p.pending = null; whatIfDrawPlacesButton(); } }
+}
+async function whatIfPlacesStopOrResume() {
+    const p = whatIf.pl;
+    if (!p.id || p.pending) return;
+    p.pending = p.status?.state === 'stopped' ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
+    const failed = (message) => { p.pending = null; whatIfDrawPlacesButton(); whatIfDrawPlacesRun(); whatIfMessage(message); };
+    try {
+        const { ok, body } = await whatIfRequest(PLACES_API.stop(p.id), { method: 'POST' });
+        if (!ok) { failed(whatIfPlacesRefusal(body)); return; }
+        whatIfPlacesFollow(p.id);
+    } catch (err) { failed(whatIfSaid('runnerGone')); }
+}
+
+function whatIfPlacesStopWatching() { if (whatIf.pl.watch) clearTimeout(whatIf.pl.watch.timer); whatIf.pl.watch = null; }
+// Follows a run of places: polls its record now and again (POLL_MS, FAST_POLL_MS while a press is still to show) while it runs, one request at a time.
+function whatIfPlacesFollow(id) {
+    whatIfPlacesStopWatching();
+    if (id !== whatIf.pl.id) whatIf.pl.status = null;
+    whatIf.pl.id = id;
+    whatIf.pl.watch = { timer: null };
+    whatIfPlacesPoll(whatIf.pl.watch);
+}
+async function whatIfPlacesPoll(w) {
+    try {
+        const { ok, body } = await whatIfRequest(PLACES_API.status(whatIf.pl.id));
+        if (w !== whatIf.pl.watch) return;
+        if (!ok || !body || typeof body !== 'object') { whatIfMessage(body?.error || whatIfSaid('runnerError')); whatIfPlacesStopWatching(); return; }
+        whatIfPlacesShow(body);
+    } catch (err) { if (w === whatIf.pl.watch) { whatIfMessage(whatIfSaid('runnerGone')); whatIfPlacesStopWatching(); } return; }
+    if (w !== whatIf.pl.watch) return;
+    if (whatIf.pl.status.state !== 'running') { whatIfPlacesStopWatching(); whatIfLoadPlacesList(); return; }
+    w.timer = setTimeout(() => whatIfPlacesPoll(w), whatIf.pl.pending ? WHATIF_FAST_POLL_MS : WHATIF_POLL_MS);
+}
+function whatIfPlacesShow(status) {
+    const p = whatIf.pl;
+    p.status = status;
+    if (p.pending === 'starting' || status.state !== 'running') p.pending = null;
+    // While a search step runs, the window's own progress and report follow that search (poll /api/search/<live.searchId>), unless a report
+    // was put on show by hand (Earlier searches, a place's Open).
+    const sid = status.live?.searchId;
+    if (status.state === 'running' && sid && sid !== whatIf.searchId && !whatIf.resultLoaded) { whatIf.sentKey = null; whatIfWatch(sid); }
+    // Its entry in "Earlier runs of places" follows the record (state, home), so the list never shows an older state of the run on show.
+    const entry = p.list.find((r) => r.id === p.id);
+    if (entry && (entry.state !== status.state || entry.home !== status.home)) { entry.state = status.state; entry.home = status.home; whatIfDrawPlacesList(); }
+    whatIfDrawPlacesRun();
+    whatIfDrawPlacesButton();
+}
+
+// [Open]: the place's own search, shown as Earlier searches shows one.
+function whatIfPlaceOpen(key) {
+    const id = whatIf.pl.status?.rows?.[key]?.search?.id;
+    if (!id) return;
+    const select = document.getElementById('selectWhatIfResult');
+    if ([...select.options].some((o) => o.value === id)) select.value = id;
+    whatIfLoadResult(id);
+}
+// [Apply]: the place's whole change (home, survival, its own) into the page's slots, and the window's and the page's Zone and Tier set to the place
+// (the page's own change event, as a change in the window does).
+function whatIfPlaceApplyClick(key) {
+    const a = whatIfPlaceApply(whatIf.pl.status, key);
+    if (!a || !whatIfApplyOps(a.ops)) return;
+    for (const [id, pageId, value] of [['selectWhatIfZone', 'selectZone', a.zone], ['selectWhatIfTier', 'selectDifficulty', String(a.tier)]]) {
+        document.getElementById(id).value = value;
+        const page = document.getElementById(pageId);
+        if (page.value !== value) { page.value = value; page.dispatchEvent(new Event('change', { bubbles: true })); }
+    }
+    applyPlanetsOnly(document.getElementById('selectWhatIfZone'));
+    whatIfMessage(whatIfSaid('places.applied', { place: whatIfZoneName(a.zone) + ' T' + a.tier }));
+    whatIfShowDiff();
+}
+// [Search anyway]: the runner puts the place back, forced; a finished or stopped run goes on for it, a running one refuses (409 busy).
+async function whatIfPlaceAnyway(key) {
+    const p = whatIf.pl;
+    if (!p.id) return;
+    try {
+        const { ok, body } = await whatIfRequest(PLACES_API.anyway(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ place: key }) });
+        if (!ok) { whatIfMessage(whatIfPlacesRefusal(body)); return; }
+        const where = key.slice(0, key.lastIndexOf('#'));
+        whatIfMessage(whatIfSaid('places.anywayQueued', { place: whatIfZoneName(where) + ' T' + key.slice(key.lastIndexOf('#') + 1) }));
+        whatIfPlacesFollow(p.id);
+    } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
+}
+
+// "Earlier runs of places": the runner's list, newest first; a run still running when the window opens is followed.
+async function whatIfLoadPlacesList() {
+    try {
+        const { ok, body } = await whatIfRequest(PLACES_API.list);
+        if (!ok || !Array.isArray(body)) return;
+        whatIf.pl.list = body;
+        whatIfDrawPlacesList();
+        const running = body.find((r) => r.state === 'running');
+        if (running && !whatIf.pl.watch) whatIfPlacesFollow(running.id);
+    } catch (err) { /* the runner is gone; the buttons report it */ }
+}
+function whatIfDrawPlacesList() {
+    const select = document.getElementById('selectWhatIfPlacesRun');
+    const keep = whatIf.pl.id ?? select.value;
+    select.replaceChildren(...whatIf.pl.list.map((r) => new Option(whatIfPlacesEntry(r, whatIfT, whatIfZoneName), r.id)));
+    if (whatIf.pl.list.some((r) => r.id === keep)) select.value = keep;
+}
+function whatIfInitPlaces(fold) {
+    const box = document.getElementById('whatIfPlaces');
+    box.addEventListener('click', (event) => {
+        const b = event.target.closest('[data-place-open],[data-place-apply],[data-place-anyway]');
+        if (b && !b.disabled) {
+            if (b.dataset.placeOpen) whatIfPlaceOpen(b.dataset.placeOpen);
+            else if (b.dataset.placeApply) whatIfPlaceApplyClick(b.dataset.placeApply);
+            else whatIfPlaceAnyway(b.dataset.placeAnyway);
+        }
+        fold(event);
+    });
+    document.getElementById('whatIfPlacesPicker').addEventListener('change', whatIfPickerChange);
+    document.getElementById('whatIfSurvivalLevers').addEventListener('change', () => { whatIf.pl.survival = [...document.querySelectorAll('#whatIfSurvivalLevers input:checked')].map((i) => i.value); whatIfDrawPlacesButton(); });
+    document.getElementById('buttonWhatIfPlaces').addEventListener('click', whatIfPlacesButton);
+    document.getElementById('buttonWhatIfPlacesLoad').addEventListener('click', () => { const id = document.getElementById('selectWhatIfPlacesRun').value; if (id) { whatIf.pl.sentKey = null; whatIfPlacesFollow(id); } });
+    // A setting changed in the window: the Places button reads Resume or Start on a stopped run it started.
+    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.pl.status?.state === 'stopped') whatIfDrawPlacesButton(); });
+}
+// #endregion
 
 // No runner answers: the same button opens the same window in its "get the runner" state (the CSS in index.html shows
 // that pane and hides the search). Its strings are data-i18n like the rest of the page; the links are the two constants of runnerDownload.mjs.
@@ -4745,7 +4960,7 @@ async function initWhatIf() {
     whatIfAttachTips(document.getElementById('whatIfModal')); // every help mark of the window: one tooltip over everything (tip.mjs)
     // Strings are read when the window opens (the button shows only once they are loaded: whatIfShowButton).
     document.getElementById('whatIfModal').addEventListener('show.bs.modal', () => {
-        whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfLoadList(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); });
+        whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfLoadList(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); whatIfDrawPlacesSetup(); whatIfLoadPlacesList(); });
     document.getElementById('buttonWhatIfEditSetup').addEventListener('click', () => { whatIf.setupOpen = !whatIf.setupOpen; whatIfShowSetup(); });
     document.getElementById('whatIfPlayers').addEventListener('change', () => {
         if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value);
@@ -4763,7 +4978,8 @@ async function initWhatIf() {
     }
     // A setting changed in the window: the button reads Resume or Start on a stopped search (whatIfDrawSearchButton).
     for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.state === 'stopped') whatIfDrawSearchButton(); });
-    document.getElementById('buttonWhatIfLoad').addEventListener('click', whatIfLoadResult);
+    document.getElementById('buttonWhatIfLoad').addEventListener('click', () => whatIfLoadResult());
+    whatIfInitPlaces(fold);
     // "Accept current winner" / "Skip <stage>" (the buttons on the race stage that runs now): the runner ends that stage at once, its runs in flight ended (Accept with its pick taken as it is; Skip with nothing taken).
     document.getElementById('whatIfProgress').addEventListener('click', async (event) => {
         const button = event.target.closest('[data-whatif-done]');
@@ -4775,8 +4991,8 @@ async function initWhatIf() {
         try { const { ok, body } = await whatIfRequest(WHATIF_API.done(whatIf.searchId), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: pressed.mode }) }); if (!ok) failed(body.error || whatIfSaid('runnerError')); else whatIfPollSoon(); }
         catch (err) { failed(whatIfSaid('runnerGone')); }
     });
-    // A fold toggle (data-whatif-more) in the result or in the setup warning opens or closes its bodies.
-    const fold = (event) => {
+    // A fold toggle (data-whatif-more) in the result, the setup warning or the places block opens or closes its bodies.
+    function fold(event) {
         const more = event.target.closest('[data-whatif-more]');
         if (!more) return;
         // One toggle may open several bodies (the ids it lists, space-separated): the first decides, the others follow it.
@@ -4784,7 +5000,7 @@ async function initWhatIf() {
         const hide = !bodies[0].hidden;
         for (const body of bodies) body.hidden = hide;
         whatIfSyncToggles(event.currentTarget);
-    };
+    }
     document.getElementById('whatIfResult').addEventListener('click', (event) => {
         const button = event.target.closest('[data-whatif-apply]');
         if (button) whatIfApply(button.dataset.whatifApply);
@@ -4797,6 +5013,7 @@ async function initWhatIf() {
         if (whatIf.round) whatIfMorphInto(document.getElementById('whatIfRounds'), whatIfRenderRounds(whatIf.round, whatIfT, whatIfNames()));
         if (whatIf.result) whatIfShowResult(whatIf.result, whatIf.resultRunning, whatIf.resultLoaded);
         whatIfDrawCharts();
+        whatIfDrawPlacesSetup(); whatIfDrawPlacesList(); whatIfDrawPlacesRun();
     });
 }
 // #endregion

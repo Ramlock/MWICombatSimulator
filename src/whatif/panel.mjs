@@ -778,6 +778,8 @@ export function bestBlock(result, t, names = null, running = false, floor = null
 }
 // The one line of every detail list: its bold heading (html), its small grey note (html, may be '') and, at the right end of the same line, the toggle
 // that opens the body with id `id` (none when `id` is null: a heading with nothing to open). `show` / `hide` are the toggle's two texts (plain).
+// The window's small parts, shared with the places block (placesPanel.mjs): one helper each, so both draw alike.
+export { chip, help, fig, esc, num, pm as pmHtml, foldLine };
 function foldLine(id, heading, note, show, hide, n = null) {
     const toggle = id ? `<button type="button" class="btn btn-link btn-sm p-0 whatif-fold" data-whatif-more="${id}" data-show="${esc(show)}" data-hide="${esc(hide)}">${esc(show)}</button>` : '';
     return `<div class="whatif-fold-line"><span class="fw-bold">${heading}</span>${n !== null ? chip(num(n), 'whatif-chip-n') : ''}${help(note)}${toggle}</div>`;

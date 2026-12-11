@@ -21,17 +21,13 @@ import { isPlanetZone } from '../../src/zones.mjs';
 import { FIGURE_MIN_SEEDS } from '../../src/whatif/figure.mjs';
 import { tMult } from './rounds.mjs';
 
-export const TIERS = [0, 1, 2, 3, 4, 5];
-// Deaths per player-hour at or above which the party "dies in" a place. A placeholder value (design section 3), not decided.
-export const DEATHS_PLACEHOLDER = 0.5;
-// The levers of a survival search (his answer, turn 8bc73166: "Those, plus food").
-export const SURVIVAL_LEVERS = ['abilities', 'order', 'triggers', 'foods'];
+// The place key and the run's fixed values live in src/whatif/placeKey.mjs, shared with the window.
+import { TIERS, DEATHS_PLACEHOLDER, SURVIVAL_LEVERS, placeKey, placeOf } from '../../src/whatif/placeKey.mjs';
+export { TIERS, DEATHS_PLACEHOLDER, SURVIVAL_LEVERS, placeKey, placeOf };
 // The first and second looks: the figure minimum of seeds (src/whatif/figure.mjs) at the search's unit hours.
 export const LOOK = Object.freeze({ seeds: FIGURE_MIN_SEEDS, hours: 50, from: 1 });
 export const COVERAGE = 0.99;
 
-export const placeKey = (p) => `${p.zone}#${p.tier}`;
-export const placeOf = (key) => { const i = key.lastIndexOf('#'); return { zone: key.slice(0, i), tier: Number(key.slice(i + 1)) }; };
 
 // Every place of the game map the Rules switch picks (the caller passes it): each planet (isPlanetZone, the one test) in the game's own order, at
 // every tier. 66 places on live rules, 72 on test rules (Dragon Planet).
@@ -128,8 +124,12 @@ export function nextStep(record) {
     return { kind: 'done' };
 }
 
-// A search's own result as the record keeps it: its confirmation's changes (none when it took no step) and the gain it confirmed.
-export const searchOutcome = (id, result) => ({ id, ops: result?.confirmation?.ops ?? [], gain: result?.confirmation?.gain ?? 0, se: result?.confirmation?.se ?? null, accepted: !!result?.confirmation?.accepted });
+// A search's own result as the record keeps it: its confirmation's changes (none when it took no step), the gain it confirmed, and their cost
+// (the confirmation's `cost`; 0 when it took no step).
+export const searchOutcome = (id, result) => ({ id, ops: result?.confirmation?.ops ?? [], gain: result?.confirmation?.gain ?? 0, se: result?.confirmation?.se ?? null, accepted: !!result?.confirmation?.accepted, cost: Number.isFinite(result?.confirmation?.cost) ? result.confirmation.cost : 0 });
+// The cost of a place's whole change from the party as it stood (the window's Cost column): the home search's, its survival search's and its own,
+// added. null when a search of it is from a record made before searches kept their cost.
+const costSum = (...outcomes) => (outcomes.some((o) => o && !Number.isFinite(o.cost)) ? null : outcomes.reduce((s, o) => s + (o?.cost ?? 0), 0));
 
 // Folds a step's outcome into a copy of the record. A look's outcome: { <place key>: figure }; a search's: searchOutcome(); a close's: a figure.
 export function foldStep(record0, step, outcome) {
@@ -153,6 +153,7 @@ export function foldStep(record0, step, outcome) {
         else {
             row.total = outcome; row.status = 'searched';
             row.ops = step.role === 'home' ? record.homeOps : [...baseOps(record, row), ...row.search.ops];
+            row.cost = step.role === 'home' ? costSum(row.search) : costSum(R[record.home]?.search, row.survival, row.search);
             if (step.role === 'home') { row.home = true; record.phase = 'second'; }
         }
     } else if (step.kind === 'mark') {

@@ -1516,7 +1516,7 @@ class CombatSimulator extends EventTarget {
                 return;
             }
 
-            console.log(enemy.hrid, nowStack, " stack Enrage at ", (event.encounterTime / ONE_SECOND));
+            // console.log(enemy.hrid, nowStack, " stack Enrage at ", (event.encounterTime / ONE_SECOND)); // one line per stack per enemy: it filled every search log.txt (tens of MB); off like the other debug prints
 
             const enrageDamageBuff = {
                     "uniqueHrid": "/buff_uniques/enrage_damage",
@@ -6936,4 +6936,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /***/ })
 
 }]);
-//# sourceMappingURL=src_worker_js.be31fbc3.js.map
+//# sourceMappingURL=src_worker_js.9fb4533f.js.map

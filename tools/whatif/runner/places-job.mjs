@@ -166,7 +166,7 @@ export function createPlacesJob(runner, opts) {
         const rec = load(id);
         if (!rec) return { status: 404, body: { error: 'no such run of places' } };
         const next = forcePlace(rec, key);
-        if (live.has(id)) return { status: 409, body: { error: 'running: stop it first, or wait for it to end' } };
+        if (live.has(id)) return { status: 409, body: { error: 'running: stop it first, or wait for it to end', busy: true } };
         if (next.phase === 'places' && rec.state === 'done') next.state = 'stopped';
         save(id, next);
         return next.state === 'stopped' ? stop(id) : { status: 200, body: { id } };

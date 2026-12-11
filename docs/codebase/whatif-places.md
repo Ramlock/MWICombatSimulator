@@ -43,4 +43,10 @@ One folder per run: `<results>/places/<id>/`. The id is a hash of the request, s
 
 **Record fields:** `goal`, `players`, `levers`, `survivalLevers`, `threshold`, `thresholdPlaceholder`, `confirm`, `look`, `places` (keys), `phase` (`first`, `home`, `second`, `places`, `done`), `home`, `homeOps`, `allowance`, `order`, `looks` (`{ first, second }`: `runsMade`, `runsReused`, `seconds`) and `rows`. Each `rows[<zone>#<tier>]` holds `{ zone, tier, status (waiting, searched, dropped, dies), first, second, home?, search? { id, ops, gain, se, accepted }, survival? { id, ops, gain, se, accepted, close }, total, ops, reason?, forced? }`. A step is one of `{ kind: 'look', name, places, ops }`, `{ kind: 'search', role: 'home' | 'survival' | 'search', place, levers, ops, searchId }`, `{ kind: 'close', role, place, searchId }`, `{ kind: 'mark', place, status, reason }` or `{ kind: 'done' }`. While a search step runs, `live.searchId` names it, and the window can poll `/api/search/<id>` for its own progress. A record saved as running when no job runs (the runner was closed mid-run) reads as `stopped`.
 
+**Cost:** `searchOutcome` keeps each search's confirmation `cost` (0 when it took no step), and a searched row's `cost` is the cost of its whole change from the party as it stood: the home search's, its survival search's and its own, added (`costSum`; null for a row whose searches come from a record made before searches kept their cost). The window's Cost column reads it.
+
+**The place key** (`placeKey`, `placeOf`) and the fixed values (`TIERS`, `DEATHS_PLACEHOLDER`, `SURVIVAL_LEVERS`) live in `src/whatif/placeKey.mjs`, which `places.mjs` re-exports, so the window and the runner share one definition. A Search anyway refused because the run is going answers 409 `{ error, busy: true }`.
+
+**The window side:** `docs/codebase/whatif-window.md`, "Search over places".
+
 **Synthetic:** the runner's `--synthetic` makes both the searches and the looks answer from the scenario. A scenario's optional `places` (`{ '<zone>#<tier>': { model fields } }`, `tools/whatif/synthetic.mjs`) gives each place its own figures.

@@ -5247,24 +5247,31 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   applyToSlots: () => (/* binding */ applyToSlots),
 /* harmony export */   bestBlock: () => (/* binding */ bestBlock),
 /* harmony export */   budgetDefault: () => (/* binding */ budgetDefault),
+/* harmony export */   chip: () => (/* binding */ chip),
 /* harmony export */   diffLabel: () => (/* binding */ diffLabel),
 /* harmony export */   diffSetups: () => (/* binding */ diffSetups),
 /* harmony export */   diffValue: () => (/* binding */ diffValue),
 /* harmony export */   duration: () => (/* binding */ duration),
+/* harmony export */   esc: () => (/* binding */ esc),
 /* harmony export */   exportKey: () => (/* binding */ exportKey),
 /* harmony export */   exportLeverView: () => (/* binding */ exportLeverView),
 /* harmony export */   exportStatus: () => (/* binding */ exportStatus),
+/* harmony export */   fig: () => (/* binding */ fig),
 /* harmony export */   fit: () => (/* binding */ fit),
+/* harmony export */   foldLine: () => (/* binding */ foldLine),
 /* harmony export */   halfOf: () => (/* binding */ halfOf),
+/* harmony export */   help: () => (/* binding */ help),
 /* harmony export */   localizeDesc: () => (/* binding */ localizeDesc),
 /* harmony export */   marginText: () => (/* binding */ marginText),
 /* harmony export */   namesFrom: () => (/* binding */ namesFrom),
 /* harmony export */   noCoinHeld: () => (/* binding */ noCoinHeld),
+/* harmony export */   num: () => (/* binding */ num),
 /* harmony export */   openTicks: () => (/* binding */ openTicks),
 /* harmony export */   opsFor: () => (/* binding */ opsFor),
 /* harmony export */   pageSetups: () => (/* binding */ pageSetups),
 /* harmony export */   parseExport: () => (/* binding */ parseExport),
 /* harmony export */   partKey: () => (/* binding */ partKey),
+/* harmony export */   pmHtml: () => (/* binding */ pm),
 /* harmony export */   pollDelay: () => (/* binding */ pollDelay),
 /* harmony export */   pricePath: () => (/* binding */ pricePath),
 /* harmony export */   pricesLine: () => (/* binding */ pricesLine),
@@ -6069,6 +6076,8 @@ function bestBlock(result, t, names = null, running = false, floor = null) {
 }
 // The one line of every detail list: its bold heading (html), its small grey note (html, may be '') and, at the right end of the same line, the toggle
 // that opens the body with id `id` (none when `id` is null: a heading with nothing to open). `show` / `hide` are the toggle's two texts (plain).
+// The window's small parts, shared with the places block (placesPanel.mjs): one helper each, so both draw alike.
+
 function foldLine(id, heading, note, show, hide, n = null) {
     const toggle = id ? `<button type="button" class="btn btn-link btn-sm p-0 whatif-fold" data-whatif-more="${id}" data-show="${esc(show)}" data-hide="${esc(hide)}">${esc(show)}</button>` : '';
     return `<div class="whatif-fold-line"><span class="fw-bold">${heading}</span>${n !== null ? chip(num(n), 'whatif-chip-n') : ''}${help(note)}${toggle}</div>`;
@@ -6414,6 +6423,234 @@ function overPaybackLimit(cost, buyerNet, limit) {
     const days = paybackDays(cost, buyerNet);
     return days === null || days > limit;
 }
+
+
+/***/ }),
+
+/***/ "./src/whatif/placeKey.mjs":
+/*!*********************************!*\
+  !*** ./src/whatif/placeKey.mjs ***!
+  \*********************************/
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) => {
+
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   DEATHS_PLACEHOLDER: () => (/* binding */ DEATHS_PLACEHOLDER),
+/* harmony export */   SURVIVAL_LEVERS: () => (/* binding */ SURVIVAL_LEVERS),
+/* harmony export */   TIERS: () => (/* binding */ TIERS),
+/* harmony export */   placeKey: () => (/* binding */ placeKey),
+/* harmony export */   placeOf: () => (/* binding */ placeOf)
+/* harmony export */ });
+// A place of a run of places (one planet zone at one tier) and the run's fixed values, shared by the search side (tools/whatif/places.mjs, which
+// re-exports them) and the What-if window (src/whatif/placesPanel.mjs), so the key the window sends and reads is the runner's own. Code doc:
+// docs/codebase/whatif-places.md.
+const TIERS = [0, 1, 2, 3, 4, 5];
+// Deaths per player-hour at or above which the party "dies in" a place. A placeholder value (design section 3), not decided.
+const DEATHS_PLACEHOLDER = 0.5;
+// The levers of a survival search (his answer, turn 8bc73166: "Those, plus food").
+const SURVIVAL_LEVERS = ['abilities', 'order', 'triggers', 'foods'];
+const placeKey = (p) => `${p.zone}#${p.tier}`;
+const placeOf = (key) => { const i = key.lastIndexOf('#'); return { zone: key.slice(0, i), tier: Number(key.slice(i + 1)) }; };
+
+
+/***/ }),
+
+/***/ "./src/whatif/placesPanel.mjs":
+/*!************************************!*\
+  !*** ./src/whatif/placesPanel.mjs ***!
+  \************************************/
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) => {
+
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   PLACES_API: () => (/* binding */ PLACES_API),
+/* harmony export */   SURVIVAL_LEVERS: () => (/* reexport safe */ _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.SURVIVAL_LEVERS),
+/* harmony export */   TIERS: () => (/* reexport safe */ _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.TIERS),
+/* harmony export */   allPlaces: () => (/* binding */ allPlaces),
+/* harmony export */   placeApply: () => (/* binding */ placeApply),
+/* harmony export */   placeKey: () => (/* reexport safe */ _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeKey),
+/* harmony export */   placeOf: () => (/* reexport safe */ _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeOf),
+/* harmony export */   placesAction: () => (/* binding */ placesAction),
+/* harmony export */   placesBody: () => (/* binding */ placesBody),
+/* harmony export */   placesEntry: () => (/* binding */ placesEntry),
+/* harmony export */   placesFold: () => (/* binding */ placesFold),
+/* harmony export */   placesKey: () => (/* binding */ placesKey),
+/* harmony export */   placesProgress: () => (/* binding */ placesProgress),
+/* harmony export */   placesRows: () => (/* binding */ placesRows),
+/* harmony export */   renderPicker: () => (/* binding */ renderPicker),
+/* harmony export */   renderPlacesRun: () => (/* binding */ renderPlacesRun),
+/* harmony export */   renderSurvival: () => (/* binding */ renderSurvival)
+/* harmony export */ });
+/* harmony import */ var _panel_mjs__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./panel.mjs */ "./src/whatif/panel.mjs");
+/* harmony import */ var _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./placeKey.mjs */ "./src/whatif/placeKey.mjs");
+/* harmony import */ var _numberFormat_js__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../numberFormat.js */ "./src/numberFormat.js");
+// The What-if window's places block, DOM-free so it is tested in Node: a run of places (tools/whatif/places.mjs, driven by the runner's places job)
+// is started from the window's own request, shown live and reopened later. The window computes no figure: every number is a field of the record
+// (`GET /api/places/<id>`), drawn by panel.mjs's helpers. Code doc: docs/codebase/whatif-window.md, "Places".
+
+
+
+
+const plain = (v) => (Number.isFinite(v) ? (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_2__.formatNumber)(v) : '—'); // a number inside a sentence (escaped later as text)
+
+const PLACES_API = {
+    start: '/api/places',
+    list: '/api/places',
+    status: (id) => '/api/places/' + encodeURIComponent(id),
+    stop: (id) => '/api/places/' + encodeURIComponent(id) + '/stop',
+    anyway: (id) => '/api/places/' + encodeURIComponent(id) + '/anyway',
+};
+
+
+// Every place of the picker: each planet the window's zone list offers (`planets`: [{ zone, name }], the options the Planets only test marks),
+// at every tier. Ticked by default: all of them.
+const allPlaces = (planets) => planets.flatMap((p) => _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.TIERS.map((tier) => (0,_placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeKey)({ zone: p.zone, tier })));
+
+// The body of POST /api/places: the window's own search request, the ticked places (in the picker's order) and the survival levers ticked.
+function placesBody(request, picked, planets, survivalLevers) {
+    const on = new Set(picked);
+    return { request, places: allPlaces(planets).filter((k) => on.has(k)).map(_placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeOf), survivalLevers: [...survivalLevers] };
+}
+// What decides Resume against Start on a stopped run: the body without its market snapshot (as settingsKey does for a search).
+const placesKey = (body) => JSON.stringify({ ...body, request: { ...body.request, options: { ...(body.request?.options ?? {}), marketplace: null } } });
+
+// The picker: one row per planet, a tick per tier; a tick in a column head ticks or unticks that tier on every planet, a tick on a planet's name its
+// row. A head or name tick is ticked when its whole column or row is. Output only; main.js reads the ticks back from data-place.
+function renderPicker(planets, picked, t) {
+    const on = new Set(picked), total = planets.length * _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.TIERS.length;
+    const box = (attrs, checked, label) => `<input class="form-check-input" type="checkbox" ${attrs}${checked ? ' checked' : ''} aria-label="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(label)}">`;
+    const head = _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.TIERS.map((tier) => `<th class="text-center">${box(`data-tier-all="${tier}"`, planets.every((p) => on.has((0,_placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeKey)({ zone: p.zone, tier }))), 'T' + tier)} T${tier}</th>`).join('');
+    const rows = planets.map((p) => {
+        const keys = _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.TIERS.map((tier) => (0,_placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeKey)({ zone: p.zone, tier }));
+        return `<tr><td class="text-truncate" title="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(p.name)}"><label class="d-flex align-items-center gap-1">${box(`data-zone-all="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(p.zone)}"`, keys.every((k) => on.has(k)), p.name)}<span class="text-truncate">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(p.name)}</span></label></td>${keys.map((k, i) => `<td class="text-center">${box(`data-place="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(k)}"`, on.has(k), p.name + ' T' + _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.TIERS[i])}</td>`).join('')}</tr>`;
+    }).join('');
+    const n = planets.reduce((s, p) => s + _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.TIERS.filter((tier) => on.has((0,_placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeKey)({ zone: p.zone, tier }))).length, 0);
+    return `<div class="whatif-h whatif-chips"><span class="fw-bold">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.picker'))}</span>${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.chip)((0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.pickedCount', { n, total })), 'whatif-chip-n')}${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.help)((0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.pickerTip')))}</div>`
+        + `<table class="whatif-table whatif-places-picker"><thead><tr><th>${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.planet'))}</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// The survival levers ticks (the runner's SURVIVAL_LEVERS by default; the names are the window's lever names).
+function renderSurvival(ticked, t) {
+    const on = new Set(ticked);
+    return `<div class="whatif-h whatif-chips"><span class="fw-bold">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.survival'))}</span>${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.help)((0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.survivalTip')))}</div><div class="d-flex flex-wrap gap-3">`
+        + _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.SURVIVAL_LEVERS.map((id) => `<div class="form-check"><input class="form-check-input" type="checkbox" id="whatIfSurvival_${id}" value="${id}"${on.has(id) ? ' checked' : ''}><label class="form-check-label fw-bold" for="whatIfSurvival_${id}">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('lever.' + id + '.name'))}</label></div>`).join('') + '</div>';
+}
+
+// The one Places button: what a click does now ('start' / 'stop' / 'resume'; null while a click is pending). On a stopped run it reads Resume
+// while the window's places body is the one that run was started with (sentKey), or the run was reopened (no sentKey: it goes on from its own
+// saved request); Start once a setting differs.
+function placesAction(state, pending, sentKey, keyNow) {
+    if (pending) return null;
+    if (state === 'running') return 'stop';
+    if (state === 'stopped' && (!sentKey || sentKey === keyNow)) return 'resume';
+    return 'start';
+}
+
+// The progress line's parts, from the record alone: { key, mark ('done' | 'running' | 'waiting'), done, total }. Counts are of the record's own
+// rows: looks by the places that have the look's figure, survival searches by the places the second look found dying (done once closed or
+// marked), searches by the places in the second look's order that were searched.
+function placesProgress(rec) {
+    const R = rec.rows, keys = rec.places, phase = rec.phase, ph = ['first', 'home', 'second', 'places', 'done'].indexOf(phase);
+    const others = keys.filter((k) => k !== rec.home);
+    const dying = (rec.order ?? []).filter((k) => R[k].second && R[k].second.deathsPerPlayerHour >= rec.threshold && !R[k].forced);
+    const survDone = dying.filter((k) => R[k].survival?.close || R[k].status === 'dies' || R[k].status === 'dropped').length;
+    const searchedRows = (rec.order ?? []).filter((k) => R[k].status === 'searched').length;
+    const standing = (rec.order ?? []).filter((k) => R[k].status !== 'dropped' && R[k].status !== 'dies').length;
+    const step = rec.state === 'running' ? rec.step : null;
+    const markOf = (i, running) => (ph > i || phase === 'done' ? 'done' : running ? 'running' : 'waiting');
+    return [
+        { key: 'firstLook', mark: markOf(0, phase === 'first' && step?.kind === 'look'), done: keys.filter((k) => R[k].first).length, total: keys.length },
+        { key: 'homeSearch', mark: markOf(1, phase === 'home' && !!step), done: R[rec.home]?.total ? 1 : 0, total: 1 },
+        { key: 'secondLook', mark: markOf(2, phase === 'second' && step?.kind === 'look'), done: others.filter((k) => R[k].second).length, total: others.length },
+        { key: 'survival', mark: phase === 'done' || (ph > 3) ? 'done' : step && step.role === 'survival' ? 'running' : ph === 3 && survDone === dying.length ? 'done' : 'waiting', done: survDone, total: dying.length },
+        { key: 'searches', mark: phase === 'done' ? 'done' : step && step.role === 'search' ? 'running' : 'waiting', done: searchedRows, total: standing },
+    ];
+}
+
+const MARK = { done: '✓', running: '▶', waiting: '○' };
+// The zone's name and the tier: "<zone name> T<n>".
+const placeName = (k, zoneName) => { const p = (0,_placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeOf)(k); return `${zoneName(p.zone)} T${p.tier}`; };
+// The order of the table: the home place first, then the second look's order (best first), then any place not yet in it (first-look order).
+function placesRows(rec) {
+    const seen = new Set(), out = [];
+    const add = (k) => { if (k && rec.rows[k] && !seen.has(k)) { seen.add(k); out.push(k); } };
+    add(rec.home);
+    for (const k of rec.order ?? []) add(k);
+    for (const k of [...rec.places].sort((a, b) => (rec.rows[b].first?.value ?? -Infinity) - (rec.rows[a].first?.value ?? -Infinity))) add(k);
+    return out;
+}
+
+// A row's status words: the step running on it now, else its status (home, searched, waiting, dropped with the cut's numbers, dies).
+function statusOf(k, row, rec, t, zoneName) {
+    const step = rec.state === 'running' ? rec.step : null;
+    const home = rec.home === k;
+    if (step && step.place === k) {
+        const what = step.kind === 'close' ? t('places.st.measuring') : step.role === 'survival' ? t('places.st.survivalRunning') : t('places.st.searching');
+        return { text: home ? t('places.st.homeWith', { what }) : what, cls: 'running' };
+    }
+    if (row.status === 'dropped' && row.reason) return { text: t('places.st.dropped', { best: plain(row.reason.hi + row.reason.allowance), lo: plain(row.reason.bestLo) }), cls: 'dropped', tip: t('places.st.droppedTip') };
+    if (row.status === 'dies') return { text: t('places.st.dies'), cls: 'dies', tip: t('places.st.diesTip') };
+    if (row.status === 'searched') return { text: home ? t('places.st.homeDone') : row.forced ? t('places.st.searchedAnyway') : t('places.st.searched'), cls: 'done' };
+    return { text: home ? t('places.st.home') : t('places.st.waiting'), cls: 'waiting' };
+}
+
+// The goal figure cell: the place's total (its closing look, ± its 99 % range); a place with no total yet shows its latest look dim, marked as a look.
+function figureCell(row, t) {
+    if (row.total) return `<td class="num">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.pmHtml)(row.total.value, (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.halfOf)(row.total.lo, row.total.hi))}</td>`;
+    const look = row.survival?.close ?? row.second ?? row.first;
+    if (!look) return '<td class="num whatif-dim">—</td>';
+    return `<td class="num whatif-dim" title="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.lookOnly'))}">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.pmHtml)(look.value, (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.halfOf)(look.lo, look.hi))}</td>`;
+}
+const deathsOf = (row) => (row.total ?? row.survival?.close ?? row.second ?? row.first)?.deathsPerPlayerHour;
+
+// The block for one run of places: its head (home place, goal, the death threshold marked as a placeholder, the allowance), the progress line, the
+// places table with Open / Apply / Search anyway. `status`: the GET /api/places/<id> answer. `zoneName(hrid)`: the zone's name in the shown
+// language. `busy`: a press not yet shown (the row buttons are disabled meanwhile).
+function renderPlacesRun(status, t, zoneName, busy = false) {
+    if (!status) return '';
+    const rec = status, goal = rec.goal === 'exp' ? 'exp' : 'profit';
+    const live = rec.live?.progress;
+    const head = `<div class="whatif-h whatif-chips"><span class="fw-bold">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.runTitle'))}</span>`
+        + (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.chip)(`<span class="whatif-chip-k">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.home'))}</span> ${rec.home ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(placeName(rec.home, zoneName)) : '—'}`, '', '')
+        + (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.chip)((0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('goal.' + goal)))
+        + (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.chip)(`<span class="whatif-chip-k">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.threshold'))}</span> ${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(rec.threshold)}${rec.thresholdPlaceholder ? ' ' + (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.placeholder')) : ''}`, rec.thresholdPlaceholder ? 'whatif-chip-warn' : '', (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.thresholdTip')))
+        + (Number.isFinite(rec.allowance) ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.chip)(`<span class="whatif-chip-k">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.allowance'))}</span> ${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(rec.allowance)}`, '', (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.allowanceTip'))) : '')
+        + `<span class="whatif-chip whatif-places-state" data-state="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(rec.state)}">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[rec.state] || 'idle')))}</span></div>`;
+    const parts = placesProgress(rec).map((p) => `<span class="whatif-places-part whatif-places-${p.mark}" data-part="${p.key}"><span class="whatif-part-mark">${MARK[p.mark]}</span> ${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.part.' + p.key))} ${p.key === 'homeSearch' ? '' : (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(p.done) + '/' + (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(p.total)}</span>`).join('<span class="whatif-dim"> · </span>');
+    const runs = live && Number.isFinite(live.runsPlanned) ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.fig)(t('places.runs'), (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(live.runsDone) + ' / ' + (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(live.runsPlanned)) : '';
+    const progress = `<div class="whatif-places-progress" id="whatIfPlacesProgress"><span class="fw-bold">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.progress'))}</span> ${parts} ${runs}</div>`;
+    const error = rec.state === 'error' && rec.error ? `<div class="whatif-callout">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(rec.error)}</div>` : '';
+    const goalHead = t('places.col.goal.' + goal);
+    const cols = [t('places.col.place'), t('places.col.status'), goalHead, t('places.col.deaths'), t('places.col.changes'), t('places.col.cost'), ''];
+    const tips = [null, null, t('places.col.goalTip'), t('places.col.deathsTip', { v: rec.threshold }), null, t('places.col.costTip'), null];
+    const th = cols.map((c, i) => `<th${i >= 2 && i <= 5 ? ' class="num"' : ''}>${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(c)}${tips[i] ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.help)((0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(tips[i])) : ''}</th>`).join('');
+    const dis = busy || rec.state === 'running' ? ' disabled' : '';
+    const rows = placesRows(rec).map((k) => {
+        const row = rec.rows[k], st = statusOf(k, row, rec, t, zoneName);
+        const searched = row.status === 'searched';
+        const buttons = searched
+            ? `<button type="button" class="btn btn-outline-light btn-sm py-0" data-place-open="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(k)}"${row.search?.id ? '' : ' disabled'}>${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.open'))}</button> <button type="button" class="btn btn-outline-light btn-sm py-0" data-place-apply="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(k)}"${busy ? ' disabled' : ''}>${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.apply'))}</button>`
+            : row.status === 'dropped' || row.status === 'dies' ? `<button type="button" class="btn btn-outline-warning btn-sm py-0" data-place-anyway="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(k)}"${dis} title="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.anywayTip'))}">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.anyway'))}</button>` : '';
+        const d = deathsOf(row);
+        return `<tr class="whatif-place whatif-place-${st.cls}" data-place-row="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(k)}"><td>${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(placeName(k, zoneName))}</td><td>${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.chip)((0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(st.text), 'whatif-st-' + st.cls, st.tip ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(st.tip) : '')}</td>${figureCell(row, t)}`
+            + `<td class="num${Number.isFinite(d) && d >= rec.threshold ? ' whatif-loss' : ''}">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(d)}</td><td class="num">${searched ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)((row.ops ?? []).length) : '—'}</td><td class="num">${searched ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(row.cost) : '—'}</td><td class="text-nowrap">${buttons}</td></tr>`;
+    }).join('');
+    return head + progress + error + `<table class="whatif-table whatif-places-table"><thead><tr>${th}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// One entry of the "Earlier runs of places" list: when, the goal, the home place, its state.
+const placesEntry = (r, t, zoneName) => [String(r.updated ?? '').replace('T', ' ').slice(0, 16), t('goal.' + (r.goal === 'exp' ? 'exp' : 'profit')), r.home ? placeName(r.home, zoneName) : '', t('stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[r.state] || 'idle'))].filter(Boolean).join(' · ');
+
+// What an Apply on a place sets: the place's whole change from the party as it stood (home, survival, its own: the record's `ops`), and the
+// window's and the page's Zone and Tier (his answer to question 3). null for a place not searched.
+function placeApply(rec, key) {
+    const row = rec?.rows?.[key];
+    if (!row || row.status !== 'searched') return null;
+    return { ops: row.ops ?? [], zone: row.zone, tier: row.tier };
+}
+
+// The block's fold line (the picker and the survival ticks behind Show / Hide).
+const placesFold = (t) => (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.foldLine)('whatIfPlacesSetup', (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.title')), (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.titleTip')), t('places.show'), t('places.hide'));
 
 
 /***/ }),
@@ -7017,7 +7254,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"1":"bb90e380","2":"b111977b","3":"b65b169b","5":"796921ed","src_multiWorker_js-_004d1":"2feb6df8","src_multiWorker_js-_004d2":"2feb6df8","src_multiWorker_js-_004d3":"2feb6df8","src_multiWorker_js-_004d0":"2feb6df8","src_multiWorker_js-_004d4":"2feb6df8"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"1":"f7596a58","2":"aa67f5a0","3":"9544ea72","5":"13492b77","src_multiWorker_js-_004d1":"e74fe1e1","src_multiWorker_js-_004d2":"e74fe1e1","src_multiWorker_js-_004d3":"e74fe1e1","src_multiWorker_js-_004d0":"e74fe1e1","src_multiWorker_js-_004d4":"e74fe1e1"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -7150,14 +7387,17 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _whatif_minGain_mjs__WEBPACK_IMPORTED_MODULE_43__ = __webpack_require__(/*! ./whatif/minGain.mjs */ "./src/whatif/minGain.mjs");
 /* harmony import */ var _whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__ = __webpack_require__(/*! ./whatif/panel.mjs */ "./src/whatif/panel.mjs");
 /* harmony import */ var _whatif_history_mjs__WEBPACK_IMPORTED_MODULE_45__ = __webpack_require__(/*! ./whatif/history.mjs */ "./src/whatif/history.mjs");
-/* harmony import */ var _whatif_chartView_mjs__WEBPACK_IMPORTED_MODULE_46__ = __webpack_require__(/*! ./whatif/chartView.mjs */ "./src/whatif/chartView.mjs");
-/* harmony import */ var _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_47__ = __webpack_require__(/*! ./whatif/runnerDownload.mjs */ "./src/whatif/runnerDownload.mjs");
-/* harmony import */ var _talismanView_mjs__WEBPACK_IMPORTED_MODULE_48__ = __webpack_require__(/*! ./talismanView.mjs */ "./src/talismanView.mjs");
-/* harmony import */ var _whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_49__ = __webpack_require__(/*! ./whatif/morph.mjs */ "./src/whatif/morph.mjs");
-/* harmony import */ var _whatif_tip_mjs__WEBPACK_IMPORTED_MODULE_50__ = __webpack_require__(/*! ./whatif/tip.mjs */ "./src/whatif/tip.mjs");
-/* harmony import */ var _patchNote_json__WEBPACK_IMPORTED_MODULE_51__ = __webpack_require__(/*! ../patchNote.json */ "./patchNote.json");
-/* harmony import */ var _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_52__ = __webpack_require__(/*! ../patchNote.i18n.json */ "./patchNote.i18n.json");
+/* harmony import */ var _whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__ = __webpack_require__(/*! ./whatif/placesPanel.mjs */ "./src/whatif/placesPanel.mjs");
+/* harmony import */ var _whatif_chartView_mjs__WEBPACK_IMPORTED_MODULE_47__ = __webpack_require__(/*! ./whatif/chartView.mjs */ "./src/whatif/chartView.mjs");
+/* harmony import */ var _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_48__ = __webpack_require__(/*! ./whatif/runnerDownload.mjs */ "./src/whatif/runnerDownload.mjs");
+/* harmony import */ var _talismanView_mjs__WEBPACK_IMPORTED_MODULE_49__ = __webpack_require__(/*! ./talismanView.mjs */ "./src/talismanView.mjs");
+/* harmony import */ var _whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_50__ = __webpack_require__(/*! ./whatif/morph.mjs */ "./src/whatif/morph.mjs");
+/* harmony import */ var _whatif_tip_mjs__WEBPACK_IMPORTED_MODULE_51__ = __webpack_require__(/*! ./whatif/tip.mjs */ "./src/whatif/tip.mjs");
+/* harmony import */ var _patchNote_json__WEBPACK_IMPORTED_MODULE_52__ = __webpack_require__(/*! ../patchNote.json */ "./patchNote.json");
+/* harmony import */ var _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_53__ = __webpack_require__(/*! ../patchNote.i18n.json */ "./patchNote.i18n.json");
 // First: the saved "Rules: live / test server" set is swapped in before any other module reads the game maps (dataSet.js).
+
+
 
 
 
@@ -11265,7 +11505,7 @@ function whatIfDrawChartsNow() {
     if (!whatIf.rounds.length && !first && !whatIf.result?.endedByUser) { whatIf.charts?.clear(); return; }
     if (!whatIf.charts) {
         const names = () => whatIfNames();
-        whatIf.charts = (0,_whatif_chartView_mjs__WEBPACK_IMPORTED_MODULE_46__.createChartHost)(box, {
+        whatIf.charts = (0,_whatif_chartView_mjs__WEBPACK_IMPORTED_MODULE_47__.createChartHost)(box, {
             t: whatIfT, format: (v) => (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.formatNumber)(v), stageLabel: (stage) => (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.stageLabel)(stage, whatIfT),
             labelOf: (d) => (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.localizeDesc)(d.label ?? d.id, names(), d.player ? [d.player] : [], d.player ?? null),
             onHover: (id) => whatIfMarkHot(id),
@@ -11277,7 +11517,7 @@ function whatIfDrawChartsNow() {
     // what follows it under its name (its pick checks, the base runs of a search that picked nothing); its progress row reads Done, so its chart does too.
     const running = progress && progress.stageEnded !== progress.stage ? progress.stage ?? null : null;
     const history = (0,_whatif_history_mjs__WEBPACK_IMPORTED_MODULE_45__.buildHistory)(whatIf.rounds, { firstLook: first });
-    whatIf.charts.update(history, { running, ended: (0,_whatif_chartView_mjs__WEBPACK_IMPORTED_MODULE_46__.endedStages)(history, { running, live, done: whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser: (whatIf.result ?? whatIf.status?.partial)?.endedByUser });
+    whatIf.charts.update(history, { running, ended: (0,_whatif_chartView_mjs__WEBPACK_IMPORTED_MODULE_47__.endedStages)(history, { running, live, done: whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser: (whatIf.result ?? whatIf.status?.partial)?.endedByUser });
 }
 
 // The round records of a search the window did not watch run (an earlier search, or one finished before the window looked): fetched once per search id.
@@ -11614,7 +11854,7 @@ function whatIfClearResult() {
 // pressed button is drawn disabled by every redraw, not only by the click; so is Stopping (whatIf.pending), which draws both disabled.
 function whatIfDrawProgress() {
     if (!whatIf.status) return;
-    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_49__.morphInto)(document.getElementById('whatIfProgress'), (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderProgress)(whatIf.status, whatIfT, whatIf.pressed, whatIf.pending === 'stopping', whatIfNames()));
+    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_50__.morphInto)(document.getElementById('whatIfProgress'), (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderProgress)(whatIf.status, whatIfT, whatIf.pressed, whatIf.pending === 'stopping', whatIfNames()));
     alignNumbers();
 }
 
@@ -11635,7 +11875,7 @@ function whatIfShowStatus(status) {
     // last one stays on show when the search stops or is done (the result carries it too).
     if (status.round) { whatIf.round = status.round; whatIf.partialVersion = Math.max(whatIf.partialVersion, status.roundVersion || 0); }
     else if (status.state === 'done' && status.result?.round) whatIf.round = status.result.round;
-    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_49__.morphInto)(document.getElementById('whatIfRounds'), whatIf.round ? (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderRounds)(whatIf.round, whatIfT, whatIfNames()) : ''); // in place, as the progress box (a help mark keeps its hover)
+    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_50__.morphInto)(document.getElementById('whatIfRounds'), whatIf.round ? (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderRounds)(whatIf.round, whatIfT, whatIfNames()) : ''); // in place, as the progress box (a help mark keeps its hover)
     if (whatIf.hotCand) whatIfMarkHot(whatIf.hotCand);
     // The chart's history: every finished round after `since` comes with the status (the runner's `rounds`); a search that is no longer running and brought none (the window
     // opened on it, or the runner restarted) is read from its file. A resumed search keeps what it had: its replayed rounds come again and buildHistory keeps each stage's last run.
@@ -11780,22 +12020,28 @@ function whatIfReadSettings(mark) {
         zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: (0,_combatsimulator_dataSet_js__WEBPACK_IMPORTED_MODULE_0__.currentRules)() } };
 }
 
+// The search request with the market prices of now: the snapshot is fetched here and sent with the request; when the fetch fails nothing
+// starts (no older snapshot is used in its place) and null comes back, the message said. The one price fetch of a search's and a run of places' start.
+async function whatIfPricedRequest(params) {
+    whatIfMessage(whatIfSaid('fetchingPrices'));
+    const request = await (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.searchRequest)(params, () => (0,_marketplace_mjs__WEBPACK_IMPORTED_MODULE_34__.fetchMarketplace)());
+    if (request.error) { whatIfMessage(whatIfSaid('pricesFailed', { error: request.error })); return null; }
+    whatIfMessage('');
+    return request.body;
+}
+
 async function whatIfPostSearch() {
     whatIfMessage('');
     const read = whatIfReadSettings(true);
     if (read.message) { whatIfMessage(read.message); return; }
     whatIfClearResult();
-    // The search runs on the market prices of now: the snapshot is fetched here and sent with the request; when the
-    // fetch fails no search starts (no older snapshot is used in its place).
-    whatIfMessage(whatIfSaid('fetchingPrices'));
-    const request = await (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.searchRequest)(read.params, () => (0,_marketplace_mjs__WEBPACK_IMPORTED_MODULE_34__.fetchMarketplace)());
-    if (request.error) { whatIfMessage(whatIfSaid('pricesFailed', { error: request.error })); return; }
-    whatIfMessage('');
-    const body = request.body;
+    const body = await whatIfPricedRequest(read.params);
+    if (!body) return;
     try {
         const { ok, body: answer } = await whatIfRequest(_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.API.search, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         // whatIf.sentKey: the settings this search was started with, so a stop of it offers Resume while they stay the same.
         if (ok) { whatIf.sentKey = (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.settingsKey)(read.params); whatIfWatch(answer.id); }
+        else if (answer.places) { whatIfMessage(whatIfSaid('places.placesRunning')); whatIfPlacesFollow(answer.places); } // a run of places holds the runner: the window follows it
         else if (answer.id) { whatIf.sentKey = null; whatIfMessage(whatIfSaid('alreadyRunning')); whatIfWatch(answer.id); }
         else whatIfMessage(answer.error || whatIfSaid('runnerError'));
     } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
@@ -11840,9 +12086,9 @@ function whatIfDrawList() {
     if (whatIf.earlier.some((r) => r.id === keep)) select.value = keep;
 }
 
-async function whatIfLoadResult() {
-    const id = document.getElementById('selectWhatIfResult').value;
-    if (!id) return;
+// Show a saved search: the one picked in "Earlier searches", or `id` (a place's [Open] in the places table).
+async function whatIfLoadResult(id = document.getElementById('selectWhatIfResult').value) {
+    if (!id || typeof id !== 'string') return;
     try {
         const { ok, body } = await whatIfRequest(_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.API.result(id));
         // A stopped search (the runner sends its partial.json) is put on show as the window shows it right after Stop: its report with the
@@ -11858,23 +12104,230 @@ async function whatIfLoadResult() {
     } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
 }
 
-function whatIfApply(key) {
-    const ops = (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.opsFor)(whatIf.result, key);
+// Writes ops into the page's slots, as an import does (false, with the message, when an op names a player no tab is named after: nothing applied).
+// The one apply path: a result's Apply buttons (whatIfApply) and a place's Apply (whatIfPlaceApplyClick).
+function whatIfApplyOps(ops) {
     const out = (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.applyToSlots)(whatIfSlots(false), ops);
-    if (out.missing) { whatIfMessage(whatIfSaid('missingPlayer', { names: out.missing.join(', ') })); return; }
+    if (out.missing) { whatIfMessage(whatIfSaid('missingPlayer', { names: out.missing.join(', ') })); return false; }
     for (const [id, json] of Object.entries(out.slots)) playerDataMap[id] = json;
     updateNextPlayer(currentPlayerTabId);
     updateState();
     updateUI();
+    return true;
+}
+function whatIfApply(key) {
+    if (!whatIfApplyOps((0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.opsFor)(whatIf.result, key))) return;
     whatIfMessage(whatIfSaid('applied'));
     whatIfShowDiff();
 }
 
+// #region What-if places
+// Search over places (src/whatif/placesPanel.mjs; the runner's run of places, docs/codebase/whatif-places.md). whatIf.pl: picked (the ticked place keys;
+// null = every place, the default, until a tick changes), survival (the ticked survival levers), id and status (the run on show and its last
+// GET /api/places/<id>), watch (its poll loop, one request at a time), pending ('starting' / 'stopping': the click not yet shown), sentKey (the
+// body key of the run this window started, for Resume against Start), list ("Earlier runs of places").
+whatIf.pl = { picked: null, survival: [..._whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.SURVIVAL_LEVERS], id: null, status: null, watch: null, pending: null, sentKey: null, list: [] };
+const whatIfZoneName = (hrid) => i18next.t('actionNames.' + hrid);
+// The picker's planets: the window's zone options the Planets only test marks (data-planet), in the list's order.
+function whatIfPlanets() { return [...document.getElementById('selectWhatIfZone').options].filter((o) => o.dataset.planet === '1').map((o) => ({ zone: o.value, name: whatIfZoneName(o.value) })); }
+function whatIfPicked() { const all = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.allPlaces)(whatIfPlanets()); return whatIf.pl.picked ? all.filter((k) => whatIf.pl.picked.has(k)) : all; }
+
+function whatIfDrawPlacesSetup() {
+    const setup = document.getElementById('whatIfPlacesSetup');
+    document.getElementById('whatIfPlacesFold').innerHTML = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.placesFold)(whatIfT);
+    document.getElementById('whatIfPlacesPicker').innerHTML = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.renderPicker)(whatIfPlanets(), whatIfPicked(), whatIfT);
+    document.getElementById('whatIfSurvivalLevers').innerHTML = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.renderSurvival)(whatIf.pl.survival, whatIfT);
+    if (setup) whatIfSyncToggles(document.getElementById('whatIfPlaces'));
+    whatIfDrawPlacesButton();
+}
+// A tick in the picker: one place, a tier column (its head) or a planet's row (its name).
+function whatIfPickerChange(event) {
+    const box = event.target, d = box.dataset, planets = whatIfPlanets(), all = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.allPlaces)(planets);
+    const keys = d.place ? [d.place] : d.tierAll !== undefined ? all.filter((k) => k.endsWith('#' + d.tierAll)) : d.zoneAll ? (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.allPlaces)([{ zone: d.zoneAll }]) : [];
+    const picked = new Set(whatIfPicked());
+    for (const k of keys) { if (box.checked) picked.add(k); else picked.delete(k); }
+    whatIf.pl.picked = picked;
+    whatIfDrawPlacesSetup();
+}
+
+function whatIfDrawPlacesRun() {
+    const box = document.getElementById('whatIfPlacesRun');
+    if (!box) return;
+    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_50__.morphInto)(box, (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.renderPlacesRun)(whatIf.pl.status, whatIfT, whatIfZoneName, !!whatIf.pl.pending));
+    alignNumbers();
+}
+// The body key a Start would send now, without prices (null when a start would refuse the window's settings).
+function whatIfPlacesKeyNow() {
+    const read = whatIfReadSettings(false);
+    return read.params ? (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.placesKey)((0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.placesBody)((0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.searchBody)({ ...read.params, marketplace: null }), whatIfPicked(), whatIfPlanets(), whatIf.pl.survival)) : null;
+}
+// The one Places button (#buttonWhatIfPlaces): Search places, Starting, Stop, Stopping, Resume (placesAction decides); returns what a click does.
+function whatIfDrawPlacesButton() {
+    const b = document.getElementById('buttonWhatIfPlaces'), p = whatIf.pl, state = p.status?.state ?? null;
+    const action = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.placesAction)(state, p.pending, p.sentKey, state === 'stopped' && p.sentKey ? whatIfPlacesKeyNow() : null);
+    const look = p.pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
+    b.textContent = p.pending ? whatIfT(p.pending) : whatIfT(action === 'start' ? 'places.start' : action);
+    b.disabled = !!p.pending;
+    b.classList.toggle('btn-primary', look === 'start');
+    b.classList.toggle('btn-outline-danger', look === 'stop');
+    return action;
+}
+function whatIfPlacesButton() {
+    const action = whatIfDrawPlacesButton();
+    if (action === 'start') whatIfPlacesStart();
+    else if (action) whatIfPlacesStopOrResume();
+}
+// A refusal of the runner, worded by its fields: a run of places holds the runner (409 places), a search does (409 running), a run that must be
+// stopped first (409 busy), else the runner's own text.
+const whatIfPlacesRefusal = (body) => (body?.running ? whatIfSaid('places.searchRunning') : body?.places ? whatIfSaid('places.placesRunning') : body?.busy ? whatIfSaid('places.anywayBusy') : body?.error || whatIfSaid('runnerError'));
+
+// Start: the window's own search request (its settings and fresh prices, as a search's Start) with the ticked places and survival levers.
+async function whatIfPlacesStart() {
+    const p = whatIf.pl;
+    p.pending = 'starting'; whatIfDrawPlacesButton();
+    try {
+        whatIfMessage('');
+        const read = whatIfReadSettings(true);
+        if (read.message) { whatIfMessage(read.message); return; }
+        const planets = whatIfPlanets(), picked = whatIfPicked();
+        if (!picked.length) { whatIfMessage(whatIfSaid('places.noPlaces')); return; }
+        const request = await whatIfPricedRequest(read.params);
+        if (!request) return;
+        const body = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.placesBody)(request, picked, planets, p.survival);
+        const { ok, body: answer } = await whatIfRequest(_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.PLACES_API.start, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (ok) { p.sentKey = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.placesKey)(body); p.status = null; whatIfPlacesFollow(answer.id); } // the same id again (a resumed or finished run): its old record is not drawn as the new one
+        else {
+            whatIfMessage(whatIfPlacesRefusal(answer));
+            if (answer.places) { p.sentKey = null; whatIfPlacesFollow(answer.places); } // the run that holds the runner is followed
+            else if (answer.running && answer.running !== whatIf.searchId) whatIfWatch(answer.running); // and so is the search
+        }
+    } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
+    finally { if (p.pending === 'starting' && !p.watch) { p.pending = null; whatIfDrawPlacesButton(); } }
+}
+async function whatIfPlacesStopOrResume() {
+    const p = whatIf.pl;
+    if (!p.id || p.pending) return;
+    p.pending = p.status?.state === 'stopped' ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
+    const failed = (message) => { p.pending = null; whatIfDrawPlacesButton(); whatIfDrawPlacesRun(); whatIfMessage(message); };
+    try {
+        const { ok, body } = await whatIfRequest(_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.PLACES_API.stop(p.id), { method: 'POST' });
+        if (!ok) { failed(whatIfPlacesRefusal(body)); return; }
+        whatIfPlacesFollow(p.id);
+    } catch (err) { failed(whatIfSaid('runnerGone')); }
+}
+
+function whatIfPlacesStopWatching() { if (whatIf.pl.watch) clearTimeout(whatIf.pl.watch.timer); whatIf.pl.watch = null; }
+// Follows a run of places: polls its record now and again (POLL_MS, FAST_POLL_MS while a press is still to show) while it runs, one request at a time.
+function whatIfPlacesFollow(id) {
+    whatIfPlacesStopWatching();
+    if (id !== whatIf.pl.id) whatIf.pl.status = null;
+    whatIf.pl.id = id;
+    whatIf.pl.watch = { timer: null };
+    whatIfPlacesPoll(whatIf.pl.watch);
+}
+async function whatIfPlacesPoll(w) {
+    try {
+        const { ok, body } = await whatIfRequest(_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.PLACES_API.status(whatIf.pl.id));
+        if (w !== whatIf.pl.watch) return;
+        if (!ok || !body || typeof body !== 'object') { whatIfMessage(body?.error || whatIfSaid('runnerError')); whatIfPlacesStopWatching(); return; }
+        whatIfPlacesShow(body);
+    } catch (err) { if (w === whatIf.pl.watch) { whatIfMessage(whatIfSaid('runnerGone')); whatIfPlacesStopWatching(); } return; }
+    if (w !== whatIf.pl.watch) return;
+    if (whatIf.pl.status.state !== 'running') { whatIfPlacesStopWatching(); whatIfLoadPlacesList(); return; }
+    w.timer = setTimeout(() => whatIfPlacesPoll(w), whatIf.pl.pending ? _whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.FAST_POLL_MS : _whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.POLL_MS);
+}
+function whatIfPlacesShow(status) {
+    const p = whatIf.pl;
+    p.status = status;
+    if (p.pending === 'starting' || status.state !== 'running') p.pending = null;
+    // While a search step runs, the window's own progress and report follow that search (poll /api/search/<live.searchId>), unless a report
+    // was put on show by hand (Earlier searches, a place's Open).
+    const sid = status.live?.searchId;
+    if (status.state === 'running' && sid && sid !== whatIf.searchId && !whatIf.resultLoaded) { whatIf.sentKey = null; whatIfWatch(sid); }
+    // Its entry in "Earlier runs of places" follows the record (state, home), so the list never shows an older state of the run on show.
+    const entry = p.list.find((r) => r.id === p.id);
+    if (entry && (entry.state !== status.state || entry.home !== status.home)) { entry.state = status.state; entry.home = status.home; whatIfDrawPlacesList(); }
+    whatIfDrawPlacesRun();
+    whatIfDrawPlacesButton();
+}
+
+// [Open]: the place's own search, shown as Earlier searches shows one.
+function whatIfPlaceOpen(key) {
+    const id = whatIf.pl.status?.rows?.[key]?.search?.id;
+    if (!id) return;
+    const select = document.getElementById('selectWhatIfResult');
+    if ([...select.options].some((o) => o.value === id)) select.value = id;
+    whatIfLoadResult(id);
+}
+// [Apply]: the place's whole change (home, survival, its own) into the page's slots, and the window's and the page's Zone and Tier set to the place
+// (the page's own change event, as a change in the window does).
+function whatIfPlaceApplyClick(key) {
+    const a = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.placeApply)(whatIf.pl.status, key);
+    if (!a || !whatIfApplyOps(a.ops)) return;
+    for (const [id, pageId, value] of [['selectWhatIfZone', 'selectZone', a.zone], ['selectWhatIfTier', 'selectDifficulty', String(a.tier)]]) {
+        document.getElementById(id).value = value;
+        const page = document.getElementById(pageId);
+        if (page.value !== value) { page.value = value; page.dispatchEvent(new Event('change', { bubbles: true })); }
+    }
+    applyPlanetsOnly(document.getElementById('selectWhatIfZone'));
+    whatIfMessage(whatIfSaid('places.applied', { place: whatIfZoneName(a.zone) + ' T' + a.tier }));
+    whatIfShowDiff();
+}
+// [Search anyway]: the runner puts the place back, forced; a finished or stopped run goes on for it, a running one refuses (409 busy).
+async function whatIfPlaceAnyway(key) {
+    const p = whatIf.pl;
+    if (!p.id) return;
+    try {
+        const { ok, body } = await whatIfRequest(_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.PLACES_API.anyway(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ place: key }) });
+        if (!ok) { whatIfMessage(whatIfPlacesRefusal(body)); return; }
+        const where = key.slice(0, key.lastIndexOf('#'));
+        whatIfMessage(whatIfSaid('places.anywayQueued', { place: whatIfZoneName(where) + ' T' + key.slice(key.lastIndexOf('#') + 1) }));
+        whatIfPlacesFollow(p.id);
+    } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
+}
+
+// "Earlier runs of places": the runner's list, newest first; a run still running when the window opens is followed.
+async function whatIfLoadPlacesList() {
+    try {
+        const { ok, body } = await whatIfRequest(_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.PLACES_API.list);
+        if (!ok || !Array.isArray(body)) return;
+        whatIf.pl.list = body;
+        whatIfDrawPlacesList();
+        const running = body.find((r) => r.state === 'running');
+        if (running && !whatIf.pl.watch) whatIfPlacesFollow(running.id);
+    } catch (err) { /* the runner is gone; the buttons report it */ }
+}
+function whatIfDrawPlacesList() {
+    const select = document.getElementById('selectWhatIfPlacesRun');
+    const keep = whatIf.pl.id ?? select.value;
+    select.replaceChildren(...whatIf.pl.list.map((r) => new Option((0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.placesEntry)(r, whatIfT, whatIfZoneName), r.id)));
+    if (whatIf.pl.list.some((r) => r.id === keep)) select.value = keep;
+}
+function whatIfInitPlaces(fold) {
+    const box = document.getElementById('whatIfPlaces');
+    box.addEventListener('click', (event) => {
+        const b = event.target.closest('[data-place-open],[data-place-apply],[data-place-anyway]');
+        if (b && !b.disabled) {
+            if (b.dataset.placeOpen) whatIfPlaceOpen(b.dataset.placeOpen);
+            else if (b.dataset.placeApply) whatIfPlaceApplyClick(b.dataset.placeApply);
+            else whatIfPlaceAnyway(b.dataset.placeAnyway);
+        }
+        fold(event);
+    });
+    document.getElementById('whatIfPlacesPicker').addEventListener('change', whatIfPickerChange);
+    document.getElementById('whatIfSurvivalLevers').addEventListener('change', () => { whatIf.pl.survival = [...document.querySelectorAll('#whatIfSurvivalLevers input:checked')].map((i) => i.value); whatIfDrawPlacesButton(); });
+    document.getElementById('buttonWhatIfPlaces').addEventListener('click', whatIfPlacesButton);
+    document.getElementById('buttonWhatIfPlacesLoad').addEventListener('click', () => { const id = document.getElementById('selectWhatIfPlacesRun').value; if (id) { whatIf.pl.sentKey = null; whatIfPlacesFollow(id); } });
+    // A setting changed in the window: the Places button reads Resume or Start on a stopped run it started.
+    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.pl.status?.state === 'stopped') whatIfDrawPlacesButton(); });
+}
+// #endregion
+
 // No runner answers: the same button opens the same window in its "get the runner" state (the CSS in index.html shows
 // that pane and hides the search). Its strings are data-i18n like the rest of the page; the links are the two constants of runnerDownload.mjs.
 function whatIfShowGetRunner() {
-    document.getElementById('linkWhatIfRunner').href = _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_47__.RUNNER_DOWNLOAD_URL;
-    document.getElementById('linkWhatIfRunnerLinux').href = _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_47__.RUNNER_ZIP_URL;
+    document.getElementById('linkWhatIfRunner').href = _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_48__.RUNNER_DOWNLOAD_URL;
+    document.getElementById('linkWhatIfRunnerLinux').href = _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_48__.RUNNER_ZIP_URL;
     document.getElementById('whatIfModal').classList.add('whatif-norunner');
     whatIfShowButton();
 }
@@ -11901,10 +12354,10 @@ async function initWhatIf() {
     } catch (err) { whatIfShowGetRunner(); return; } // not served by the runner (the public page): the window offers the download
     whatIfShowButton();
     { const g = document.getElementById('inputWhatIfMinGain'); if (g.value === '') g.value = String(_whatif_minGain_mjs__WEBPACK_IMPORTED_MODULE_43__.MIN_GAIN_PCT); } // the default lives in minGain.mjs only
-    (0,_whatif_tip_mjs__WEBPACK_IMPORTED_MODULE_50__.attachTips)(document.getElementById('whatIfModal')); // every help mark of the window: one tooltip over everything (tip.mjs)
+    (0,_whatif_tip_mjs__WEBPACK_IMPORTED_MODULE_51__.attachTips)(document.getElementById('whatIfModal')); // every help mark of the window: one tooltip over everything (tip.mjs)
     // Strings are read when the window opens (the button shows only once they are loaded: whatIfShowButton).
     document.getElementById('whatIfModal').addEventListener('show.bs.modal', () => {
-        whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfLoadList(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); });
+        whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfLoadList(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); whatIfDrawPlacesSetup(); whatIfLoadPlacesList(); });
     document.getElementById('buttonWhatIfEditSetup').addEventListener('click', () => { whatIf.setupOpen = !whatIf.setupOpen; whatIfShowSetup(); });
     document.getElementById('whatIfPlayers').addEventListener('change', () => {
         if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value);
@@ -11922,7 +12375,8 @@ async function initWhatIf() {
     }
     // A setting changed in the window: the button reads Resume or Start on a stopped search (whatIfDrawSearchButton).
     for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.state === 'stopped') whatIfDrawSearchButton(); });
-    document.getElementById('buttonWhatIfLoad').addEventListener('click', whatIfLoadResult);
+    document.getElementById('buttonWhatIfLoad').addEventListener('click', () => whatIfLoadResult());
+    whatIfInitPlaces(fold);
     // "Accept current winner" / "Skip <stage>" (the buttons on the race stage that runs now): the runner ends that stage at once, its runs in flight ended (Accept with its pick taken as it is; Skip with nothing taken).
     document.getElementById('whatIfProgress').addEventListener('click', async (event) => {
         const button = event.target.closest('[data-whatif-done]');
@@ -11934,8 +12388,8 @@ async function initWhatIf() {
         try { const { ok, body } = await whatIfRequest(_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.API.done(whatIf.searchId), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: pressed.mode }) }); if (!ok) failed(body.error || whatIfSaid('runnerError')); else whatIfPollSoon(); }
         catch (err) { failed(whatIfSaid('runnerGone')); }
     });
-    // A fold toggle (data-whatif-more) in the result or in the setup warning opens or closes its bodies.
-    const fold = (event) => {
+    // A fold toggle (data-whatif-more) in the result, the setup warning or the places block opens or closes its bodies.
+    function fold(event) {
         const more = event.target.closest('[data-whatif-more]');
         if (!more) return;
         // One toggle may open several bodies (the ids it lists, space-separated): the first decides, the others follow it.
@@ -11943,7 +12397,7 @@ async function initWhatIf() {
         const hide = !bodies[0].hidden;
         for (const body of bodies) body.hidden = hide;
         whatIfSyncToggles(event.currentTarget);
-    };
+    }
     document.getElementById('whatIfResult').addEventListener('click', (event) => {
         const button = event.target.closest('[data-whatif-apply]');
         if (button) whatIfApply(button.dataset.whatifApply);
@@ -11953,9 +12407,10 @@ async function initWhatIf() {
     // Every part of the window is drawn again in the new language: the state badge and the Start / Stop button, the progress table, the rounds, the result, the charts.
     i18next.on('languageChanged', () => {
         whatIfDrawVersion(); whatIfDrawMessage(); whatIfTips(); whatIfRenderChoices(false); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfDrawList(); whatIfDrawSearchButton(); whatIfDrawProgress();
-        if (whatIf.round) (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_49__.morphInto)(document.getElementById('whatIfRounds'), (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderRounds)(whatIf.round, whatIfT, whatIfNames()));
+        if (whatIf.round) (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_50__.morphInto)(document.getElementById('whatIfRounds'), (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderRounds)(whatIf.round, whatIfT, whatIfNames()));
         if (whatIf.result) whatIfShowResult(whatIf.result, whatIf.resultRunning, whatIf.resultLoaded);
         whatIfDrawCharts();
+        whatIfDrawPlacesSetup(); whatIfDrawPlacesList(); whatIfDrawPlacesRun();
     });
 }
 // #endregion
@@ -12405,7 +12860,7 @@ function setPlayerTalismans(talismans) {
     else delete player.talismans;
     const box = document.getElementById("talismanView");
     if (!box) return;
-    box.innerHTML = (0,_talismanView_mjs__WEBPACK_IMPORTED_MODULE_48__.talismanViewHtml)(player.talismans, (key) => i18next.t(key));
+    box.innerHTML = (0,_talismanView_mjs__WEBPACK_IMPORTED_MODULE_49__.talismanViewHtml)(player.talismans, (key) => i18next.t(key));
     box.hidden = !box.innerHTML;
 }
 
@@ -12766,15 +13221,15 @@ function renderPatchNotes() {
     patchNotesRows.replaceChildren();
     const shownLanguage = i18next.language || "en";
     const lang = shownLanguage.startsWith("zh") ? "zh" : shownLanguage.startsWith("pt") ? "pt" : "en";
-    for (const pn in _patchNote_json__WEBPACK_IMPORTED_MODULE_51__) {
+    for (const pn in _patchNote_json__WEBPACK_IMPORTED_MODULE_52__) {
         const patchNoteContainer = document.createElement("div");
         patchNotesRows.setAttribute('class', 'col-12 mb-4');
 
         // An entry is either upstream's plain list of notes (all from shykai's fork, checked
         // against git history) or { fork, notes } for an entry from another fork.
-        const entry = Array.isArray(_patchNote_json__WEBPACK_IMPORTED_MODULE_51__[pn]) ? { fork: "shykai", notes: _patchNote_json__WEBPACK_IMPORTED_MODULE_51__[pn] } : _patchNote_json__WEBPACK_IMPORTED_MODULE_51__[pn];
+        const entry = Array.isArray(_patchNote_json__WEBPACK_IMPORTED_MODULE_52__[pn]) ? { fork: "shykai", notes: _patchNote_json__WEBPACK_IMPORTED_MODULE_52__[pn] } : _patchNote_json__WEBPACK_IMPORTED_MODULE_52__[pn];
         // This fork's machine translation (patchNote.i18n.json), when the shown language is not the entry's own.
-        const tr = _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_52__[pn];
+        const tr = _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_53__[pn];
         const shown = tr && tr.from !== lang && tr[lang] ? tr[lang] : null;
         const patchNoteElement = document.createElement("h6");
         patchNoteElement.innerHTML = shown ? shown.title : pn;
@@ -12785,7 +13240,7 @@ function renderPatchNotes() {
         if (shown) {
             const mtLabel = document.createElement("small");
             mtLabel.className = "text-muted fst-italic ms-2 fw-normal";
-            mtLabel.textContent = _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_52__._label[lang];
+            mtLabel.textContent = _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_53__._label[lang];
             patchNoteElement.appendChild(mtLabel);
         }
         const patchNoteList = document.createElement("ul");
@@ -13183,4 +13638,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.243d9760.js.map
+//# sourceMappingURL=bundle.59214f24.js.map
