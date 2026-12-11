@@ -1,4 +1,12 @@
 {
+    "2026-12-11":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Combat Stats: Primary Training and Focus Training keep their names after a zone, tier or buff change"
+        ]
+    },
     "2026-12-10":
     {
         "fork": "Ramlock",

@@ -8,6 +8,9 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-11": [
+        "战斗属性：更改区域、难度或增益后，主修训练和专注训练仍显示名称",
+    ],
     "2026-12-10": [
         "假设分析：关闭再打开窗口后，玩家勾选和输入的预算都会保留",
         "假设分析：没有设置任何玩家时，勾选玩家 1",
@@ -291,6 +294,9 @@ EN = [
 ]
 
 PT = [
+    [
+        "Atributos de Combate: Treino Principal e Treino de Foco mantêm o nome depois de mudar a zona, o nível ou um bônus",
+    ],
     [
         "What-if: os jogadores marcados e os orçamentos digitados ficam quando a janela é fechada e aberta de novo",
         "What-if: sem nenhum jogador configurado, o Jogador 1 fica marcado",
