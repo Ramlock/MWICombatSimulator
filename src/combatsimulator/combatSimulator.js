@@ -1089,7 +1089,7 @@ class CombatSimulator extends EventTarget {
                 return;
             }
 
-            console.log(enemy.hrid, nowStack, " stack Enrage at ", (event.encounterTime / ONE_SECOND));
+            // console.log(enemy.hrid, nowStack, " stack Enrage at ", (event.encounterTime / ONE_SECOND)); // one line per stack per enemy: it filled every search log.txt (tens of MB); off like the other debug prints
 
             const enrageDamageBuff = {
                     "uniqueHrid": "/buff_uniques/enrage_damage",
