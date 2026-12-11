@@ -69,19 +69,47 @@ export function dfOf(vs, bs, rule) {
     return den > 0 ? (a + b) ** 2 / den : vs.length + bs.length - 2;
 }
 
+// ---- The cut's multiplier ----
+// The standard normal CDF (erfc by its Chebyshev fit, fractional error under 1.2e-7: Numerical Recipes, erfcc).
+export function normCdf(x) {
+    const z = Math.abs(x) / Math.SQRT2, t = 1 / (1 + 0.5 * z);
+    const erfc = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+    return x >= 0 ? 1 - erfc / 2 : erfc / 2;
+}
+// The race's ranges at `mult` errors (--pause-mult, 3) mean the coverage of `mult` normal errors (3 -> 99.73 %, two-sided). An estimate's error comes
+// from few seeds (2 in round 1), so the multiplier that keeps that coverage is Student's t at the estimate's own degrees of freedom `df`: tQuantile(Phi(mult), df)
+// (TODO row 124: a flat 3 errors on 2 runs missed the figure of 16 or more runs about 7 % of the time on the stored searches). It falls to `mult` as df grows;
+// an estimate with no df (an older one, a test's) keeps the flat `mult`. Memoized: the cuts ask for it many times per candidate and round.
+const cutMemo = new Map();
+export function cutMult(mult, df) {
+    if (!Number.isFinite(df) || df <= 0) return mult;
+    const key = mult + '|' + df;
+    let m = cutMemo.get(key);
+    if (m === undefined) {
+        if (cutMemo.size > 50000) cutMemo.clear();
+        m = tQuantile(normCdf(mult), Math.max(1, df));
+        cutMemo.set(key, m);
+    }
+    return m;
+}
+
 // ---- Bounds and contention ----
-// The figure a pool ranks on and its error, from the estimate (null when it has none: fewer than 2 seeds).
+// The figure a pool ranks on, its error and the error's degrees of freedom (undefined on an estimate that has none), from the estimate (null when it has
+// none: fewer than 2 seeds).
 export function rankedOf(est, goal) {
     if (!est) return null;
-    const q = goal === 'profit' ? est.net : est.gain, se = goal === 'profit' ? est.netSe : est.se;
-    return Number.isFinite(q) && Number.isFinite(se) ? { q, se } : null;
+    const q = goal === 'profit' ? est.net : est.gain, se = goal === 'profit' ? est.netSe : est.se, df = goal === 'profit' ? est.netDf : est.df;
+    return Number.isFinite(q) && Number.isFinite(se) ? { q, se, df } : null;
 }
+// The half width of a ranked figure's range at `mult` errors (the one place the race turns errors into a range: cutMult above).
+export const halfOf = (r, mult) => cutMult(mult, r.df) * r.se;
 const scale = (c, x) => (c.monotone ? Math.max(x, 0) : x) / (c.cost.cost > 0 ? c.cost.cost : 1);
-// The ranked value and its bounds at `mult` errors. A candidate with no usable estimate is unbounded (always in contention).
+// The ranked value and its bounds at `mult` errors (halfOf). A candidate with no usable estimate is unbounded (always in contention).
 export function bounds(c, goal, mult) {
     const r = rankedOf(c.est, goal);
     if (!r) return { v: -Infinity, lo: -Infinity, hi: Infinity };
-    return { v: scale(c, r.q), lo: scale(c, r.q - mult * r.se), hi: scale(c, r.q + mult * r.se) };
+    const h = halfOf(r, mult);
+    return { v: scale(c, r.q), lo: scale(c, r.q - h), hi: scale(c, r.q + h) };
 }
 export const poolKey = (c, byPlayer) => `${byPlayer ? c.player + ':' : ''}${c.cost.cost > 0 ? 'paid' : 'free'}`;
 
@@ -162,9 +190,9 @@ export function acceptTakes(live, gainOf, { byPlayer, players, locked, cmp }) {
 export const CURRENT = Object.freeze({ current: true });
 const spanOf = (c, goal, mult) => (c === CURRENT ? { lo: 0, hi: 0 } : bounds(c, goal, mult));
 // The upper end in the unit of rankedOf() (not per coin); a monotone lever is floored at 0 as in bounds().
-const rawHi = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) return Infinity; const hi = r.q + mult * r.se; return c.monotone ? Math.max(hi, 0) : hi; };
+const rawHi = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) return Infinity; const hi = r.q + halfOf(r, mult); return c.monotone ? Math.max(hi, 0) : hi; };
 // The lower end in the same unit (a monotone lever floored at 0 as in bounds()); -Infinity with no usable estimate.
-const rawLo = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) return -Infinity; const lo = r.q - mult * r.se; return c.monotone ? Math.max(lo, 0) : lo; };
+const rawLo = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) return -Infinity; const lo = r.q - halfOf(r, mult); return c.monotone ? Math.max(lo, 0) : lo; };
 // The tie rule (the owner, 2026-11-12: "your proposal seems fair", "Build it with no time limit"; changed with his approval on 2026-11-14). In a pool with two
 // or more changes still standing, the higher one A (the pool's own order, bounds().v) and each other standing change B are tied when the best-case gap is below
 // the bar of A's player (the 1% bar of the cut above) in both directions: A's upper end minus B's lower end, and B's upper end minus A's lower end. A change far
@@ -220,7 +248,7 @@ export function nearestSeparation(pools, { goal, mult, rounds, cap = 999 }) {
     for (const p of pools) {
         if (p.changes.length < 2 || p.changes.length > 3) continue;
         const [a, b] = [...p.changes].sort((x, y) => bounds(y, goal, mult).v - bounds(x, goal, mult).v), ra = rankedOf(a.est, goal), rb = rankedOf(b.est, goal);
-        const n = ra && rb ? roundsToSeparate({ mean: ra.q, margin: mult * ra.se }, { mean: rb.q, margin: mult * rb.se }, rounds, cap) : null;
+        const n = ra && rb ? roundsToSeparate({ mean: ra.q, margin: halfOf(ra, mult) }, { mean: rb.q, margin: halfOf(rb, mult) }, rounds, cap) : null;
         if (best === null || (n !== null && (best.rounds === null || n < best.rounds))) best = { rounds: n };
     }
     return best;

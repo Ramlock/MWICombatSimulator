@@ -647,15 +647,13 @@ export async function main(settings, seams) {
         // The gain's base: the base on exactly the variant's seeds (its error keeps all of `bs`).
         const bsSame = vSeeds.map((i) => val(baseOps, i, st.h));
         const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-        const sd = (a) => { const m = mean(a); return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / (a.length - 1)); };
-        let gain, se;
-        if (errorRule === 'paired') { const d = vs.map((v, i) => v - bs[i]); gain = mean(d); se = sd(d) / Math.sqrt(d.length); }
-        else { gain = mean(vs) - mean(bsSame); se = Math.sqrt(sd(vs) ** 2 / vs.length + sd(bs) ** 2 / bs.length); }
+        let gain, se, df;
+        ({ gain, se, df } = diffStat(vs, bs, bsSame)); // the search's one rule (buyer.mjs diffStat): its error and degrees of freedom feed the race's cuts
         const vcp = vSeeds.map((i) => cpOf(vOps, i, st.h)), bcp = bSeeds.map((i) => cpOf(baseOps, i, st.h)), bcpSame = vSeeds.map((i) => cpOf(baseOps, i, st.h));
         const shared = diffStat(vcp.map(lootOf), bcp.map(lootOf), bcpSame.map(lootOf)), own = diffStat(vcp.map((cp) => suppliesOf(cp, c.player)), bcp.map((cp) => suppliesOf(cp, c.player)), bcpSame.map((cp) => suppliesOf(cp, c.player)));
         // The party figure on the profit goal is the shared loot gain only, with no one's food or drink in it (Owner: "Gain is per
         // party, cost is per person"). Another goal keeps its own metric and the party test.
-        if (goal === 'profit') ({ gain, se } = shared);
+        if (goal === 'profit') ({ gain, se, df } = shared);
         const cost = c.cost.cost;
         const g = c.monotone ? Math.max(gain, 0) : gain; // a monotone lever can only help (3.2 item 1): rank by its size
         const payback = goal === 'profit' && gain > 0 && cost > 0 ? cost / gain : null;
@@ -664,14 +662,14 @@ export async function main(settings, seams) {
         // error are the search's own rule on that one series (never the loot error plus the supplies error: they are correlated).
         // Accepted by acceptBoth: one of the party's shared gain and the buyer's net is at least z errors above 0 and the other is not
         // below -(z/2) errors. Another goal keeps the party test and the party score as they were.
-        let net, netSe, netSeSame, accepted = acceptedParty, score;
+        let net, netSe, netSeSame, netDf, accepted = acceptedParty, score;
         if (goal === 'profit') {
-            ({ net, se: netSe, seSame: netSeSame } = buyerNet(vcp, bcp, c.buyers ?? c.player, setups0.length, errorRule, z, bcpSame)); // a budget group: its buyers' summed net
+            ({ net, se: netSe, seSame: netSeSame, df: netDf } = buyerNet(vcp, bcp, c.buyers ?? c.player, setups0.length, errorRule, z, bcpSame)); // a budget group: its buyers' summed net
             accepted = acceptBoth(gain, se, net, netSe, z);
             score = scoreOf(net, cost, c.monotone); // 1 / the buyer's payback
         } else score = cost <= 0 ? (g > 0 ? Infinity : g) : g / cost;
         const judged = judgeFood(c, vcp, bcp, bcpSame);
-        return { judged, stage: `${st.k}x${st.h}`, seeds: vSeeds, baseSeeds: bSeeds, gain, se, shared, own, ...(goal === 'profit' ? { net, netSe, netSeSame } : {}), base: mean(bs), score, payback, accepted: accepted && !judged };
+        return { judged, stage: `${st.k}x${st.h}`, seeds: vSeeds, baseSeeds: bSeeds, gain, se, df, shared, own, ...(goal === 'profit' ? { net, netSe, netSeSame, netDf } : {}), base: mean(bs), score, payback, accepted: accepted && !judged };
     }
     // The sim as judge for a food filling: refused when, on the same series and error rule as the gain, the party's deaths per
     // hour are higher than the base's by more than z x the error, or its encounters per hour (the kills) are lower by that much.
@@ -1383,10 +1381,7 @@ export async function main(settings, seams) {
             // The gain's base is the original base on the result's own seeds (vs); the other base seeds of fs feed the error.
             if (!await ensure([...fs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: baseOps, seed: i, h: fin.h, tag: 'confirm' }))])) return stop(result);
             const v = vs.map((i) => val(baseOps, i, fin.h)), b = fs.map((i) => val([], i, fin.h)), bSame = vs.map((i) => val([], i, fin.h));
-            const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, sd = (a) => { const m = mean(a); return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / (a.length - 1)); };
-            let gain, se;
-            if (errorRule === 'paired') { const d = v.map((x, i) => x - b[i]); gain = mean(d); se = sd(d) / Math.sqrt(d.length); }
-            else { gain = mean(v) - mean(bSame); se = Math.sqrt(sd(v) ** 2 / v.length + sd(b) ** 2 / b.length); }
+            let { gain, se } = diffStat(v, b, bSame); // the search's one rule (buyer.mjs diffStat)
             const total = Object.values(spent).reduce((a, x) => a + x, 0);
             const vcp = vs.map((i) => cpOf(baseOps, i, fin.h)), bcp = fs.map((i) => cpOf([], i, fin.h)), bcpSame = vs.map((i) => cpOf([], i, fin.h));
             const shared = diffStat(vcp.map(lootOf), bcp.map(lootOf), bcpSame.map(lootOf)), n = setups0.length;
