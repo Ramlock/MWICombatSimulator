@@ -86,7 +86,7 @@ function makePage(map, { screenSave } = {}) {
     const els = {};
     const el = (id) => (els[id] ||= { id, value: id.startsWith('inputSetGroup') ? '' : PRIOR, checked: PRIOR });
     const ctx = {
-        document: { getElementById: (id) => el(id), querySelector: (sel) => el(sel) },
+        document: { getElementById: (id) => el(id), querySelector: (sel) => el(sel), querySelectorAll: () => [] }, // emptySlots renames the page's tabs: the stub page has none
         player: { houseRooms: {}, achievements: {} },
         houseRoomDetailMap: { a: { hrid: '/house_rooms/dojo' }, b: { hrid: '/house_rooms/gym' } },
         achievementDetailMap: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, { hrid: '/achievements/a' + n }])),
@@ -210,10 +210,11 @@ for (const path_ of ['boxes', 'all']) {
     checks++;
 }
 
-// 7. The all-in-one box with a slot absent keeps that slot (it used to be dropped).
+// 7. The all-in-one box with a slot absent empties that slot (emptySlots), per the 2026-12-10 patch note: "Import: a full party paste empties the
+// player tabs it does not fill".
 {
     const page = runParty('all', priors(), { 1: exportOf(3) });
-    assert.equal(page.ctx.playerDataMap['2'], priors()[2], 'all: absent slot 2 not kept');
+    assert.equal(page.ctx.playerDataMap['2'], EMPTY_JSON, 'all: absent slot 2 not emptied');
     checks++;
 }
 
@@ -234,4 +235,4 @@ for (const path_ of ['boxes', 'all']) {
     checks++;
 }
 
-console.log(`PASS: ${checks} checks (party import src/main.js mergePlayerImport/doGroupImport/updateNextPlayer: ${toggles.length} kinds off, both paths; single skill levels; empty slot; powerLevel; screen save; absent slot; profileSeen ignored)`);
+console.log(`PASS: ${checks} checks (party import src/main.js mergePlayerImport/doGroupImport/updateNextPlayer: ${toggles.length} kinds off, both paths; single skill levels; empty slot; powerLevel; screen save; absent slot emptied; profileSeen ignored)`);
