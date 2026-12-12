@@ -6107,7 +6107,7 @@ function bestBlock(result, t, names = null, running = false, floor = null) {
     const anySoFar = ['foods', 'drinks'].some((k) => Object.values(best[k] || {}).some((e) => e.soFar));
     return `<div class="whatif-best">${foods}${drinks}</div>`;
 }
-// The one line of every detail list: its bold heading (html), its small grey note (html, may be '') and, at the right end of the same line, the toggle
+// The one line of every detail list: its bold heading (html), its small grey note (html, may be '') and, right after them on the same line (on the left, his fix 2026-12-12), the toggle
 // that opens the body with id `id` (none when `id` is null: a heading with nothing to open). `show` / `hide` are the toggle's two texts (plain).
 // The window's small parts, shared with the places block (placesPanel.mjs): one helper each, so both draw alike.
 
@@ -13844,4 +13844,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.57f375f5.js.map
+//# sourceMappingURL=bundle.e5a3acf6.js.map
