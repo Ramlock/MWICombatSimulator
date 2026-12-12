@@ -64,11 +64,16 @@ export const allowanceOf = (gain) => 2 * Math.max(0, Number(gain) || 0);
 // The cut: null when the place can still win, else why it is dropped.
 export const cutOf = (fig, bestLo, allowance) => (bestLo != null && fig.hi + allowance < bestLo ? { hi: fig.hi, allowance, bestLo } : null);
 
-// The home place: the best first-look figure (the first in list order on a tie).
+// The home place: the best first-look figure (the first in list order on a tie). With a deaths limit set (a record of this rule, version 2), the
+// best first look under it; when no place is under it, the best as without one (his pick, turn 3d65e808). An old record picks as it did.
 export function pickHome(record) {
-    let best = null;
-    for (const k of record.places) { const f = record.rows[k].first; if (f && (best === null || f.value > record.rows[best].first.value)) best = k; }
-    return best;
+    const best = (keep) => {
+        let b = null;
+        for (const k of record.places) { const f = record.rows[k].first; if (f && keep(f) && (b === null || f.value > record.rows[b].first.value)) b = k; }
+        return b;
+    };
+    const limited = record.version >= RECORD_VERSION && record.deathsLimit != null;
+    return (limited && best((f) => !overDeathsLimit(record, f))) || best(() => true);
 }
 
 // The best confirmed lower end so far: the closing looks' totals (home included).

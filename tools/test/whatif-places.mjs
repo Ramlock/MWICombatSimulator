@@ -147,6 +147,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(s.kind === 'search' && s.role === 'search' && s.place === 'U#0', 'limit set: a place under it (0.4 < 0.5) with no survival search is searched', JSON.stringify(s));
 }
 {
+    // Ruling 2 (T1035, his pick, turn 3d65e808): with a deaths limit set, home is the best first-look place under it; with every place at or over
+    // it, home is the best as before; with no limit, or on an old record, nothing changes.
+    const fig = (value, deaths = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths, deathsHi: deaths });
+    const home = (limit, looks, old = false) => {
+        let r = P.newRecord({ id: 'h', goal: 'profit', players: 1, places: Object.keys(looks).map((zone) => ({ zone, tier: 0 })), levers: ['equip'], deathsLimit: limit });
+        if (old) { delete r.deathsLimit; Object.assign(r, { version: 1, threshold: 0.5 }); }
+        r = P.foldStep(r, P.nextStep(r), Object.fromEntries(Object.entries(looks).map(([z, f]) => [z + '#0', f])));
+        return r.home;
+    };
+    check(home(0.5, { A: fig(10, 0.8), B: fig(9, 0.1), C: fig(8) }) === 'B#0', 'limit 0.5: the better first look A (deaths 0.8, over it) is not home; B, the best under it, is');
+    check(home(0.5, { A: fig(10, 0.8), B: fig(9, 0.6) }) === 'A#0', 'limit 0.5, every place at or over it: home is the best first look, as before');
+    check(home(null, { A: fig(10, 0.8), B: fig(9, 0.1) }) === 'A#0', 'no limit: home is the best first look, deaths aside');
+    check(home(null, { A: fig(10, 0.8), B: fig(9, 0.1) }, true) === 'A#0', 'old record (threshold 0.5): home is the best first look, as it was picked then');
+}
+{
     // A record written before the rule (version 1: threshold 0.5, thresholdPlaceholder, looks without a deaths range) goes on by its own rule.
     const fig = (value, deaths = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths });
     let r = P.newRecord({ id: 'v', goal: 'profit', players: 1, places: ['A', 'D', 'E'].map((zone) => ({ zone, tier: 0 })), levers: ['equip'] });

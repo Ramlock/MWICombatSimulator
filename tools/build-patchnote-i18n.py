@@ -11,7 +11,7 @@ ZH = {
     "2026-12-11": [
         "战斗属性：更改区域、难度或增益后，主修训练和专注训练仍显示名称",
         "假设分析：搜索地点：先对你勾选的每个星球和难度看第一眼，在最佳地点进行完整搜索，再看第二眼；每个地点显示目标数值、每小时死亡数和花费，应用还会设置页面的区域和难度",
-        "假设分析：搜索地点：仅凭死亡不再舍弃地点，由目标数值决定；死亡可测的地点会先进行生存搜索，可选的死亡上限（留空即无上限）会舍弃死亡次数达到或超过该值的任何地点（如有生存搜索，则为其后）",
+        "假设分析：搜索地点：仅凭死亡不再舍弃地点，由目标数值决定；死亡可测的地点会先进行生存搜索，可选的死亡上限（留空即无上限）会舍弃死亡次数达到或超过该值的任何地点（如有生存搜索，则为其后），主地点则为低于该值的最佳地点",
     ],
     "2026-12-10": [
         "假设分析：关闭再打开窗口后，玩家勾选和输入的预算都会保留",
@@ -299,7 +299,7 @@ PT = [
     [
         "Atributos de Combate: Treino Principal e Treino de Foco mantêm o nome depois de mudar a zona, o nível ou um bônus",
         "What-if: Buscar locais: uma primeira olhada em cada planeta e nível que você marcar, uma busca completa no melhor deles, depois uma segunda olhada; cada local mostra o valor do objetivo, as mortes por hora e o custo, e Aplicar também define a zona e o nível da página",
-        "What-if: Buscar locais: mortes sozinhas não descartam mais um local, o valor do objetivo decide; um local com mortes mensuráveis recebe primeiro uma busca de sobrevivência, e um Limite de mortes opcional (vazio é sem limite) descarta qualquer local cujas mortes fiquem nele ou acima (após a busca de sobrevivência, se teve uma)",
+        "What-if: Buscar locais: mortes sozinhas não descartam mais um local, o valor do objetivo decide; um local com mortes mensuráveis recebe primeiro uma busca de sobrevivência, e um Limite de mortes opcional (vazio é sem limite) descarta qualquer local cujas mortes fiquem nele ou acima (após a busca de sobrevivência, se teve uma), e o local base passa a ser o melhor abaixo dele",
     ],
     [
         "What-if: os jogadores marcados e os orçamentos digitados ficam quando a janela é fechada e aberta de novo",
