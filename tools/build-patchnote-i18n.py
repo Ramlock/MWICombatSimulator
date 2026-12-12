@@ -8,6 +8,9 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-12": [
+        "假设分析：公会神龛：每个神龛各有自己的最高等级（例如节奏 5、其他为 0），不再是所有神龛共用一个等级；搜索只把每个神龛提升到它自己的等级",
+    ],
     "2026-12-11": [
         "战斗属性：更改区域、难度或增益后，主修训练和专注训练仍显示名称",
         "假设分析：搜索地点：先对你勾选的每个星球和难度看第一眼，在最佳地点进行完整搜索，再看第二眼；每个地点显示目标数值、每小时死亡数和花费，应用还会设置页面的区域和难度",
@@ -296,6 +299,9 @@ EN = [
 ]
 
 PT = [
+    [
+        "Análise hipotética: Santuários da guilda: um nível máximo por santuário (por exemplo Tempo 5 e os outros 0) em vez de um nível para todos; a busca sobe cada santuário só até o seu próprio nível",
+    ],
     [
         "Atributos de Combate: Treino Principal e Treino de Foco mantêm o nome depois de mudar a zona, o nível ou um bônus",
         "What-if: Buscar locais: uma primeira olhada em cada planeta e nível que você marcar, uma busca completa no melhor deles, depois uma segunda olhada; cada local mostra o valor do objetivo, as mortes por hora e o custo, e Aplicar também define a zona e o nível da página",

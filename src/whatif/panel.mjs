@@ -167,8 +167,10 @@ export function searchBody({ slots, goal, budgets, levers, zone, tier, marketpla
     // The smallest gain worth showing, in % of the buyer's own profit per day (src/whatif/minGain.mjs): sent as --min-gain-pct only when it is not the
     // default, so a runner from before the setting still takes a search left at the default.
     if (Number.isFinite(minGainPct) && minGainPct !== MIN_GAIN_PCT) body.minGainPct = minGainPct;
-    // The guild's shrine level (one for every buff), only with Shrines ticked; empty = the game's maximum (sent as nothing): --shrine-cap.
-    if (shrineCap !== undefined && shrineCap !== null && shrineCap !== '' && (levers || []).includes('shrines')) body.shrineCap = Number(shrineCap);
+    // The guild's shrine levels, only with Shrines ticked (--shrine-cap): { <shrine slug>: level } for the filled fields (a shrine left empty =
+    // the game's maximum, sent as nothing); a plain number (the older single field) stays one level for every shrine.
+    const caps = shrineCapBody(shrineCap);
+    if (caps !== null && (levers || []).includes('shrines')) body.shrineCap = caps;
     return body;
 }
 
@@ -218,6 +220,14 @@ export async function searchRequest(params, getMarketplace) {
 
 // The settings of a request, without its prices: the body searchBody builds with no market snapshot, as one string. Two starts with the
 // same key differ only in their prices; the window offers Resume on a stopped search while its settings still give the key it was started with.
+// shrineCap as the window holds it: a number or text (one level for every shrine) or { <slug>: text } (the per-shrine fields) -> the body's form, null when empty.
+export function shrineCapBody(cap) {
+    if (cap === undefined || cap === null || cap === '') return null;
+    if (typeof cap !== 'object') return Number(cap);
+    const out = Object.fromEntries(Object.entries(cap).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '').map(([k, v]) => [k, Number(v)]));
+    return Object.keys(out).length ? out : null;
+}
+
 export const settingsKey = (params) => JSON.stringify(searchBody({ ...params, marketplace: null }));
 
 // Apply ops to the page's slots. Returns { missing: [player names no slot holds] } and applies nothing when any op

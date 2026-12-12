@@ -4340,6 +4340,32 @@ function whatIfRenderSetup() {
         levers.append(row);
     }
     whatIfApplyExportLevers(prevDisabled);
+    whatIfDrawShrineCaps();
+}
+
+// The guild's level of each combat shrine (the search's --shrine-cap, one per shrine): one field per shrine, named by the game's shrine name in the
+// shown language, empty = the game's maximum; typed values survive a redraw. Shown only while Shrines is ticked.
+function whatIfDrawShrineCaps() {
+    const box = document.querySelector('#whatIfShrineCaps .whatif-shrine-caps');
+    const kept = Object.fromEntries([...box.querySelectorAll('input[data-shrine]')].map((i) => [i.dataset.shrine, i.value]));
+    box.replaceChildren();
+    const buffs = Object.values(guildBuffDetailMap).filter((b) => b.isCombat).sort((a, b) => a.sortIndex - b.sortIndex);
+    for (const b of buffs) {
+        const slug = b.shrineHrid.split('/').pop();
+        const cell = document.createElement('div'), label = document.createElement('label'), input = document.createElement('input');
+        cell.className = 'whatif-pcell';
+        label.className = 'whatif-pname';
+        label.htmlFor = input.id = 'inputWhatIfShrineCap_' + slug;
+        label.textContent = label.title = i18next.t('guildShrineNames.' + b.shrineHrid);
+        Object.assign(input, { type: 'number', min: 0, step: 1, value: kept[slug] ?? '', className: 'form-control form-control-sm', placeholder: String(Math.max(...Object.keys(b.levelCosts).map(Number))) });
+        input.dataset.shrine = slug;
+        cell.append(label, input);
+        box.append(cell);
+    }
+    whatIfShowShrineCaps();
+}
+function whatIfShowShrineCaps() {
+    document.getElementById('whatIfShrineCaps').hidden = !document.getElementById('whatIfLever_shrines')?.checked;
 }
 
 // "Items you own" and "Abilities" need the character export: off (unticked, not interactable, tooltip saying why) while no ticked player has a kept
@@ -4619,9 +4645,13 @@ function whatIfReadSettings(mark) {
     // The smallest gain worth showing (src/whatif/minGain.mjs: its unit and default): empty = the default.
     const minGainPct = parseMinGain(document.getElementById('inputWhatIfMinGain').value);
     if (minGainPct === null) return { message: whatIfSaid('badMinGain') };
-    // The guild's shrine level: empty = the game's maximum, else a whole number of 0 or more (the search's --shrine-cap).
-    const shrineCap = document.getElementById('inputWhatIfShrineCap').value.trim();
-    if (shrineCap !== '' && !(Number.isInteger(Number(shrineCap)) && Number(shrineCap) >= 0)) return { message: whatIfSaid('badShrineCap') };
+    // The guild's level of each combat shrine: empty = the game's maximum, else a whole number of 0 or more (the search's --shrine-cap, per shrine).
+    const shrineCap = {};
+    for (const input of document.querySelectorAll('#whatIfShrineCaps input[data-shrine]')) {
+        const v = input.value.trim();
+        if (v !== '' && !(Number.isInteger(Number(v)) && Number(v) >= 0)) return { message: whatIfSaid('badShrineCap', { shrine: i18next.t('guildShrineNames./guild_shrines/' + input.dataset.shrine) }) };
+        shrineCap[input.dataset.shrine] = v;
+    }
     const levers = [...document.querySelectorAll('#whatIfLevers input:checked')].map((i) => i.value);
     if (!levers.length) return { message: whatIfSaid('noLevers') };
     const exports = {};
@@ -4985,6 +5015,7 @@ async function initWhatIf() {
         if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value);
         whatIfRenderSetup(); whatIfCheckPlayers(); });
     document.getElementById('buttonWhatIfSearch').addEventListener('click', whatIfSearchButton);
+    document.getElementById('whatIfLevers').addEventListener('change', whatIfShowShrineCaps);
     // Zone and tier go both ways: a change in the window sets the page's select at once, with the page's own change event (its Combat Stats and
     // the rest follow); the window takes the page's at each open (whatIfRenderChoices).
     for (const [id, pageId] of [['selectWhatIfZone', 'selectZone'], ['selectWhatIfTier', 'selectDifficulty']]) {
