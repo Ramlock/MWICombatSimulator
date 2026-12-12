@@ -6,7 +6,8 @@
         [
             "What-if: See details lists every change the search tried, by player and kind (houses, shrines, equipment and so on), with its last figure, cost and payback, and why it went out (under the smallest gain worth showing, cannot pay back in time, beaten by or tied with another change)",
             "What-if: Guild shrines: the guild's shrine levels fill in by themselves from a Combat Tracker import (Tracker 0.14.0 or later); a level you type still wins",
-            "What-if: Guild shrines: one maximum level per shrine (for example Tempo 5 and the others 0) instead of one level for every shrine; the search raises each shrine only up to its own level"
+            "What-if: Guild shrines: one maximum level per shrine (for example Tempo 5 and the others 0) instead of one level for every shrine; the search raises each shrine only up to its own level",
+            "What-if: the search's ranges were too narrow, so some changes passed on luck; they are now right, so a borderline change may no longer pass"
         ]
     },
     "2026-12-11":
