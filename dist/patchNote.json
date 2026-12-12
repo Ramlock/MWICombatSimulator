@@ -5,7 +5,8 @@
         "notes":
         [
             "Combat Stats: Primary Training and Focus Training keep their names after a zone, tier or buff change",
-            "What-if: Search places: a first look at every planet and tier you pick, a full search at the best one, then a closing look; each place shows its goal figure, deaths per hour and cost, and Apply also sets the page's zone and tier"
+            "What-if: Search places: a first look at every planet and tier you pick, a full search at the best one, then a closing look; each place shows its goal figure, deaths per hour and cost, and Apply also sets the page's zone and tier",
+            "What-if: Search places: deaths alone no longer drop a place, its goal figure decides; a place with measurable deaths gets a survival search first, and an optional Deaths limit (empty means none) drops a place still at or over it after that search"
         ]
     },
     "2026-12-10":

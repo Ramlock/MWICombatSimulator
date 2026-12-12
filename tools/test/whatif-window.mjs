@@ -1062,19 +1062,19 @@ try {
 // The record is built from the page's own planets (the picker's list), synthetic figures only. With --shots: the block mid-run and done, at 1920 and 1366 wide.
 {
     let planets = [], rec = null, placesPosted = null, anywayPosted = null, stopsPosted = 0, searchPosted = 0, openFetched = null, holdSearch = false;
-    const fig = (value, half, d) => ({ value, se: half / 2.6, lo: value - half, hi: value + half, n: 16, deathsPerPlayerHour: d });
+    const fig = (value, half, d, dHalf = 0) => ({ value, se: half / 2.6, lo: value - half, hi: value + half, n: 16, deathsPerPlayerHour: d, deathsLo: d - dHalf, deathsHi: d + dHalf });
     const k = (i, tier) => planets[i] + '#' + tier;
     const buildRec = (phase) => {
         const keys = planets.flatMap((z) => [0, 1, 2, 3, 4, 5].map((t) => z + '#' + t));
         const rows = Object.fromEntries(keys.map((x) => { const i = x.lastIndexOf('#'); return [x, { zone: x.slice(0, i), tier: Number(x.slice(i + 1)), status: 'waiting', first: fig(1e6, 1e5, 0), second: fig(9e5, 1e5, 0) }]; }));
         const home = k(0, 3), hop = [{ op: 'level', player: 'Player 1', skill: 'magic', delta: 1 }];
         Object.assign(rows[home], { status: 'searched', home: true, search: { id: 'place-home', cost: 95e6 }, total: fig(2.6e6, 1e5, 0), ops: hop, cost: 95e6 });
-        Object.assign(rows[k(0, 4)], { status: 'searched', search: { id: 'place-4', cost: 25e6 }, total: fig(3.0e6, 2e5, 0.1), ops: [...hop, { op: 'level', player: 'Player 1', skill: 'stamina', delta: 1 }], cost: 120e6, second: fig(2e6, 1e5, 0.1) });
-        Object.assign(rows[k(1, 5)], { status: phase === 'done' ? 'dies' : 'waiting', second: fig(1e6, 1e5, 3.8), ...(phase === 'done' ? { survival: { id: 's-surv', close: fig(8e5, 1e5, 3.8) }, reason: { deathsPerPlayerHour: 3.8, threshold: 0.5 } } : {}) });
+        Object.assign(rows[k(0, 4)], { status: 'searched', search: { id: 'place-4', cost: 25e6 }, total: fig(3.0e6, 2e5, 0.1), ops: [...hop, { op: 'level', player: 'Player 1', skill: 'stamina', delta: 1 }], cost: 120e6, second: fig(2e6, 1e5, 0.1, 0.2) }); // deaths not measurable (the range takes in 0): no survival search
+        Object.assign(rows[k(1, 5)], { status: phase === 'done' ? 'dies' : 'waiting', second: fig(1e6, 1e5, 3.8), ...(phase === 'done' ? { survival: { id: 's-surv', close: fig(8e5, 1e5, 3.8) }, reason: { deathsPerPlayerHour: 3.8, limit: 0.5 } } : {}) });
         Object.assign(rows[k(2, 2)], { status: 'dropped', second: fig(5e5, 1e5, 0), reason: { hi: 6e5, allowance: 1.2e6, bestLo: 2.4e6 } });
         const order = [k(0, 4), k(1, 5), k(2, 2), ...keys.filter((x) => ![home, k(0, 4), k(1, 5), k(2, 2)].includes(x))];
         if (phase === 'done') for (const x of order.slice(3)) Object.assign(rows[x], { status: 'dropped', reason: { hi: 1e6, allowance: 1.2e6, bestLo: 2.8e6 } }); // a finished run leaves no place waiting
-        return { id: 'places-1', version: 1, goal: 'profit', players: 1, threshold: 0.5, thresholdPlaceholder: true, allowance: 1.2e6, places: keys, phase: phase === 'done' ? 'done' : 'places', home, homeOps: hop, order, rows,
+        return { id: 'places-1', version: 2, goal: 'profit', players: 1, deathsLimit: phase === 'done' ? 0.5 : null /* the running run: no limit; the done one: 0.5 */, allowance: 1.2e6, places: keys, phase: phase === 'done' ? 'done' : 'places', home, homeOps: hop, order, rows,
             state: phase === 'done' ? 'done' : phase, step: phase === 'running' ? { kind: 'search', role: 'survival', place: k(1, 5), levers: ['abilities'], ops: hop, searchId: 'inner-1' } : null,
             live: phase === 'running' ? { searchId: null, progress: { stage: 'look', runsDone: 12, runsPlanned: 48 }, stopping: false } : null, updated: '2026-01-02T10:00:00Z' };
     };
@@ -1106,11 +1106,12 @@ try {
         const js = async (expression) => { const r = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(expression.slice(0, 80) + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text)); return r.result.value; };
         const until = async (expression, ms = 10000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(expression)) return true; await new Promise((r) => setTimeout(r, 150)); } return false; };
         const size = (w, h) => page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
-        const shot = async (name) => {
+        const shot = async (name, sel = '#whatIfModal .modal-content') => { // sel: the part the picture is cropped to
             if (!shots) return;
             fs.mkdirSync(shots, { recursive: true });
+            if (sel !== '#whatIfModal .modal-content') await js(`document.querySelector('${sel}').scrollIntoView({ block: 'center' }), true`);
             await new Promise((r) => setTimeout(r, 300));
-            const [x, y, width, height] = await js(`(() => { const b = document.querySelector('#whatIfModal .modal-content').getBoundingClientRect(); return [b.x + scrollX, b.y + scrollY, b.width, b.height]; })()`);
+            const [x, y, width, height] = await js(`(() => { const b = document.querySelector('${sel}').getBoundingClientRect(); return [b.x + scrollX, b.y + scrollY, b.width, b.height]; })()`);
             const s = await page.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 1 }, captureBeyondViewport: true });
             fs.writeFileSync(path.join(shots, name), Buffer.from(s.data, 'base64'));
         };
@@ -1124,7 +1125,7 @@ try {
         planets = await js(`[...document.getElementById('selectWhatIfZone').options].filter((o) => o.dataset.planet === '1').map((o) => o.value)`);
         const nPlaces = await js(`document.querySelectorAll('#whatIfPlacesPicker input[data-place]').length`);
         check('places: the picker is every planet of the window\'s list (the Planets only test) at T0 to T5, all ticked', planets.length >= 11 && nPlaces === planets.length * 6 && await js(`[...document.querySelectorAll('#whatIfPlacesPicker input[data-place]')].every((b) => b.checked)`), `${planets.length} planets, ${nPlaces} ticks`);
-        check('places: the survival levers are abilities, order, triggers and foods, all ticked', (await js(`[...document.querySelectorAll('#whatIfSurvivalLevers input')].map((b) => b.value + ':' + b.checked).join()`)) === 'abilities:true,order:true,triggers:true,foods:true');
+        check('places: the survival levers are abilities, order, triggers and foods, all ticked', (await js(`[...document.querySelectorAll('#whatIfSurvivalLevers input[type=checkbox]')].map((b) => b.value + ':' + b.checked).join()`)) === 'abilities:true,order:true,triggers:true,foods:true');
         // A tier column's head unticks T5 on every planet; the Survival tick "foods" is taken off.
         await js(`(() => { const t5 = document.querySelector('#whatIfPlacesPicker input[data-tier-all="5"]'); t5.click(); document.getElementById('whatIfSurvival_foods').click(); return true; })()`);
         check('places: a tier head unticks that tier on every planet, and the count follows', await js(`[...document.querySelectorAll('#whatIfPlacesPicker input[data-place$="#5"]')].every((b) => !b.checked)`) && (await js(`document.querySelector('#whatIfPlacesPicker .whatif-chip-n').textContent`)).startsWith(String(planets.length * 5)));
@@ -1139,17 +1140,30 @@ try {
         await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
         check('places: a run of places posted while a search runs gets the 409 shown plainly', await until(`document.getElementById('whatIfMessage').textContent.startsWith('A search is running')`), await msg());
         holdSearch = false;
+        // The deaths limit (his rule, 2026-12-11): a field beside the survival levers, empty (no limit) by default; anything but a positive number is refused.
+        check('places: with the deaths limit empty (the default), the body sends no limit', placesPosted?.deathsLimit === null, JSON.stringify(placesPosted?.deathsLimit));
+        check('places: the deaths limit field sits with the survival levers, empty, reading none', await js(`(() => { const i = document.querySelector('#whatIfSurvivalLevers #whatIfDeathsLimit'); return !!i && i.value === '' && i.placeholder === 'none'; })()`));
+        if (shots) { await js(`document.getElementById('whatIfPlacesSetup').hidden = false, true`); await shot('places-setup-deaths-limit-1920.png', '#whatIfSurvivalLevers'); await js(`document.getElementById('whatIfPlacesSetup').hidden = true, true`); }
+        const setLimit = (v) => js(`(() => { const i = document.getElementById('whatIfDeathsLimit'); i.value = '${v}'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+        placesPosted = null;
+        await setLimit('-1');
         await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
-        check('places: Search places posts the window\'s request with the ticked places (T5 left out) and survival levers', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop' && document.querySelector('#whatIfPlacesRun table') !== null`) && placesPosted?.request?.setups?.length === 1 && placesPosted.places.length === planets.length * 5 && placesPosted.places.every((p) => p.tier !== 5) && placesPosted.survivalLevers.join() === 'abilities,order,triggers' && placesPosted.request.options?.marketplace?.timestamp === 1700000000, JSON.stringify({ n: placesPosted?.places?.length, s: placesPosted?.survivalLevers }));
+        check('places: a deaths limit that is not a positive number is said plainly and nothing is posted', await until(`document.getElementById('whatIfMessage').textContent.startsWith('The deaths limit must be')`) && placesPosted === null, await msg());
+        await setLimit('0.3');
+        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
+        check('places: Search places posts the window\'s request with the ticked places (T5 left out) and survival levers', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop' && document.querySelector('#whatIfPlacesRun table') !== null`) && placesPosted?.request?.setups?.length === 1 && placesPosted.places.length === planets.length * 5 && placesPosted.places.every((p) => p.tier !== 5) && placesPosted.survivalLevers.join() === 'abilities,order,triggers' && placesPosted.deathsLimit === 0.3 && placesPosted.request.options?.marketplace?.timestamp === 1700000000, JSON.stringify({ n: placesPosted?.places?.length, s: placesPosted?.survivalLevers, d: placesPosted?.deathsLimit }));
         const table = () => js(`[...document.querySelectorAll('#whatIfPlacesRun tbody tr')].slice(0, 4).map((r) => [...r.cells].slice(0, 6).map((c) => c.textContent.trim()).join(' | '))`);
         const rows = await table();
         check('places: the table follows the record: home first, then the second look\'s order; figures as value ± range; deaths per player-hour', rows.length === 4 && /home, done \| 2,600k ± 100k \| 0(\.0)? \| 1 \| 95M/.test(rows[0]) && /searched \| 3,000k ± 200k \| 0.1 \| 2 \| 120M/.test(rows[1]) && /survival search \| 1,000k ± 100k \| 3.8/.test(rows[2]) && /dropped: best case 1,800k < 2,400k/.test(rows[3]), JSON.stringify(rows));
-        check('places: the death threshold is labelled a placeholder value', /Death threshold\s*0.5 \(placeholder value\)/.test(await js(`document.querySelector('#whatIfPlacesRun .whatif-chip-warn')?.textContent ?? ''`)));
+        const limitChip = () => js(`document.querySelector('#whatIfPlacesRun .whatif-places-limit')?.textContent ?? ''`);
+        const noPlaceholder = `!document.querySelector('#whatIfPlacesRun .whatif-chip-warn') && !/placeholder value|valor provisório|占位/i.test(document.getElementById('whatIfPlaces').innerHTML)`;
+        check('places: the run\'s chip shows its deaths limit, none by default, in no warning style; no placeholder text anywhere', /Deaths limit\s*none/.test(await limitChip()) && await js(noPlaceholder), await limitChip());
         check('places: the progress line shows the looks, the survival searches and the searches, with the running look\'s runs', /First look\s*\d+\/\d+.*Survival searches\s*0\/1.*Searches\s*1\/\d+.*runs\s*12 \/ 48/.test(await js(`document.getElementById('whatIfPlacesProgress').textContent`)), await js(`document.getElementById('whatIfPlacesProgress').textContent`));
         check('places: the Places button reads Stop while it runs', (await js(`document.getElementById('buttonWhatIfPlaces').textContent`)) === 'Stop');
         const headChip = `document.getElementById('whatIfState').dataset.state + ':' + document.getElementById('whatIfState').textContent`;
         check('places: while the window follows a running run of places, the title bar\'s state chip reads Searching, not the inner search\'s Stopped by you', (await js(headChip)) === 'searching:Searching', await js(headChip));
         await shot('places-midrun-1920.png');
+        await shot('places-run-chip-none-1920.png', '#whatIfPlacesRun .whatif-h');
         await size(1366, 900); await shot('places-midrun-1366.png'); await size(1920, 1080);
         // Search anyway while it runs: 409 { busy }, said plainly.
         await js(`document.querySelector('#whatIfPlacesRun [data-place-anyway]')?.removeAttribute('disabled'), document.querySelector('#whatIfPlacesRun [data-place-anyway]')?.click(), true`);
@@ -1164,7 +1178,9 @@ try {
         rec = buildRec('done');
         check('places: the done run reads Done and offers Search places again', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done' && document.getElementById('buttonWhatIfPlaces').textContent === 'Search places'`));
         check('places: the title bar\'s state chip reads Done with the done run', (await js(headChip)) === 'done:Done', await js(headChip));
+        check('places: a run with a deaths limit set shows it; a place still over it after its survival search reads dies, its deaths in red', /Deaths limit\s*0.5/.test(await limitChip()) && await js(`document.querySelector('#whatIfPlacesRun [data-place-row="${k(1, 5)}"]').cells[3].classList.contains('whatif-loss') && !document.querySelector('#whatIfPlacesRun [data-place-row="${k(0, 4)}"]').cells[3].classList.contains('whatif-loss')`), await limitChip());
         await shot('places-done-1920.png');
+        await shot('places-run-chip-limit-1920.png', '#whatIfPlacesRun .whatif-h');
         await size(1366, 900); await shot('places-done-1366.png'); await size(1920, 1080);
         const magicBefore = await js(`document.getElementById('inputLevel_magic').value`), staminaBefore = await js(`document.getElementById('inputLevel_stamina').value`);
         await js(`document.querySelector('#whatIfPlacesRun [data-place-apply="${k(0, 4)}"]').click(), true`);
@@ -1176,6 +1192,14 @@ try {
         await js(`document.querySelector('#whatIfPlacesRun [data-place-anyway="${k(1, 5)}"]').click(), true`);
         check('places: Search anyway on a place that dies posts it and says so', await until(`document.getElementById('whatIfMessage').textContent.includes('will get the full search')`) && anywayPosted?.place === k(1, 5), await msg());
         check('places: the earlier runs list holds the run', (await js(`document.getElementById('selectWhatIfPlacesRun').options.length`)) === 1);
+        // A record written before the deaths rule (version 1: threshold 0.5 and its old flag), reopened: it shows the limit it ran by, no placeholder text.
+        const oldRec = { ...buildRec('running'), state: 'stopped', step: null, live: null, version: 1, threshold: 0.5, ['threshold' + 'Placeholder']: true };
+        delete oldRec.deathsLimit; rec = oldRec;
+        await js(`document.getElementById('buttonWhatIfPlacesLoad').click(), true`);
+        check('places: an old record reopens with the limit it ran by (0.5) and no placeholder text', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'stopped'`) && /Deaths limit\s*0.5/.test(await limitChip()) && await js(noPlaceholder), await limitChip());
+        rec = buildRec('done');
+        await js(`document.getElementById('buttonWhatIfPlacesLoad').click(), true`);
+        await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done'`);
         check('places: the block is dark (the table on the window\'s dark background)', await js(`getComputedStyle(document.querySelector('#whatIfModal .modal-content')).backgroundColor !== 'rgb(255, 255, 255)' && document.body.classList.contains('dark-mode')`));
         // Strings in pt and zh: the block draws again in the new language.
         for (const [lang, word] of [['pt', 'Buscar locais'], ['zh', '搜索地点']]) {

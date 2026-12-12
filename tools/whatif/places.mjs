@@ -8,9 +8,10 @@
 //                   result is applied (its confirmation's changes, `homeOps`), then a closing look measures it (its total).
 //   3. second look  every other place, with the home result applied, the same size as the first look. The cut and the survival rule read it.
 //   4. per place    in descending order of the second-look figure:
-//                   - a place the party dies in (deaths per player-hour at or above the threshold, a placeholder) gets a survival search first
-//                     (abilities, order, triggers and foods, on the home result) and a closing look of it; still dying, it is dropped ("dies after
-//                     survival search");
+//                   - a place with measurable deaths (the look's 99 % range of deaths per player-hour excludes 0) gets a survival search
+//                     first (abilities, order, triggers and foods, on the home result) and a closing look of it; with a deaths limit set in the
+//                     window, a place still at or over it is dropped ("dies after survival search"); with none (the default), deaths drop no place:
+//                     its figure decides (src/whatif/placeKey.mjs, the deaths rule);
 //                   - the cut, applied again before each place: a place whose look's upper end plus the allowance (2x the gain the home search
 //                     confirmed) is below the best confirmed lower end so far (the closing looks' totals, home included) is dropped;
 //                   - otherwise the search with the window's ticks, on the home result (and the survival result), then a closing look: its total.
@@ -21,9 +22,9 @@ import { isPlanetZone } from '../../src/zones.mjs';
 import { FIGURE_MIN_SEEDS } from '../../src/whatif/figure.mjs';
 import { tMult } from './rounds.mjs';
 
-// The place key and the run's fixed values live in src/whatif/placeKey.mjs, shared with the window.
-import { TIERS, DEATHS_PLACEHOLDER, SURVIVAL_LEVERS, placeKey, placeOf } from '../../src/whatif/placeKey.mjs';
-export { TIERS, DEATHS_PLACEHOLDER, SURVIVAL_LEVERS, placeKey, placeOf };
+// The place key, the run's fixed values and the deaths rule live in src/whatif/placeKey.mjs, shared with the window.
+import { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from '../../src/whatif/placeKey.mjs';
+export { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit };
 // The first and second looks: the figure minimum of seeds (src/whatif/figure.mjs) at the search's unit hours.
 export const LOOK = Object.freeze({ seeds: FIGURE_MIN_SEEDS, hours: 50, from: 1 });
 export const COVERAGE = 0.99;
@@ -43,18 +44,21 @@ export const seedsFrom = (from, n) => Array.from({ length: n }, (_, i) => from +
 export const goalValue = (cp, goal) => (goal === 'exp' ? cp.party.expPerHour : cp.party.profitAfterTaxPerDay);
 
 // A look's figure from its runs' checkpoints (one per seed, at the look's hours): the goal's mean, its standard error, the range at `coverage`
-// (a t range, n - 1 degrees of freedom), and deaths per player-hour (the party's deaths per hour over the players).
+// (a t range, n - 1 degrees of freedom), and deaths per player-hour (the party's deaths per hour over the players) with its range at `coverage`
+// (deathsLo, deathsHi: the same t range over the runs' own deaths per player-hour).
 export function figureOf(cps, goal, players, coverage = COVERAGE) {
     const n = cps.length;
     if (!n) return null;
-    const vs = cps.map((cp) => goalValue(cp, goal)), mean = vs.reduce((a, b) => a + b, 0) / n;
-    const sd = n > 1 ? Math.sqrt(vs.reduce((a, v) => a + (v - mean) ** 2, 0) / (n - 1)) : 0;
-    const se = sd / Math.sqrt(n), half = n > 1 ? tMult(coverage, n - 1) * se : Infinity;
-    const deaths = cps.reduce((a, cp) => a + cp.party.deathsPerHour, 0) / n / players;
-    return { value: mean, se, lo: mean - half, hi: mean + half, n, hours: cps[0].simHours ?? null, deathsPerPlayerHour: deaths };
+    const range = (vs) => {
+        const mean = vs.reduce((a, b) => a + b, 0) / n;
+        const sd = n > 1 ? Math.sqrt(vs.reduce((a, v) => a + (v - mean) ** 2, 0) / (n - 1)) : 0;
+        const se = sd / Math.sqrt(n), half = n > 1 ? tMult(coverage, n - 1) * se : Infinity;
+        return { mean, se, lo: mean - half, hi: mean + half };
+    };
+    const v = range(cps.map((cp) => goalValue(cp, goal))), d = range(cps.map((cp) => cp.party.deathsPerHour / players));
+    return { value: v.mean, se: v.se, lo: v.lo, hi: v.hi, n, hours: cps[0].simHours ?? null, deathsPerPlayerHour: d.mean, deathsLo: d.lo, deathsHi: d.hi };
 }
 
-export const survives = (fig, threshold = DEATHS_PLACEHOLDER) => fig.deathsPerPlayerHour < threshold;
 // No place is assumed to gain more than twice what the home search confirmed (a loss or no change counts as 0).
 export const allowanceOf = (gain) => 2 * Math.max(0, Number(gain) || 0);
 // The cut: null when the place can still win, else why it is dropped.
@@ -74,11 +78,12 @@ export function bestLo(record) {
     return lo;
 }
 
-// A new record. places: [{ zone, tier }]; levers: the window's ticks; confirm: { seeds, hours, from } of the searches' confirmation (the closing look).
-export function newRecord({ id, goal, players, places, levers, survivalLevers = SURVIVAL_LEVERS, threshold = DEATHS_PLACEHOLDER, confirm = { seeds: 16, hours: 300, from: 10001 } }) {
+// A new record. places: [{ zone, tier }]; levers: the window's ticks; deathsLimit: the window's deaths limit (null: none); confirm: { seeds, hours,
+// from } of the searches' confirmation (the closing look).
+export function newRecord({ id, goal, players, places, levers, survivalLevers = SURVIVAL_LEVERS, deathsLimit = null, confirm = { seeds: 16, hours: 300, from: 10001 } }) {
     const keys = places.map(placeKey);
     return {
-        version: 1, id, goal, players, levers: [...levers], survivalLevers: [...survivalLevers], threshold, thresholdPlaceholder: threshold === DEATHS_PLACEHOLDER, confirm,
+        version: RECORD_VERSION, id, goal, players, levers: [...levers], survivalLevers: [...survivalLevers], deathsLimit, confirm,
         look: { ...LOOK }, places: keys, phase: 'first', home: null, homeOps: [], allowance: null, order: [],
         rows: Object.fromEntries(keys.map((k) => [k, { ...placeOf(k), status: 'waiting' }])),
     };
@@ -109,11 +114,9 @@ export function nextStep(record) {
             if (row.search) return { kind: 'close', role: 'search', place: k, searchId: row.search.id };
             if (!row.forced) {
                 if (row.survival && !row.survival.close) return { kind: 'close', role: 'survival', place: k, searchId: row.survival.id };
+                if (!row.survival && survivalDue(record, row.second)) return { kind: 'search', role: 'survival', place: k, levers: record.survivalLevers, ops: record.homeOps };
                 const look = row.survival?.close ?? row.second;
-                if (!survives(look, record.threshold)) {
-                    if (!row.survival) return { kind: 'search', role: 'survival', place: k, levers: record.survivalLevers, ops: record.homeOps };
-                    return { kind: 'mark', place: k, status: 'dies', reason: { deathsPerPlayerHour: look.deathsPerPlayerHour, threshold: record.threshold } };
-                }
+                if (row.survival && overDeathsLimit(record, look)) return { kind: 'mark', place: k, status: 'dies', reason: { deathsPerPlayerHour: look.deathsPerPlayerHour, limit: runDeathsLimit(record) } };
                 const cut = cutOf(look, bestLo(record), record.allowance);
                 if (cut) return { kind: 'mark', place: k, status: 'dropped', reason: cut };
             }

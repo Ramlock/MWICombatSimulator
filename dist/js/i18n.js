@@ -20051,7 +20051,7 @@ document.addEventListener('DOMContentLoaded', function () {
             ns: ['translation', 'common'],
             defaultNS: 'translation',
             backend: {
-                loadPath: 'locales/{{lng}}/common.json?v=0e74fa86'
+                loadPath: 'locales/{{lng}}/common.json?v=2fa22c42'
             },
             interpolation: {
                 escapeValue: !1

@@ -47,7 +47,7 @@ import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minG
 import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
 import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText } from "./whatif/panel.mjs";
-import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold } from "./whatif/placesPanel.mjs";
+import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
@@ -4736,21 +4736,24 @@ function whatIfApply(key) {
 
 // #region What-if places
 // Search over places (src/whatif/placesPanel.mjs; the runner's run of places, docs/codebase/whatif-places.md). whatIf.pl: picked (the ticked place keys;
-// null = every place, the default, until a tick changes), survival (the ticked survival levers), id and status (the run on show and its last
+// null = every place, the default, until a tick changes), survival (the ticked survival levers), deathsLimit (the deaths limit field's text; empty,
+// the default, is no limit), id and status (the run on show and its last
 // GET /api/places/<id>), watch (its poll loop, one request at a time), pending ('starting' / 'stopping': the click not yet shown), sentKey (the
 // body key of the run this window started, for Resume against Start), list ("Earlier runs of places"), following (the title bar's state chip follows
 // this run, whatIfDrawState).
-whatIf.pl = { picked: null, survival: [...WHATIF_SURVIVAL_LEVERS], id: null, status: null, watch: null, pending: null, sentKey: null, list: [], following: false };
+whatIf.pl = { picked: null, survival: [...WHATIF_SURVIVAL_LEVERS], deathsLimit: '', id: null, status: null, watch: null, pending: null, sentKey: null, list: [], following: false };
 const whatIfZoneName = (hrid) => i18next.t('actionNames.' + hrid);
 // The picker's planets: the window's zone options the Planets only test marks (data-planet), in the list's order.
 function whatIfPlanets() { return [...document.getElementById('selectWhatIfZone').options].filter((o) => o.dataset.planet === '1').map((o) => ({ zone: o.value, name: whatIfZoneName(o.value) })); }
 function whatIfPicked() { const all = whatIfAllPlaces(whatIfPlanets()); return whatIf.pl.picked ? all.filter((k) => whatIf.pl.picked.has(k)) : all; }
+// The deaths limit a Start sends: null (none) when the field is empty, the number when positive, NaN when the field holds anything else.
+const whatIfPlacesLimit = () => whatIfDeathsLimitOf({ deathsLimit: whatIf.pl.deathsLimit.trim() });
 
 function whatIfDrawPlacesSetup() {
     const setup = document.getElementById('whatIfPlacesSetup');
     document.getElementById('whatIfPlacesFold').innerHTML = whatIfPlacesFold(whatIfT);
     document.getElementById('whatIfPlacesPicker').innerHTML = whatIfRenderPicker(whatIfPlanets(), whatIfPicked(), whatIfT);
-    document.getElementById('whatIfSurvivalLevers').innerHTML = whatIfRenderSurvival(whatIf.pl.survival, whatIfT);
+    document.getElementById('whatIfSurvivalLevers').innerHTML = whatIfRenderSurvival(whatIf.pl.survival, whatIfT, whatIf.pl.deathsLimit);
     if (setup) whatIfSyncToggles(document.getElementById('whatIfPlaces'));
     whatIfDrawPlacesButton();
 }
@@ -4773,7 +4776,7 @@ function whatIfDrawPlacesRun() {
 // The body key a Start would send now, without prices (null when a start would refuse the window's settings).
 function whatIfPlacesKeyNow() {
     const read = whatIfReadSettings(false);
-    return read.params ? whatIfPlacesKey(whatIfPlacesBody(whatIfSearchBody({ ...read.params, marketplace: null }), whatIfPicked(), whatIfPlanets(), whatIf.pl.survival)) : null;
+    return read.params ? whatIfPlacesKey(whatIfPlacesBody(whatIfSearchBody({ ...read.params, marketplace: null }), whatIfPicked(), whatIfPlanets(), whatIf.pl.survival, whatIfPlacesLimit())) : null;
 }
 // The one Places button (#buttonWhatIfPlaces): Search places, Starting, Stop, Stopping, Resume (placesAction decides); returns what a click does.
 function whatIfDrawPlacesButton() {
@@ -4806,9 +4809,11 @@ async function whatIfPlacesStart() {
         if (read.message) { whatIfMessage(read.message); return; }
         const planets = whatIfPlanets(), picked = whatIfPicked();
         if (!picked.length) { whatIfMessage(whatIfSaid('places.noPlaces')); return; }
+        const limit = whatIfPlacesLimit();
+        if (Number.isNaN(limit)) { whatIfMessage(whatIfSaid('places.deathsLimitBad')); return; }
         const request = await whatIfPricedRequest(read.params);
         if (!request) return;
-        const body = whatIfPlacesBody(request, picked, planets, p.survival);
+        const body = whatIfPlacesBody(request, picked, planets, p.survival, limit);
         const { ok, body: answer } = await whatIfRequest(PLACES_API.start, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         if (ok) { p.sentKey = whatIfPlacesKey(body); p.status = null; whatIfPlacesFollow(answer.id); } // the same id again (a resumed or finished run): its old record is not drawn as the new one
         else {
@@ -4931,7 +4936,8 @@ function whatIfInitPlaces(fold) {
         fold(event);
     });
     document.getElementById('whatIfPlacesPicker').addEventListener('change', whatIfPickerChange);
-    document.getElementById('whatIfSurvivalLevers').addEventListener('change', () => { whatIf.pl.survival = [...document.querySelectorAll('#whatIfSurvivalLevers input:checked')].map((i) => i.value); whatIfDrawPlacesButton(); });
+    document.getElementById('whatIfSurvivalLevers').addEventListener('change', () => { whatIf.pl.survival = [...document.querySelectorAll('#whatIfSurvivalLevers input[type=checkbox]:checked')].map((i) => i.value); whatIfDrawPlacesButton(); });
+    document.getElementById('whatIfSurvivalLevers').addEventListener('input', (event) => { if (event.target.id === 'whatIfDeathsLimit') { whatIf.pl.deathsLimit = event.target.value; whatIfDrawPlacesButton(); } });
     document.getElementById('buttonWhatIfPlaces').addEventListener('click', whatIfPlacesButton);
     document.getElementById('buttonWhatIfPlacesLoad').addEventListener('click', () => { const id = document.getElementById('selectWhatIfPlacesRun').value; if (id) { whatIf.pl.sentKey = null; whatIfPlacesFollow(id); } });
     // A setting changed in the window: the Places button reads Resume or Start on a stopped run it started.
