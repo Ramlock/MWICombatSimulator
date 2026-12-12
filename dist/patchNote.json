@@ -4,7 +4,8 @@
         "fork": "Ramlock",
         "notes":
         [
-            "Combat Stats: Primary Training and Focus Training keep their names after a zone, tier or buff change"
+            "Combat Stats: Primary Training and Focus Training keep their names after a zone, tier or buff change",
+            "What-if: Search places: a first look at every planet and tier you pick, a full search at the best one, then a closing look; each place shows its goal figure, deaths per hour and cost, and Apply also sets the page's zone and tier"
         ]
     },
     "2026-12-10":
