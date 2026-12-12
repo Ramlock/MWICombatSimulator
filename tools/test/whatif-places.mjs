@@ -132,6 +132,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(s.kind === 'search' && s.role === 'search' && s.place === 'N#0' && !r.rows['N#0'].survival, 'default: a place with no measurable deaths (2, its range taking in 0) gets no survival search', JSON.stringify(s));
 }
 {
+    // MWI Manager's ruling 1 (T1035): the deaths limit applies to every place, not only after a survival search. Limit 0.5; N: deaths 0.8, not
+    // measurable (-1.2 to 2.8), so no survival search, yet at or over the limit: dies. U: deaths 0.4, not measurable, under it: searched.
+    const fig = (value, deaths = 0, dHalf = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths - dHalf, deathsHi: deaths + dHalf });
+    let r = P.newRecord({ id: 'u', goal: 'profit', players: 1, places: ['A', 'N', 'U'].map((zone) => ({ zone, tier: 0 })), levers: ['equip'], deathsLimit: 0.5 });
+    r = P.foldStep(r, P.nextStep(r), { 'A#0': fig(10), 'N#0': fig(9), 'U#0': fig(8) });
+    r = P.foldStep(r, P.nextStep(r), P.searchOutcome('h', null));
+    r = P.foldStep(r, P.nextStep(r), fig(10));
+    r = P.foldStep(r, P.nextStep(r), { 'N#0': fig(9.5, 0.8, 2), 'U#0': fig(9, 0.4, 2) });
+    let s = P.nextStep(r);
+    check(s.kind === 'mark' && s.status === 'dies' && s.place === 'N#0' && s.reason.limit === 0.5 && !r.rows['N#0'].survival, 'limit set: a place with no survival search whose second-look deaths (0.8) are at or over the limit (0.5) dies', JSON.stringify(s));
+    r = P.foldStep(r, s, null);
+    s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'search' && s.place === 'U#0', 'limit set: a place under it (0.4 < 0.5) with no survival search is searched', JSON.stringify(s));
+}
+{
     // A record written before the rule (version 1: threshold 0.5, thresholdPlaceholder, looks without a deaths range) goes on by its own rule.
     const fig = (value, deaths = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths });
     let r = P.newRecord({ id: 'v', goal: 'profit', players: 1, places: ['A', 'D', 'E'].map((zone) => ({ zone, tier: 0 })), levers: ['equip'] });

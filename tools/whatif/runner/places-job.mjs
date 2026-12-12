@@ -162,7 +162,7 @@ export function createPlacesJob(runner, opts) {
         return r.status === 200 ? { status: 200, body: { id, resumed: true } } : r;
     }
 
-    // Search anyway (a dropped place, or one that dies after its survival search): it gets the full search; a finished run goes on for it.
+    // Search anyway (a dropped place, or one that dies at the deaths limit): it gets the full search; a finished run goes on for it.
     function anyway(id, key) {
         const rec = load(id);
         if (!rec) return { status: 404, body: { error: 'no such run of places' } };

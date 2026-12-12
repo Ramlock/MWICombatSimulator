@@ -10,7 +10,7 @@
 //   4. per place    in descending order of the second-look figure:
 //                   - a place with measurable deaths (the look's 99 % range of deaths per player-hour excludes 0) gets a survival search
 //                     first (abilities, order, triggers and foods, on the home result) and a closing look of it; with a deaths limit set in the
-//                     window, a place still at or over it is dropped ("dies after survival search"); with none (the default), deaths drop no place:
+//                     window, any place whose latest look (this closing look, else its second look) is at or over it is dropped ("dies"); with none (the default), deaths drop no place:
 //                     its figure decides (src/whatif/placeKey.mjs, the deaths rule);
 //                   - the cut, applied again before each place: a place whose look's upper end plus the allowance (2x the gain the home search
 //                     confirmed) is below the best confirmed lower end so far (the closing looks' totals, home included) is dropped;
@@ -116,7 +116,7 @@ export function nextStep(record) {
                 if (row.survival && !row.survival.close) return { kind: 'close', role: 'survival', place: k, searchId: row.survival.id };
                 if (!row.survival && survivalDue(record, row.second)) return { kind: 'search', role: 'survival', place: k, levers: record.survivalLevers, ops: record.homeOps };
                 const look = row.survival?.close ?? row.second;
-                if (row.survival && overDeathsLimit(record, look)) return { kind: 'mark', place: k, status: 'dies', reason: { deathsPerPlayerHour: look.deathsPerPlayerHour, limit: runDeathsLimit(record) } };
+                if (overDeathsLimit(record, look)) return { kind: 'mark', place: k, status: 'dies', reason: { deathsPerPlayerHour: look.deathsPerPlayerHour, limit: runDeathsLimit(record) } };
                 const cut = cutOf(look, bestLo(record), record.allowance);
                 if (cut) return { kind: 'mark', place: k, status: 'dropped', reason: cut };
             }
@@ -165,7 +165,7 @@ export function foldStep(record0, step, outcome) {
     return record;
 }
 
-// "Search anyway" on a dropped place (the cut, or dies after its survival search): it goes back to waiting, forced, and gets the full search.
+// "Search anyway" on a dropped place (the cut, or dies at the deaths limit): it goes back to waiting, forced, and gets the full search.
 export function forcePlace(record0, key) {
     const record = structuredClone(record0), row = record.rows[key];
     if (!row) throw new Error('no such place ' + key);

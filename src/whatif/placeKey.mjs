@@ -9,8 +9,8 @@ export const placeOf = (key) => { const i = key.lastIndexOf('#'); return { zone:
 
 // The deaths rule (his picks, 2026-12-11). Deaths alone never drop a place: its goal figure decides. A place whose deaths are measurable (the
 // look's 99 % range of deaths per player-hour excludes 0) gets a survival search first; one with none measurable gets none. The window's deaths
-// limit (deaths per player-hour that count as dying) is empty by default, no limit; set, a place whose deaths stay at or over it after its survival
-// search is dropped (status dies). A record made before this rule (version 1: `threshold`, no `deathsLimit`) goes on by its own rule: a survival
+// limit (deaths per player-hour that count as dying) is empty by default, no limit; set, any place whose latest look (its survival search's closing look, else its
+// second look) is at or over it is dropped (status dies). A record made before this rule (version 1: `threshold`, no `deathsLimit`) goes on by its own rule: a survival
 // search at or over its threshold, dies when still at or over it after.
 export const RECORD_VERSION = 2;
 const isOldRule = (rec) => !(rec.version >= RECORD_VERSION);
