@@ -10,7 +10,7 @@ check('no relaunch under HeavyRun', shouldRelaunch({ MWI_UNDER_HEAVYRUN: '1' }, 
 check('no relaunch where HeavyRun does not exist', shouldRelaunch({}, false) === false);
 check('minutes: default per file', minutesFor(['tools/test/a.mjs', 'tools/test/b.mjs']) === 2 * DEFAULT_MINUTES + START_MINUTES);
 check('minutes: a long file counts its own', minutesFor(['tools/test/whatif-runner-exe.mjs']) === 15 + START_MINUTES && minutesFor(['tools/test/whatif-synthetic.mjs']) === 58 + START_MINUTES);
-check('minutes: never cut to 60', minutesFor(Array(40).fill('tools/test/whatif-presses.mjs')) === 480 + START_MINUTES);
+check('minutes: never cut to 60', minutesFor(Array(40).fill('tools/test/whatif-presses.mjs')) === 1280 + START_MINUTES);
 check('minutes: one short file run alone has headroom past its own minute (a loaded machine and the start of node and HeavyRun; whatif-margins.mjs was killed at 1 min)', START_MINUTES >= 2 && minutesFor(['tools/test/whatif-margins.mjs']) >= 4);
 const k = countLines(['SKIPPED the scan: no setups', 'ok   a', '2026-11-15 18:00:00 SKIPPED other'].join(String.fromCharCode(10)));
 check('counts SKIPPED lines (plain and stamped)', k.skipped === 2 && k.ok === 1, JSON.stringify(k));
