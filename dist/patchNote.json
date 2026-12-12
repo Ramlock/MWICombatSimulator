@@ -1,10 +1,22 @@
 {
+    "2026-12-12":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: See details lists every change the search tried, by player and kind (houses, shrines, equipment and so on), with its last figure, cost and payback, and why it went out (under the smallest gain worth showing, cannot pay back in time, beaten by or tied with another change)",
+            "What-if: Guild shrines: the guild's shrine levels fill in by themselves from a Combat Tracker import (Tracker 0.14.0 or later); a level you type still wins",
+            "What-if: Guild shrines: one maximum level per shrine (for example Tempo 5 and the others 0) instead of one level for every shrine; the search raises each shrine only up to its own level"
+        ]
+    },
     "2026-12-11":
     {
         "fork": "Ramlock",
         "notes":
         [
-            "Combat Stats: Primary Training and Focus Training keep their names after a zone, tier or buff change"
+            "Combat Stats: Primary Training and Focus Training keep their names after a zone, tier or buff change",
+            "What-if: Search places: a first look at every planet and tier you pick, a full search at the best one, then a closing look; each place shows its goal figure, deaths per hour and cost, and Apply also sets the page's zone and tier",
+            "What-if: Search places: deaths alone no longer drop a place, its goal figure decides; a place with measurable deaths gets a survival search first, and an optional Deaths limit (empty means none) drops any place whose deaths are at or over it (after its survival search, if it had one), and the home place is then the best one under it"
         ]
     },
     "2026-12-10":

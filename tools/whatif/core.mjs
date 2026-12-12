@@ -20,7 +20,7 @@ import { foodFillCands } from './foodfill.mjs';
 import { hideSettingAlternatives } from './alternatives.mjs';
 import { drinkFillCands } from './drinkfill.mjs';
 import { dropChainStates } from './pools.mjs';
-import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf } from './rounds.mjs';
+import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf, stampOut, changeEntry } from './rounds.mjs';
 import { installProbe, summarize, mergeProbes, triggerCands, localCands, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
 import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
@@ -109,7 +109,7 @@ export async function main(settings, seams) {
     const setupsDir = settings.setupsDir, pricesFile = settings.pricesFile;
     const options = runOptions({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), tier: Number(arg('tier', 4)), zone: zoneOf(arg('zone', '/actions/combat/infernal_abyss')) }, pricesFile);
     const LEVERS = ['equip', 'foods', 'drinks', 'owned', 'abilities', 'order', 'triggers', 'skills', ...UPGRADE_LEVERS, 'shrines'];
-    const shrineOpts = { cap: parseShrineCap(arg('shrine-cap', null)), steps: parseShrineSteps(arg('shrine-steps', null)) }; // the guild's shrine level (null = the game's maximum) and the jumps
+    const shrineOpts = { cap: parseShrineCap(arg('shrine-cap', null)), steps: parseShrineSteps(arg('shrine-steps', null)) }; // the guild's shrine levels (null = the game's maximum; a number = every shrine; else { <slug>: level }) and the jumps
     const skillOpts = { maxUp: Number(arg('skill-up', 2)), left: parseSkillLeft(arg('skill-left', null)), items: itemDetailMap, styles: combatStyleDetailMap };
     // `pairs` is no longer a lever (the foods and drinks race tries whole combinations): an old command line or request that names it still runs, the name is ignored.
     // `consumables`, the one lever the foods and the drinks were before they were split, is read as both (an old command line, request or saved search).
@@ -452,9 +452,9 @@ export async function main(settings, seams) {
             const bar = it ? barOf(itemDetailMap[it.itemHrid], itemDetailMap) : null;
             for (const to of it ? upgradeLevels(pricer, it.itemHrid, it.enhancementLevel, maxUp, upAllListed) : []) {
                 const d = to - it.enhancementLevel, id = `${p}:${slot}+${d}`, desc = `${p} ${slot} ${name} +${it.enhancementLevel} -> +${it.enhancementLevel + d}`;
-                if (styleDrop(fit, itemDetailMap[it.itemHrid], { id, player: p, slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: it.itemHrid, level: it.enhancementLevel + d } })) continue;
+                if (styleDrop(fit, itemDetailMap[it.itemHrid], { id, player: p, kind: 'equip', slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: it.itemHrid, level: it.enhancementLevel + d } })) continue;
                 if (bar) {
-                    if (!notBestKeys.has(desc)) { notBestKeys.add(desc); notBest.push({ id, player: p, slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: it.itemHrid, level: to }, reason: bar }); }
+                    if (!notBestKeys.has(desc)) { notBestKeys.add(desc); notBest.push({ id, player: p, kind: 'equip', slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: it.itemHrid, level: to }, reason: bar }); }
                     continue;
                 }
                 const c = pricer.upgrade(it.itemHrid, it.enhancementLevel, to);
@@ -470,9 +470,9 @@ export async function main(settings, seams) {
                     if (!c.known) continue; // no seller at this level: not a market swap
                     if (c.cost <= 0 && !sellDown) continue; // frees gold: a sell-down, dropped (design 4.3 item 2)
                     const id = `${p}:${slot}=${item.hrid.split('/').pop()}+${L}`, desc = `${p} ${slot} ${was} -> ${item.hrid.split('/').pop()} +${L}`;
-                    if (styleDrop(fit, item, { id, player: p, slot, desc, from: it ? { item: it.itemHrid, level: it.enhancementLevel } : null, to: { item: item.hrid, level: L } })) continue;
+                    if (styleDrop(fit, item, { id, player: p, kind: 'equip', slot, desc, from: it ? { item: it.itemHrid, level: it.enhancementLevel } : null, to: { item: item.hrid, level: L } })) continue;
                     if (it && isDominatedSwap(itemDetailMap[it.itemHrid], it.enhancementLevel, item, L)) {
-                        if (!dominatedKeys.has(desc)) { dominatedKeys.add(desc); dominated.push({ id, player: p, slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: item.hrid, level: L } }); }
+                        if (!dominatedKeys.has(desc)) { dominatedKeys.add(desc); dominated.push({ id, player: p, kind: 'equip', slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: item.hrid, level: L } }); }
                         continue;
                     }
                     out.push({ id, kind: 'equip', groups: [`${p}:${slot}`], player: p, slot, monotone: false, desc, ops: [{ op: 'equip', player: p, slot, item: item.hrid, level: L }], cost: c });
@@ -562,7 +562,7 @@ export async function main(settings, seams) {
             const it = slotItem(setups, p, slot) || (twoHand ? slotItem(setups, p, 'two_hand') : null);
             if (it && it.itemHrid === inv.itemHrid && it.enhancementLevel === L) continue;
             const desc = `${p} ${slot} ${it ? short(it.itemHrid) + ' +' + it.enhancementLevel : 'empty'} -> owned ${short(inv.itemHrid)} +${L}`;
-            if (styleDrop(fit, item, { id: `${p}:${slot}=own:${short(inv.itemHrid)}+${L}`, player: p, slot, desc, from: it ? { item: it.itemHrid, level: it.enhancementLevel } : null, to: { item: inv.itemHrid, level: L } })) continue;
+            if (styleDrop(fit, item, { id: `${p}:${slot}=own:${short(inv.itemHrid)}+${L}`, player: p, kind: 'owned', slot, desc, from: it ? { item: it.itemHrid, level: it.enhancementLevel } : null, to: { item: inv.itemHrid, level: L } })) continue;
             const sale = pricer.sell(inv.itemHrid, L);
             const note = sale.noBuyer ? 'owned; no buyer' : `owned; selling it instead: ${fmt(sale.value)} ${TAX_LABEL}`;
             const ops = twoHand ? [{ op: 'unequip', player: p, slot: 'main_hand' }, { op: 'unequip', player: p, slot: 'off_hand' }, { op: 'equip', player: p, slot: 'two_hand', item: inv.itemHrid, level: L }]
@@ -585,7 +585,7 @@ export async function main(settings, seams) {
                 for (const l of ex.learnedAbilities || []) {
                     if (held.has(l.abilityHrid) || !abilityDetailMap[l.abilityHrid] || !!abilityDetailMap[l.abilityHrid].isSpecialAbility !== (i === 0)) continue;
                     const id = `${p}:ability${i}=${short(l.abilityHrid)}`, desc = `${p} ability ${i + 1} ${name(ab[i])} -> ${short(l.abilityHrid)} ${l.level}`;
-                    if (abilityDrop(fit, l.abilityHrid, { id, player: p, slot: `ability${i}`, desc, from: ab[i]?.abilityHrid ? { ability: ab[i].abilityHrid, level: ab[i].level } : null, to: { ability: l.abilityHrid, level: l.level } })) continue;
+                    if (abilityDrop(fit, l.abilityHrid, { id, player: p, kind: 'ability', slot: `ability${i}`, desc, from: ab[i]?.abilityHrid ? { ability: ab[i].abilityHrid, level: ab[i].level } : null, to: { ability: l.abilityHrid, level: l.level } })) continue;
                     out.push({ id, kind: 'ability', groups: [`${p}:ability${i}`], player: p, monotone: false, desc, ops: [{ op: 'ability', player: p, index: i, ability: l.abilityHrid, level: l.level }], cost: FREE('learned') });
                 }
             }
@@ -697,6 +697,7 @@ export async function main(settings, seams) {
     // the same rounds, each player ends when his own leader locks. Returns { locked, leaders }: locked is a Map player -> candidate
     // (byPlayer) or the candidate / null. A leader that fails the pick check on its reading seeds leaves the race (onRefute).
     let roundNo = 0, raceNo = 0, liveCands = null, lastRound = null, lastBase = [];
+    const changeLog = new Map(); // change id -> its latest saved entry (rounds.mjs changeEntry): result.changes, the latest only, never a history
     const endedByUser = {}; // stage -> the rounds the stage finished when the user ended it (result.endedByUser)
     const endedByCap = {}; // stage -> { rounds, left }: the stage ended on --max-rounds with `left` candidates still in the running (no lock, not ended by the user): result.endedByCap
     const endedBySkip = {}; // stage -> true when the end was a Skip (during round endedByUser + 1, its finished runs kept), absent for an Accept (result.endedBySkip)
@@ -962,6 +963,7 @@ export async function main(settings, seams) {
             // The bar of each player is worked out from the base runs this round already has (no run of its own).
             const barsNow = barsOf(base, maxK * baseMult);
             const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, bars: barsNow, payLimit, order: players });
+            stampOut(cands, { round: stageRound, stage, bars: barsNow, payLimit }); // why each change that is out went out (result.changes)
             const cont = contention(active.filter((c) => !c.out), { K: leadersK, mult: pauseMult, goal, byPlayer, rank: rankFirst, order: players });
             // The progress row and the table follow the cut at once, not after the leaders' check below (which may take minutes): "In the running" and
             // "Set aside" follow it from here, as "Ruled out" (countsOf, live, so the three add up), with the pool nearest to ending (rounds.mjs
@@ -1021,6 +1023,7 @@ export async function main(settings, seams) {
                     return { key: p.key, size: p.size, contending: now.contending, paused: now.paused, line: Number.isFinite(p.line) ? p.line : null, rangeWidth: w, ...(was !== null ? { rangeWidthPrev: was } : {}), ...order, leaders: lr };
                 }) };
             lastRound = rec;
+            { const lead = new Set(live); for (const c of cands) changeLog.set(c.id, changeEntry(c, { goal, n, coverage, leaders: lead })); }
             report(); // the progress row takes the leaders' check's outcome (a leader its check left out is ruled out from here)
             outSink.round(rec);
             onRound?.(rec, live);
@@ -1205,9 +1208,9 @@ export async function main(settings, seams) {
         const setupsBase = applyOps(setups0, baseOps);
         let cands = players.flatMap((p) => allCandidates(setupsBase, p));
         if (onlyCands) cands = cands.filter((c) => onlyCands.includes(c.id));
-        result.apart = cands.filter((c) => !c.cost.known).map((c) => ({ id: c.id, desc: c.desc, note: c.cost.note }));
+        result.apart = cands.filter((c) => !c.cost.known).map((c) => ({ id: c.id, player: c.player, kind: c.kind, desc: c.desc, note: c.cost.note }));
         // Priced but over its own player's budget: listed in their own group, never ranked (so a result with no steps says why).
-        result.overBudget = cands.filter((c) => c.cost.known && !affordable(c, budgets, null)).map((c) => ({ id: c.id, player: c.player, desc: c.desc, cost: c.cost.cost, ...(c.cost.costBound ? { costBound: c.cost.costBound } : {}), ...priceFields(c.cost) }));
+        result.overBudget = cands.filter((c) => c.cost.known && !affordable(c, budgets, null)).map((c) => ({ id: c.id, player: c.player, kind: c.kind, desc: c.desc, cost: c.cost.cost, ...(c.cost.costBound ? { costBound: c.cost.costBound } : {}), ...priceFields(c.cost) }));
         cands = cands.filter((c) => c.cost.known && affordable(c, budgets, null)); // each within its own player's budget
         // Monotone levers first (3.2 item 1), then the rest; screen then halving.
         cands.sort((a, b) => (b.monotone - a.monotone));
@@ -1403,7 +1406,7 @@ export async function main(settings, seams) {
     function row(c) {
         const est = c.est, n = setups0.length;
         const split = goal === 'profit' && est.shared ? { sharedGainPerUser: est.shared.gain / n, sharedSePerUser: est.shared.se / n, sharedSeSamePerUser: est.shared.seSame / n, ownSuppliesPerDay: est.own.gain, ownSuppliesSe: est.own.se, paybackOwn: paybackOwnOf(c.cost.cost, est.shared.gain / n, est.own.gain) } : {};
-        return { ...split, ...(c.timeOnly ? { timeOnly: true } : {}), id: c.id, player: c.player, ops: c.ops, desc: c.desc, ...perUser(c.est.gain, c.est.se), cost: c.cost.cost, ...(c.cost.costBound ? { costBound: c.cost.costBound } : {}), ...priceFields(c.cost), gain: c.est.gain, se: c.est.se, payback: c.est.payback, score: c.est.score, accepted: c.est.accepted, judged: c.est.judged ?? null, ...(c.est.net !== undefined ? { buyerNet: c.est.net, buyerNetSe: c.est.netSe, buyerNetSeSame: c.est.netSeSame } : {}), lastStage: c.est.stage, stageIndex: c.history?.length ?? 0, history: c.history?.map((h) => ({ stage: h.stage, gain: h.gain, se: h.se, seeds: h.seeds, baseSeeds: h.baseSeeds })) };
+        return { ...split, ...(c.timeOnly ? { timeOnly: true } : {}), id: c.id, player: c.player, kind: c.kind, ops: c.ops, desc: c.desc, ...perUser(c.est.gain, c.est.se), cost: c.cost.cost, ...(c.cost.costBound ? { costBound: c.cost.costBound } : {}), ...priceFields(c.cost), gain: c.est.gain, se: c.est.se, payback: c.est.payback, score: c.est.score, accepted: c.est.accepted, judged: c.est.judged ?? null, ...(c.est.net !== undefined ? { buyerNet: c.est.net, buyerNetSe: c.est.netSe, buyerNetSeSame: c.est.netSeSame } : {}), lastStage: c.est.stage, stageIndex: c.history?.length ?? 0, history: c.history?.map((h) => ({ stage: h.stage, gain: h.gain, se: h.se, seeds: h.seeds, baseSeeds: h.baseSeeds })) };
     }
     // "Each change alone": only a change with a reading from reading seeds (at least --reading-min of them, on the baseline the race ran from) is a
     // row, and its figures are the reading's (figure, error, buyer's gain, error, payback, accepted by the search's own rule); the others are counted
@@ -1430,7 +1433,7 @@ export async function main(settings, seams) {
     // report, the timing). A copy of the arrays the search still appends to; `timeOnly` is the search's own working list, never reported.
     function snapshot(result) {
         const { timeOnly, ...rest } = result;
-        return { ...rest, steps: [...result.steps], notConfirmed: [...result.notConfirmed], overPayback: [...result.overPayback], skippedNoExport: skippedGroup() };
+        return { ...rest, ...(changeLog.size ? { changes: [...changeLog.values()] } : {}), steps: [...result.steps], notConfirmed: [...result.notConfirmed], overPayback: [...result.overPayback], skippedNoExport: skippedGroup() };
     }
     // Hands the snapshot to the sink (the Node shell sends it to the runner when there is an IPC channel).
     function publish(result) {

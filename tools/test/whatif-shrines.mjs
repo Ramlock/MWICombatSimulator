@@ -106,6 +106,16 @@ check('shrines: a buff that cannot move is left out of the all-five row', cands(
 const after = applyOps([generic('Alpha', [], { guildCombatBuffLevels: { force: 3 } })], [{ op: 'shrine', player: 'Alpha', buff: FORCE, delta: 2 }]);
 check('shrines: the shrine op raises the level the import reads', guildLevels(after[0])[FORCE] === 5 && after[0].guildBuffs[FORCE] === 5);
 check('shrines: --shrine-steps and --shrine-cap parse, a bad value throws', JSON.stringify(S.parseSteps('1,cap')) === '[1,"cap"]' && S.parseCap('') === null && S.parseCap('3') === 3 && (() => { try { S.parseCap('-1'); return false; } catch { return true; } })());
+// One max level per shrine (Tempo 5, the others 0): no other shrine moves, Tempo stops at 5; the all-five rows follow each cap.
+const per = { force: 0, spirit: 0, tempo: 5, rarity: 0, scholar: 0 };
+const pc = cands({}, { cap: per });
+check('shrines: per-shrine caps, Tempo 5 and the others 0: only Tempo rows, none past 5, no all-five row', pc.length > 0 && pc.every((c) => c.groups.length === 1 && c.groups[0] === 'Alpha:shrine:tempo') && ids(pc, 'tempo') === '1,2,3,5', pc.map((c) => c.id).join(' '));
+const pc2 = cands({}, { cap: { tempo: 5, force: 3, spirit: 0, rarity: 0, scholar: 0 } }), ac = pc2.find((c) => c.id === 'Alpha:shrine:allcap');
+check('shrines: the all-five rows follow each shrine\'s own cap (all up to the cap = tempo 0 -> 5 and force 0 -> 3 only)', ac && ac.ops.length === 2 && ac.ops.find((o) => o.buff.endsWith('tempo_combat'))?.delta === 5 && ac.ops.find((o) => o.buff.endsWith('force_combat'))?.delta === 3, JSON.stringify(ac?.ops));
+check('shrines: a shrine left out of the per-shrine caps goes to the game\'s maximum', ids(cands({}, { cap: { tempo: 5 } }), 'force') === '1,2,3,20');
+check('shrines: a plain number still caps every shrine', ['force', 'tempo', 'spirit', 'rarity', 'scholar'].every((s) => ids(cands({}, { cap: S.parseCap('2') }), s) === '1,2'));
+check('shrines: --shrine-cap parses the per-shrine form; a bad level or an unknown shrine throws', JSON.stringify(S.parseCap('tempo=5,force=0')) === '{"tempo":5,"force":0}' && JSON.stringify(S.parseCap({ tempo: '5', force: '' })) === '{"tempo":5}' && ['tempo=-1', 'temp=5', 'tempo=', 'tempo=1.5'].every((v) => { try { S.parseCap(v); return false; } catch { return true; } }));
+check('runner: per-shrine shrineCap is passed as --shrine-cap slug=level pairs', R.buildArgs({ setups: party, levers: ['shrines'], shrineCap: { tempo: 5, force: 0 } }, tmp).join(' ').includes('--shrine-cap tempo=5,force=0'));
 // The optimizer: every shrine row over budget at budget 0, with its split, under the guild's shrine level the request names.
 check('runner: shrineCap is passed as --shrine-cap', R.buildArgs({ setups: party, levers: ['shrines'], shrineCap: 2 }, tmp).join(' ').includes('--shrine-cap 2'));
 const sh = run('shrines', { levers: ['shrines'], shrineCap: 2 });
@@ -126,6 +136,7 @@ const html = panel.renderResult({ goal: 'profit', budgets: { Alpha: 0 }, setups:
 check('window: an over-budget shrine row shows its split', plain(html).includes('400 Guild Tokens required'));
 check('window: a shrine change names the shrine in the shown language', panel.localizeDesc('Alpha force 0 -> 1', panel.namesFrom({ guildShrineNames: { '/guild_shrines/force': '力量神龛' } }), ['Alpha']) === 'Alpha 力量神龛 0 -> 1');
 const body = (cap, levers) => panel.searchBody({ slots: [], goal: 'profit', budgets: {}, levers, shrineCap: cap });
+check('window: the per-shrine levels are sent as { slug: level } for the filled fields only; all empty sends nothing', JSON.stringify(body({ tempo: '5', force: '0', spirit: '' }, ['shrines']).shrineCap) === '{"tempo":5,"force":0}' && !('shrineCap' in body({ tempo: '', force: ' ' }, ['shrines'])) && !('shrineCap' in body({ tempo: '5' }, ['equip'])));
 check('window: the guild shrine level is sent only when typed and Shrines is ticked', body('2', ['shrines']).shrineCap === 2 && !('shrineCap' in body('', ['shrines'])) && !('shrineCap' in body('2', ['equip'])));
 
 fs.rmSync(tmp, { recursive: true, force: true });

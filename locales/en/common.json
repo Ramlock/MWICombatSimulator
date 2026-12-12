@@ -217,8 +217,9 @@
         "starting": "Starting…",
         "stopping": "Stopping…",
         "stateChip": { "idle": "Idle", "starting": "Starting", "searching": "Searching", "stopping": "Stopping", "stopped": "Stopped by you", "done": "Done", "error": "Error" },
-        "places": {"title":"Search over places","titleTip":"One run over many planets and tiers: a first look at every ticked place, the full search at the best one (the home place), then each place that can still win searched on top of that result. It runs in the runner and goes on with this window closed.","show":"Show","hide":"Hide","start":"Search places","earlier":"Earlier runs of places","picker":"Places","pickedCount":"{{n}} of {{total}} places","pickerTip":"Every planet (the same list as Planets only) at tiers T0 to T5. A tick on a tier heads or a planet's name ticks its whole column or row.","planet":"Planet","survival":"Survival levers","survivalTip":"Where the party dies, a survival search with these levers runs first, on the home result. If the party still dies, the place is dropped.","runTitle":"Run of places","home":"Home","threshold":"Death threshold","placeholder":"(placeholder value)","thresholdTip":"Deaths per player-hour at or above which the party counts as dying in a place. The value is a placeholder, not decided.","allowance":"Allowance","allowanceTip":"Twice the gain the home search confirmed: a place whose best case plus this cannot reach the best place so far is dropped.","progress":"Progress","runs":"runs","part":{"firstLook":"First look","homeSearch":"Home search","secondLook":"Second look","survival":"Survival searches","searches":"Searches"},"col":{"place":"Place","status":"Status","goal":{"profit":"Party profit/day","exp":"Party EXP/h"},"goalTip":"The place's total: its search's changes measured on fresh runs, ± its 99 % range. A dim figure is a look only (no search there yet).","deaths":"Deaths/h","deathsTip":"Deaths per player-hour. {{v}} or more counts as dying (a placeholder value).","changes":"Changes","cost":"Cost","costTip":"The cost of the place's whole change from the party as it stood: the home search's, the survival search's and its own."},"st":{"home":"home","homeDone":"home, done","homeWith":"home, {{what}}","waiting":"waiting","searching":"searching","survivalRunning":"survival search","measuring":"measuring","searched":"searched","searchedAnyway":"searched anyway","dropped":"dropped: best case {{best}} < {{lo}}","droppedTip":"Its look's upper end plus the allowance is below the best lower end so far.","dies":"dies after survival search","diesTip":"The party still dies there after the survival search."},"lookOnly":"A look only: no search at this place yet.","open":"Open","apply":"Apply","anyway":"Search anyway","anywayTip":"Give this place the full search, skipping the survival rule and the cut.","noPlaces":"Tick at least one place.","placesRunning":"A run of places is running in the runner: it is shown below. Stop it before starting a search.","searchRunning":"A search is running in the runner: stop it or wait for it to end before a run of places.","anywayBusy":"The run is still going: stop it first, or wait for it to end, then press Search anyway.","anywayQueued":"{{place}} will get the full search.","applied":"Applied {{place}}: its changes, and the Zone and Tier set to it."},
-        "shrineCap": "Guild shrine level (the cap; empty = the game's maximum)",
+        "places": {"title":"Search over places","titleTip":"One run over many planets and tiers: a first look at every ticked place, the full search at the best one (the home place), then each place that can still win searched on top of that result. It runs in the runner and goes on with this window closed.","show":"Show","hide":"Hide","start":"Search places","earlier":"Earlier runs of places","picker":"Places","pickedCount":"{{n}} of {{total}} places","pickerTip":"Every planet (the same list as Planets only) at tiers T0 to T5. A tick on a tier heads or a planet's name ticks its whole column or row.","planet":"Planet","survival":"Survival levers","survivalTip":"A place whose deaths are measurable (their 99 % range excludes 0) gets a survival search with these levers first, on the home result.","runTitle":"Run of places","home":"Home","deathsLimit":"Deaths limit","deathsLimitTip":"Deaths per player-hour that count as dying. Empty: no limit, and deaths alone drop no place (its figure decides). Set: any place whose latest deaths (after its survival search, if it had one) are at or over it is dropped, and the home place is the best one under it (if any place is).","deathsLimitNone":"none","allowance":"Allowance","allowanceTip":"Twice the gain the home search confirmed: a place whose best case plus this cannot reach the best place so far is dropped.","progress":"Progress","runs":"runs","part":{"firstLook":"First look","homeSearch":"Home search","secondLook":"Second look","survival":"Survival searches","searches":"Searches"},"col":{"place":"Place","status":"Status","goal":{"profit":"Party profit/day","exp":"Party EXP/h"},"goalTip":"The place's total: its search's changes measured on fresh runs, ± its 99 % range. A dim figure is a look only (no search there yet).","deaths":"Deaths/h","deathsTip":"Deaths per player-hour.","changes":"Changes","cost":"Cost","costTip":"The cost of the place's whole change from the party as it stood: the home search's, the survival search's and its own."},"st":{"home":"home","homeDone":"home, done","homeWith":"home, {{what}}","waiting":"waiting","searching":"searching","survivalRunning":"survival search","measuring":"measuring","searched":"searched","searchedAnyway":"searched anyway","dropped":"dropped: best case {{best}} < {{lo}}","droppedTip":"Its look's upper end plus the allowance is below the best lower end so far.","dies":"dies","diesTip":"Its latest deaths (after its survival search, if it had one) are at or over the deaths limit."},"lookOnly":"A look only: no search at this place yet.","open":"Open","apply":"Apply","anyway":"Search anyway","anywayTip":"Give this place the full search, skipping the survival rule and the cut.","noPlaces":"Tick at least one place.","placesRunning":"A run of places is running in the runner: it is shown below. Stop it before starting a search.","searchRunning":"A search is running in the runner: stop it or wait for it to end before a run of places.","anywayBusy":"The run is still going: stop it first, or wait for it to end, then press Search anyway.","anywayQueued":"{{place}} will get the full search.","applied":"Applied {{place}}: its changes, and the Zone and Tier set to it.","deathsLimitBad":"The deaths limit must be empty (no limit) or a positive number."},
+        "shrineCap": "Guild shrine levels (each caps its own shrine; empty = the game's maximum)",
+        "shrineCapFrom": "Filled from the guild's shrine levels in the ticked players' Combat Tracker imports (the highest among them); type over any to change it.",
         "players": "Players",
         "zone": "Zone",
         "tier": "Tier",
@@ -283,7 +284,7 @@
         "badBudget": "The budget for {{player}} is not a number of coin.",
         "badMaxPayback": "The payback limit is not a number of days (0 for none).",
         "badMinGain": "The smallest gain worth showing is not a share in % (0 or more).",
-        "badShrineCap": "The guild's shrine level is not a whole number (leave it empty for the game's maximum).",
+        "badShrineCap": "The guild's level of {{shrine}} is not a whole number of 0 or more (leave it empty for the game's maximum).",
         "shrine": {
             "split": "{{tokens}} Guild Tokens required; Guild Credits: {{coin}} Coin as market items, or {{alt}} spare Guild Tokens"
         },
@@ -416,6 +417,47 @@
             "none": "no leaders yet"
         },
         "result": {
+            "ch": {
+                "list": "Every change",
+                "listNote": "({{n}}: each one's last figure, and why it went out)",
+                "old": "This result was saved before the search kept each change's last figure and reason; run it again to see them.",
+                "figure": "Buyer's gain",
+                "stateCol": "State or reason",
+                "current": "the current setup",
+                "at": "round {{round}}, {{stage}}",
+                "kind": {
+                    "house": "Houses",
+                    "shrine": "Shrines",
+                    "equip": "Equipment",
+                    "food": "Foods",
+                    "drink": "Drinks",
+                    "ability": "Abilities",
+                    "order": "Ability order",
+                    "trigger": "Triggers",
+                    "owned": "Items you own",
+                    "other": "Other"
+                },
+                "state": {
+                    "contending": "in the running",
+                    "leader": "leading",
+                    "paused": "set aside",
+                    "refuted": "left out by its pick check",
+                    "out": "out",
+                    "overBudget": "over budget",
+                    "overPayback": "pays back too slowly",
+                    "notBestInSlot": "not best in slot",
+                    "dominated": "no better on any stat",
+                    "otherStyle": "another style's bonuses only"
+                },
+                "why": {
+                    "bar": "best case under the smallest gain worth showing ({{bar}})",
+                    "payback": "cannot pay back within {{days}} days, even at its best",
+                    "beaten": "beaten by {{by}}",
+                    "tied": "tied with {{by}}",
+                    "apart": "unknown cost: {{note}}",
+                    "apartBare": "unknown cost"
+                }
+            },
             "goal": "Goal",
             "baseProfit": "profit now, per player per day",
             "baseProfitTip": "The party's profit per day with the setup as it is today, divided by the number of players: what every gain here is measured against.",

@@ -17,7 +17,7 @@ import os from 'node:os';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, createWriteStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { applyOps } from '../../../src/whatif/applyOps.mjs';
-import { placeList, placeKey, newRecord, nextStep, foldStep, forcePlace, searchOutcome, seedsFrom, SURVIVAL_LEVERS, DEATHS_PLACEHOLDER } from '../places.mjs';
+import { placeList, placeKey, newRecord, nextStep, foldStep, forcePlace, searchOutcome, seedsFrom, SURVIVAL_LEVERS, deathsLimitOf } from '../places.mjs';
 import { gameMapFor } from '../gameData.mjs';
 
 const LOOK = fileURLToPath(new URL('../look.mjs', import.meta.url));
@@ -126,6 +126,7 @@ export function createPlacesJob(runner, opts) {
         const a = active();
         if (a) return { status: 409, body: { error: 'a run of places is running', places: a } };
         if (runner.running()) return { status: 409, body: { error: 'a search is running', running: runner.running() } };
+        if (Number.isNaN(deathsLimitOf(body))) return { status: 400, body: { error: 'the deaths limit must be empty (no limit) or a positive number' } };
         const id = placesId(body), d = dirOf(id);
         const old = load(id);
         if (old?.state === 'done') return { status: 200, body: { id } };
@@ -136,7 +137,7 @@ export function createPlacesJob(runner, opts) {
             runner.writeSetups(req.setups, path.join(d, 'setups'));
             const places = body.places ?? placeList(gameMapFor('actionDetailMap', rules === 'test' ? 'test' : 'live'));
             const confirm = confirmOf(req);
-            save(id, { ...newRecord({ id, goal: req.goal ?? 'profit', players: req.setups.length, places, levers: req.levers ?? ['equip'], survivalLevers: body.survivalLevers ?? SURVIVAL_LEVERS, threshold: body.threshold ?? DEATHS_PLACEHOLDER, confirm }), state: 'running', step: null });
+            save(id, { ...newRecord({ id, goal: req.goal ?? 'profit', players: req.setups.length, places, levers: req.levers ?? ['equip'], survivalLevers: body.survivalLevers ?? SURVIVAL_LEVERS, deathsLimit: deathsLimitOf(body), confirm }), state: 'running', step: null });
         }
         run(id);
         return { status: 200, body: { id, ...(old ? { resumed: true } : {}) } };
@@ -161,7 +162,7 @@ export function createPlacesJob(runner, opts) {
         return r.status === 200 ? { status: 200, body: { id, resumed: true } } : r;
     }
 
-    // Search anyway (a dropped place, or one that dies after its survival search): it gets the full search; a finished run goes on for it.
+    // Search anyway (a dropped place, or one that dies at the deaths limit): it gets the full search; a finished run goes on for it.
     function anyway(id, key) {
         const rec = load(id);
         if (!rec) return { status: 404, body: { error: 'no such run of places' } };

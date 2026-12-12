@@ -34,16 +34,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const cp = (v, d = 1) => ({ simHours: 50, party: { profitAfterTaxPerDay: v, expPerHour: v * 10, deathsPerHour: d } });
     const f = P.figureOf([10, 12, 14, 16].map((v) => cp(v)), 'profit', 2);
     check(near(f.value, 13, 1e-9) && near(f.se, 1.2910, 1e-3) && near(f.hi - f.value, 7.541, 0.01) && near(f.lo, 13 - 7.541, 0.01) && f.n === 4, 'figure: mean, error and the 99 % t range of four runs', JSON.stringify(f));
-    check(near(f.deathsPerPlayerHour, 0.5, 1e-12) && !P.survives(f) && P.survives({ deathsPerPlayerHour: 0.49 }), 'deaths per player-hour: the party\'s over the players; at 0.5 (the placeholder) the party dies in the place');
+    check(near(f.deathsPerPlayerHour, 0.5, 1e-12) && near(f.deathsLo, 0.5, 1e-12) && near(f.deathsHi, 0.5, 1e-12), 'deaths per player-hour: the party\'s over the players; the same in every run: its 99 % range is that value', JSON.stringify(f));
+    // Deaths per player-hour 0, 1, 0, 1 (party 0, 2, 0, 2 on 2 players): mean 0.5, sd 0.57735, se 0.288675, t(99 %, 3 df) 5.8409 -> +-1.6861: the range takes in 0.
+    const g = P.figureOf([0, 2, 0, 2].map((d) => cp(10, d)), 'profit', 2);
+    check(near(g.deathsPerPlayerHour, 0.5, 1e-12) && near(g.deathsLo, 0.5 - 1.6861, 1e-3) && near(g.deathsHi, 0.5 + 1.6861, 1e-3), 'deaths: the 99 % t range of the runs\' deaths per player-hour', JSON.stringify(g));
+    check(P.deathsMeasurable(f) && !P.deathsMeasurable(g) && !P.deathsMeasurable(P.figureOf([10, 12].map((v) => cp(v, 0)), 'profit', 2)), 'deaths measurable: only when the 99 % range excludes 0 (none at all, or a range taking in 0, is not)');
+    // His rule, 2026-12-11: no placeholder anywhere; the deaths limit is a setting, empty (no limit) by default.
+    const rec0 = P.newRecord({ id: 'z', goal: 'profit', players: 2, places: [{ zone: 'A', tier: 0 }], levers: ['equip'] });
+    check(!Object.keys(P).some((x) => /placeholder/i.test(x)) && !/placeholder/i.test(JSON.stringify(rec0)), 'no placeholder: no export named so, no record field', Object.keys(P).join());
+    check(rec0.deathsLimit === null && !('threshold' in rec0) && P.newRecord({ id: 'z', goal: 'profit', players: 2, places: [], levers: [], deathsLimit: 0.3 }).deathsLimit === 0.3, 'deaths limit: none by default; the run keeps the one set', JSON.stringify(rec0));
+    check(P.deathsLimitOf({ deathsLimit: undefined }) === null && P.deathsLimitOf({ deathsLimit: 0.25 }) === 0.25 && P.deathsLimitOf({ deathsLimit: '' }) === null && Number.isNaN(P.deathsLimitOf({ deathsLimit: -1 })) && Number.isNaN(P.deathsLimitOf({ deathsLimit: 0 })) && Number.isNaN(P.deathsLimitOf({ deathsLimit: 'x' })), 'deaths limit of a request: empty is none, a positive number is kept, anything else is refused (NaN)');
     check(near(P.figureOf([10, 12, 14, 16].map((v) => cp(v)), 'exp', 2).value, 130, 1e-9), 'figure: the EXP goal reads EXP per hour');
     check(P.allowanceOf(5) === 10 && P.allowanceOf(-3) === 0 && P.allowanceOf(undefined) === 0, 'allowance: twice the confirmed gain, a loss counts as none');
     check(P.cutOf({ hi: 9 }, 20, 10) !== null && P.cutOf({ hi: 10 }, 20, 10) === null && P.cutOf({ hi: 0 }, null, 0) === null, 'cut: dropped only when the upper end plus the allowance is below the best lower end');
 }
 {
-    // A walk through the steps with made-up outcomes. Places A..E: B has the best first look (home); its search confirms a gain of 5.
-    const fig = (value, half = 1, deaths = 0) => ({ value, se: half / 3, lo: value - half, hi: value + half, n: 4, deathsPerPlayerHour: deaths });
+    // A walk through the steps with made-up outcomes, a deaths limit of 0.5 set. Places A..E: B has the best first look (home); its search confirms a gain of 5.
+    const fig = (value, half = 1, deaths = 0, dHalf = 0) => ({ value, se: half / 3, lo: value - half, hi: value + half, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths - dHalf, deathsHi: deaths + dHalf });
     const pl = ['A', 'B', 'C', 'D', 'E'].map((z) => ({ zone: z, tier: 0 }));
-    let r = P.newRecord({ id: 'x', goal: 'profit', players: 2, places: pl, levers: ['equip', 'foods'] });
+    let r = P.newRecord({ id: 'x', goal: 'profit', players: 2, places: pl, levers: ['equip', 'foods'], deathsLimit: 0.5 });
     let s = P.nextStep(r);
     check(s.kind === 'look' && s.name === 'first' && s.places.length === 5 && s.ops.length === 0, 'steps: the first look, every place, nothing applied');
     r = P.foldStep(r, s, { 'A#0': fig(50), 'B#0': fig(60), 'C#0': fig(40), 'D#0': fig(55, 1, 2), 'E#0': fig(30) });
@@ -69,13 +78,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     r = P.foldStep(r, s, fig(70, 1));
     check(r.rows['A#0'].status === 'searched' && r.rows['A#0'].ops.length === 2, 'steps: A searched; its changes are the home result then its own');
     s = P.nextStep(r);
-    check(s.kind === 'search' && s.role === 'survival' && s.place === 'D#0' && s.levers.join() === 'abilities,order,triggers,foods', 'steps: D, where the party dies: a survival search first (abilities, order, triggers, foods)');
+    check(s.kind === 'search' && s.role === 'survival' && s.place === 'D#0' && s.levers.join() === 'abilities,order,triggers,foods', 'steps: D, with measurable deaths: a survival search first (abilities, order, triggers, foods)');
     r = P.foldStep(r, s, P.searchOutcome('d1', { confirmation: { ops: [{ op: 'food', player: 'p', index: 0, item: 'x' }], gain: 1 } }));
     s = P.nextStep(r);
     check(s.kind === 'close' && s.role === 'survival', 'steps: the closing look of the survival search');
-    r = P.foldStep(r, s, fig(57, 1, 0.9));
+    r = P.foldStep(r, s, fig(57, 1, 0.5));
     s = P.nextStep(r);
-    check(s.kind === 'mark' && s.status === 'dies' && s.place === 'D#0', 'steps: still dying after its survival search: dropped as dies');
+    check(s.kind === 'mark' && s.status === 'dies' && s.place === 'D#0' && s.reason.limit === 0.5, 'steps: deaths still at the limit set after its survival search: dropped as dies', JSON.stringify(s));
     r = P.foldStep(r, s, null);
     s = P.nextStep(r);
     check(s.kind === 'mark' && s.status === 'dropped' && s.place === 'E#0' && s.reason.bestLo === 69, 'steps: the cut applied again: E is dropped against A\'s total, the best so far', JSON.stringify(s));
@@ -91,7 +100,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 }
 {
     // A survival search that works: the place is then judged by the cut on its closing look.
-    const fig = (value, deaths = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths });
+    const fig = (value, deaths = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths, deathsHi: deaths });
     let r = P.newRecord({ id: 'y', goal: 'profit', players: 1, places: [{ zone: 'A', tier: 0 }, { zone: 'B', tier: 0 }], levers: ['equip'] });
     r = P.foldStep(r, P.nextStep(r), { 'A#0': fig(10), 'B#0': fig(5) });
     r = P.foldStep(r, P.nextStep(r), P.searchOutcome('h', null));
@@ -102,6 +111,75 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     r = P.foldStep(r, P.nextStep(r), fig(9.5, 0.1));
     const s = P.nextStep(r);
     check(s.kind === 'search' && s.role === 'search' && s.ops.length === 1, 'survival fixed: the closing look survives and can still win, so the full search follows on the survival result');
+}
+{
+    // His rule, 2026-12-11, at the default (no deaths limit). A home; M: deaths 0.3, measurable (0.1 to 0.5); N: deaths 2, not measurable (-1 to 5).
+    const fig = (value, deaths = 0, dHalf = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths - dHalf, deathsHi: deaths + dHalf });
+    let r = P.newRecord({ id: 'w', goal: 'profit', players: 1, places: ['A', 'M', 'N'].map((zone) => ({ zone, tier: 0 })), levers: ['equip'] });
+    r = P.foldStep(r, P.nextStep(r), { 'A#0': fig(10), 'M#0': fig(9), 'N#0': fig(8) });
+    r = P.foldStep(r, P.nextStep(r), P.searchOutcome('h', null));
+    r = P.foldStep(r, P.nextStep(r), fig(10));
+    r = P.foldStep(r, P.nextStep(r), { 'M#0': fig(9.5, 0.3, 0.2), 'N#0': fig(9, 2, 3) });
+    let s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'survival' && s.place === 'M#0', 'default: a place with measurable deaths (0.3, its range excluding 0) gets a survival search first', JSON.stringify(s));
+    r = P.foldStep(r, s, P.searchOutcome('m-s', null));
+    r = P.foldStep(r, P.nextStep(r), fig(9.5, 5, 0.5));
+    s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'search' && s.place === 'M#0', 'default: no limit: a place still dying (5 per player-hour) after its survival search is not dropped for deaths; its figure decides', JSON.stringify(s));
+    r = P.foldStep(r, s, P.searchOutcome('m', null));
+    r = P.foldStep(r, P.nextStep(r), fig(9.6, 5, 0.5));
+    s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'search' && s.place === 'N#0' && !r.rows['N#0'].survival, 'default: a place with no measurable deaths (2, its range taking in 0) gets no survival search', JSON.stringify(s));
+}
+{
+    // MWI Manager's ruling 1 (T1035): the deaths limit applies to every place, not only after a survival search. Limit 0.5; N: deaths 0.8, not
+    // measurable (-1.2 to 2.8), so no survival search, yet at or over the limit: dies. U: deaths 0.4, not measurable, under it: searched.
+    const fig = (value, deaths = 0, dHalf = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths - dHalf, deathsHi: deaths + dHalf });
+    let r = P.newRecord({ id: 'u', goal: 'profit', players: 1, places: ['A', 'N', 'U'].map((zone) => ({ zone, tier: 0 })), levers: ['equip'], deathsLimit: 0.5 });
+    r = P.foldStep(r, P.nextStep(r), { 'A#0': fig(10), 'N#0': fig(9), 'U#0': fig(8) });
+    r = P.foldStep(r, P.nextStep(r), P.searchOutcome('h', null));
+    r = P.foldStep(r, P.nextStep(r), fig(10));
+    r = P.foldStep(r, P.nextStep(r), { 'N#0': fig(9.5, 0.8, 2), 'U#0': fig(9, 0.4, 2) });
+    let s = P.nextStep(r);
+    check(s.kind === 'mark' && s.status === 'dies' && s.place === 'N#0' && s.reason.limit === 0.5 && !r.rows['N#0'].survival, 'limit set: a place with no survival search whose second-look deaths (0.8) are at or over the limit (0.5) dies', JSON.stringify(s));
+    r = P.foldStep(r, s, null);
+    s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'search' && s.place === 'U#0', 'limit set: a place under it (0.4 < 0.5) with no survival search is searched', JSON.stringify(s));
+}
+{
+    // Ruling 2 (T1035, his pick, turn 3d65e808): with a deaths limit set, home is the best first-look place under it; with every place at or over
+    // it, home is the best as before; with no limit, or on an old record, nothing changes.
+    const fig = (value, deaths = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths, deathsHi: deaths });
+    const home = (limit, looks, old = false) => {
+        let r = P.newRecord({ id: 'h', goal: 'profit', players: 1, places: Object.keys(looks).map((zone) => ({ zone, tier: 0 })), levers: ['equip'], deathsLimit: limit });
+        if (old) { delete r.deathsLimit; Object.assign(r, { version: 1, threshold: 0.5 }); }
+        r = P.foldStep(r, P.nextStep(r), Object.fromEntries(Object.entries(looks).map(([z, f]) => [z + '#0', f])));
+        return r.home;
+    };
+    check(home(0.5, { A: fig(10, 0.8), B: fig(9, 0.1), C: fig(8) }) === 'B#0', 'limit 0.5: the better first look A (deaths 0.8, over it) is not home; B, the best under it, is');
+    check(home(0.5, { A: fig(10, 0.8), B: fig(9, 0.6) }) === 'A#0', 'limit 0.5, every place at or over it: home is the best first look, as before');
+    check(home(null, { A: fig(10, 0.8), B: fig(9, 0.1) }) === 'A#0', 'no limit: home is the best first look, deaths aside');
+    check(home(null, { A: fig(10, 0.8), B: fig(9, 0.1) }, true) === 'A#0', 'old record (threshold 0.5): home is the best first look, as it was picked then');
+}
+{
+    // A record written before the rule (version 1: threshold 0.5, thresholdPlaceholder, looks without a deaths range) goes on by its own rule.
+    const fig = (value, deaths = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths });
+    let r = P.newRecord({ id: 'v', goal: 'profit', players: 1, places: ['A', 'D', 'E'].map((zone) => ({ zone, tier: 0 })), levers: ['equip'] });
+    delete r.deathsLimit; Object.assign(r, { version: 1, threshold: 0.5, ['threshold' + 'Placeholder']: true });
+    r = P.foldStep(r, P.nextStep(r), { 'A#0': fig(10), 'D#0': fig(9), 'E#0': fig(8) });
+    r = P.foldStep(r, P.nextStep(r), P.searchOutcome('h', null));
+    r = P.foldStep(r, P.nextStep(r), fig(10));
+    r = P.foldStep(r, P.nextStep(r), { 'D#0': fig(9.5, 0.6), 'E#0': fig(9, 0.3) });
+    let s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'survival' && s.place === 'D#0', 'old record: deaths 0.6, at or over its 0.5: a survival search (its own rule)', JSON.stringify(s));
+    r = P.foldStep(r, s, P.searchOutcome('d-s', null));
+    r = P.foldStep(r, P.nextStep(r), fig(9.5, 0.6));
+    s = P.nextStep(r);
+    check(s.kind === 'mark' && s.status === 'dies' && s.place === 'D#0', 'old record: still at or over 0.5 after it: dies', JSON.stringify(s));
+    r = P.foldStep(r, s, null);
+    s = P.nextStep(r);
+    check(s.kind === 'search' && s.role === 'search' && s.place === 'E#0', 'old record: deaths 0.3, under its 0.5: no survival search', JSON.stringify(s));
+    check(r.version === 1 && r.threshold === 0.5 && !('deathsLimit' in r), 'old record: its rule is not rewritten');
 }
 
 // ---- (2) The run key ----
@@ -133,7 +211,9 @@ try {
     const runner = R.createRunner({ resultsDir: path.join(tmp, 'results'), synthetic: scFile, lowPriority: false });
     const url = await runner.listen(0);
     const api = async (p, body) => { const r = await fetch(url + p.slice(1), body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0 } }, places: [pA, pB, pC, pD], survivalLevers: ['order'] };
+    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0 } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
+    const bad = await api('/api/places', { ...body, deathsLimit: -1 });
+    check(bad.status === 400 && /deaths limit/i.test(bad.body.error), 'places: a deaths limit that is not a positive number is refused', JSON.stringify(bad));
     const t0 = Date.now();
     const st = await api('/api/places', body);
     check(st.status === 200 && /^[0-9a-f]{12}$/.test(st.body.id), 'places: started', JSON.stringify(st.body));
@@ -147,7 +227,7 @@ try {
     check(s.home === k(pB) && s.rows[k(pB)].status === 'searched' && s.rows[k(pB)].home, 'places: the home place is the best first look (B), searched');
     check(s.rows[k(pA)].status === 'searched' && s.rows[k(pA)].total && s.rows[k(pA)].search?.id, 'places: A, close behind, can still win: searched, with its total');
     check(s.rows[k(pC)].status === 'dropped' && s.rows[k(pC)].reason?.bestLo != null, 'places: C, far below, dropped by the cut', JSON.stringify(s.rows[k(pC)].reason));
-    check(s.rows[k(pD)].status === 'dies' && s.rows[k(pD)].survival?.id && near(s.rows[k(pD)].survival.close.deathsPerPlayerHour, 1, 1e-9), 'places: D, where the party dies (1 death per player-hour), got a survival search and still dies', JSON.stringify(s.rows[k(pD)].status));
+    check(s.rows[k(pD)].status === 'dies' && s.rows[k(pD)].survival?.id && near(s.rows[k(pD)].survival.close.deathsPerPlayerHour, 1, 1e-9), 'places: D, where the party dies (1 death per player-hour, at or over the limit 0.5 set), got a survival search and still dies', JSON.stringify(s.rows[k(pD)].status));
     check(s.order.join() === [k(pA), k(pD), k(pC)].join(), 'places: the second look orders the other places best first', s.order.join());
     const home = s.rows[k(pB)];
     check(home.search.ops.length > 0 && home.total.runsReused === 16 && home.total.runsMade === 0, 'closing look: the confirmation\'s 16 runs of the result are reused, none run again', JSON.stringify({ reused: home.total.runsReused, made: home.total.runsMade }));
@@ -161,17 +241,33 @@ try {
     check(anyway.status === 200 && anyway.body.resumed, 'Search anyway on a finished run: it goes on for that place');
     for (let i = 0; i < 900; i++) { s = (await api('/api/places/' + id)).body; if (s.state !== 'running') break; await sleep(200); }
     check(s.state === 'done' && s.rows[k(pC)].status === 'searched' && s.rows[k(pC)].forced, 'Search anyway: C searched', s.error ?? s.rows[k(pC)].status);
-    // Stop and resume: a new run (other survival levers, another id), stopped in its first steps, then resumed from its record.
-    const body2 = { ...body, survivalLevers: ['order', 'equip'] };
+    // Stop and resume: a new run (other survival levers, no deaths limit: another id), stopped in its first steps, then resumed from its record.
+    const { deathsLimit: _limit, ...body2 } = { ...body, survivalLevers: ['order', 'equip'] };
     const id2 = (await api('/api/places', body2)).body.id;
     for (let i = 0; i < 300; i++) { s = (await api('/api/places/' + id2)).body; if (s.step?.kind === 'search') break; await sleep(50); }
     const stp = await api(`/api/places/${id2}/stop`, {});
-    for (let i = 0; i < 300; i++) { s = (await api('/api/places/' + id2)).body; if (s.state !== 'running') break; await sleep(100); }
+    for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id2)).body; if (s.state !== 'running') break; await sleep(200); } // the step running now ends first
     check(stp.body.stopping && s.state === 'stopped', 'stop: the run stops with the step running now', s.state);
     const res = await api(`/api/places/${id2}/stop`, {});
     check(res.body.resumed, 'stop on a stopped run: resumes it');
     for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id2)).body; if (s.state !== 'running') break; await sleep(200); }
     check(s.state === 'done' && s.home === k(pB), 'resume: the run goes on from its record and finishes', s.error ?? s.state);
+    check(s.deathsLimit === null && s.rows[k(pD)].survival?.id && s.rows[k(pD)].status !== 'dies', 'no deaths limit (the default): D got its survival search and is not dropped for its deaths', JSON.stringify({ limit: s.deathsLimit, status: s.rows[k(pD)].status }));
+    // An old record (written before the deaths rule: version 1, threshold 0.5, thresholdPlaceholder, looks without a deaths range), stopped mid-run,
+    // resumes by its own rule: D still dies after its survival search, and the record keeps its rule.
+    const body3 = { ...body2, survivalLevers: ['equip'] }; // another id (the synthetic scenario has no trigger lever)
+    const id3 = (await api('/api/places', body3)).body.id;
+    for (let i = 0; i < 300; i++) { s = (await api('/api/places/' + id3)).body; if (s.step?.kind === 'search') break; await sleep(50); }
+    await api(`/api/places/${id3}/stop`, {});
+    for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id3)).body; if (s.state !== 'running') break; await sleep(200); }
+    const recFile3 = path.join(tmp, 'results', 'places', id3, 'places.json');
+    const old = JSON.parse(readFileSync(recFile3, 'utf8'));
+    delete old.deathsLimit; Object.assign(old, { version: 1, threshold: 0.5, ['threshold' + 'Placeholder']: true });
+    for (const row of Object.values(old.rows)) if (row.first) { delete row.first.deathsLo; delete row.first.deathsHi; }
+    writeFileSync(recFile3, JSON.stringify(old));
+    const res3 = await api(`/api/places/${id3}/stop`, {});
+    for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id3)).body; if (s.state !== 'running') break; await sleep(200); }
+    check(res3.body.resumed && s.state === 'done' && s.rows[k(pD)].status === 'dies' && s.version === 1 && s.threshold === 0.5 && !('deathsLimit' in s), 'old record: resumes and finishes by its own rule (D dies at its 0.5), not rewritten', s.error ?? JSON.stringify({ state: s.state, d: s.rows?.[k(pD)]?.status, v: s.version }));
     await runner.close();
 } finally {
     rmSync(tmp, { recursive: true, force: true });

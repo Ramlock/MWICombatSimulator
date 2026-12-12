@@ -66,6 +66,13 @@ const slots = [{ id: '1', name: 'Alpha', json: JSON.stringify(setup(5)) }, { id:
 
 check('variants.mjs re-exports the shared applyOps', variants.applyOps === applyOps);
 
+// The guild's shrine levels the window fills its empty shrine fields from: the highest across the ticked slots that carry them; none -> null.
+{
+    const lv = (o) => JSON.stringify({ player: {}, guildShrineLevels: o });
+    check('shrineLevelsFromSlots: no slot carries guildShrineLevels -> null', panel.shrineLevelsFromSlots([JSON.stringify({ player: {} }), '{}', 'not json']) === null);
+    check('shrineLevelsFromSlots: one slot (Tempo 5, the others 0) -> its levels', JSON.stringify(panel.shrineLevelsFromSlots([lv({ force: 0, tempo: 5, spirit: 0, rarity: 0, scholar: 0 })])) === JSON.stringify({ force: 0, tempo: 5, spirit: 0, rarity: 0, scholar: 0 }));
+    check('shrineLevelsFromSlots: two slots -> the highest per shrine; objects as well as strings; bad values skipped', JSON.stringify(panel.shrineLevelsFromSlots([lv({ force: 2, tempo: 5 }), { guildShrineLevels: { force: 4, tempo: 1, spirit: -1, rarity: 'x' } }])) === JSON.stringify({ force: 4, tempo: 5 }));
+}
 // Which players the window ticks when it opens: a slot that holds a character (slotHasData).
 {
     const empty = { player: { attackLevel: 1, magicLevel: 1, meleeLevel: 1, rangedLevel: 1, defenseLevel: 1, staminaLevel: 1, intelligenceLevel: 1, equipment: [] }, food: { '/action_types/combat': [{ itemHrid: '' }, { itemHrid: '' }, { itemHrid: '' }] }, drinks: { '/action_types/combat': [{ itemHrid: '' }, { itemHrid: '' }, { itemHrid: '' }] }, abilities: [0, 1, 2, 3, 4].map(() => ({ abilityHrid: '', level: '1' })), triggerMap: {}, zone: '/actions/combat/fly', simulationTime: '100', houseRooms: { '/house_rooms/dojo': 0 } };
@@ -1203,6 +1210,34 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const btns = panel.renderParts({ state: 'running', progress: { parts: [{ kind: 'screen', state: 'running', round: 2, phase: 'search', contending: 9, paused: 1, dropped: 0, runs: 12, simHours: 80, acceptable: 1 }] } }, t);
     check('stage buttons: live ones drawn as live (btn-outline-light, not the grey of a disabled look), disabled ones dim in the CSS', (btns.match(/btn-outline-light[^"]*whatif-stage-done/g) || []).length === 2 && !/btn-outline-secondary[^"]*whatif-stage-done/.test(btns) && /\.whatif-stage-done:disabled\s*\{\s*opacity:\s*\.35/.test(read('index.html')));
     check('language switch: the window redraws its badge, button, progress table and rounds on languageChanged', /on\('languageChanged', \(\) => \{[^]*?whatIfDrawSearchButton\(\);[^]*?whatIfDrawProgress\(\);[^]*?whatIfRenderRounds/.test(read('src/main.js')));
+}
+// ---- Every change, its last figure and why it went out (result.changes) ----
+{
+    const ent = (id, player, kind, v, state, why = null, extra = {}) => ({ id, desc: id, player, kind, cost: 100, seeds: 16, party: { v, pm: 1 }, buyer: { v, pm: 1 }, payback: { v: 100 / v, lo: 100 / (v + 1), hi: null }, state, why, ...extra });
+    const r = { goal: 'profit', players: ['P1', 'P2'], steps: [], singles: [], overBudget: [], overPayback: [], notConfirmed: [], apart: [{ id: 'ap', desc: 'ap', note: 'Item X' }],
+        changes: [ent('h1', 'P2', 'house', 5, 'out', { out: 'bar', bar: 20, round: 4, stage: 'screen' }), ent('h2', 'P2', 'house', 9, 'out', { out: 'beaten', by: ['h3'], round: 2, stage: 'screen' }), ent('h3', 'P2', 'house', 30, 'leader'),
+            ent('s1', 'P1', 'shrine', 3, 'out', { out: 'payback', payLimit: 365, round: 3, stage: 'greedy step 1' }), ent('e1', 'P1', 'equip', 4, 'out', { out: 'tied', by: ['e2'], round: 5, stage: 'screen' }), ent('e2', 'P1', 'equip', 6, 'contending')] };
+    const h = panel.renderResult(r, t);
+    const list = /<table[^>]*id="whatIfChanges"[^>]*>([^]*?)<\/table>/.exec(h)?.[1] ?? '';
+    const groups = [...list.matchAll(/<tr class="whatif-group"><th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+    check('every change: grouped by player in the party order, then kind (houses, shrines, equipment...)', JSON.stringify(groups) === JSON.stringify(['P1 · Shrines', 'P1 · Equipment', 'P2 · Houses', 'Other']), JSON.stringify(groups));
+    const ids = [...list.matchAll(/<tr data-change-state[^>]*>[^]*?<\/tr>/g)].map((m) => m[0]);
+    const order = ids.map((x) => (/(h1|h2|h3|s1|e1|e2|ap)/.exec(x) || [])[1]);
+    check('every change: sorted by figure within a group, the apart one in its own group', JSON.stringify(order) === JSON.stringify(['s1', 'e2', 'e1', 'h3', 'h2', 'h1', 'ap']), JSON.stringify(order));
+    check('every change: each out reason in plain words with what it was measured against, the round and the stage', /smallest gain worth showing \(.*20/.test(list) && /cannot pay back within .*365/.test(list) && /beaten by h3/.test(list) && /tied with e2/.test(list) && /round .*4.*, Change 1|round .*4.*, /.test(list) && /unknown cost: Item X/.test(list) && /leading/.test(list) && /in the running/.test(list), list.slice(0, 600));
+    check('every change: the figure is value ± margin', /data-change-state="leader"[^]*?±/.test(list));
+    // Every row under its player and kind: a never-raced change keeps its own player and kind; only an entry with truly no player is ownerless,
+    // and "Other" only for a kind outside CHANGE_KINDS. The unknown-cost reason does not repeat itself.
+    const r2 = { ...r, apart: [{ id: 'ap', player: 'P1', kind: 'equip', desc: 'ap', note: 'no seller' }, { id: 'aq', player: 'P2', kind: 'book', desc: 'aq', note: '' }, { id: 'ar', desc: 'ar', note: 'unknown cost' }],
+        overBudget: [{ id: 'ob', player: 'P2', kind: 'house', desc: 'ob', cost: 9e9 }], otherStyle: [{ id: 'os', player: 'P1', kind: 'owned', slot: 'ring', desc: 'os' }] };
+    const list2 = /<table[^>]*id="whatIfChanges"[^>]*>([^]*?)<\/table>/.exec(panel.renderResult(r2, t))?.[1] ?? '';
+    const groupOf = (id) => { let g = null; for (const m of list2.matchAll(/<tr class="whatif-group"><th[^>]*>([^<]*)<\/th>|<tr data-change-state[^>]*><td>([^<]*)<\/td>/g)) { if (m[1] !== undefined) g = m[1]; else if (m[2] === id) return g; } return null; };
+    check('every change: each never-raced change sits under its player and kind', groupOf('ap') === 'P1 · Equipment' && groupOf('aq') === 'P2 · Abilities' && groupOf('ob') === 'P2 · Houses' && groupOf('os') === 'P1 · ' + locales.en.result.ch.kind.owned && groupOf('ar') === 'Other', JSON.stringify(['ap', 'aq', 'ob', 'os', 'ar'].map(groupOf)));
+    const why = (id) => (/<td class="text-start whatif-why">([^]*?)<\/td>/.exec(list2.slice(list2.indexOf(`<td>${id}</td>`)))?.[1] ?? '').replace(/<[^>]+>/g, '');
+    check('every change: the unknown-cost reason reads "unknown cost: <note>", or just "unknown cost" when the note is empty or says the same', why('ap') === 'unknown cost: no seller' && why('aq') === 'unknown cost' && why('ar') === 'unknown cost', JSON.stringify(['ap', 'aq', 'ar'].map(why)));
+    const old = panel.renderResult({ ...r, changes: undefined }, t);
+    check('an old result (no saved entries) opens with the note, and no list', /data-changes-old/.test(old) && !/id="whatIfChanges"/.test(old));
+    for (const l of ['pt', 'zh']) check(`every change: the strings exist in ${l}`, ['list', 'listNote', 'old', 'figure', 'stateCol', 'current', 'at', 'why.bar', 'why.payback', 'why.beaten', 'why.tied', 'why.apart', 'why.apartBare', ...panel.CHANGE_KINDS.map((k) => 'kind.' + k), 'state.out', 'state.leader', 'state.contending', 'state.paused', 'state.refuted'].every((k) => typeof lookup(locales[l], 'result.ch.' + k) === 'string'));
 }
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

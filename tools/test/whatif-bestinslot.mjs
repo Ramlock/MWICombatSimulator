@@ -65,6 +65,7 @@ async function offered(gear, extra = {}) {
     for (const k of Object.keys(market)) delete market[k];
     for (const n of Object.values(gear)) price(n);
     for (const n of extra.sells || []) price(n);
+    if (extra.noAsk) market['/items/' + extra.noAsk[0]][String(extra.noAsk[1])].a = -1; // no seller at that level: an unknown cost
     const s = structuredClone(base);
     s.players = [s.players[0]];
     s.players[0].player = { ...s.players[0].player, attackLevel: 1, meleeLevel: 1, defenseLevel: 130, magicLevel: 130,
@@ -76,7 +77,7 @@ async function offered(gear, extra = {}) {
     s.request = { ...s.request, levers: ['equip'], slots: Object.keys(gear).join(','), swaps: !!extra.swaps };
     if (extra.allLevels) delete s.request['max-up'];
     const { result } = await runSynthetic(s, { charms: true });
-    return { out: [...result.overBudget, ...result.apart], not: result.notBestInSlot ?? [] };
+    return { out: [...result.overBudget, ...result.apart], not: result.notBestInSlot ?? [], result };
 }
 const steps = (o, slot) => o.out.filter((c) => c.id.startsWith(`Alice:${slot}+`)).length;
 {
@@ -87,6 +88,9 @@ const steps = (o, slot) => o.out.filter((c) => c.id.startsWith(`Alice:${slot}+`)
         check(`filter (${how}): a worn item that is not best gets no enhance step, whatever the price`, steps(o, 'main_hand') === 0 && steps(o, 'pouch') === 0);
         check(`filter (${how}): a worn best in slot keeps its enhance steps`, steps(o, 'hands') === 3, JSON.stringify(o.out.map((c) => c.id)));
         const r = o.not.filter((x) => x.slot === 'main_hand');
+        // See details groups each change under its player and kind (panel.mjs changeRows): every list of changes the search never raced carries both.
+        const lists = ['apart', 'overBudget', 'notBestInSlot', 'dominated', 'otherStyle', 'overPayback'].flatMap((k) => (o.result[k] || []).map((e) => ({ k, e })));
+        check(`left-out lists (${how}): every entry carries its player and kind`, o.result.notBestInSlot.length > 0 && lists.every(({ e }) => e.player === 'Alice' && typeof e.kind === 'string' && e.kind !== ''), JSON.stringify(lists.filter(({ e }) => !(e.player && e.kind)).slice(0, 3)));
         check(`filter (${how}): each removed step is in notBestInSlot once, with a one-line reason`, r.length === 3 && o.not.length === 6 && r[0].from.level === 5 && r[0].to.item === '/items/infernal_battlestaff' && r.map((x) => x.to.level).join() === '6,7,8' && r.every((x) => /^not best in slot: .* requires a higher level$/.test(x.reason)), JSON.stringify(o.not[0]));
     }
     const b = await offered({ main_hand: 'blazing_trident', body: 'royal_fire_robe_top', hands: 'magnetic_gloves' });
@@ -95,6 +99,8 @@ const steps = (o, slot) => o.out.filter((c) => c.id.startsWith(`Alice:${slot}+`)
     const f = await offered(free);
     for (const slot of Object.keys(free)) check(`filter: a worn ${slot} keeps its enhance steps`, steps(f, slot) === 3 && !f.not.some((x) => x.slot === slot), String(steps(f, slot)));
     const sw = await offered({ main_hand: 'infernal_battlestaff' }, { swaps: true, sells: ['blazing_trident', 'blazing_trident_refined'], allLevels: true });
+    const na = await offered({ main_hand: 'infernal_battlestaff', hands: 'chrono_gloves', pouch: 'giant_pouch' }, { noAsk: ['chrono_gloves', 7] });
+    check('left-out lists: an unknown-cost change (no seller) carries its player and kind', na.result.apart.length > 0 && na.result.apart.every((e) => e.player === 'Alice' && typeof e.kind === 'string' && e.kind !== ''), JSON.stringify([na.result.apart.slice(0, 2), na.out.map((c) => c.id)]));
     const swap = sw.out.filter((c) => /=blazing_trident/.test(c.id)).map((c) => c.id);
     check('filter: a swap to another item is offered at every level sold, as before (base and refined)', swap.length === 8, JSON.stringify(swap));
 }

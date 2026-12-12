@@ -167,8 +167,10 @@ export function searchBody({ slots, goal, budgets, levers, zone, tier, marketpla
     // The smallest gain worth showing, in % of the buyer's own profit per day (src/whatif/minGain.mjs): sent as --min-gain-pct only when it is not the
     // default, so a runner from before the setting still takes a search left at the default.
     if (Number.isFinite(minGainPct) && minGainPct !== MIN_GAIN_PCT) body.minGainPct = minGainPct;
-    // The guild's shrine level (one for every buff), only with Shrines ticked; empty = the game's maximum (sent as nothing): --shrine-cap.
-    if (shrineCap !== undefined && shrineCap !== null && shrineCap !== '' && (levers || []).includes('shrines')) body.shrineCap = Number(shrineCap);
+    // The guild's shrine levels, only with Shrines ticked (--shrine-cap): { <shrine slug>: level } for the filled fields (a shrine left empty =
+    // the game's maximum, sent as nothing); a plain number (the older single field) stays one level for every shrine.
+    const caps = shrineCapBody(shrineCap);
+    if (caps !== null && (levers || []).includes('shrines')) body.shrineCap = caps;
     return body;
 }
 
@@ -218,6 +220,29 @@ export async function searchRequest(params, getMarketplace) {
 
 // The settings of a request, without its prices: the body searchBody builds with no market snapshot, as one string. Two starts with the
 // same key differ only in their prices; the window offers Resume on a stopped search while its settings still give the key it was started with.
+// shrineCap as the window holds it: a number or text (one level for every shrine) or { <slug>: text } (the per-shrine fields) -> the body's form, null when empty.
+export function shrineCapBody(cap) {
+    if (cap === undefined || cap === null || cap === '') return null;
+    if (typeof cap !== 'object') return Number(cap);
+    const out = Object.fromEntries(Object.entries(cap).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '').map(([k, v]) => [k, Number(v)]));
+    return Object.keys(out).length ? out : null;
+}
+
+// The guild's level of each combat shrine as the ticked players' imports carry it (the Combat Tracker's guildShrineLevels, kept with the slot):
+// slot JSONs (strings or objects) -> { <shrine slug>: the highest whole level of 0 or more across them }, null when none carries one.
+// The window fills each shrine field the user has not typed into from it.
+export function shrineLevelsFromSlots(jsons) {
+    const out = {};
+    for (const json of jsons || []) {
+        let set = json;
+        if (typeof json === 'string') { try { set = JSON.parse(json); } catch { continue; } }
+        const levels = set?.guildShrineLevels;
+        if (!levels || typeof levels !== 'object') continue;
+        for (const [slug, v] of Object.entries(levels)) if (Number.isInteger(v) && v >= 0) out[slug] = Math.max(out[slug] ?? 0, v);
+    }
+    return Object.keys(out).length ? out : null;
+}
+
 export const settingsKey = (params) => JSON.stringify(searchBody({ ...params, marketplace: null }));
 
 // Apply ops to the page's slots. Returns { missing: [player names no slot holds] } and applies nothing when any op
@@ -848,6 +873,54 @@ export function soFarSteps(round, progress, steps = []) {
         .map((l) => ({ player: l.player, desc: l.desc, gainPerUser: l.reading, sePerUser: halfOf(l.low, l.high), buyerNet: l.buyerNet, buyerNetSe: halfOf(l.netLow, l.netHigh), cost: l.cost, payback: l.payback, soFar: true }));
 }
 // soFar: the "so far" rows (soFarSteps), drawn under the chosen changes while the search runs.
+// ---- Every change, its last figure and why it went out (result.changes, saved by the search each round: rounds.mjs changeEntry) ----
+// The owner, 2026-12-12: "'See details' then lists every change with that figure and reason, grouped by player and kind". The changes the search raced come from
+// result.changes; the ones it never raced (no seller, over budget, over the payback limit, not best in slot, dominated, another style) from their own lists, with
+// that list as their state. Grouped by player (the party's order) then kind (CHANGE_KINDS order), sorted by figure within a group. A result saved before
+// result.changes existed shows one note instead (result.ch.old). Reads saved fields only; computes no figure.
+export const CHANGE_KINDS = ['house', 'shrine', 'equip', 'food', 'drink', 'ability', 'order', 'trigger', 'owned', 'other'];
+const KIND_OF = { house: 'house', shrine: 'shrine', equip: 'equip', food: 'food', 'food-fill': 'food', drink: 'drink', 'drink-fill': 'drink', ability: 'ability', book: 'ability', order: 'order', trigger: 'trigger', owned: 'owned' };
+export const changeKind = (e) => KIND_OF[e.kind] ?? (/^ability|order$/i.test(e.kind || '') ? 'ability' : 'other');
+const LIST_STATES = [['apart', 'apart'], ['overBudget', 'overBudget'], ['overPayback', 'overPayback'], ['notBestInSlot', 'notBestInSlot'], ['dominated', 'dominated'], ['otherStyle', 'otherStyle']];
+export function changeRows(result) {
+    const rows = [...(result.changes || [])];
+    const have = new Set(rows.map((e) => e.id + '|' + e.desc));
+    for (const [list, state] of LIST_STATES) for (const a of result[list] || []) {
+        if (have.has(a.id + '|' + a.desc)) continue;
+        have.add(a.id + '|' + a.desc);
+        rows.push({ id: a.id ?? null, desc: a.desc, player: a.player ?? null, kind: a.kind ?? (/^ability/.test(a.slot || '') ? 'ability' : a.slot ? 'equip' : null), cost: Number.isFinite(a.cost) ? a.cost : null, party: null, buyer: null, payback: Number.isFinite(a.paybackDays) ? { v: a.paybackDays } : null, state, note: a.note ?? null });
+    }
+    return rows;
+}
+function changesBlock(result, t, shown, td) {
+    if (!result.changes) return `<div class="whatif-dim small mb-2" data-changes-old>${esc(t('result.ch.old'))}</div>`;
+    const rows = changeRows(result), order = result.players || (result.setups || []).map((x) => x.name), byId = new Map(rows.filter((e) => e.id).map((e) => [e.id, e]));
+    const pAt = (p) => { if (p === null || p === undefined) return order.length + 1; const i = order.indexOf(p); return i < 0 ? order.length : i; };
+    const figOf = (e) => (e.buyer ?? e.party)?.v ?? -Infinity;
+    rows.sort((a, b) => pAt(a.player) - pAt(b.player) || String(a.player ?? '').localeCompare(String(b.player ?? '')) || CHANGE_KINDS.indexOf(changeKind(a)) - CHANGE_KINDS.indexOf(changeKind(b)) || figOf(b) - figOf(a));
+    const name = (id) => (id === 'current' ? esc(t('result.ch.current')) : byId.has(id) ? shown(byId.get(id)) : esc(id));
+    const reason = (e) => {
+        const w = e.why;
+        if (e.state === 'apart') { const bare = t('result.ch.why.apartBare'), n = String(e.note ?? '').trim(); return !n || [bare, 'unknown cost'].includes(n.toLowerCase()) ? esc(bare) : t('result.ch.why.apart', { note: esc(n) }); } // "unknown cost: <note>", never the note twice
+        if (!w) return esc(t('result.ch.state.' + e.state));
+        const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
+        const by = (w.by || []).map(name).join(', ');
+        const main = w.out === 'bar' ? t('result.ch.why.bar', { bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: num(w.payLimit) }) : t('result.ch.why.' + w.out, { by });
+        return main + ' · ' + at;
+    };
+    const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];
+    const out = [];
+    let group = null;
+    for (const e of rows) {
+        const g = (e.player ?? '') + '|' + changeKind(e);
+        if (g !== group) { group = g; out.push(`<tr class="whatif-group"><th colspan="5">${esc(e.player ?? '')}${e.player ? ' · ' : ''}${esc(t('result.ch.kind.' + changeKind(e)))}</th></tr>`); }
+        const f = e.buyer ?? e.party, pb = e.payback;
+        const pbHtml = pb && Number.isFinite(pb.v) ? num(pb.v) + (Number.isFinite(pb.lo) ? ` <span class="whatif-pm">(${num(pb.lo)}–${Number.isFinite(pb.hi) ? num(pb.hi) : '∞'})</span>` : '') : e.cost === 0 ? esc(t('result.noCost')) : '—';
+        out.push(`<tr data-change-state="${esc(e.state)}"${e.why ? ` data-out="${esc(e.why.out)}"` : ''}>${td(shown(e))}${td(f ? pm(f.v, f.pm) : '—', true)}${td(Number.isFinite(e.cost) ? num(e.cost) : '—', true)}${td(pbHtml, true)}<td class="text-start whatif-why">${reason(e)}</td></tr>`);
+    }
+    return closedList('ch.list', 'whatIfChanges', out, { n: rows.length }, t, head);
+}
+
 export function renderResult(result, t, now = Date.now(), names = null, running = false, soFar = []) {
     if (!result) return '';
     const L = [];
@@ -976,6 +1049,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (result.singlesNotShown > 0 && (anySingles || !running)) D.push(`<div class="small text-secondary mb-2" data-singles="not-shown">${yet ? plural(t, 'result.singlesNotShownYet', result.singlesNotShown, { n: num(result.singlesNotShown), need: num(readMin) }) : t('result.singlesNotShown', { n: num(result.singlesNotShown) })}</div>`);
     const H = { player: [t('col.player')], change: [t('col.change')], cost: [t('col.cost'), true], payback: [t('col.payback'), true] };
     const td = (html, isNum = false) => `<td${isNum ? ' class="num"' : ''}>${html}</td>`;
+    D.push(changesBlock(result, t, shown, td));
     if (result.overBudget?.length) {
         // The list sits closed behind one toggle, as the grey singles do; the heading keeps its count.
         D.push(closedList('overBudget', 'whatIfOverBudget', result.overBudget.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}${td(costCell(a) + pathAfter(a, t), true)}</tr>`), {}, t, [H.player, H.change, H.cost]));

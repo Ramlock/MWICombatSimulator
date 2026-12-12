@@ -389,3 +389,30 @@ export function budgetGroups(set, { left, gainOf, max = 4 }) {
     const kept = groups.filter((x) => !groups.some((y) => y !== x && g(y) >= g(x) && k(y) <= k(x) && (g(y) > g(x) || k(y) < k(x))));
     return kept.sort((a, b) => g(b) - g(a) || k(a) - k(b)).slice(0, max);
 }
+
+// ---- Why a change went out (result.changes; the owner, 2026-12-12: "the search saves each change's last figure and its reason") ----
+// stampOut keeps, on each change that is out, the round and stage it went out in and what it was measured against (`outAt`: the player's bar for 'bar', the
+// payback limit for 'payback'; who beat it or what it is tied to is read live from beatenBy / tiedTo), the first time it is seen out; a change no longer out
+// loses it, so one that comes back carries no reason. Run after every eliminate() of a round.
+export function stampOut(cands, { round, stage, bars = new Map(), payLimit = 0 }) {
+    for (const c of cands) {
+        if (!c.out) { delete c.outAt; continue; }
+        if (c.outAt && c.outAt.out === c.out) continue;
+        c.outAt = { out: c.out, round, stage, ...(c.out === 'bar' ? { bar: bars.get(c.player) ?? null } : {}), ...(c.out === 'payback' ? { payLimit } : {}) };
+    }
+}
+// The one saved entry of a change: its latest figure (the party gain per user `party` and, on the profit goal, the buyer's net `buyer`, each { v, pm } with pm
+// the 99 % half-width: Student's t at seeds - 1 times the error; null under 2 seeds), the payback (cost / buyer's net, { v, lo: the best case from the high end,
+// hi: from the low end, null when it never pays back }), its seeds, its state (refuted, out, leader (`leaders`), paused, contending) and, when out, `why`.
+const idOf = (e) => (e === CURRENT ? 'current' : e.id);
+export function changeEntry(c, { goal, n, coverage = 0.99, leaders = null }) {
+    const e = c.est, k = e?.seeds?.length ?? c.k ?? 0, m = k >= 2 ? tMult(coverage, k - 1) : null;
+    const fig = (v, se) => (Number.isFinite(v) ? { v, pm: m !== null && Number.isFinite(se) ? m * se : null } : null);
+    const party = e ? fig(e.gain / n, e.se / n) : null, buyer = goal === 'profit' && e ? fig(e.net, e.netSe) : null;
+    const cost = c.cost.cost, q = buyer ?? party;
+    const payback = cost > 0 && q && q.v > 0 ? { v: cost / q.v, lo: q.pm !== null ? cost / (q.v + q.pm) : null, hi: q.pm !== null && q.v - q.pm > 0 ? cost / (q.v - q.pm) : null } : null;
+    const state = c.refuted ? 'refuted' : c.out ? 'out' : leaders?.has(c) ? 'leader' : c.status === 'paused' ? 'paused' : 'contending';
+    const by = c.out === 'beaten' ? c.beatenBy?.map(idOf) : c.out === 'tied' && c.tiedTo ? [idOf(c.tiedTo)] : null;
+    const why = c.out ? { ...(c.outAt ?? { out: c.out }), ...(by ? { by } : {}) } : null;
+    return { id: c.id, desc: c.desc, player: c.player ?? null, kind: c.kind ?? null, cost, seeds: k, party, buyer, payback, state, why };
+}

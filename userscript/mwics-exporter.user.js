@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.13.2
+// @version      0.14.0
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server: the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -82,6 +82,13 @@
         const unlocked = characterObj.guildBuildingLevelMap || {};
         const levels = {};
         for (const name of COMBAT_SHRINES) levels[name] = Math.min(buffMap[combatBuffHrid(name, clientObj)]?.level || 0, unlocked['/guild_shrines/' + name] || 0);
+        return levels;
+    }
+    // The guild's level of each combat shrine (guildBuildingLevelMap, your own character only: a teammate's profile does not show it).
+    function guildShrineLevels(characterObj) {
+        const built = characterObj.guildBuildingLevelMap || {};
+        const levels = {};
+        for (const name of COMBAT_SHRINES) levels[name] = built['/guild_shrines/' + name] || 0;
         return levels;
     }
     // A teammate's own purchased levels, from their shared profile (guildBuffLevelMap, keyed by guild-buff hrid; no unlocked cap is shown).
@@ -169,7 +176,10 @@
             }
         }
 
-        if (on.guildBuffs) out.guildCombatBuffLevels = guildCombatBuffLevels(characterObj, clientObj);
+        if (on.guildBuffs) {
+            out.guildCombatBuffLevels = guildCombatBuffLevels(characterObj, clientObj);
+            out.guildShrineLevels = guildShrineLevels(characterObj);
+        }
 
         const name = characterObj.character?.name;
         if (name) out.name = name;
@@ -1467,7 +1477,7 @@
     }
     let recToggles = loadRecToggles();
     const recorder = createRecorder({ clientData: () => clientData(), server: SERVER });
-    const VERSION = '0.13.2'; // keep equal to @version (a test checks it)
+    const VERSION = '0.14.0'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }

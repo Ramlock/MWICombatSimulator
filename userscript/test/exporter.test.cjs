@@ -60,7 +60,7 @@ const OWNS = {
     consumables: ['food', 'drinks', 'triggerMap./items/spaceberry_cake'],
     houseRooms: ['houseRooms'],
     achievements: ['achievements'],
-    guildBuffs: ['guildCombatBuffLevels'],
+    guildBuffs: ["guildCombatBuffLevels", "guildShrineLevels"],
     skillLevels: ['player.attackLevel'],
     learnedAbilities: ['learnedAbilities'],
     inventory: ['inventory'],
@@ -76,6 +76,7 @@ assert.equal(all.coin, 123456789);
 assert.deepEqual(all.inventory.map((i) => i.itemHrid), ['/items/spaceberry_cake', '/items/acrobatic_hood'], 'coin stays out of inventory');
 assert.deepEqual(all.learnedAbilities[2], { abilityHrid: '/abilities/poke', level: 5, experience: 100 });
 assert.deepEqual(all.guildCombatBuffLevels, { force: 3, tempo: 2, spirit: 0, rarity: 0, scholar: 0 });
+assert.deepEqual(all.guildShrineLevels, { force: 4, tempo: 2, spirit: 0, rarity: 0, scholar: 0 }, 'the guild level per shrine, uncapped by the buffs bought');
 assert.equal(all.abilities[0].abilityHrid, '/abilities/mystic_aura');
 assert.equal(all.abilities[1].abilityHrid, '/abilities/entangle');
 assert.equal(all.player.equipment.length, 2);
@@ -159,6 +160,7 @@ const checkKind = (r, key, imported) => {
     if (key === 'guildBuffs') {
         assert.equal(r.ctx.guildApplied, imported ? 1 : 0, `${key}: guild buffs applied`);
         if (imported) assert.deepEqual(JSON.parse(JSON.stringify(r.ctx.guildSeen)), all.guildCombatBuffLevels);
+        assert.deepEqual(JSON.parse(JSON.stringify(r.ctx.player.guildShrineLevels ?? null)), imported ? all.guildShrineLevels : null, `${key}: the guild's shrine levels kept on the player`);
     }
 };
 // All on: every kind imports as today.

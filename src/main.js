@@ -44,10 +44,10 @@ import { splitGroupImport, applyGroupSelection } from "./groupSelection.mjs";
 import { withSlotName, shownNames, uniqueSlotNames } from "./slotNames.mjs";
 import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
 import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minGain.mjs';
-import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
+import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
 import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText } from "./whatif/panel.mjs";
-import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold } from "./whatif/placesPanel.mjs";
+import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
@@ -4340,6 +4340,52 @@ function whatIfRenderSetup() {
         levers.append(row);
     }
     whatIfApplyExportLevers(prevDisabled);
+    whatIfDrawShrineCaps();
+}
+
+// The guild's level of each combat shrine (the search's --shrine-cap, one per shrine): one field per shrine, named by the game's shrine name in the
+// shown language, empty = the game's maximum; typed values survive a redraw. A field the user has not typed into is filled from the ticked players'
+// imports (whatIfFillShrineCaps). Shown only while Shrines is ticked.
+function whatIfDrawShrineCaps() {
+    const box = document.querySelector('#whatIfShrineCaps .whatif-shrine-caps');
+    const kept = Object.fromEntries([...box.querySelectorAll('input[data-shrine][data-typed]')].map((i) => [i.dataset.shrine, i.value]));
+    box.replaceChildren();
+    const buffs = Object.values(guildBuffDetailMap).filter((b) => b.isCombat).sort((a, b) => a.sortIndex - b.sortIndex);
+    for (const b of buffs) {
+        const slug = b.shrineHrid.split('/').pop();
+        const cell = document.createElement('div'), label = document.createElement('label'), input = document.createElement('input');
+        cell.className = 'whatif-pcell';
+        label.className = 'whatif-pname';
+        label.htmlFor = input.id = 'inputWhatIfShrineCap_' + slug;
+        label.textContent = label.title = i18next.t('guildShrineNames.' + b.shrineHrid);
+        Object.assign(input, { type: 'number', min: 0, step: 1, value: kept[slug] ?? '', className: 'form-control form-control-sm', placeholder: String(Math.max(...Object.keys(b.levelCosts).map(Number))) });
+        input.dataset.shrine = slug;
+        if (slug in kept) input.dataset.typed = '1';
+        input.addEventListener('input', () => { input.dataset.typed = '1'; });
+        cell.append(label, input);
+        box.append(cell);
+    }
+    whatIfFillShrineCaps();
+    whatIfShowShrineCaps();
+}
+// Each shrine field the user has not typed into takes the guild's level from the ticked players' imports (the highest across them; the Combat
+// Tracker exports it), a real value sent with the request; with no ticked import carrying it, it stays empty (the game's maximum). A typed value
+// always wins. The line under the fields says where the filled values come from.
+function whatIfFillShrineCaps() {
+    const levels = whatIfShrineLevelsFromSlots(whatIfSlots(true).map((s) => s.json));
+    let filled = false;
+    for (const input of document.querySelectorAll('#whatIfShrineCaps input[data-shrine]')) {
+        if (input.dataset.typed) continue;
+        const v = levels?.[input.dataset.shrine];
+        input.value = v === undefined ? '' : String(v);
+        if (v !== undefined) filled = true;
+    }
+    const note = document.getElementById('whatIfShrineCapsFrom');
+    note.textContent = filled ? whatIfT('shrineCapFrom') : '';
+    note.hidden = !filled;
+}
+function whatIfShowShrineCaps() {
+    document.getElementById('whatIfShrineCaps').hidden = !document.getElementById('whatIfLever_shrines')?.checked;
 }
 
 // "Items you own" and "Abilities" need the character export: off (unticked, not interactable, tooltip saying why) while no ticked player has a kept
@@ -4619,9 +4665,13 @@ function whatIfReadSettings(mark) {
     // The smallest gain worth showing (src/whatif/minGain.mjs: its unit and default): empty = the default.
     const minGainPct = parseMinGain(document.getElementById('inputWhatIfMinGain').value);
     if (minGainPct === null) return { message: whatIfSaid('badMinGain') };
-    // The guild's shrine level: empty = the game's maximum, else a whole number of 0 or more (the search's --shrine-cap).
-    const shrineCap = document.getElementById('inputWhatIfShrineCap').value.trim();
-    if (shrineCap !== '' && !(Number.isInteger(Number(shrineCap)) && Number(shrineCap) >= 0)) return { message: whatIfSaid('badShrineCap') };
+    // The guild's level of each combat shrine: empty = the game's maximum, else a whole number of 0 or more (the search's --shrine-cap, per shrine).
+    const shrineCap = {};
+    for (const input of document.querySelectorAll('#whatIfShrineCaps input[data-shrine]')) {
+        const v = input.value.trim();
+        if (v !== '' && !(Number.isInteger(Number(v)) && Number(v) >= 0)) return { message: whatIfSaid('badShrineCap', { shrine: i18next.t('guildShrineNames./guild_shrines/' + input.dataset.shrine) }) };
+        shrineCap[input.dataset.shrine] = v;
+    }
     const levers = [...document.querySelectorAll('#whatIfLevers input:checked')].map((i) => i.value);
     if (!levers.length) return { message: whatIfSaid('noLevers') };
     const exports = {};
@@ -4736,21 +4786,24 @@ function whatIfApply(key) {
 
 // #region What-if places
 // Search over places (src/whatif/placesPanel.mjs; the runner's run of places, docs/codebase/whatif-places.md). whatIf.pl: picked (the ticked place keys;
-// null = every place, the default, until a tick changes), survival (the ticked survival levers), id and status (the run on show and its last
+// null = every place, the default, until a tick changes), survival (the ticked survival levers), deathsLimit (the deaths limit field's text; empty,
+// the default, is no limit), id and status (the run on show and its last
 // GET /api/places/<id>), watch (its poll loop, one request at a time), pending ('starting' / 'stopping': the click not yet shown), sentKey (the
 // body key of the run this window started, for Resume against Start), list ("Earlier runs of places"), following (the title bar's state chip follows
 // this run, whatIfDrawState).
-whatIf.pl = { picked: null, survival: [...WHATIF_SURVIVAL_LEVERS], id: null, status: null, watch: null, pending: null, sentKey: null, list: [], following: false };
+whatIf.pl = { picked: null, survival: [...WHATIF_SURVIVAL_LEVERS], deathsLimit: '', id: null, status: null, watch: null, pending: null, sentKey: null, list: [], following: false };
 const whatIfZoneName = (hrid) => i18next.t('actionNames.' + hrid);
 // The picker's planets: the window's zone options the Planets only test marks (data-planet), in the list's order.
 function whatIfPlanets() { return [...document.getElementById('selectWhatIfZone').options].filter((o) => o.dataset.planet === '1').map((o) => ({ zone: o.value, name: whatIfZoneName(o.value) })); }
 function whatIfPicked() { const all = whatIfAllPlaces(whatIfPlanets()); return whatIf.pl.picked ? all.filter((k) => whatIf.pl.picked.has(k)) : all; }
+// The deaths limit a Start sends: null (none) when the field is empty, the number when positive, NaN when the field holds anything else.
+const whatIfPlacesLimit = () => whatIfDeathsLimitOf({ deathsLimit: whatIf.pl.deathsLimit.trim() });
 
 function whatIfDrawPlacesSetup() {
     const setup = document.getElementById('whatIfPlacesSetup');
     document.getElementById('whatIfPlacesFold').innerHTML = whatIfPlacesFold(whatIfT);
     document.getElementById('whatIfPlacesPicker').innerHTML = whatIfRenderPicker(whatIfPlanets(), whatIfPicked(), whatIfT);
-    document.getElementById('whatIfSurvivalLevers').innerHTML = whatIfRenderSurvival(whatIf.pl.survival, whatIfT);
+    document.getElementById('whatIfSurvivalLevers').innerHTML = whatIfRenderSurvival(whatIf.pl.survival, whatIfT, whatIf.pl.deathsLimit);
     if (setup) whatIfSyncToggles(document.getElementById('whatIfPlaces'));
     whatIfDrawPlacesButton();
 }
@@ -4773,7 +4826,7 @@ function whatIfDrawPlacesRun() {
 // The body key a Start would send now, without prices (null when a start would refuse the window's settings).
 function whatIfPlacesKeyNow() {
     const read = whatIfReadSettings(false);
-    return read.params ? whatIfPlacesKey(whatIfPlacesBody(whatIfSearchBody({ ...read.params, marketplace: null }), whatIfPicked(), whatIfPlanets(), whatIf.pl.survival)) : null;
+    return read.params ? whatIfPlacesKey(whatIfPlacesBody(whatIfSearchBody({ ...read.params, marketplace: null }), whatIfPicked(), whatIfPlanets(), whatIf.pl.survival, whatIfPlacesLimit())) : null;
 }
 // The one Places button (#buttonWhatIfPlaces): Search places, Starting, Stop, Stopping, Resume (placesAction decides); returns what a click does.
 function whatIfDrawPlacesButton() {
@@ -4806,9 +4859,11 @@ async function whatIfPlacesStart() {
         if (read.message) { whatIfMessage(read.message); return; }
         const planets = whatIfPlanets(), picked = whatIfPicked();
         if (!picked.length) { whatIfMessage(whatIfSaid('places.noPlaces')); return; }
+        const limit = whatIfPlacesLimit();
+        if (Number.isNaN(limit)) { whatIfMessage(whatIfSaid('places.deathsLimitBad')); return; }
         const request = await whatIfPricedRequest(read.params);
         if (!request) return;
-        const body = whatIfPlacesBody(request, picked, planets, p.survival);
+        const body = whatIfPlacesBody(request, picked, planets, p.survival, limit);
         const { ok, body: answer } = await whatIfRequest(PLACES_API.start, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         if (ok) { p.sentKey = whatIfPlacesKey(body); p.status = null; whatIfPlacesFollow(answer.id); } // the same id again (a resumed or finished run): its old record is not drawn as the new one
         else {
@@ -4931,7 +4986,8 @@ function whatIfInitPlaces(fold) {
         fold(event);
     });
     document.getElementById('whatIfPlacesPicker').addEventListener('change', whatIfPickerChange);
-    document.getElementById('whatIfSurvivalLevers').addEventListener('change', () => { whatIf.pl.survival = [...document.querySelectorAll('#whatIfSurvivalLevers input:checked')].map((i) => i.value); whatIfDrawPlacesButton(); });
+    document.getElementById('whatIfSurvivalLevers').addEventListener('change', () => { whatIf.pl.survival = [...document.querySelectorAll('#whatIfSurvivalLevers input[type=checkbox]:checked')].map((i) => i.value); whatIfDrawPlacesButton(); });
+    document.getElementById('whatIfSurvivalLevers').addEventListener('input', (event) => { if (event.target.id === 'whatIfDeathsLimit') { whatIf.pl.deathsLimit = event.target.value; whatIfDrawPlacesButton(); } });
     document.getElementById('buttonWhatIfPlaces').addEventListener('click', whatIfPlacesButton);
     document.getElementById('buttonWhatIfPlacesLoad').addEventListener('click', () => { const id = document.getElementById('selectWhatIfPlacesRun').value; if (id) { whatIf.pl.sentKey = null; whatIfPlacesFollow(id); } });
     // A setting changed in the window: the Places button reads Resume or Start on a stopped run it started.
@@ -4979,6 +5035,7 @@ async function initWhatIf() {
         if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value);
         whatIfRenderSetup(); whatIfCheckPlayers(); });
     document.getElementById('buttonWhatIfSearch').addEventListener('click', whatIfSearchButton);
+    document.getElementById('whatIfLevers').addEventListener('change', whatIfShowShrineCaps);
     // Zone and tier go both ways: a change in the window sets the page's select at once, with the page's own change event (its Combat Stats and
     // the rest follow); the window takes the page's at each open (whatIfRenderChoices).
     for (const [id, pageId] of [['selectWhatIfZone', 'selectZone'], ['selectWhatIfTier', 'selectDifficulty']]) {
@@ -5133,6 +5190,7 @@ function doSoloExport() {
     };
     // The talismans the import carried (not on the screen, no input): kept with the slot, absent when it has none.
     if (player.talismans) state.talismans = player.talismans;
+    if (player.guildShrineLevels) state.guildShrineLevels = player.guildShrineLevels;
     try {
         navigator.clipboard.writeText(JSON.stringify(state)).then(() => alert("Current set has been copied to clipboard."));
     } catch (err) {
@@ -5172,10 +5230,11 @@ function mergePlayerImport(priorJson, incomingJson) {
         merged.triggerMap = Object.assign(mergedTriggerMap, incoming.triggerMap);
     }
 
-    // Guild buffs come under either key; whichever the import carries replaces both.
-    if (incoming.guildCombatBuffLevels || incoming.guildBuffs) {
+    // Guild buffs come under either key; whichever the import carries replaces both, and the guild's shrine levels with them.
+    if (incoming.guildCombatBuffLevels || incoming.guildBuffs || incoming.guildShrineLevels) {
         delete merged.guildCombatBuffLevels;
         delete merged.guildBuffs;
+        delete merged.guildShrineLevels;
     }
 
     // Every other key present in the import replaces the slot's: food, drinks, abilities, house rooms, achievements, guild buffs,
@@ -5439,6 +5498,8 @@ function doSoloImport() {
     if (importSet.guildCombatBuffLevels || importSet.guildBuffs) {
         applyGuildBuffsToState(getImportedGuildBuffs(importSet));
     }
+    // The guild's level per shrine comes with the guild buffs (the Tracker's guildShrineLevels): an import carrying guild buffs without it clears it.
+    if (importSet.guildCombatBuffLevels || importSet.guildBuffs || importSet.guildShrineLevels) setPlayerShrineLevels(importSet.guildShrineLevels);
 
     // Talismans: a kind missing from the import is unknown, so the slot keeps its own (the Tracker leaves the field out with no talisman data).
     // Talismans in this fork's shape ({ power, lines }), or upstream's (player.slottedTalismans), converted by talismans.js.
@@ -5478,6 +5539,13 @@ function setPlayerTalismans(talismans) {
     if (!box) return;
     box.innerHTML = talismanViewHtml(player.talismans, (key) => i18next.t(key));
     box.hidden = !box.innerHTML;
+}
+
+// The guild's level of each combat shrine ({ <shrine slug>: level }, the Tracker's guildShrineLevels; absent = not known): kept on `player`
+// and with the slot, not on the screen. The What-if window fills its empty shrine fields from it (whatIfFillShrineCaps). The sim does not use it.
+function setPlayerShrineLevels(levels) {
+    if (levels && typeof levels === "object" && !Array.isArray(levels)) player.guildShrineLevels = levels;
+    else delete player.guildShrineLevels;
 }
 
 function savePreviousPlayer(playerId) {
@@ -5532,6 +5600,7 @@ function savePreviousPlayer(playerId) {
     };
     // The talismans the import carried (not on the screen, no input): kept with the slot, absent when it has none.
     if (player.talismans) state.talismans = player.talismans;
+    if (player.guildShrineLevels) state.guildShrineLevels = player.guildShrineLevels;
     // The slot's character name (carried by an import) is not on the screen; keep what the slot held.
     try {
         const slotName = JSON.parse(playerDataMap[playerId] || "null")?.name;
@@ -5548,6 +5617,7 @@ function updateNextPlayer(currentPlayerNumber) {
     let playerImportData = playerDataMap[currentPlayerNumber];
     let importSet = JSON.parse(playerImportData);
     setPlayerTalismans("talismans" in importSet || !importSet.player?.slottedTalismans ? importSet.talismans : talismansFromSlotted(importSet.player.slottedTalismans));
+    setPlayerShrineLevels(importSet.guildShrineLevels);
     ["stamina", "intelligence", "attack", "melee", "defense", "ranged", "magic"].forEach((skill) => {
         let levelInput = document.getElementById("inputLevel_" + skill);
         if (skill == "melee" && !importSet.player["meleeLevel"] && importSet.player["powerLevel"]) {

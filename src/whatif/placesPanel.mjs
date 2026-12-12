@@ -2,7 +2,7 @@
 // is started from the window's own request, shown live and reopened later. The window computes no figure: every number is a field of the record
 // (`GET /api/places/<id>`), drawn by panel.mjs's helpers. Code doc: docs/codebase/whatif-window.md, "Places".
 import { chip, help, fig, esc, num, pmHtml, foldLine, halfOf, whenText } from './panel.mjs';
-import { placeKey, placeOf, TIERS, SURVIVAL_LEVERS } from './placeKey.mjs';
+import { placeKey, placeOf, TIERS, SURVIVAL_LEVERS, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from './placeKey.mjs';
 import { formatNumber } from '../numberFormat.js';
 
 const plain = (v) => (Number.isFinite(v) ? formatNumber(v) : '—'); // a number inside a sentence (escaped later as text)
@@ -14,16 +14,17 @@ export const PLACES_API = {
     stop: (id) => '/api/places/' + encodeURIComponent(id) + '/stop',
     anyway: (id) => '/api/places/' + encodeURIComponent(id) + '/anyway',
 };
-export { SURVIVAL_LEVERS, placeKey, placeOf, TIERS };
+export { SURVIVAL_LEVERS, placeKey, placeOf, TIERS, deathsLimitOf };
 
 // Every place of the picker: each planet the window's zone list offers (`planets`: [{ zone, name }], the options the Planets only test marks),
 // at every tier. Ticked by default: all of them.
 export const allPlaces = (planets) => planets.flatMap((p) => TIERS.map((tier) => placeKey({ zone: p.zone, tier })));
 
-// The body of POST /api/places: the window's own search request, the ticked places (in the picker's order) and the survival levers ticked.
-export function placesBody(request, picked, planets, survivalLevers) {
+// The body of POST /api/places: the window's own search request, the ticked places (in the picker's order), the survival levers ticked and the
+// deaths limit (null: none, the default; deathsLimitOf reads the window's field).
+export function placesBody(request, picked, planets, survivalLevers, deathsLimit = null) {
     const on = new Set(picked);
-    return { request, places: allPlaces(planets).filter((k) => on.has(k)).map(placeOf), survivalLevers: [...survivalLevers] };
+    return { request, places: allPlaces(planets).filter((k) => on.has(k)).map(placeOf), survivalLevers: [...survivalLevers], deathsLimit };
 }
 // What decides Resume against Start on a stopped run: the body without its market snapshot (as settingsKey does for a search).
 export const placesKey = (body) => JSON.stringify({ ...body, request: { ...body.request, options: { ...(body.request?.options ?? {}), marketplace: null } } });
@@ -43,11 +44,14 @@ export function renderPicker(planets, picked, t) {
         + `<table class="whatif-table whatif-places-picker"><thead><tr><th>${esc(t('places.planet'))}</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-// The survival levers ticks (the runner's SURVIVAL_LEVERS by default; the names are the window's lever names).
-export function renderSurvival(ticked, t) {
+// The survival levers ticks (the runner's SURVIVAL_LEVERS by default; the names are the window's lever names), and beside them the deaths limit
+// (`deathsLimit`: the field's text; empty, the default, is no limit).
+export function renderSurvival(ticked, t, deathsLimit = '') {
     const on = new Set(ticked);
-    return `<div class="whatif-h whatif-chips"><span class="fw-bold">${esc(t('places.survival'))}</span>${help(esc(t('places.survivalTip')))}</div><div class="d-flex flex-wrap gap-3">`
-        + SURVIVAL_LEVERS.map((id) => `<div class="form-check"><input class="form-check-input" type="checkbox" id="whatIfSurvival_${id}" value="${id}"${on.has(id) ? ' checked' : ''}><label class="form-check-label fw-bold" for="whatIfSurvival_${id}">${esc(t('lever.' + id + '.name'))}</label></div>`).join('') + '</div>';
+    return `<div class="whatif-h whatif-chips"><span class="fw-bold">${esc(t('places.survival'))}</span>${help(esc(t('places.survivalTip')))}</div><div class="d-flex flex-wrap align-items-center gap-3">`
+        + SURVIVAL_LEVERS.map((id) => `<div class="form-check"><input class="form-check-input" type="checkbox" id="whatIfSurvival_${id}" value="${id}"${on.has(id) ? ' checked' : ''}><label class="form-check-label fw-bold" for="whatIfSurvival_${id}">${esc(t('lever.' + id + '.name'))}</label></div>`).join('')
+        + `<div class="d-flex align-items-center gap-1 whatif-deaths-limit"><label class="fw-bold text-nowrap" for="whatIfDeathsLimit">${esc(t('places.deathsLimit'))}</label>`
+        + `<input type="number" min="0" step="any" class="form-control form-control-sm" style="width: 7em" id="whatIfDeathsLimit" value="${esc(deathsLimit)}" placeholder="${esc(t('places.deathsLimitNone'))}">${help(esc(t('places.deathsLimitTip')))}</div></div>`;
 }
 
 // The one Places button: what a click does now ('start' / 'stop' / 'resume'; null while a click is pending). On a stopped run it reads Resume
@@ -61,12 +65,12 @@ export function placesAction(state, pending, sentKey, keyNow) {
 }
 
 // The progress line's parts, from the record alone: { key, mark ('done' | 'running' | 'waiting'), done, total }. Counts are of the record's own
-// rows: looks by the places that have the look's figure, survival searches by the places the second look found dying (done once closed or
-// marked), searches by the places in the second look's order that were searched.
+// rows: looks by the places that have the look's figure, survival searches by the places whose second look calls for one (survivalDue: measurable
+// deaths; done once closed or marked), searches by the places in the second look's order that were searched.
 export function placesProgress(rec) {
     const R = rec.rows, keys = rec.places, phase = rec.phase, ph = ['first', 'home', 'second', 'places', 'done'].indexOf(phase);
     const others = keys.filter((k) => k !== rec.home);
-    const dying = (rec.order ?? []).filter((k) => R[k].second && R[k].second.deathsPerPlayerHour >= rec.threshold && !R[k].forced);
+    const dying = (rec.order ?? []).filter((k) => R[k].second && survivalDue(rec, R[k].second) && !R[k].forced);
     const survDone = dying.filter((k) => R[k].survival?.close || R[k].status === 'dies' || R[k].status === 'dropped').length;
     const searchedRows = (rec.order ?? []).filter((k) => R[k].status === 'searched').length;
     const standing = (rec.order ?? []).filter((k) => R[k].status !== 'dropped' && R[k].status !== 'dies').length;
@@ -115,19 +119,19 @@ function figureCell(row, t) {
     if (!look) return '<td class="num whatif-dim">—</td>';
     return `<td class="num whatif-dim" title="${esc(t('places.lookOnly'))}">${pmHtml(look.value, halfOf(look.lo, look.hi))}</td>`;
 }
-const deathsOf = (row) => (row.total ?? row.survival?.close ?? row.second ?? row.first)?.deathsPerPlayerHour;
+const deathsLook = (row) => row.total ?? row.survival?.close ?? row.second ?? row.first;
 
-// The block for one run of places: its head (home place, goal, the death threshold marked as a placeholder, the allowance), the progress line, the
+// The block for one run of places: its head (home place, goal, the deaths limit, none by default, the allowance), the progress line, the
 // places table with Open / Apply / Search anyway. `status`: the GET /api/places/<id> answer. `zoneName(hrid)`: the zone's name in the shown
 // language. `busy`: a press not yet shown (the row buttons are disabled meanwhile).
 export function renderPlacesRun(status, t, zoneName, busy = false) {
     if (!status) return '';
     const rec = status, goal = rec.goal === 'exp' ? 'exp' : 'profit';
-    const live = rec.live?.progress;
+    const live = rec.live?.progress, limit = runDeathsLimit(rec); // an old record's own threshold, shown as the limit it ran by
     const head = `<div class="whatif-h whatif-chips"><span class="fw-bold">${esc(t('places.runTitle'))}</span>`
         + chip(`<span class="whatif-chip-k">${esc(t('places.home'))}</span> ${rec.home ? esc(placeName(rec.home, zoneName)) : '—'}`, '', '')
         + chip(esc(t('goal.' + goal)))
-        + chip(`<span class="whatif-chip-k">${esc(t('places.threshold'))}</span> ${num(rec.threshold)}${rec.thresholdPlaceholder ? ' ' + esc(t('places.placeholder')) : ''}`, rec.thresholdPlaceholder ? 'whatif-chip-warn' : '', esc(t('places.thresholdTip')))
+        + chip(`<span class="whatif-chip-k">${esc(t('places.deathsLimit'))}</span> ${limit === null ? esc(t('places.deathsLimitNone')) : num(limit)}`, 'whatif-places-limit', esc(t('places.deathsLimitTip')))
         + (Number.isFinite(rec.allowance) ? chip(`<span class="whatif-chip-k">${esc(t('places.allowance'))}</span> ${num(rec.allowance)}`, '', esc(t('places.allowanceTip'))) : '')
         + `<span class="whatif-chip whatif-places-state" data-state="${esc(rec.state)}">${esc(t('stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[rec.state] || 'idle')))}</span></div>`;
     const parts = placesProgress(rec).map((p) => `<span class="whatif-places-part whatif-places-${p.mark}" data-part="${p.key}"><span class="whatif-part-mark">${MARK[p.mark]}</span> ${esc(t('places.part.' + p.key))} ${p.key === 'homeSearch' ? '' : num(p.done) + '/' + num(p.total)}</span>`).join('<span class="whatif-dim"> · </span>');
@@ -136,7 +140,7 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
     const error = rec.state === 'error' && rec.error ? `<div class="whatif-callout">${esc(rec.error)}</div>` : '';
     const goalHead = t('places.col.goal.' + goal);
     const cols = [t('places.col.place'), t('places.col.status'), goalHead, t('places.col.deaths'), t('places.col.changes'), t('places.col.cost'), ''];
-    const tips = [null, null, t('places.col.goalTip'), t('places.col.deathsTip', { v: rec.threshold }), null, t('places.col.costTip'), null];
+    const tips = [null, null, t('places.col.goalTip'), t('places.col.deathsTip'), null, t('places.col.costTip'), null];
     const th = cols.map((c, i) => `<th${i >= 2 && i <= 5 ? ' class="num"' : ''}>${esc(c)}${tips[i] ? help(esc(tips[i])) : ''}</th>`).join('');
     const dis = busy || rec.state === 'running' ? ' disabled' : '';
     const rows = placesRows(rec).map((k) => {
@@ -145,9 +149,9 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
         const buttons = searched
             ? `<button type="button" class="btn btn-outline-light btn-sm py-0" data-place-open="${esc(k)}"${row.search?.id ? '' : ' disabled'}>${esc(t('places.open'))}</button> <button type="button" class="btn btn-outline-light btn-sm py-0" data-place-apply="${esc(k)}"${busy ? ' disabled' : ''}>${esc(t('places.apply'))}</button>`
             : row.status === 'dropped' || row.status === 'dies' ? `<button type="button" class="btn btn-outline-warning btn-sm py-0" data-place-anyway="${esc(k)}"${dis} title="${esc(t('places.anywayTip'))}">${esc(t('places.anyway'))}</button>` : '';
-        const d = deathsOf(row);
+        const dl = deathsLook(row), d = dl?.deathsPerPlayerHour;
         return `<tr class="whatif-place whatif-place-${st.cls}" data-place-row="${esc(k)}"><td>${esc(placeName(k, zoneName))}</td><td>${chip(esc(st.text), 'whatif-st-' + st.cls, st.tip ? esc(st.tip) : '')}</td>${figureCell(row, t)}`
-            + `<td class="num${Number.isFinite(d) && d >= rec.threshold ? ' whatif-loss' : ''}">${num(d)}</td><td class="num">${searched ? num((row.ops ?? []).length) : '—'}</td><td class="num">${searched ? num(row.cost) : '—'}</td><td class="text-nowrap">${buttons}</td></tr>`;
+            + `<td class="num${overDeathsLimit(rec, dl) ? ' whatif-loss' : ''}">${num(d)}</td><td class="num">${searched ? num((row.ops ?? []).length) : '—'}</td><td class="num">${searched ? num(row.cost) : '—'}</td><td class="text-nowrap">${buttons}</td></tr>`;
     }).join('');
     return head + progress + error + `<table class="whatif-table whatif-places-table"><thead><tr>${th}</tr></thead><tbody>${rows}</tbody></table>`;
 }
