@@ -144,6 +144,31 @@ const notTheGameWord = {
     'whatIf.rounds.status.zero:clear': "\"clear\" is the adjective (claro, clara); the game's Limpar is the verb (clear a list)",
     'whatIf.result.singlesNote:clear': "\"clear\" is the adjective (claro, clara); the game's Limpar is the verb (clear a list)",
     'whatIf.result.answer:all': "Todas agrees in gender and number with \"as mudanças\"; the game's Tudo is \"everything\"",
+    'whatIf.places.titleTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.survivalTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.home:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.deathsLimitTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.allowanceTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.part.homeSearch:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.col.costTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.st.home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.st.home:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.st.homeDone:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.st.homeWith:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.st.notBestTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.othersTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.places.deathsLimitTip:count': '"count as dying" is the verb (contam), not the game\'s Quantidade (a number of things)',
+    'whatIf.places.deathsLimitNone': "lower case on purpose: it stands mid-line like the en \"none\"; the game's Nenhum is a label",
+    'whatIf.places.col.costTip:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
+    'whatIf.places.apply': 'the game maps Apply to Candidatar-se (apply for a guild); here it writes a change into the setup (Aplicar)',
+    'whatIf.places.apply:apply': 'the same, word by word',
+    'whatIf.places.placesRunning:stop': "Pare is the imperative of the game's Parar",
+    'whatIf.places.searchRunning:stop': "Pare is the imperative of the game's Parar",
+    'whatIf.places.anywayBusy:stop': "Pare is the imperative of the game's Parar",
+    'whatIf.shrineCapFrom:filled': "\"filled from\" is how the field got its value (preenchido), not the game's Completado (a filled order)",
+    'whatIf.shrineCapFrom:type': "\"type over\" is the verb (digite), not the game's Tipo (a kind)",
+    'whatIf.shrineCapFrom:change': "\"to change it\" is the plain verb (mudar), not the game's button Alterar",
 };
 let termChecks = 0;
 for (const [key, enValue] of Object.entries(flat(JSON.parse(read('locales/en/common.json'))))) {
@@ -168,6 +193,7 @@ for (const [key, enValue] of Object.entries(flat(JSON.parse(read('locales/en/com
 const sameAsEn = {
     'pt:whatIf.days': '"d" is the pt abbreviation of dias too',
     'pt:whatIf.rounds.col.status': "Status is the game's own pt word (marketplacePanel.status and others)",
+    'pt:whatIf.places.col.status': "Status is the game's own pt word (marketplacePanel.status and others)",
     'pt:whatIf.result.noCost': 'N/A is the usual pt abbreviation too (não se aplica)',
 };
 const enFlat = flat(JSON.parse(read('locales/en/common.json')));

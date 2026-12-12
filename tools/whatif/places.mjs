@@ -7,6 +7,8 @@
 //   2. home         the place with the best first-look figure for the goal (XP or Profit): the normal search there, with the window's ticks; its
 //                   result is applied (its confirmation's changes, `homeOps`), then a closing look measures it (its total).
 //   3. second look  every other place, with the home result applied, the same size as the first look. The cut and the survival rule read it.
+//                   Only the SEARCHED_PLACES (5) best of them by this look are searched: the rest are dropped here, with their own reason. The
+//                   set is fixed: a place dropped later inside it is not replaced.
 //   4. per place    in descending order of the second-look figure:
 //                   - a place with measurable deaths (the look's 99 % range of deaths per player-hour excludes 0) gets a survival search
 //                     first (abilities, order, triggers and foods, on the home result) and a closing look of it; with a deaths limit set in the
@@ -15,7 +17,7 @@
 //                   - the cut, applied again before each place: a place whose look's upper end plus the allowance (2x the gain the home search
 //                     confirmed) is below the best confirmed lower end so far (the closing looks' totals, home included) is dropped;
 //                   - otherwise the search with the window's ticks, on the home result (and the survival result), then a closing look: its total.
-//   A dropped place can be searched anyway (forced): it skips the survival rule and the cut.
+//   A dropped place can be searched anyway (forced), on top of the 5: it skips the survival rule and the cut.
 // The closing look measures a place's final changes on the confirmation's own seeds and hours (16 x 300 h by default), so it reuses the
 // confirmation's runs (one run key, runkey.mjs); comparison is on that total, and its deaths decide the survival rule after a survival search.
 import { isPlanetZone } from '../../src/zones.mjs';
@@ -23,8 +25,8 @@ import { FIGURE_MIN_SEEDS } from '../../src/whatif/figure.mjs';
 import { tMult } from './rounds.mjs';
 
 // The place key, the run's fixed values and the deaths rule live in src/whatif/placeKey.mjs, shared with the window.
-import { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from '../../src/whatif/placeKey.mjs';
-export { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit };
+import { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, SEARCHED_PLACES, hasDeathsRule, hasBestRule, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from '../../src/whatif/placeKey.mjs';
+export { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, SEARCHED_PLACES, hasDeathsRule, hasBestRule, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit };
 // The first and second looks: the figure minimum of seeds (src/whatif/figure.mjs) at the search's unit hours.
 export const LOOK = Object.freeze({ seeds: FIGURE_MIN_SEEDS, hours: 50, from: 1 });
 export const COVERAGE = 0.99;
@@ -64,7 +66,7 @@ export const allowanceOf = (gain) => 2 * Math.max(0, Number(gain) || 0);
 // The cut: null when the place can still win, else why it is dropped.
 export const cutOf = (fig, bestLo, allowance) => (bestLo != null && fig.hi + allowance < bestLo ? { hi: fig.hi, allowance, bestLo } : null);
 
-// The home place: the best first-look figure (the first in list order on a tie). With a deaths limit set (a record of this rule, version 2), the
+// The home place: the best first-look figure (the first in list order on a tie). With a deaths limit set (a record of this rule, version 2 or later), the
 // best first look under it; when no place is under it, the best as without one (his pick, turn 3d65e808). An old record picks as it did.
 export function pickHome(record) {
     const best = (keep) => {
@@ -72,7 +74,7 @@ export function pickHome(record) {
         for (const k of record.places) { const f = record.rows[k].first; if (f && keep(f) && (b === null || f.value > record.rows[b].first.value)) b = k; }
         return b;
     };
-    const limited = record.version >= RECORD_VERSION && record.deathsLimit != null;
+    const limited = hasDeathsRule(record) && record.deathsLimit != null;
     return (limited && best((f) => !overDeathsLimit(record, f))) || best(() => true);
 }
 
@@ -149,6 +151,7 @@ export function foldStep(record0, step, outcome) {
     } else if (step.kind === 'look' && step.name === 'second') {
         for (const k of step.places) R[k].second = outcome[k] ?? null;
         record.order = step.places.filter((k) => R[k].second).sort((a, b) => R[b].second.value - R[a].second.value);
+        if (hasBestRule(record)) for (const k of record.order.slice(SEARCHED_PLACES)) { R[k].status = 'dropped'; R[k].reason = { notBest: SEARCHED_PLACES }; }
         record.phase = 'places';
     } else if (step.kind === 'search') {
         const row = R[step.place];
@@ -170,7 +173,7 @@ export function foldStep(record0, step, outcome) {
     return record;
 }
 
-// "Search anyway" on a dropped place (the cut, or dies at the deaths limit): it goes back to waiting, forced, and gets the full search.
+// "Search anyway" on a dropped place (the cut, not among the best by the second look, or dies at the deaths limit): it goes back to waiting, forced, and gets the full search.
 export function forcePlace(record0, key) {
     const record = structuredClone(record0), row = record.rows[key];
     if (!row) throw new Error('no such place ' + key);

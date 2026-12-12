@@ -13,6 +13,7 @@ ZH = {
         "假设分析：公会神龛：从 Combat Tracker 导入（Tracker 0.14.0 或更高版本）时自动填入公会各神龛等级；你输入的等级仍然优先",
         "假设分析：公会神龛：每个神龛各有自己的最高等级（例如节奏 5、其他为 0），不再是所有神龛共用一个等级；搜索只把每个神龛提升到它自己的等级",
         "假设分析：搜索的范围过窄，部分改动靠运气通过；现已修正，处于边缘的改动可能不再通过",
+        "假设分析：搜索地点：除主地点外，只搜索第二眼中最好的 5 个地点，因此覆盖许多地点的运行会快得多；表格显示这些地点，其余地点收在“显示”之后，保留看一眼的数值和“仍然搜索”按钮",
     ],
     "2026-12-11": [
         "战斗属性：更改区域、难度或增益后，主修训练和专注训练仍显示名称",
@@ -307,6 +308,7 @@ PT = [
         "Análise hipotética: Santuários da guilda: os níveis dos santuários da guilda se preenchem sozinhos a partir de uma importação do Combat Tracker (Tracker 0.14.0 ou mais novo); um nível que você digitar continua valendo",
         "Análise hipotética: Santuários da guilda: um nível máximo por santuário (por exemplo Tempo 5 e os outros 0) em vez de um nível para todos; a busca sobe cada santuário só até o seu próprio nível",
         "Análise hipotética: as margens da busca eram estreitas demais, então algumas mudanças passavam por sorte; agora estão certas, então uma mudança no limite pode não passar mais",
+        "Análise hipotética: Buscar locais: só os 5 melhores locais pela segunda olhada são buscados, além do local base, então uma execução sobre muitos locais termina bem mais cedo; a tabela mostra esses, e os outros ficam atrás de Mostrar, com os valores da olhada e um botão Buscar mesmo assim",
     ],
     [
         "Atributos de Combate: Treino Principal e Treino de Foco mantêm o nome depois de mudar a zona, o nível ou um bônus",

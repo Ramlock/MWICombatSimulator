@@ -1115,8 +1115,9 @@ try {
         Object.assign(rows[k(1, 5)], { status: phase === 'done' ? 'dies' : 'waiting', second: fig(1e6, 1e5, 3.8), ...(phase === 'done' ? { survival: { id: 's-surv', close: fig(8e5, 1e5, 3.8) }, reason: { deathsPerPlayerHour: 3.8, limit: 0.5 } } : {}) });
         Object.assign(rows[k(2, 2)], { status: 'dropped', second: fig(5e5, 1e5, 0), reason: { hi: 6e5, allowance: 1.2e6, bestLo: 2.4e6 } });
         const order = [k(0, 4), k(1, 5), k(2, 2), ...keys.filter((x) => ![home, k(0, 4), k(1, 5), k(2, 2)].includes(x))];
-        if (phase === 'done') for (const x of order.slice(3)) Object.assign(rows[x], { status: 'dropped', reason: { hi: 1e6, allowance: 1.2e6, bestLo: 2.8e6 } }); // a finished run leaves no place waiting
-        return { id: 'places-1', version: 2, goal: 'profit', players: 1, deathsLimit: phase === 'done' ? 0.5 : null /* the running run: no limit; the done one: 0.5 */, allowance: 1.2e6, places: keys, phase: phase === 'done' ? 'done' : 'places', home, homeOps: hop, order, rows,
+        if (phase === 'done') for (const x of order.slice(3, 5)) Object.assign(rows[x], { status: 'dropped', reason: { hi: 1e6, allowance: 1.2e6, bestLo: 2.8e6 } }); // a finished run leaves no place waiting
+        for (const x of order.slice(5)) Object.assign(rows[x], { status: 'dropped', reason: { notBest: 5 } }); // outside the 5 best by the second look
+        return { id: 'places-1', version: 3, goal: 'profit', players: 1, deathsLimit: phase === 'done' ? 0.5 : null /* the running run: no limit; the done one: 0.5 */, allowance: 1.2e6, places: keys, phase: phase === 'done' ? 'done' : 'places', home, homeOps: hop, order, rows,
             state: phase === 'done' ? 'done' : phase, step: phase === 'running' ? { kind: 'search', role: 'survival', place: k(1, 5), levers: ['abilities'], ops: hop, searchId: 'inner-1' } : null,
             live: phase === 'running' ? { searchId: null, progress: { stage: 'look', runsDone: 12, runsPlanned: 48 }, stopping: false } : null, updated: '2026-01-02T10:00:00Z' };
     };
@@ -1197,6 +1198,21 @@ try {
         const table = () => js(`[...document.querySelectorAll('#whatIfPlacesRun tbody tr')].slice(0, 4).map((r) => [...r.cells].slice(0, 6).map((c) => c.textContent.trim()).join(' | '))`);
         const rows = await table();
         check('places: the table follows the record: home first, then the second look\'s order; figures as value ± range; deaths per player-hour', rows.length === 4 && /home, done \| 2,600k ± 100k \| 0(\.0)? \| 1 \| 95M/.test(rows[0]) && /searched \| 3,000k ± 200k \| 0.1 \| 2 \| 120M/.test(rows[1]) && /survival search \| 1,000k ± 100k \| 3.8/.test(rows[2]) && /dropped: best case 1,800k < 2,400k/.test(rows[3]), JSON.stringify(rows));
+        // The fold: home and the 5 best shown, the rest behind Show; its state survives a redraw (a poll with new figures).
+        const fold = () => js(`(() => { const rs = [...document.querySelectorAll('#whatIfPlacesRun [data-place-row]')], b = document.querySelector('#whatIfPlacesRun [data-whatif-more="whatIfPlacesRest"]'); return { all: rs.length, seen: rs.filter((r) => r.offsetHeight > 0).length, word: b?.textContent, count: b?.closest('.whatif-fold-line').querySelector('.whatif-chip-n')?.textContent }; })()`);
+        const pressFold = () => js(`document.querySelector('#whatIfPlacesRun [data-whatif-more="whatIfPlacesRest"]')?.click(), true`);
+        const runsTo = async (n) => { rec = { ...rec, live: { ...rec.live, progress: { ...rec.live.progress, runsDone: n } } }; return until(`document.getElementById('whatIfPlacesProgress').textContent.includes('${n} / 48')`); };
+        let fs0 = await fold();
+        check('places: by default only the home place and the 5 best show, the rest behind Show with their count', fs0.all === planets.length * 6 && fs0.seen === 6 && fs0.word === 'Show' && fs0.count === String(fs0.all - 6), JSON.stringify(fs0));
+        const redrawn = await runsTo(13); fs0 = await fold();
+        check('places: a redraw keeps the closed rows closed', redrawn && fs0.seen === 6 && fs0.word === 'Show', JSON.stringify(fs0));
+        await pressFold(); fs0 = await fold();
+        check('places: Show reveals the rest, with their reason and Search anyway', fs0.seen === fs0.all && fs0.word === 'Hide' && await js(`(() => { const r = document.querySelector('#whatIfPlacesRun [data-place-row="${k(3, 0)}"]'); return r.cells[1].textContent.trim() === 'not among the 5 best' && !!r.querySelector('[data-place-anyway]'); })()`), JSON.stringify(fs0));
+        const redrawn2 = await runsTo(14); fs0 = await fold();
+        check('places: a redraw keeps the opened rows open', redrawn2 && fs0.seen === fs0.all && fs0.word === 'Hide', JSON.stringify(fs0));
+        await pressFold(); fs0 = await fold();
+        check('places: Hide closes them again', fs0.seen === 6 && fs0.word === 'Show', JSON.stringify(fs0));
+        await runsTo(12);
         const limitChip = () => js(`document.querySelector('#whatIfPlacesRun .whatif-places-limit')?.textContent ?? ''`);
         const noPlaceholder = `!document.querySelector('#whatIfPlacesRun .whatif-chip-warn') && !/placeholder value|valor provisório|占位/i.test(document.getElementById('whatIfPlaces').innerHTML)`;
         check('places: the run\'s chip shows its deaths limit, none by default, in no warning style; no placeholder text anywhere', /Deaths limit\s*none/.test(await limitChip()) && await js(noPlaceholder), await limitChip());
@@ -1221,7 +1237,31 @@ try {
         check('places: the done run reads Done and offers Search places again', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done' && document.getElementById('buttonWhatIfPlaces').textContent === 'Search places'`));
         check('places: the title bar\'s state chip reads Done with the done run', (await js(headChip)) === 'done:Done', await js(headChip));
         check('places: a run with a deaths limit set shows it; a place still over it after its survival search reads dies, its deaths in red', /Deaths limit\s*0.5/.test(await limitChip()) && await js(`document.querySelector('#whatIfPlacesRun [data-place-row="${k(1, 5)}"]').cells[3].classList.contains('whatif-loss') && !document.querySelector('#whatIfPlacesRun [data-place-row="${k(0, 4)}"]').cells[3].classList.contains('whatif-loss')`), await limitChip());
+        const outside = `document.querySelector('#whatIfPlacesRun [data-place-row="${k(3, 0)}"]')`;
+        check('places: a place outside the 5 best shows that reason, its look\'s figure and Search anyway', await js(`(() => { const r = ${outside}; return r.cells[1].textContent.trim() === 'not among the 5 best' && r.cells[2].textContent.trim() === '900k ± 100k' && !!r.querySelector('[data-place-anyway]:not([disabled])'); })()`), await js(`${outside}.textContent`));
+        check('places: the block\'s help says only the 5 best are searched', await js(`document.getElementById('whatIfPlaces').innerHTML.includes('only the 5 best')`));
         await shot('places-done-1920.png');
+        if (shots) { // the picture of a finished run: 5 searched places beside home, the rest outside them; made-up figures
+            const done = buildRec('done');
+            done.deathsLimit = null;
+            done.order.forEach((x, i) => {
+                const row = done.rows[x];
+                if (i < 5) done.rows[x] = { zone: row.zone, tier: row.tier, status: 'searched', first: row.first, second: fig(2e6 - i * 1e5, 1e5, 0), search: { id: 'p' + i, cost: 25e6 }, total: fig(3e6 - i * 1.5e5, 1e5, 0), ops: done.homeOps, cost: 120e6 - i * 5e6 };
+                else row.second = fig(1.5e6 - i * 2e4, 1e5, 0);
+            });
+            rec = done;
+            await js(`document.getElementById('buttonWhatIfPlacesLoad').click(), true`);
+            await until(`document.querySelectorAll('#whatIfPlacesRun [data-place-open]').length === 6`);
+            await shot('places-top5.png', '#whatIfPlacesRun');
+            await js(`(() => { const st = document.createElement('style'); st.id = 'shotRows'; st.textContent = '#whatIfPlacesRest tr:nth-child(n+9) { display: none }'; document.head.append(st); return true; })()`); // the first 8 of the rest
+            await pressFold();
+            await shot('places-top5-open.png', '#whatIfPlacesRun');
+            await pressFold();
+            await js(`document.getElementById('shotRows').remove(), true`);
+            rec = buildRec('done');
+            await js(`document.getElementById('buttonWhatIfPlacesLoad').click(), true`);
+            await until(`document.querySelectorAll('#whatIfPlacesRun [data-place-open]').length === 2`);
+        }
         await shot('places-run-chip-limit-1920.png', '#whatIfPlacesRun .whatif-h');
         await size(1366, 900); await shot('places-done-1366.png'); await size(1920, 1080);
         const magicBefore = await js(`document.getElementById('inputLevel_magic').value`), staminaBefore = await js(`document.getElementById('inputLevel_stamina').value`);

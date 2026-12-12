@@ -2,7 +2,7 @@
 // is started from the window's own request, shown live and reopened later. The window computes no figure: every number is a field of the record
 // (`GET /api/places/<id>`), drawn by panel.mjs's helpers. Code doc: docs/codebase/whatif-window.md, "Places".
 import { chip, help, fig, esc, num, pmHtml, foldLine, halfOf, whenText } from './panel.mjs';
-import { placeKey, placeOf, TIERS, SURVIVAL_LEVERS, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from './placeKey.mjs';
+import { placeKey, placeOf, TIERS, SURVIVAL_LEVERS, SEARCHED_PLACES, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from './placeKey.mjs';
 import { formatNumber } from '../numberFormat.js';
 
 const plain = (v) => (Number.isFinite(v) ? formatNumber(v) : '—'); // a number inside a sentence (escaped later as text)
@@ -66,11 +66,12 @@ export function placesAction(state, pending, sentKey, keyNow) {
 
 // The progress line's parts, from the record alone: { key, mark ('done' | 'running' | 'waiting'), done, total }. Counts are of the record's own
 // rows: looks by the places that have the look's figure, survival searches by the places whose second look calls for one (survivalDue: measurable
-// deaths; done once closed or marked), searches by the places in the second look's order that were searched.
+// deaths; done once closed or marked), searches by the places in the second look's order that were searched. A place outside the best of the
+// second look counts in neither, unless it is searched anyway.
 export function placesProgress(rec) {
     const R = rec.rows, keys = rec.places, phase = rec.phase, ph = ['first', 'home', 'second', 'places', 'done'].indexOf(phase);
     const others = keys.filter((k) => k !== rec.home);
-    const dying = (rec.order ?? []).filter((k) => R[k].second && survivalDue(rec, R[k].second) && !R[k].forced);
+    const dying = (rec.order ?? []).filter((k) => R[k].second && survivalDue(rec, R[k].second) && !R[k].forced && !R[k].reason?.notBest);
     const survDone = dying.filter((k) => R[k].survival?.close || R[k].status === 'dies' || R[k].status === 'dropped').length;
     const searchedRows = (rec.order ?? []).filter((k) => R[k].status === 'searched').length;
     const standing = (rec.order ?? []).filter((k) => R[k].status !== 'dropped' && R[k].status !== 'dies').length;
@@ -98,7 +99,16 @@ export function placesRows(rec) {
     return out;
 }
 
-// A row's status words: the step running on it now, else its status (home, searched, waiting, dropped with the cut's numbers, dies).
+// The rows in the table's order, in two parts: shown (the home place, the SEARCHED_PLACES best by the second look once it is done, and any other place
+// searched, being searched or sent to Search anyway) and rest, behind the table's fold. Same for an old record.
+export function placesSplit(rec) {
+    const best = new Set((rec.order ?? []).slice(0, SEARCHED_PLACES)), step = rec.state === 'running' ? rec.step : null;
+    const isShown = (k) => { const row = rec.rows[k]; return k === rec.home || best.has(k) || row.forced || row.search || row.status === 'searched' || step?.place === k; };
+    const rows = placesRows(rec);
+    return { shown: rows.filter((k) => isShown(k)), rest: rows.filter((k) => !isShown(k)) };
+}
+
+// A row's status words: the step running on it now, else its status (home, searched, waiting, not among the best of the second look, dropped with the cut's numbers, dies).
 function statusOf(k, row, rec, t, zoneName) {
     const step = rec.state === 'running' ? rec.step : null;
     const home = rec.home === k;
@@ -106,6 +116,7 @@ function statusOf(k, row, rec, t, zoneName) {
         const what = step.kind === 'close' ? t('places.st.measuring') : step.role === 'survival' ? t('places.st.survivalRunning') : t('places.st.searching');
         return { text: home ? t('places.st.homeWith', { what }) : what, cls: 'running' };
     }
+    if (row.status === 'dropped' && row.reason?.notBest) return { text: t('places.st.notBest', { n: row.reason.notBest }), cls: 'dropped', tip: t('places.st.notBestTip', { n: row.reason.notBest }) };
     if (row.status === 'dropped' && row.reason) return { text: t('places.st.dropped', { best: plain(row.reason.hi + row.reason.allowance), lo: plain(row.reason.bestLo) }), cls: 'dropped', tip: t('places.st.droppedTip') };
     if (row.status === 'dies') return { text: t('places.st.dies'), cls: 'dies', tip: t('places.st.diesTip') };
     if (row.status === 'searched') return { text: home ? t('places.st.homeDone') : row.forced ? t('places.st.searchedAnyway') : t('places.st.searched'), cls: 'done' };
@@ -122,7 +133,8 @@ function figureCell(row, t) {
 const deathsLook = (row) => row.total ?? row.survival?.close ?? row.second ?? row.first;
 
 // The block for one run of places: its head (home place, goal, the deaths limit, none by default, the allowance), the progress line, the
-// places table with Open / Apply / Search anyway. `status`: the GET /api/places/<id> answer. `zoneName(hrid)`: the zone's name in the shown
+// places table with Open / Apply / Search anyway; the places of placesSplit's rest sit in a second body of the same table (so its columns line up),
+// closed behind the fold line above it. `status`: the GET /api/places/<id> answer. `zoneName(hrid)`: the zone's name in the shown
 // language. `busy`: a press not yet shown (the row buttons are disabled meanwhile).
 export function renderPlacesRun(status, t, zoneName, busy = false) {
     if (!status) return '';
@@ -143,7 +155,7 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
     const tips = [null, null, t('places.col.goalTip'), t('places.col.deathsTip'), null, t('places.col.costTip'), null];
     const th = cols.map((c, i) => `<th${i >= 2 && i <= 5 ? ' class="num"' : ''}>${esc(c)}${tips[i] ? help(esc(tips[i])) : ''}</th>`).join('');
     const dis = busy || rec.state === 'running' ? ' disabled' : '';
-    const rows = placesRows(rec).map((k) => {
+    const rowHtml = (k) => {
         const row = rec.rows[k], st = statusOf(k, row, rec, t, zoneName);
         const searched = row.status === 'searched';
         const buttons = searched
@@ -152,8 +164,10 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
         const dl = deathsLook(row), d = dl?.deathsPerPlayerHour;
         return `<tr class="whatif-place whatif-place-${st.cls}" data-place-row="${esc(k)}"><td>${esc(placeName(k, zoneName))}</td><td>${chip(esc(st.text), 'whatif-st-' + st.cls, st.tip ? esc(st.tip) : '')}</td>${figureCell(row, t)}`
             + `<td class="num${overDeathsLimit(rec, dl) ? ' whatif-loss' : ''}">${num(d)}</td><td class="num">${searched ? num((row.ops ?? []).length) : '—'}</td><td class="num">${searched ? num(row.cost) : '—'}</td><td class="text-nowrap">${buttons}</td></tr>`;
-    }).join('');
-    return head + progress + error + `<table class="whatif-table whatif-places-table"><thead><tr>${th}</tr></thead><tbody>${rows}</tbody></table>`;
+    };
+    const { shown, rest } = placesSplit(rec);
+    const restFold = rest.length ? `<tbody><tr class="whatif-places-fold"><td colspan="${cols.length}">${foldLine('whatIfPlacesRest', esc(t('places.others')), esc(t('places.othersTip', { n: SEARCHED_PLACES })), t('places.show'), t('places.hide'), rest.length)}</td></tr></tbody><tbody id="whatIfPlacesRest" class="whatif-more" hidden>${rest.map(rowHtml).join('')}</tbody>` : '';
+    return head + progress + error + `<table class="whatif-table whatif-places-table"><thead><tr>${th}</tr></thead><tbody>${shown.map(rowHtml).join('')}</tbody>${restFold}</table>`;
 }
 
 // One entry of the "Earlier runs of places" list: when, the goal, the home place, its state.
@@ -168,4 +182,4 @@ export function placeApply(rec, key) {
 }
 
 // The block's fold line (the picker and the survival ticks behind Show / Hide).
-export const placesFold = (t) => foldLine('whatIfPlacesSetup', esc(t('places.title')), esc(t('places.titleTip')), t('places.show'), t('places.hide'));
+export const placesFold = (t) => foldLine('whatIfPlacesSetup', esc(t('places.title')), esc(t('places.titleTip', { n: SEARCHED_PLACES })), t('places.show'), t('places.hide'));

@@ -12,8 +12,14 @@ export const placeOf = (key) => { const i = key.lastIndexOf('#'); return { zone:
 // limit (deaths per player-hour that count as dying) is empty by default, no limit; set, any place whose latest look (its survival search's closing look, else its
 // second look) is at or over it is dropped (status dies). A record made before this rule (version 1: `threshold`, no `deathsLimit`) goes on by its own rule: a survival
 // search at or over its threshold, dies when still at or over it after.
-export const RECORD_VERSION = 2;
-const isOldRule = (rec) => !(rec.version >= RECORD_VERSION);
+// Only the SEARCHED_PLACES best other places by the second look are searched (his pick, turn b4bb1a45), besides the home place; a record made before
+// that rule (version 1 or 2) goes on by its own: every place that can still win.
+export const RECORD_VERSION = 3;
+export const SEARCHED_PLACES = 5;
+const DEATHS_RULE_VERSION = 2, BEST_RULE_VERSION = 3; // the first record version of each rule
+export const hasDeathsRule = (rec) => rec.version >= DEATHS_RULE_VERSION;
+export const hasBestRule = (rec) => rec.version >= BEST_RULE_VERSION;
+const isOldRule = (rec) => !hasDeathsRule(rec);
 export const deathsMeasurable = (fig) => Number.isFinite(fig?.deathsLo) && fig.deathsLo > 0;
 // A request's deaths limit: null (none) when empty, the number when positive, NaN (refused) otherwise.
 export function deathsLimitOf(body) {

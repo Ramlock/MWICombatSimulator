@@ -182,6 +182,76 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(r.version === 1 && r.threshold === 0.5 && !('deathsLimit' in r), 'old record: its rule is not rewritten');
 }
 
+{
+    // Only the 5 best other places by the second look are searched (his pick B, turn b4bb1a45). Up to 9 places: H home, then P1 (best second look) to P8.
+    const { renderPlacesRun, placesProgress, placesSplit } = await mod('src/whatif/placesPanel.mjs');
+    const fig = (value, deaths = 0, half = 1) => ({ value, se: 0.3, lo: value - half, hi: value + half, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths, deathsHi: deaths });
+    const N = (n) => Array.from({ length: n }, (_, i) => 'P' + (i + 1));
+    // A run up to the end of its second look: looks { <place>: figure }, the home search's gain and total.
+    const atPlaces = (looks, { total = fig(100), gain = 50, version, deathsLimit = null } = {}) => {
+        let r = P.newRecord({ id: 't', goal: 'profit', players: 1, places: ['H', ...Object.keys(looks)].map((zone) => ({ zone, tier: 0 })), levers: ['equip'], deathsLimit });
+        if (version === 1) { delete r.deathsLimit; r.threshold = 0.5; }
+        if (version) r.version = version;
+        r = P.foldStep(r, P.nextStep(r), Object.fromEntries([['H#0', fig(100)], ...Object.keys(looks).map((z) => [z + '#0', fig(10)])]));
+        r = P.foldStep(r, P.nextStep(r), P.searchOutcome('h', { confirmation: { ops: [], gain, cost: 0 } }));
+        r = P.foldStep(r, P.nextStep(r), total);
+        return P.foldStep(r, P.nextStep(r), Object.fromEntries(Object.entries(looks).map(([z, f]) => [z + '#0', f])));
+    };
+    // Runs every step left; the places searched (a survival search as <place>:s), in order. A closing look answers closes[place], else 90.
+    const finish = (r, closes = {}) => {
+        const ran = [];
+        for (let i = 0; i < 100; i++) {
+            const s = P.nextStep(r);
+            if (s.kind === 'search') ran.push(s.place.slice(0, -2) + (s.role === 'survival' ? ':s' : ''));
+            r = P.foldStep(r, s, s.kind === 'search' ? P.searchOutcome(s.place + s.role, { confirmation: { ops: [], gain: 1, cost: 0 } }) : s.kind === 'close' ? closes[s.place.slice(0, -2)] ?? fig(90) : null);
+            if (s.kind === 'done') break;
+        }
+        return { r, ran: ran.join() };
+    };
+    const looks8 = Object.fromEntries(N(8).map((z, i) => [z, fig(90 - i)]).reverse()); // listed worst first: the list's order is not the look's
+    const notBest = (r) => N(8).filter((z) => r.rows[z + '#0']?.status === 'dropped' && r.rows[z + '#0'].reason?.notBest === 5).join();
+    const prog = (r, key = 'searches') => { const p = placesProgress({ ...r, state: 'stopped' }).find((x) => x.key === key); return p.done + '/' + p.total; };
+    check(P.SEARCHED_PLACES === 5, 'top 5: one named constant holds the 5', String(P.SEARCHED_PLACES));
+    const r8 = atPlaces(looks8);
+    check(notBest(r8) === 'P6,P7,P8' && r8.rows['P6#0'].second.value === 85, 'top 5: once the second look is done, the places outside the 5 best are dropped with their own reason and keep their look', JSON.stringify(r8.rows['P6#0']));
+    check(prog(r8) === '0/5', 'top 5: the progress counts only the places that will be searched', prog(r8));
+    const d8 = finish(r8);
+    check(d8.ran === 'P1,P2,P3,P4,P5' && d8.r.phase === 'done' && notBest(d8.r) === 'P6,P7,P8' && prog(d8.r) === '5/5', 'top 5: 8 other places, only the best 5 are searched, on top of home', d8.ran);
+    const f6 = P.forcePlace(d8.r, 'P6#0');
+    check(prog(f6) === '5/6', 'top 5: a forced sixth counts in the progress', prog(f6));
+    const a6 = finish(f6);
+    check(a6.ran === 'P6' && a6.r.rows['P6#0'].status === 'searched' && a6.r.rows['P6#0'].forced && !a6.r.rows['P6#0'].reason && notBest(a6.r) === 'P7,P8', 'top 5: Search anyway on the sixth searches it, on top of the 5; the others stay', a6.ran);
+    check(notBest(atPlaces(Object.fromEntries(N(8).map((z) => [z, fig(90)])))) === 'P6,P7,P8', 'top 5: a tie goes by the order of the place list');
+    // No allowance: after P1's total (lower end 89), P4 (upper end 88) and P5 (87) are cut. The set is fixed: P6 does not step in.
+    const cut = finish(atPlaces(looks8, { gain: 0, total: { ...fig(100), lo: 85 } }));
+    check(cut.ran === 'P1,P2,P3' && cut.r.rows['P4#0'].reason?.bestLo === 89 && cut.r.rows['P5#0'].reason?.bestLo === 89 && notBest(cut.r) === 'P6,P7,P8', 'top 5: a place the cut drops inside the 5 is not replaced by the sixth', JSON.stringify({ ran: cut.ran, r: cut.r.rows['P4#0'].reason }));
+    const dying = { ...looks8, P3: fig(88, 2), P7: fig(84, 2) };
+    const die = finish(atPlaces(dying, { deathsLimit: 0.5 }), { P3: fig(88, 2) });
+    check(die.ran === 'P1,P2,P3:s,P4,P5' && die.r.rows['P3#0'].status === 'dies' && notBest(die.r) === 'P6,P7,P8', 'top 5: a place that dies inside the 5 is not replaced; one outside them gets no survival search', die.ran);
+    check(prog(atPlaces(dying), 'survival') === '0/1', 'top 5: the count of survival searches leaves out the places outside the 5', prog(atPlaces(dying), 'survival'));
+    for (const n of [4, 5]) { const f = finish(atPlaces(Object.fromEntries(N(n).map((z, i) => [z, fig(90 - i)])))); check(f.ran === N(n).join() && !notBest(f.r), `top 5: ${n} other places: all of them searched, no reason`, f.ran); }
+    // A record saved before this rule (version 1 or 2) goes on by its own: every place that can still win.
+    for (const version of [1, 2]) { const o = finish(atPlaces(looks8, { version })); check(o.ran === N(8).join() && !notBest(o.r) && o.r.version === version, `top 5: an old record (version ${version}) resumes by its old rule, every place searched`, o.ran); }
+    const v2 = atPlaces({ A: fig(90, 0.3), B: fig(80, 0.9) }, { version: 2, deathsLimit: 0.5 });
+    check(P.survivalDue(v2, v2.rows['A#0'].second) && P.runDeathsLimit(v2) === 0.5, 'top 5: a version 2 record keeps the deaths rule it was made with (measurable deaths, its deaths limit)');
+    const homeV2 = P.foldStep({ ...P.newRecord({ id: 'q', goal: 'profit', players: 1, places: ['A', 'B'].map((zone) => ({ zone, tier: 0 })), levers: [], deathsLimit: 0.5 }), version: 2 }, { kind: 'look', name: 'first', places: ['A#0', 'B#0'] }, { 'A#0': fig(10, 0.8), 'B#0': fig(9) }).home;
+    check(homeV2 === 'B#0', 'top 5: a version 2 record still picks its home under its deaths limit', homeV2);
+    const html = renderPlacesRun({ ...d8.r, state: 'done' }, (key) => key, (z) => z);
+    const row = (z) => html.split('<tr ').find((x) => x.includes(`data-place-row="${z}#0"`)) ?? '';
+    check(row('P6').includes('places.st.notBest') && row('P6').includes('data-place-anyway="P6#0"') && row('P6').includes('85') && !row('P6').includes('places.st.dropped') && !row('P5').includes('notBest'), 'top 5: the table shows the reason, the look figure and Search anyway on a place outside the 5', row('P6'));
+    // The table shows home and the 5 best; the rest sit behind one closed fold with their count (his words, turn 6b14f7a1).
+    const split = (r) => { const s = placesSplit ? placesSplit(r) : { shown: [], rest: [] }; return [s.shown, s.rest].map((l) => l.map((x) => x.slice(0, -2)).join()).join(' | '); };
+    const unseen = html.slice(html.indexOf('id="whatIfPlacesRest"'));
+    check(split(d8.r) === 'H,P1,P2,P3,P4,P5 | P6,P7,P8' && /<tbody id="whatIfPlacesRest"[^>]* hidden>/.test(html) && unseen.includes('data-place-row="P6#0"') && !unseen.includes('data-place-row="P5#0"') && html.includes('data-whatif-more="whatIfPlacesRest"') && html.includes('data-num="3"'), 'fold: home and the 5 best shown, the other 3 behind a closed fold with their count', split(d8.r));
+    check(split(f6) === 'H,P1,P2,P3,P4,P5,P6 | P7,P8' && split(a6.r) === split(f6), 'fold: a place sent to Search anyway moves up to the shown rows, before and after its search', split(f6));
+    const early = P.newRecord({ id: 'e', goal: 'profit', players: 1, places: ['A', 'B', 'C'].map((zone) => ({ zone, tier: 0 })), levers: [] });
+    const homed = P.foldStep(early, P.nextStep(early), { 'A#0': fig(1), 'B#0': fig(3), 'C#0': fig(2) });
+    check(split(early) === ' | A,B,C' && split(homed) === 'B | C,A', 'fold: before the 5 are known only the home place shows, once picked', split(early) + ' ; ' + split(homed));
+    const o2 = atPlaces(looks8, { version: 2 });
+    check(split(o2) === 'H,P1,P2,P3,P4,P5 | P6,P7,P8' && split(finish(o2).r) === 'H,P1,P2,P3,P4,P5,P6,P7,P8 | ', 'fold: an old record shows its home, its 5 best by the second look and any other place it searched', split(o2));
+    check(!renderPlacesRun({ ...finish(o2).r, state: 'done' }, (key) => key, (z) => z).includes('whatIfPlacesRest'), 'fold: no fold when nothing is behind it');
+}
+
 // ---- (2) The run key ----
 {
     const hash = (t) => createHash('sha1').update(t).digest('hex');
@@ -205,7 +275,8 @@ try {
     // B is the best place (home); A is close behind (searched); C is far below (cut); D is good but the party dies there (3 deaths per hour, 3 players).
     sc.model.msPerRun = 0;
     sc.request = { ...sc.request, levers: ['equip'], 'max-steps': 1 }; // short searches: one step of equipment each
-    sc.places = { [k(pA)]: { lootPerDay: 3480000 }, [k(pB)]: { lootPerDay: 3500000 }, [k(pC)]: { lootPerDay: 500000 }, [k(pD)]: { lootPerDay: 3200000, deathsPerHour: 3 } };
+    // A is 70k behind B: the noise is drawn from the run key, which holds the temporary folder's random name, so 20k (under 2 errors of a 4-seed look) picked A as home now and then.
+    sc.places = { [k(pA)]: { lootPerDay: 3430000 }, [k(pB)]: { lootPerDay: 3500000 }, [k(pC)]: { lootPerDay: 500000 }, [k(pD)]: { lootPerDay: 3200000, deathsPerHour: 3 } };
     const scFile = path.join(tmp, 'scenario.json');
     writeFileSync(scFile, JSON.stringify(sc));
     const runner = R.createRunner({ resultsDir: path.join(tmp, 'results'), synthetic: scFile, lowPriority: false });

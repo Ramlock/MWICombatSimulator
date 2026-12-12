@@ -4820,7 +4820,13 @@ function whatIfPickerChange(event) {
 function whatIfDrawPlacesRun() {
     const box = document.getElementById('whatIfPlacesRun');
     if (!box) return;
+    // The fold over the other places is drawn closed: one the user opened stays open over a redraw of the same run; another run starts closed.
+    const id = whatIf.pl.status?.id ?? '', open = box.dataset.run === id && document.getElementById('whatIfPlacesRest')?.hidden === false;
     whatIfMorphInto(box, whatIfRenderPlacesRun(whatIf.pl.status, whatIfT, whatIfZoneName, !!whatIf.pl.pending));
+    box.dataset.run = id;
+    const rest = document.getElementById('whatIfPlacesRest');
+    if (rest) rest.hidden = !open;
+    whatIfSyncToggles(box);
     alignNumbers();
 }
 // The body key a Start would send now, without prices (null when a start would refuse the window's settings).
