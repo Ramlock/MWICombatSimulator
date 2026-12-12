@@ -20,7 +20,7 @@ import { foodFillCands } from './foodfill.mjs';
 import { hideSettingAlternatives } from './alternatives.mjs';
 import { drinkFillCands } from './drinkfill.mjs';
 import { dropChainStates } from './pools.mjs';
-import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf } from './rounds.mjs';
+import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf, stampOut, changeEntry } from './rounds.mjs';
 import { installProbe, summarize, mergeProbes, triggerCands, localCands, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
 import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
@@ -699,6 +699,7 @@ export async function main(settings, seams) {
     // the same rounds, each player ends when his own leader locks. Returns { locked, leaders }: locked is a Map player -> candidate
     // (byPlayer) or the candidate / null. A leader that fails the pick check on its reading seeds leaves the race (onRefute).
     let roundNo = 0, raceNo = 0, liveCands = null, lastRound = null, lastBase = [];
+    const changeLog = new Map(); // change id -> its latest saved entry (rounds.mjs changeEntry): result.changes, the latest only, never a history
     const endedByUser = {}; // stage -> the rounds the stage finished when the user ended it (result.endedByUser)
     const endedByCap = {}; // stage -> { rounds, left }: the stage ended on --max-rounds with `left` candidates still in the running (no lock, not ended by the user): result.endedByCap
     const endedBySkip = {}; // stage -> true when the end was a Skip (during round endedByUser + 1, its finished runs kept), absent for an Accept (result.endedBySkip)
@@ -964,6 +965,7 @@ export async function main(settings, seams) {
             // The bar of each player is worked out from the base runs this round already has (no run of its own).
             const barsNow = barsOf(base, maxK * baseMult);
             const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, bars: barsNow, payLimit, order: players });
+            stampOut(cands, { round: stageRound, stage, bars: barsNow, payLimit }); // why each change that is out went out (result.changes)
             const cont = contention(active.filter((c) => !c.out), { K: leadersK, mult: pauseMult, goal, byPlayer, rank: rankFirst, order: players });
             // The progress row and the table follow the cut at once, not after the leaders' check below (which may take minutes): "In the running" and
             // "Set aside" follow it from here, as "Ruled out" (countsOf, live, so the three add up), with the pool nearest to ending (rounds.mjs
@@ -1023,6 +1025,7 @@ export async function main(settings, seams) {
                     return { key: p.key, size: p.size, contending: now.contending, paused: now.paused, line: Number.isFinite(p.line) ? p.line : null, rangeWidth: w, ...(was !== null ? { rangeWidthPrev: was } : {}), ...order, leaders: lr };
                 }) };
             lastRound = rec;
+            { const lead = new Set(live); for (const c of cands) changeLog.set(c.id, changeEntry(c, { goal, n, coverage, leaders: lead })); }
             report(); // the progress row takes the leaders' check's outcome (a leader its check left out is ruled out from here)
             outSink.round(rec);
             onRound?.(rec, live);
@@ -1435,7 +1438,7 @@ export async function main(settings, seams) {
     // report, the timing). A copy of the arrays the search still appends to; `timeOnly` is the search's own working list, never reported.
     function snapshot(result) {
         const { timeOnly, ...rest } = result;
-        return { ...rest, steps: [...result.steps], notConfirmed: [...result.notConfirmed], overPayback: [...result.overPayback], skippedNoExport: skippedGroup() };
+        return { ...rest, ...(changeLog.size ? { changes: [...changeLog.values()] } : {}), steps: [...result.steps], notConfirmed: [...result.notConfirmed], overPayback: [...result.overPayback], skippedNoExport: skippedGroup() };
     }
     // Hands the snapshot to the sink (the Node shell sends it to the runner when there is an IPC channel).
     function publish(result) {

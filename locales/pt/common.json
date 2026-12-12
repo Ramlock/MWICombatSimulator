@@ -415,6 +415,46 @@
             "none": "ainda sem líderes"
         },
         "result": {
+            "ch": {
+                "list": "Todas as mudanças",
+                "listNote": "({{n}}: o último valor de cada uma e por que saiu)",
+                "old": "Este resultado foi salvo antes de a busca guardar o último valor e o motivo de cada mudança; rode de novo para vê-los.",
+                "figure": "Ganho do comprador",
+                "stateCol": "Estado ou motivo",
+                "current": "a configuração atual",
+                "at": "rodada {{round}}, {{stage}}",
+                "kind": {
+                    "house": "Casas",
+                    "shrine": "Santuários",
+                    "equip": "Equipamento",
+                    "food": "Comidas",
+                    "drink": "Bebidas",
+                    "ability": "Técnicas",
+                    "order": "Ordem das técnicas",
+                    "trigger": "Gatilhos",
+                    "owned": "Itens que você tem",
+                    "other": "Outro"
+                },
+                "state": {
+                    "contending": "na disputa",
+                    "leader": "liderando",
+                    "paused": "posta de lado",
+                    "refuted": "deixada de fora pela verificação",
+                    "out": "fora",
+                    "overBudget": "acima do orçamento",
+                    "overPayback": "se paga devagar demais",
+                    "notBestInSlot": "não é a melhor do espaço",
+                    "dominated": "não é melhor em nenhum atributo",
+                    "otherStyle": "só bônus de outro estilo"
+                },
+                "why": {
+                    "bar": "melhor caso abaixo do menor ganho que vale mostrar ({{bar}})",
+                    "payback": "não se paga em {{days}} dias, nem no melhor caso",
+                    "beaten": "superada por {{by}}",
+                    "tied": "empatada com {{by}}",
+                    "apart": "sem vendedor: {{note}}"
+                }
+            },
             "goal": "Objetivo",
             "baseProfit": "lucro atual, por jogador por dia",
             "baseProfitTip": "O lucro do grupo por dia com a configuração de hoje, dividido pelo número de jogadores: a base de todo ganho mostrado aqui.",

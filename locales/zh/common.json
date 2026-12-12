@@ -416,6 +416,46 @@
             "none": "暂无领先者"
         },
         "result": {
+            "ch": {
+                "list": "所有改动",
+                "listNote": "（{{n}} 项：每项最后的数值及出局原因）",
+                "old": "此结果保存于搜索记录每项改动的最后数值和原因之前；重新运行即可查看。",
+                "figure": "买家收益",
+                "stateCol": "状态或原因",
+                "current": "当前配置",
+                "at": "第 {{round}} 轮，{{stage}}",
+                "kind": {
+                    "house": "房屋",
+                    "shrine": "神龛",
+                    "equip": "装备",
+                    "food": "食物",
+                    "drink": "饮料",
+                    "ability": "技能",
+                    "order": "技能顺序",
+                    "trigger": "触发条件",
+                    "owned": "已拥有的物品",
+                    "other": "其他"
+                },
+                "state": {
+                    "contending": "竞争中",
+                    "leader": "领先",
+                    "paused": "暂时搁置",
+                    "refuted": "被选取检查排除",
+                    "out": "出局",
+                    "overBudget": "超出预算",
+                    "overPayback": "回本太慢",
+                    "notBestInSlot": "不是该栏位最佳",
+                    "dominated": "没有任何属性更好",
+                    "otherStyle": "仅有其他风格的加成"
+                },
+                "why": {
+                    "bar": "最好情况低于值得显示的最小收益（{{bar}}）",
+                    "payback": "即使最好情况也无法在 {{days}} 天内回本",
+                    "beaten": "被 {{by}} 超过",
+                    "tied": "与 {{by}} 打平",
+                    "apart": "无卖家：{{note}}"
+                }
+            },
             "goal": "目标",
             "baseProfit": "当前利润（每名玩家每天）",
             "baseProfitTip": "队伍按当前配置的每日利润，除以玩家人数：这里每项收益的比较基准。",

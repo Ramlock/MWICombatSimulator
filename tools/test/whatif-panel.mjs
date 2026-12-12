@@ -1211,5 +1211,24 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('stage buttons: live ones drawn as live (btn-outline-light, not the grey of a disabled look), disabled ones dim in the CSS', (btns.match(/btn-outline-light[^"]*whatif-stage-done/g) || []).length === 2 && !/btn-outline-secondary[^"]*whatif-stage-done/.test(btns) && /\.whatif-stage-done:disabled\s*\{\s*opacity:\s*\.35/.test(read('index.html')));
     check('language switch: the window redraws its badge, button, progress table and rounds on languageChanged', /on\('languageChanged', \(\) => \{[^]*?whatIfDrawSearchButton\(\);[^]*?whatIfDrawProgress\(\);[^]*?whatIfRenderRounds/.test(read('src/main.js')));
 }
+// ---- Every change, its last figure and why it went out (result.changes) ----
+{
+    const ent = (id, player, kind, v, state, why = null, extra = {}) => ({ id, desc: id, player, kind, cost: 100, seeds: 16, party: { v, pm: 1 }, buyer: { v, pm: 1 }, payback: { v: 100 / v, lo: 100 / (v + 1), hi: null }, state, why, ...extra });
+    const r = { goal: 'profit', players: ['P1', 'P2'], steps: [], singles: [], overBudget: [], overPayback: [], notConfirmed: [], apart: [{ id: 'ap', desc: 'ap', note: 'Item X' }],
+        changes: [ent('h1', 'P2', 'house', 5, 'out', { out: 'bar', bar: 20, round: 4, stage: 'screen' }), ent('h2', 'P2', 'house', 9, 'out', { out: 'beaten', by: ['h3'], round: 2, stage: 'screen' }), ent('h3', 'P2', 'house', 30, 'leader'),
+            ent('s1', 'P1', 'shrine', 3, 'out', { out: 'payback', payLimit: 365, round: 3, stage: 'greedy step 1' }), ent('e1', 'P1', 'equip', 4, 'out', { out: 'tied', by: ['e2'], round: 5, stage: 'screen' }), ent('e2', 'P1', 'equip', 6, 'contending')] };
+    const h = panel.renderResult(r, t);
+    const list = /<table[^>]*id="whatIfChanges"[^>]*>([^]*?)<\/table>/.exec(h)?.[1] ?? '';
+    const groups = [...list.matchAll(/<tr class="whatif-group"><th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+    check('every change: grouped by player in the party order, then kind (houses, shrines, equipment...)', JSON.stringify(groups) === JSON.stringify(['P1 · Shrines', 'P1 · Equipment', 'P2 · Houses', 'Other']), JSON.stringify(groups));
+    const ids = [...list.matchAll(/<tr data-change-state[^>]*>[^]*?<\/tr>/g)].map((m) => m[0]);
+    const order = ids.map((x) => (/(h1|h2|h3|s1|e1|e2|ap)/.exec(x) || [])[1]);
+    check('every change: sorted by figure within a group, the apart one in its own group', JSON.stringify(order) === JSON.stringify(['s1', 'e2', 'e1', 'h3', 'h2', 'h1', 'ap']), JSON.stringify(order));
+    check('every change: each out reason in plain words with what it was measured against, the round and the stage', /smallest gain worth showing \(.*20/.test(list) && /cannot pay back within .*365/.test(list) && /beaten by h3/.test(list) && /tied with e2/.test(list) && /round .*4.*, Change 1|round .*4.*, /.test(list) && /no seller: Item X/.test(list) && /leading/.test(list) && /in the running/.test(list), list.slice(0, 600));
+    check('every change: the figure is value ± margin', /data-change-state="leader"[^]*?±/.test(list));
+    const old = panel.renderResult({ ...r, changes: undefined }, t);
+    check('an old result (no saved entries) opens with the note, and no list', /data-changes-old/.test(old) && !/id="whatIfChanges"/.test(old));
+    for (const l of ['pt', 'zh']) check(`every change: the strings exist in ${l}`, ['list', 'listNote', 'old', 'figure', 'stateCol', 'current', 'at', 'why.bar', 'why.payback', 'why.beaten', 'why.tied', 'why.apart', ...panel.CHANGE_KINDS.map((k) => 'kind.' + k), 'state.out', 'state.leader', 'state.contending', 'state.paused', 'state.refuted'].every((k) => typeof lookup(locales[l], 'result.ch.' + k) === 'string'));
+}
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

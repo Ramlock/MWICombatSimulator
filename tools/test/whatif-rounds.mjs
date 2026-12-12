@@ -382,4 +382,29 @@ console.log(fails ? `${fails} FAILED` : 'all passed');
     check(F.showsFigure({ status: 'first', seeds: 6 }) === true && F.showsFigure({ status: 'first', seeds: 3 }) === false, 'showsFigure: a first-look row counts its own seeds');
 }
 
+// Why each change went out (result.changes): stampOut keeps the round, the stage and what it was measured against when a change goes out, and drops it when
+// the change comes back; changeEntry is the one saved entry of a change (its latest figure with the 99 % half-width, its state and its reason).
+{
+    const seeds16 = Array.from({ length: 16 }, (_, i) => i + 1);
+    const mk = (id, player, q, se, cost = 0) => ({ id, desc: id, kind: 'house', player, cost: { cost }, monotone: false, est: { net: q, netSe: se, gain: q * 2, se: se * 2, seeds: seeds16, score: cost > 0 ? q / cost : q }, k: 16 });
+    const bar = mk('bar', 'A', 2, 1), pay = mk('pay', 'B', 2, 1, 1000), x = mk('x', 'C', 100, 1), y = mk('y', 'C', 10, 1), ta = mk('ta', 'D', 100, 5), tb = mk('tb', 'D', 95, 5);
+    const all = [bar, pay, x, y, ta, tb], bars = new Map([['A', 10], ['D', 50]]), opts = { goal, mult: 3, byPlayer: true, bars, payLimit: 100 };
+    R.eliminate(all, opts);
+    R.stampOut(all, { round: 4, stage: 'screen', bars, payLimit: 100 });
+    const e = (c) => R.changeEntry(c, { goal, n: 2, coverage: 0.99 });
+    check(e(bar).state === 'out' && e(bar).why?.out === 'bar' && e(bar).why.bar === 10 && e(bar).why.round === 4 && e(bar).why.stage === 'screen', 'out reason: under the bar, with the bar, the round and the stage', JSON.stringify(e(bar).why));
+    check(e(pay).why?.out === 'payback' && e(pay).why.payLimit === 100, 'out reason: over the payback limit, with the limit', JSON.stringify(e(pay).why));
+    check(e(y).why?.out === 'beaten' && JSON.stringify(e(y).why.by) === '["x"]', 'out reason: beaten, with the change that beat it', JSON.stringify(e(y).why));
+    check(e(tb).why?.out === 'tied' && JSON.stringify(e(tb).why.by) === '["ta"]', 'out reason: tied, with the change it is tied to', JSON.stringify(e(tb).why));
+    check(e(x).state === 'contending' && e(x).why === null, 'a change still standing has no reason');
+    const m = R.tMult(0.99, 15);
+    check(near(e(y).buyer.v, 10, 1e-12) && near(e(y).buyer.pm, m * 1, 1e-9) && near(e(y).party.v, 10, 1e-12) && near(e(y).party.pm, m * 1, 1e-9) && e(y).seeds === 16, 'entry: the buyer\'s net and the party gain per user, each with its 99 % half-width (t at seeds - 1)', JSON.stringify(e(y)));
+    check(near(e(pay).payback.v, 500, 1e-9) && near(e(pay).payback.lo, 1000 / (2 + m), 1e-9) && e(pay).payback.hi === null, 'entry: payback = cost / net, its best case from the high end, never when the low end is at or under 0', JSON.stringify(e(pay).payback));
+    check(R.changeEntry({ ...x, refuted: true }, { goal, n: 2 }).state === 'refuted' && R.changeEntry(x, { goal, n: 2, leaders: new Set([x]) }).state === 'leader', 'entry: refuted and leader states');
+    // y comes back once x has left (refuted): its reason goes.
+    x.refuted = true; R.eliminate(all, opts); R.stampOut(all, { round: 5, stage: 'screen', bars, payLimit: 100 });
+    check(!y.out && e(y).why === null && !('outAt' in y), 'a change that comes back loses its reason', JSON.stringify(e(y).why));
+    check(e(bar).why.round === 4, 'a change still out keeps the round it went out in');
+}
+
 process.exit(fails ? 1 : 0);

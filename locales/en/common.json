@@ -417,6 +417,46 @@
             "none": "no leaders yet"
         },
         "result": {
+            "ch": {
+                "list": "Every change",
+                "listNote": "({{n}}: each one's last figure, and why it went out)",
+                "old": "This result was saved before the search kept each change's last figure and reason; run it again to see them.",
+                "figure": "Buyer's gain",
+                "stateCol": "State or reason",
+                "current": "the current setup",
+                "at": "round {{round}}, {{stage}}",
+                "kind": {
+                    "house": "Houses",
+                    "shrine": "Shrines",
+                    "equip": "Equipment",
+                    "food": "Foods",
+                    "drink": "Drinks",
+                    "ability": "Abilities",
+                    "order": "Ability order",
+                    "trigger": "Triggers",
+                    "owned": "Items you own",
+                    "other": "Other"
+                },
+                "state": {
+                    "contending": "in the running",
+                    "leader": "leading",
+                    "paused": "set aside",
+                    "refuted": "left out by its pick check",
+                    "out": "out",
+                    "overBudget": "over budget",
+                    "overPayback": "pays back too slowly",
+                    "notBestInSlot": "not best in slot",
+                    "dominated": "no better on any stat",
+                    "otherStyle": "another style's bonuses only"
+                },
+                "why": {
+                    "bar": "best case under the smallest gain worth showing ({{bar}})",
+                    "payback": "cannot pay back within {{days}} days, even at its best",
+                    "beaten": "beaten by {{by}}",
+                    "tied": "tied with {{by}}",
+                    "apart": "no seller: {{note}}"
+                }
+            },
             "goal": "Goal",
             "baseProfit": "profit now, per player per day",
             "baseProfitTip": "The party's profit per day with the setup as it is today, divided by the number of players: what every gain here is measured against.",
