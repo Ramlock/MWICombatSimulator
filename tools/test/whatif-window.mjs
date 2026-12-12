@@ -391,6 +391,7 @@ try {
     await new Promise((r) => setTimeout(r, 600));
     check('a shrine level of -1 blocks the start (no request) and the message names the shrine', (await js('window.__posts.length')) === 0 && /Tempo/.test(await js(`document.getElementById('whatIfMessage').textContent`)), await js(`document.getElementById('whatIfMessage').textContent`));
     await js(`(() => { document.getElementById('inputWhatIfShrineCap_tempo').value = '5'; for (const s of ['force', 'spirit', 'rarity', 'scholar']) document.getElementById('inputWhatIfShrineCap_' + s).value = '0'; document.getElementById('buttonWhatIfSearch').click(); return true; })()`);
+    await shot('whatIfModal', 'whatif-shrine-caps.png');
     check('the request carries the per-shrine levels (Tempo 5, the others 0)', await until('window.__posts.length === 1') && (await js(`JSON.stringify(Object.entries(window.__posts[0].shrineCap).sort())`)) === JSON.stringify(Object.entries({ force: 0, spirit: 0, tempo: 5, rarity: 0, scholar: 0 }).sort()), JSON.stringify(await js('window.__posts[0] && window.__posts[0].shrineCap')));
     await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Start'`);
     await js(`(document.querySelectorAll('#whatIfShrineCaps input').forEach((i) => { i.value = ''; }), true)`);

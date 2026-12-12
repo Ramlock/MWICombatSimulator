@@ -1,4 +1,12 @@
 {
+    "2026-12-12":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: Guild shrines: one maximum level per shrine (for example Tempo 5 and the others 0) instead of one level for every shrine; the search raises each shrine only up to its own level"
+        ]
+    },
     "2026-12-11":
     {
         "fork": "Ramlock",
