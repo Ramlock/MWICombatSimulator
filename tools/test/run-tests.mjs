@@ -18,8 +18,8 @@ export const DEFAULT_MINUTES = 1;
 // Headroom for each HeavyRun call, once, not per file: the start of HeavyRun and node, and a short file on a loaded machine at low priority (whatif-margins.mjs, seconds alone, was killed at 1 min on 2026-12-11 while a sweep ran). Per file it would double a 40-file part past HeavyRun's 60.
 export const START_MINUTES = 2;
 // The long files (minutes each may take): about twice the time measured through this loop on 2026-11-15 (synthetic 409 s, presses 338 s,
-// window 95 s, foods-drinks 65 s); whatif-runner-exe.mjs is not measured (needs a built exe). Every other file took under 40 s.
-export const LONG_MINUTES = { 'whatif-runner-exe.mjs': 15, 'whatif-synthetic.mjs': 14, 'whatif-presses.mjs': 12, 'whatif-window.mjs': 4, 'whatif-foods-drinks.mjs': 3, 'whatif-cut-redraw.mjs': 3, 'whatif-stage-counts.mjs': 8, 'whatif-places.mjs': 10, 'whatif-margins.mjs': 2 };
+// window 95 s, foods-drinks 65 s); whatif-runner-exe.mjs is not measured (needs a built exe). Every other file took under 40 s. On 2026-12-12, with the same-seed error (TODO row 169) and the cuts at t over df, synthetic took 1,734 s and fallback 338 s (main: both in 12 min).
+export const LONG_MINUTES = { 'whatif-runner-exe.mjs': 15, 'whatif-synthetic.mjs': 58, 'whatif-presses.mjs': 12, 'whatif-window.mjs': 4, 'whatif-foods-drinks.mjs': 3, 'whatif-cut-redraw.mjs': 3, 'whatif-stage-counts.mjs': 8, 'whatif-places.mjs': 10, 'whatif-margins.mjs': 2, 'whatif-fallback.mjs': 12 };
 const stamp = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
 
 // The counts of a log's text: lines starting ok / PASS / pass / ✔, and FAIL / fail / not ok / ✖ (after the line's own timestamp, if any).
