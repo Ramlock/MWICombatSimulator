@@ -400,6 +400,9 @@ console.log(fails ? `${fails} FAILED` : 'all passed');
     const m = R.tMult(0.99, 15);
     check(near(e(y).buyer.v, 10, 1e-12) && near(e(y).buyer.pm, m * 1, 1e-9) && near(e(y).party.v, 10, 1e-12) && near(e(y).party.pm, m * 1, 1e-9) && e(y).seeds === 16, 'entry: the buyer\'s net and the party gain per user, each with its 99 % half-width (t at seeds - 1)', JSON.stringify(e(y)));
     check(near(e(pay).payback.v, 500, 1e-9) && near(e(pay).payback.lo, 1000 / (2 + m), 1e-9) && e(pay).payback.hi === null, 'entry: payback = cost / net, its best case from the high end, never when the low end is at or under 0', JSON.stringify(e(pay).payback));
+    // The half-width is t at the estimate's own df (diffStat: Welch on the same-seed error, TODO row 169; netDf for the buyer's net), not at seeds - 1.
+    const yd = e({ ...y, est: { ...y.est, df: 6, netDf: 4 } });
+    check(near(yd.party.pm, R.tMult(0.99, 6) * 1, 1e-9) && near(yd.buyer.pm, R.tMult(0.99, 4) * 1, 1e-9), 'entry: the 99 % half-width is t at the estimate\'s df (party) and netDf (buyer)', JSON.stringify(yd));
     check(R.changeEntry({ ...x, refuted: true }, { goal, n: 2 }).state === 'refuted' && R.changeEntry(x, { goal, n: 2, leaders: new Set([x]) }).state === 'leader', 'entry: refuted and leader states');
     // y comes back once x has left (refuted): its reason goes.
     x.refuted = true; R.eliminate(all, opts); R.stampOut(all, { round: 5, stage: 'screen', bars, payLimit: 100 });

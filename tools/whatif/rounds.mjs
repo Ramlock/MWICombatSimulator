@@ -402,13 +402,13 @@ export function stampOut(cands, { round, stage, bars = new Map(), payLimit = 0 }
     }
 }
 // The one saved entry of a change: its latest figure (the party gain per user `party` and, on the profit goal, the buyer's net `buyer`, each { v, pm } with pm
-// the 99 % half-width: Student's t at seeds - 1 times the error; null under 2 seeds), the payback (cost / buyer's net, { v, lo: the best case from the high end,
+// the 99 % half-width: Student's t at the estimate's own df times its error, df and netDf from diffStat (buyer.mjs; seeds - 1 when an estimate has none); null under 2 seeds), the payback (cost / buyer's net, { v, lo: the best case from the high end,
 // hi: from the low end, null when it never pays back }), its seeds, its state (refuted, out, leader (`leaders`), paused, contending) and, when out, `why`.
 const idOf = (e) => (e === CURRENT ? 'current' : e.id);
 export function changeEntry(c, { goal, n, coverage = 0.99, leaders = null }) {
-    const e = c.est, k = e?.seeds?.length ?? c.k ?? 0, m = k >= 2 ? tMult(coverage, k - 1) : null;
-    const fig = (v, se) => (Number.isFinite(v) ? { v, pm: m !== null && Number.isFinite(se) ? m * se : null } : null);
-    const party = e ? fig(e.gain / n, e.se / n) : null, buyer = goal === 'profit' && e ? fig(e.net, e.netSe) : null;
+    const e = c.est, k = e?.seeds?.length ?? c.k ?? 0;
+    const fig = (v, se, df) => (Number.isFinite(v) ? { v, pm: k >= 2 && Number.isFinite(se) ? tMult(coverage, Number.isFinite(df) ? df : k - 1) * se : null } : null);
+    const party = e ? fig(e.gain / n, e.se / n, e.df) : null, buyer = goal === 'profit' && e ? fig(e.net, e.netSe, e.netDf) : null;
     const cost = c.cost.cost, q = buyer ?? party;
     const payback = cost > 0 && q && q.v > 0 ? { v: cost / q.v, lo: q.pm !== null ? cost / (q.v + q.pm) : null, hi: q.pm !== null && q.v - q.pm > 0 ? cost / (q.v - q.pm) : null } : null;
     const state = c.refuted ? 'refuted' : c.out ? 'out' : leaders?.has(c) ? 'leader' : c.status === 'paused' ? 'paused' : 'contending';
