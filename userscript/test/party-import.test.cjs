@@ -91,7 +91,7 @@ function makePage(map, { screenSave } = {}) {
         houseRoomDetailMap: { a: { hrid: '/house_rooms/dojo' }, b: { hrid: '/house_rooms/gym' } },
         achievementDetailMap: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, { hrid: '/achievements/a' + n }])),
         triggerMap: {}, playerDataMap: { ...map }, currentPlayerTabId: '1', saved: [], guildSeen: undefined,
-        fixTriggerMap: () => {}, setPlayerTalismans: () => {}, applyLabyrinthUpgradesToState: () => {}, refreshAchievementStatics: () => {}, applyGuildBuffsToState: () => {},
+        fixTriggerMap: () => {}, setPlayerTalismans: () => {}, setPlayerShrineLevels: (l) => { ctx.shrineLevels = l; }, applyLabyrinthUpgradesToState: () => {}, refreshAchievementStatics: () => {}, applyGuildBuffsToState: () => {},
         JSON, Object, Array, String, Boolean, console,
         // src/groupSelection.mjs is covered by tools/test/group-selection.mjs; here the pasted object has slots only.
         splitGroupImport: (m) => ({ slots: m, selected: null, fight: null }), applyGroupSelection: () => ({ skipped: [] }),

@@ -4,6 +4,10 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.14.0 (2026-12-12)
+
+- "Copy character export" and your own slot of the party for the simulator page ("Import party from game") also carry your guild's level of each combat shrine (Force, Tempo, Spirit, Rarity, Scholar), under the same "Guild buffs" switch. The simulator's What-if window fills its guild shrine level fields from it. Other party members' profiles do not show their guild's shrine levels, so their slots carry none. Nothing else changes.
+
 ### 0.13.2 (2026-11-21)
 
 - The recorded combat data can no longer grow until Tampermonkey cannot start the script (Chrome's 64 MiB message limit, which also stopped the other scripts on the game page): each save keeps the recording of each game server under 8 MiB, dropping the oldest fights, windows and task lines first. A dropped row the helper never got is counted, and Status now shows the `dropped` count. A script already past the limit cannot start to trim itself: its recorded data has to be cleared in Tampermonkey first.

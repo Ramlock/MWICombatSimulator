@@ -4,6 +4,7 @@
         "fork": "Ramlock",
         "notes":
         [
+            "What-if: Guild shrines: the guild's shrine levels fill in by themselves from a Combat Tracker import (Tracker 0.14.0 or later); a level you type still wins",
             "What-if: Guild shrines: one maximum level per shrine (for example Tempo 5 and the others 0) instead of one level for every shrine; the search raises each shrine only up to its own level"
         ]
     },

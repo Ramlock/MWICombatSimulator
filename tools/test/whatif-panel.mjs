@@ -66,6 +66,13 @@ const slots = [{ id: '1', name: 'Alpha', json: JSON.stringify(setup(5)) }, { id:
 
 check('variants.mjs re-exports the shared applyOps', variants.applyOps === applyOps);
 
+// The guild's shrine levels the window fills its empty shrine fields from: the highest across the ticked slots that carry them; none -> null.
+{
+    const lv = (o) => JSON.stringify({ player: {}, guildShrineLevels: o });
+    check('shrineLevelsFromSlots: no slot carries guildShrineLevels -> null', panel.shrineLevelsFromSlots([JSON.stringify({ player: {} }), '{}', 'not json']) === null);
+    check('shrineLevelsFromSlots: one slot (Tempo 5, the others 0) -> its levels', JSON.stringify(panel.shrineLevelsFromSlots([lv({ force: 0, tempo: 5, spirit: 0, rarity: 0, scholar: 0 })])) === JSON.stringify({ force: 0, tempo: 5, spirit: 0, rarity: 0, scholar: 0 }));
+    check('shrineLevelsFromSlots: two slots -> the highest per shrine; objects as well as strings; bad values skipped', JSON.stringify(panel.shrineLevelsFromSlots([lv({ force: 2, tempo: 5 }), { guildShrineLevels: { force: 4, tempo: 1, spirit: -1, rarity: 'x' } }])) === JSON.stringify({ force: 4, tempo: 5 }));
+}
 // Which players the window ticks when it opens: a slot that holds a character (slotHasData).
 {
     const empty = { player: { attackLevel: 1, magicLevel: 1, meleeLevel: 1, rangedLevel: 1, defenseLevel: 1, staminaLevel: 1, intelligenceLevel: 1, equipment: [] }, food: { '/action_types/combat': [{ itemHrid: '' }, { itemHrid: '' }, { itemHrid: '' }] }, drinks: { '/action_types/combat': [{ itemHrid: '' }, { itemHrid: '' }, { itemHrid: '' }] }, abilities: [0, 1, 2, 3, 4].map(() => ({ abilityHrid: '', level: '1' })), triggerMap: {}, zone: '/actions/combat/fly', simulationTime: '100', houseRooms: { '/house_rooms/dojo': 0 } };

@@ -228,6 +228,21 @@ export function shrineCapBody(cap) {
     return Object.keys(out).length ? out : null;
 }
 
+// The guild's level of each combat shrine as the ticked players' imports carry it (the Combat Tracker's guildShrineLevels, kept with the slot):
+// slot JSONs (strings or objects) -> { <shrine slug>: the highest whole level of 0 or more across them }, null when none carries one.
+// The window fills each shrine field the user has not typed into from it.
+export function shrineLevelsFromSlots(jsons) {
+    const out = {};
+    for (const json of jsons || []) {
+        let set = json;
+        if (typeof json === 'string') { try { set = JSON.parse(json); } catch { continue; } }
+        const levels = set?.guildShrineLevels;
+        if (!levels || typeof levels !== 'object') continue;
+        for (const [slug, v] of Object.entries(levels)) if (Number.isInteger(v) && v >= 0) out[slug] = Math.max(out[slug] ?? 0, v);
+    }
+    return Object.keys(out).length ? out : null;
+}
+
 export const settingsKey = (params) => JSON.stringify(searchBody({ ...params, marketplace: null }));
 
 // Apply ops to the page's slots. Returns { missing: [player names no slot holds] } and applies nothing when any op

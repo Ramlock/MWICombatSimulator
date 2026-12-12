@@ -9,6 +9,7 @@ src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
     "2026-12-12": [
+        "假设分析：公会神龛：从 Combat Tracker 导入（Tracker 0.14.0 或更高版本）时自动填入公会各神龛等级；你输入的等级仍然优先",
         "假设分析：公会神龛：每个神龛各有自己的最高等级（例如节奏 5、其他为 0），不再是所有神龛共用一个等级；搜索只把每个神龛提升到它自己的等级",
     ],
     "2026-12-11": [
@@ -300,6 +301,7 @@ EN = [
 
 PT = [
     [
+        "Análise hipotética: Santuários da guilda: os níveis dos santuários da guilda se preenchem sozinhos a partir de uma importação do Combat Tracker (Tracker 0.14.0 ou mais novo); um nível que você digitar continua valendo",
         "Análise hipotética: Santuários da guilda: um nível máximo por santuário (por exemplo Tempo 5 e os outros 0) em vez de um nível para todos; a busca sobe cada santuário só até o seu próprio nível",
     ],
     [
