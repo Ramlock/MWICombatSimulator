@@ -94,14 +94,14 @@ check(neutralAbilities.length >= 18 && neutralAbilities.every((n) => everyone.ev
 const core = readFileSync(path.join(root, 'tools/whatif/core.mjs'), 'utf8');
 const market = core.slice(core.indexOf('function candidatesFor'), core.indexOf('// ---- Phase 2 levers'));
 const owned = core.slice(core.indexOf('function ownedCands'), core.indexOf('function abilityCands'));
-check((core.match(/[^y]misfit\(/g) || []).length === 1 && (core.match(/abilityMisfit\(/g) || []).length === 1 && /styleDrop\(fit, item, \{ id, player: p, slot, desc, from: it \? \{ item: it\.itemHrid, level: it\.enhancementLevel \} : null, to: \{ item: item\.hrid, level: L \} \}\)\) continue;/.test(market) && /playerFit\(s, itemDetailMap\)/.test(market), 'optimizer: the market-swap loop drops by styleDrop');
+check((core.match(/[^y]misfit\(/g) || []).length === 1 && (core.match(/abilityMisfit\(/g) || []).length === 1 && /styleDrop\(fit, item, \{ id, player: p, kind: 'equip', slot, desc, from: it \? \{ item: it\.itemHrid, level: it\.enhancementLevel \} : null, to: \{ item: item\.hrid, level: L \} \}\)\) continue;/.test(market) && /playerFit\(s, itemDetailMap\)/.test(market), 'optimizer: the market-swap loop drops by styleDrop');
 check(/styleDrop\(fit, item, \{ id: `\$\{p\}:\$\{slot\}=own:/.test(owned) && /playerFit\(s, itemDetailMap\)/.test(owned), 'optimizer: the owned-items loop drops by the same styleDrop');
 const swapLoop = market.slice(market.indexOf('if (!swapsOn) continue;'));
 check(swapLoop.indexOf('styleDrop(') < swapLoop.indexOf('isDominatedSwap(') && swapLoop.indexOf('pricer.swap(') < swapLoop.indexOf('styleDrop('), 'optimizer: only swaps the market sells are listed as dropped, before the dominance check');
 const enhance = market.slice(market.indexOf('for (const to of it ? upgradeLevels('), market.indexOf('if (!swapsOn) continue;'));
-check(/if \(styleDrop\(fit, itemDetailMap\[it\.itemHrid\], \{ id, player: p, slot, desc,/.test(enhance) && enhance.indexOf('styleDrop(') < enhance.indexOf('out.push('), 'optimizer: a held piece that does not fit gets no enhance step (listed as left out)');
+check(/if \(styleDrop\(fit, itemDetailMap\[it\.itemHrid\], \{ id, player: p, kind: 'equip', slot, desc,/.test(enhance) && enhance.indexOf('styleDrop(') < enhance.indexOf('out.push('), 'optimizer: a held piece that does not fit gets no enhance step (listed as left out)');
 const abil = core.slice(core.indexOf('function abilityCands'), core.indexOf('function allCandidates'));
-check(/if \(abilityDrop\(fit, l\.abilityHrid, \{ id, player: p, slot: `ability\$\{i\}`, desc,/.test(abil) && /fit = playerFit\(s, itemDetailMap\)/.test(abil), 'optimizer: an ability swap that does not fit is never offered (listed as left out)');
+check(/if \(abilityDrop\(fit, l\.abilityHrid, \{ id, player: p, kind: 'ability', slot: `ability\$\{i\}`, desc,/.test(abil) && /fit = playerFit\(s, itemDetailMap\)/.test(abil), 'optimizer: an ability swap that does not fit is never offered (listed as left out)');
 check(/onDrop: leaveOut/.test(core) && /leaveOut\(\{ \.\.\.rec, bound, wants: fit \}\)/.test(core) && /dominated, otherStyle, skippedNoExport: \[\]/.test(core), 'result.json: the otherStyle group gets every left-out change (bound, what the player wants), books and ability levels included');
 
 console.log(fails ? `${fails} FAILED` : 'all passed');
