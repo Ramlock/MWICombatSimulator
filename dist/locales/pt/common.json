@@ -452,7 +452,8 @@
                     "payback": "não se paga em {{days}} dias, nem no melhor caso",
                     "beaten": "superada por {{by}}",
                     "tied": "empatada com {{by}}",
-                    "apart": "sem vendedor: {{note}}"
+                    "apart": "custo desconhecido: {{note}}",
+                    "apartBare": "custo desconhecido"
                 }
             },
             "goal": "Objetivo",

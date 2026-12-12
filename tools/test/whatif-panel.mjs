@@ -1224,11 +1224,20 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const ids = [...list.matchAll(/<tr data-change-state[^>]*>[^]*?<\/tr>/g)].map((m) => m[0]);
     const order = ids.map((x) => (/(h1|h2|h3|s1|e1|e2|ap)/.exec(x) || [])[1]);
     check('every change: sorted by figure within a group, the apart one in its own group', JSON.stringify(order) === JSON.stringify(['s1', 'e2', 'e1', 'h3', 'h2', 'h1', 'ap']), JSON.stringify(order));
-    check('every change: each out reason in plain words with what it was measured against, the round and the stage', /smallest gain worth showing \(.*20/.test(list) && /cannot pay back within .*365/.test(list) && /beaten by h3/.test(list) && /tied with e2/.test(list) && /round .*4.*, Change 1|round .*4.*, /.test(list) && /no seller: Item X/.test(list) && /leading/.test(list) && /in the running/.test(list), list.slice(0, 600));
+    check('every change: each out reason in plain words with what it was measured against, the round and the stage', /smallest gain worth showing \(.*20/.test(list) && /cannot pay back within .*365/.test(list) && /beaten by h3/.test(list) && /tied with e2/.test(list) && /round .*4.*, Change 1|round .*4.*, /.test(list) && /unknown cost: Item X/.test(list) && /leading/.test(list) && /in the running/.test(list), list.slice(0, 600));
     check('every change: the figure is value ± margin', /data-change-state="leader"[^]*?±/.test(list));
+    // Every row under its player and kind: a never-raced change keeps its own player and kind; only an entry with truly no player is ownerless,
+    // and "Other" only for a kind outside CHANGE_KINDS. The unknown-cost reason does not repeat itself.
+    const r2 = { ...r, apart: [{ id: 'ap', player: 'P1', kind: 'equip', desc: 'ap', note: 'no seller' }, { id: 'aq', player: 'P2', kind: 'book', desc: 'aq', note: '' }, { id: 'ar', desc: 'ar', note: 'unknown cost' }],
+        overBudget: [{ id: 'ob', player: 'P2', kind: 'house', desc: 'ob', cost: 9e9 }], otherStyle: [{ id: 'os', player: 'P1', kind: 'owned', slot: 'ring', desc: 'os' }] };
+    const list2 = /<table[^>]*id="whatIfChanges"[^>]*>([^]*?)<\/table>/.exec(panel.renderResult(r2, t))?.[1] ?? '';
+    const groupOf = (id) => { let g = null; for (const m of list2.matchAll(/<tr class="whatif-group"><th[^>]*>([^<]*)<\/th>|<tr data-change-state[^>]*><td>([^<]*)<\/td>/g)) { if (m[1] !== undefined) g = m[1]; else if (m[2] === id) return g; } return null; };
+    check('every change: each never-raced change sits under its player and kind', groupOf('ap') === 'P1 · Equipment' && groupOf('aq') === 'P2 · Abilities' && groupOf('ob') === 'P2 · Houses' && groupOf('os') === 'P1 · ' + locales.en.result.ch.kind.owned && groupOf('ar') === 'Other', JSON.stringify(['ap', 'aq', 'ob', 'os', 'ar'].map(groupOf)));
+    const why = (id) => (/<td class="text-start whatif-why">([^]*?)<\/td>/.exec(list2.slice(list2.indexOf(`<td>${id}</td>`)))?.[1] ?? '').replace(/<[^>]+>/g, '');
+    check('every change: the unknown-cost reason reads "unknown cost: <note>", or just "unknown cost" when the note is empty or says the same', why('ap') === 'unknown cost: no seller' && why('aq') === 'unknown cost' && why('ar') === 'unknown cost', JSON.stringify(['ap', 'aq', 'ar'].map(why)));
     const old = panel.renderResult({ ...r, changes: undefined }, t);
     check('an old result (no saved entries) opens with the note, and no list', /data-changes-old/.test(old) && !/id="whatIfChanges"/.test(old));
-    for (const l of ['pt', 'zh']) check(`every change: the strings exist in ${l}`, ['list', 'listNote', 'old', 'figure', 'stateCol', 'current', 'at', 'why.bar', 'why.payback', 'why.beaten', 'why.tied', 'why.apart', ...panel.CHANGE_KINDS.map((k) => 'kind.' + k), 'state.out', 'state.leader', 'state.contending', 'state.paused', 'state.refuted'].every((k) => typeof lookup(locales[l], 'result.ch.' + k) === 'string'));
+    for (const l of ['pt', 'zh']) check(`every change: the strings exist in ${l}`, ['list', 'listNote', 'old', 'figure', 'stateCol', 'current', 'at', 'why.bar', 'why.payback', 'why.beaten', 'why.tied', 'why.apart', 'why.apartBare', ...panel.CHANGE_KINDS.map((k) => 'kind.' + k), 'state.out', 'state.leader', 'state.contending', 'state.paused', 'state.refuted'].every((k) => typeof lookup(locales[l], 'result.ch.' + k) === 'string'));
 }
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

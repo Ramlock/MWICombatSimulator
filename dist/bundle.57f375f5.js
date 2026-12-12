@@ -6205,7 +6205,7 @@ function changesBlock(result, t, shown, td) {
     const name = (id) => (id === 'current' ? esc(t('result.ch.current')) : byId.has(id) ? shown(byId.get(id)) : esc(id));
     const reason = (e) => {
         const w = e.why;
-        if (e.state === 'apart') return t('result.ch.why.apart', { note: esc(e.note ?? '') });
+        if (e.state === 'apart') { const bare = t('result.ch.why.apartBare'), n = String(e.note ?? '').trim(); return !n || [bare, 'unknown cost'].includes(n.toLowerCase()) ? esc(bare) : t('result.ch.why.apart', { note: esc(n) }); } // "unknown cost: <note>", never the note twice
         if (!w) return esc(t('result.ch.state.' + e.state));
         const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
         const by = (w.by || []).map(name).join(', ');
@@ -13844,4 +13844,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.d55e6996.js.map
+//# sourceMappingURL=bundle.57f375f5.js.map

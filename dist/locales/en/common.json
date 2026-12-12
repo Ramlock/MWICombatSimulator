@@ -454,7 +454,8 @@
                     "payback": "cannot pay back within {{days}} days, even at its best",
                     "beaten": "beaten by {{by}}",
                     "tied": "tied with {{by}}",
-                    "apart": "no seller: {{note}}"
+                    "apart": "unknown cost: {{note}}",
+                    "apartBare": "unknown cost"
                 }
             },
             "goal": "Goal",

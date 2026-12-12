@@ -453,7 +453,8 @@
                     "payback": "即使最好情况也无法在 {{days}} 天内回本",
                     "beaten": "被 {{by}} 超过",
                     "tied": "与 {{by}} 打平",
-                    "apart": "无卖家：{{note}}"
+                    "apart": "成本未知：{{note}}",
+                    "apartBare": "成本未知"
                 }
             },
             "goal": "目标",
