@@ -729,6 +729,16 @@
         function setGroup(g) { S.lastGroup = g || null; if (S.win && S.win.open) groupFor(S.win.startedAt, S.lastGroup); }
         let gd = gameData(getClient());
 
+        // One watcher may listen: start(message, t, selfId) after a battle start, hit({ t, slot, source, monster, amount, hit, crit }) for each damage
+        // event on a monster (slot -1 when no player can be named), update(t) after a battle_updated. It only listens: whatever it throws is caught
+        // here, and it is dropped and told once (failed), so it can never stop or change the recording.
+        let watcher = null;
+        const watch = (w) => { watcher = w || null; };
+        function tell(what, a, b, c) {
+            if (!watcher) return;
+            try { watcher[what](a, b, c); } catch (err) { const w = watcher; watcher = null; try { w.failed(err); } catch { /* nothing more to tell */ } }
+        }
+
         // ---- messages ----
         function handle(msg, t) {
             if (!msg || typeof msg !== 'object') return;
@@ -803,6 +813,7 @@
             monsters.forEach((m, i) => { enc.mU[i] = unitFrom(m, gd); });
             S.cur = enc;
             S.prev = snap;
+            tell('start', msg, t, S.selfId);
         }
 
         function winKey(msg, players, monsters) {
@@ -953,7 +964,7 @@
 
         function onUpdate(msg, t) {
             const enc = S.cur;
-            if (!enc) { S.stats.skippedUpdates++; return; }
+            if (!enc) { S.stats.skippedUpdates++; tell('update', t); return; }
             if (msg.battleId !== enc.battleId) { S.stats.lateUpdates++; return; }
             const pe = [], me = [];
             const msgN = enc.tr ? enc.tr.n++ : 0;
@@ -975,6 +986,7 @@
                 if (mon && mon.killMs == null && !x.u.dead && x.p.hp > 0 && (x.u.hp === 0 || x.e.isActive === false)) { x.u.dead = true; mon.killMs = t - enc.startedAt; }
             }
             if (enc.tr) for (const x of pe.concat(me)) if (x.dAtk > 0 || x.dDmg > 0 || x.drop > 0 || x.rise > 0 || x.crit) traceRow(enc, msgN, t, x);
+            tell('update', t);
         }
 
         // One raw row per unit that changed in a battle_updated (TRACE_FIELDS names the columns). Nothing is decided here: no proc, no attribution.
@@ -1008,6 +1020,7 @@
         function ambiguous(enc, t, x, side, actors, reason) {
             if (enc.ambiguous.length < REC.MAX_AMBIGUOUS) enc.ambiguous.push({ kind: side === 'm' ? 'dealt' : 'taken', reason, battleId: enc.battleId, t, target: { side, idx: x.idx, hrid: side === 'm' ? (enc.monsters[x.idx] || {}).hrid : null }, dmgDelta: x.dDmg, hpChange: x.drop, crit: x.crit, actors: actors.map((a) => actorOf(enc, a)) });
             enc.unattributed[side === 'm' ? 'dealt' : 'taken'] += x.drop;
+            if (side === 'm') tell('hit', { t, slot: -1, source: null, monster: x.idx, amount: x.drop, hit: x.drop > 0, crit: x.crit });
         }
 
         function damageEvent(enc, t, x, actors, side) {
@@ -1029,6 +1042,7 @@
                 const hrid = (enc.monsters[x.idx] || {}).hrid || '?';
                 pr.dealt.total += dmg; bump(pr.dealt.byMonster, hrid, dmg);
                 enc.hl.add(t, src.idx, ab, x.idx, dmg, hit, x.crit);
+                tell('hit', { t, slot: src.idx, source: ab, monster: x.idx, amount: dmg, hit, crit: x.crit });
                 const b = pr.dealt.bySource[ab] || (pr.dealt.bySource[ab] = { amount: 0, events: 0, hits: 0, misses: 0, crits: 0, critsOnMiss: 0 });
                 b.amount += dmg; tally(b); tally(pr.events.dealt);
             } else {
@@ -1105,7 +1119,89 @@
         }
         function clear() { S.windows = []; S.encounters = []; S.quests = []; S.win = null; S.cur = null; S.prev = null; S.dot = []; S.series = []; S.carry = []; S.stats = { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 }; S.groups = new Map(); }
 
-        return { handle, setGroup, exportData, persistable, restore, forget, clear, state: S };
+        return { handle, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
+    }
+
+    // ================= Live damage panel: what it counts (pure; no DOM) =================
+    // Fed by the recorder's watcher (recorder.watch): start at every new_battle, hit for every damage event on a monster, update after every
+    // battle_updated. The hits are added up as they arrive, so the limit on the stored list of hits does not touch these sums.
+    // - A fight lasts from its start to the start of the next one, so the wait between two fights counts, for at most IDLE_MS after its last
+    //   message: a pause does not count. (In 2606 recorded fights the next one started 3.1 to 4.5 s after the last hit, and no two hits of a
+    //   fight were more than 2.7 s apart.)
+    // - A session is the fights since the zone or the party changed, or since the button. It is saved per character at the end of each fight,
+    //   so it goes on after a page reload; the fight a reload breaks off is not in it.
+    const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
+    // deps: place() = the fight's zone and tier as a text, null when not known; load(id) / save(id, session or null) = the saved session of a character.
+    function createDamageModel(deps) {
+        let cur = null, last = null, session = null, selfId = null;
+        const num = (v) => typeof v === 'number' && isFinite(v) && v >= 0;
+        const readable = (s) => !!s && s.v === 1 && typeof s.party === 'string' && num(s.ms) && num(s.fights) && num(s.other) && !!s.dealt && typeof s.dealt === 'object' && Object.values(s.dealt).every(num);
+        const timeOf = (f, now) => (f.ms !== null ? f.ms : Math.max(0, Math.min(now, f.last + PANEL.IDLE_MS) - f.t0));
+        function close(t) {
+            cur.ms = timeOf(cur, t);
+            if (session) {
+                session.ms += cur.ms; session.fights++; session.other += cur.other;
+                cur.players.forEach((p, i) => { session.dealt[p.id] = (session.dealt[p.id] || 0) + cur.dealt[i]; });
+                if (selfId != null) deps.save(selfId, session);
+            }
+            last = cur; cur = null;
+        }
+        const watch = {
+            start(msg, t, self) {
+                if (cur) close(t);
+                const players = (msg.players || []).map((p, i) => ({ id: p.character && p.character.id != null ? String(p.character.id) : 'slot' + i, name: (p.character && p.character.name) || '?' }));
+                const party = players.map((p) => p.id).sort().join(), place = deps.place();
+                if (!session || self !== selfId) { const s = self != null ? deps.load(self) : null; session = readable(s) ? s : null; }
+                selfId = self;
+                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {} };
+                if (!session.place) session.place = place;
+                cur = { t0: t, last: t, ms: null, players, dealt: players.map(() => 0), other: 0 };
+            },
+            hit(h) { if (!cur) return; if (h.slot >= 0 && h.slot < cur.dealt.length) cur.dealt[h.slot] += h.amount; else cur.other += h.amount; },
+            update(t) { if (cur) cur.last = t; },
+        };
+        // What to show now, in raw numbers: span 'fight' or 'session'; null while there is nothing to show yet (waiting for a fight to start).
+        function view(span, now) {
+            let ms, fights, other, dealt, players;
+            if (span === 'session') {
+                const live = cur, s = session;
+                if (!live || !s) return null;
+                players = live.players; ms = s.ms + timeOf(live, now); fights = s.fights + 1; other = s.other + live.other;
+                dealt = players.map((p, i) => (s.dealt[p.id] || 0) + live.dealt[i]);
+            } else {
+                const f = cur && last && now - cur.t0 < PANEL.NEXT_FIGHT_MS ? last : cur || last;
+                if (!f) return null;
+                players = f.players; ms = timeOf(f, now); fights = 1; other = f.other; dealt = f.dealt;
+            }
+            const total = dealt.reduce((a, d) => a + d, 0) + other, sec = Math.max(1, ms / 1000), share = (d) => (total > 0 ? d / total : 0);
+            return { ms, fights, total, rate: total / sec, other, otherRate: other / sec, otherShare: share(other), rows: players.map((p, slot) => ({ slot, name: p.name, dealt: dealt[slot], rate: dealt[slot] / sec, share: share(dealt[slot]) })) };
+        }
+        // The fight under way is in no session: the next start makes the new one.
+        function newSession() { session = null; if (selfId != null) deps.save(selfId, null); }
+        function clear() { newSession(); cur = null; last = null; }
+        // True while the clock of the fight under way still runs, so the figures change with no new message.
+        const ticking = (now) => !!cur && now < cur.last + PANEL.IDLE_MS;
+        return { watch, view, newSession, clear, ticking };
+    }
+    // A sorted copy: most first; names from a to z; equal ones in party order.
+    function sortDamageRows(rows, by) {
+        const key = ['name', 'rate', 'share'].includes(by) ? by : 'dealt';
+        return rows.slice().sort((a, b) => (key === 'name' ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : b[key] - a[key]) || a.slot - b.slot);
+    }
+    // 12.3 k, 1.23 M (a narrow no-break space before the prefix).
+    function compactNumber(v) {
+        if (Math.round(v) < 1000) return String(Math.round(v));
+        for (const [d, unit, digits] of [[1e3, 'k', 1], [1e6, 'M', 2]]) { const s = (v / d).toFixed(digits); if (Number(s) < 1000) return s + ' ' + unit; }
+        return (v / 1e9).toFixed(2) + ' G';
+    }
+    const PANEL_LABELS = {
+        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player' },
+        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por segundo', share: 'parte', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador' },
+        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害' },
+    };
+    function panelLabels(lang) {
+        const key = String(lang || '').toLowerCase().split('-')[0];
+        return Object.prototype.hasOwnProperty.call(PANEL_LABELS, key) ? PANEL_LABELS[key] : PANEL_LABELS.en;
     }
 
     // ---- Helper sink ----
@@ -1458,7 +1554,7 @@
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, attributeBonuses, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
+        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, sortDamageRows, compactNumber, attributeBonuses, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
         return;
     }
 
@@ -1473,7 +1569,7 @@
     const RECORDER_KEY = 'mwicsRecorderToggles', REC_WIN_KEY = serverKey('mwicsRecorderWindows', SERVER), REC_ENC_KEY = serverKey('mwicsRecorderEncounters', SERVER);
     const TYPE_RE = /"type"\s*:\s*"([a-z_]+)"/;
     function loadRecToggles() {
-        try { return { recorder: true, selfOnly: false, ...(JSON.parse(GM_getValue(RECORDER_KEY, '{}')) || {}) }; } catch { return { recorder: true, selfOnly: false }; }
+        try { return { recorder: true, selfOnly: false, damagePanel: true, ...(JSON.parse(GM_getValue(RECORDER_KEY, '{}')) || {}) }; } catch { return { recorder: true, selfOnly: false, damagePanel: true }; }
     }
     let recToggles = loadRecToggles();
     const recorder = createRecorder({ clientData: () => clientData(), server: SERVER });
@@ -1837,6 +1933,7 @@
     }
     function clearRecording() {
         recorder.clear();
+        if (panel) panel.clear();
         saveRecorded(true);
         toast('MWI Combat Tracker: recorded combat data cleared (what the helper already wrote to disk stays).');
     }
@@ -1881,13 +1978,13 @@
         sep.textContent = 'Combat recorder (loot, damage, healing, buffs; kept in this browser, and appended to a file by the helper)';
         sep.style.cssText = 'font-weight:bold;margin:12px 0 4px';
         box.appendChild(sep);
-        for (const [key, label] of [['recorder', 'Combat recorder'], ['sendToHelper', 'Send to the helper (the script asks the helper for its token; the menu entry Set helper token overrides it)'], ['selfOnly', 'Only my own data (leave the other party members out of the recording and of what is sent to the helper)']]) {
+        for (const [key, label] of [['recorder', 'Combat recorder'], ['sendToHelper', 'Send to the helper (the script asks the helper for its token; the menu entry Set helper token overrides it)'], ['selfOnly', 'Only my own data (leave the other party members out of the recording and of what is sent to the helper)'], ['damagePanel', 'Damage panel over the game during fights (needs the combat recorder; it shows the whole party and sends nothing)']]) {
             const row = document.createElement('label');
             row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:4px 0;cursor:pointer';
             const cb = document.createElement('input');
             cb.type = 'checkbox';
             cb.checked = key === 'sendToHelper' ? sendToHelperOn() : !!recToggles[key];
-            cb.addEventListener('change', () => { recToggles[key] = cb.checked; GM_setValue(RECORDER_KEY, JSON.stringify(recToggles)); if (key === 'sendToHelper' && cb.checked) { sink.scan(true); sink.flush(); askForToken(); } if (key === 'recorder' && cb.checked) askForToken(); });
+            cb.addEventListener('change', () => { recToggles[key] = cb.checked; GM_setValue(RECORDER_KEY, JSON.stringify(recToggles)); if (key === 'sendToHelper' && cb.checked) { sink.scan(true); sink.flush(); askForToken(); } if (key === 'recorder' && cb.checked) askForToken(); if (key === 'recorder' || key === 'damagePanel') syncPanel(); });
             row.appendChild(cb);
             row.appendChild(document.createTextNode(label));
             box.appendChild(row);
@@ -1910,10 +2007,165 @@
         document.body.appendChild(wrap);
     }
 
+    // ---- Live damage panel: the box over the game page (what it counts: createDamageModel) ----
+    // Its own element at the end of the page with a shadow root: the game's styles do not reach it, its styles do not reach the game, and no game
+    // element is read or changed. z-index 1200 keeps it under the game's own dialogs (1300) and tooltips (1500).
+    // It only watches the recorder. Every entry point is guarded: an error turns the panel off until the page reloads or the switch is set again.
+    const PANEL_KEY = 'mwicsDamagePanel', PANEL_SESSION_PREFIX = serverKey('mwicsDamageSession', SERVER) + '.';
+    const PANEL_CSS = `
+:host{all:initial}*{box-sizing:border-box}
+.panel{position:fixed;display:flex;flex-direction:column;width:470px;overflow:hidden;background:#161b23;color:#e4e8ee;border:1px solid #2a323e;border-radius:10px;box-shadow:0 14px 40px #000a;font:13px/1.4 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;color-scheme:dark}
+.panel.folded{width:auto}.panel.narrow{width:auto;left:8px}.panel.narrow.folded{left:auto}
+.hd{display:flex;align-items:center;gap:10px;flex:none;height:40px;padding:0 12px;background:#1c222c;white-space:nowrap;cursor:move;touch-action:none;user-select:none}
+.panel.narrow .hd{cursor:default}.hd b{font-size:14px;font-weight:600}.sp{flex:1}.mu{color:#98a3b3}
+button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover{color:#e4e8ee}button:focus-visible{outline:2px solid #5b9df0;outline-offset:1px;border-radius:3px}
+.seg{display:inline-flex;border:1px solid #2a323e;border-radius:6px;overflow:hidden}.seg button{padding:3px 10px;font-size:12px}.seg .on{background:#2b3544;color:#e4e8ee}
+.fold{width:20px;text-align:center;font-size:16px;line-height:20px}
+.bd{padding:8px 12px 10px;border-top:1px solid #2a323e;overflow-x:hidden;overflow-y:auto;scrollbar-color:#3a4555 transparent;scrollbar-width:thin}
+.row{display:grid;grid-template-columns:112px minmax(0,1fr) 70px 52px;gap:8px;align-items:center;padding:4px}.row>*{min-width:0}.r{text-align:right}
+.row.h{font-size:12px;padding-bottom:2px}.row.h .on{color:#e4e8ee}.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:18px;border-radius:4px;overflow:hidden;background:#0f131a}.bar i{display:block;height:100%}
+.ft{display:flex;justify-content:space-between;gap:12px;font-size:12px;padding:6px 4px 0;color:#98a3b3}.ft button{text-decoration:underline;text-underline-offset:2px}.wait{padding:10px 4px;color:#98a3b3}
+[hidden]{display:none!important}`;
+    let panel = null;
+    function panelPrefs() { try { const p = JSON.parse(GM_getValue(PANEL_KEY, '{}')); return p && typeof p === 'object' ? p : {}; } catch { return {}; } }
+    // Several tabs share these: a change is laid over the stored ones, never over what this tab read at its start.
+    function savePanelPrefs(patch) { GM_setValue(PANEL_KEY, JSON.stringify({ ...panelPrefs(), ...patch })); }
+    // The game keeps its language in the page's storage (i18next); the panel follows it.
+    function gameLang() { try { return page.localStorage.getItem('i18nextLng') || document.documentElement.lang; } catch { return document.documentElement.lang; } }
+
+    function createPanel(onError) {
+        const model = createDamageModel({
+            place: () => { const f = liveFight(Date.now()); return f && f.kind !== 'idle' ? (f.zone || f.kind) + (f.tier ? ' T' + f.tier : '') : null; },
+            load: (id) => { try { return JSON.parse(GM_getValue(PANEL_SESSION_PREFIX + id, 'null')); } catch { return null; } },
+            save: (id, s) => GM_setValue(PANEL_SESSION_PREFIX + id, s ? JSON.stringify(s) : ''),
+        });
+        const guard = (fn) => (...a) => { try { return fn(...a); } catch (err) { onError(err); } };
+        const prefs = { span: 'fight', folded: false, right: 14, top: 58, ...panelPrefs() };
+        let ui = null, timer = null, lastDraw = 0, sortBy = 'dealt', off = false;
+
+        const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
+        const button = (cls, parent, text, tip, fn) => { const b = el('button', cls, parent, text); b.type = 'button'; if (tip) { b.title = tip; b.setAttribute('aria-label', tip); } b.addEventListener('click', guard(fn)); return b; };
+        const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
+        const setTitle = (e, v) => { if (e.title !== v) e.title = v; };
+        const save = (patch) => { Object.assign(prefs, patch); savePanelPrefs(patch); };
+
+        function build() {
+            const host = document.createElement('div');
+            host.id = 'mwics-damage-panel';
+            host.style.cssText = 'position:fixed;z-index:1200;top:0;left:0';
+            const root = host.attachShadow({ mode: 'open' }), L = panelLabels(gameLang());
+            el('style', '', root, PANEL_CSS);
+            const box = el('div', 'panel', root), hd = el('div', 'hd', box);
+            hd.title = L.drag;
+            el('b', '', hd, L.title);
+            const rate = el('span', '', hd), sumLabel = el('span', 'mu', rate, L.party + ' '), sum = el('span', '', rate);
+            el('span', 'sp', hd);
+            const seg = el('span', 'seg', hd), spans = {};
+            for (const s of ['fight', 'session']) spans[s] = button('', seg, L[s], '', () => { save({ span: s }); draw(); });
+            const fold = button('fold', hd, '', L.fold, () => { save({ folded: !prefs.folded }); draw(); });
+            const bd = el('div', 'bd', box), wait = el('div', 'wait', bd, L.waiting), list = el('div', '', bd), head = el('div', 'row h', list), titles = {};
+            for (const [by, text, cls] of [['name', L.player, ''], ['dealt', '', ''], ['rate', L.rate, 'r'], ['share', L.share, 'r']]) {
+                if (text) titles[by] = button(cls, head, text, L.sort, () => { sortBy = sortBy === by ? 'dealt' : by; draw(); }); else el('span', '', head);
+            }
+            const ft = el('div', 'ft', bd), span = el('span', '', ft), fresh = button('', ft, L.fresh, L.freshTip, () => { model.newSession(); draw(); });
+            ui = { host, box, hd, L, rate, sumLabel, sum, seg, spans, fold, bd, wait, list, head, titles, ft, span, fresh, rows: new Map() };
+            drag();
+            document.body.appendChild(host);
+        }
+
+        // The place is kept as the distance from the right and the top, so folding leaves the fold button under the mouse. A narrow window docks the box at the bottom.
+        function layout() {
+            const { box, bd } = ui, W = page.innerWidth, H = page.innerHeight, narrow = W < PANEL.NARROW;
+            box.classList.toggle('narrow', narrow); box.classList.toggle('folded', prefs.folded);
+            if (narrow) { Object.assign(box.style, { right: '8px', bottom: '8px', top: 'auto', maxHeight: '64vh' }); return; }
+            const right = Math.max(0, Math.min(prefs.right, W - box.offsetWidth)), top = Math.max(0, Math.min(prefs.top, H - (prefs.folded ? box.offsetHeight : ui.hd.offsetHeight + Math.min(160, bd.scrollHeight))));
+            Object.assign(box.style, { right: right + 'px', bottom: 'auto', top: top + 'px', maxHeight: Math.max(0, H - top - 8) + 'px' });
+        }
+        function drag() {
+            let from = null;
+            ui.hd.addEventListener('pointerdown', guard((e) => {
+                if (e.button !== 0 || ui.box.classList.contains('narrow') || e.target.closest('button')) return;
+                const r = ui.box.getBoundingClientRect();
+                from = { x: e.clientX, y: e.clientY, right: page.innerWidth - r.right, top: r.top };
+                ui.hd.setPointerCapture(e.pointerId);
+            }));
+            ui.hd.addEventListener('pointermove', guard((e) => { if (from) { prefs.right = from.right - (e.clientX - from.x); prefs.top = from.top + e.clientY - from.y; layout(); } }));
+            const stop = guard(() => { if (!from) return; from = null; const r = ui.box.getBoundingClientRect(); save({ right: Math.round(page.innerWidth - r.right), top: Math.round(r.top) }); });
+            ui.hd.addEventListener('pointerup', stop); ui.hd.addEventListener('pointercancel', stop);
+        }
+
+        // The rows are kept and only their changed texts and widths are written, so a row under the mouse is never swapped for another.
+        function rowFor(key, color) {
+            let r = ui.rows.get(key);
+            if (!r) {
+                const row = el('div', 'row');
+                r = { row, name: el('span', 'nm', row), bar: el('i', '', el('div', 'bar', row)), rate: el('span', 'r', row), share: el('span', 'r mu', row) };
+                r.bar.style.backgroundColor = color;
+                ui.rows.set(key, r);
+            }
+            return r;
+        }
+        function fill(r, name, v, max, tip) {
+            setText(r.name, name); setText(r.rate, compactNumber(v.rate)); setText(r.share, (v.share * 100).toFixed(1) + ' %');
+            const w = (max > 0 ? (v.dealt / max) * 100 : 0).toFixed(2) + '%';
+            if (r.w !== w) { r.w = w; r.bar.style.width = w; }
+            setTitle(r.row, tip);
+        }
+        function draw() {
+            if (off) return;
+            if (!ui) build();
+            const now = Date.now(), v = model.view(prefs.span, now), { L } = ui;
+            lastDraw = now;
+            for (const s of ['fight', 'session']) ui.spans[s].classList.toggle('on', prefs.span === s);
+            setText(ui.fold, prefs.folded ? '+' : '–'); setTitle(ui.fold, prefs.folded ? L.unfold : L.fold); ui.fold.setAttribute('aria-label', ui.fold.title);
+            ui.rate.hidden = !v; ui.seg.hidden = prefs.folded; ui.bd.hidden = prefs.folded; ui.wait.hidden = !!v; ui.list.hidden = !v; ui.ft.hidden = !v;
+            if (v) setText(ui.sum, compactNumber(v.rate) + '/s');
+            if (v && !prefs.folded) {
+                const grouped = (d) => String(Math.round(d)).replace(/\B(?=(\d{3})+$)/g, ' '), max = Math.max(v.other, ...v.rows.map((r) => r.dealt));
+                const order = sortDamageRows(v.rows, sortBy).map((r) => { const e = rowFor(r.slot, PANEL.COLORS[r.slot % PANEL.COLORS.length]); fill(e, r.name, r, max, r.name + '. ' + L.total + grouped(r.dealt)); return e.row; });
+                if (v.other > 0) { const e = rowFor('other', PANEL.OTHER); fill(e, L.other, { dealt: v.other, rate: v.otherRate, share: v.otherShare }, max, L.otherTip + '. ' + L.total + grouped(v.other)); e.name.classList.add('mu'); order.push(e.row); }
+                for (const [k, r] of ui.rows) if (!order.includes(r.row)) { r.row.remove(); ui.rows.delete(k); }
+                order.forEach((row, i) => { if (ui.list.children[i + 1] !== row) ui.list.insertBefore(row, ui.list.children[i + 1] || null); });
+                for (const [by, b] of Object.entries(ui.titles)) b.classList.toggle('on', sortBy === by);
+                const s = Math.round(v.ms / 1000), time = s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min';
+                setText(ui.span, prefs.span === 'session' ? time + ', ' + v.fights + ' ' + (v.fights === 1 ? L.oneFight : L.fights) : time);
+                ui.fresh.hidden = prefs.span !== 'session';
+            }
+            layout();
+            if (model.ticking(now)) schedule();
+        }
+        // At most one redraw each REDRAW_MS, whatever the hits, outside the game's message handling; none while the tab is hidden.
+        function schedule() {
+            if (timer !== null || off) return;
+            timer = setTimeout(guard(() => { timer = null; if (document.visibilityState !== 'hidden' && document.body) draw(); }), Math.max(0, lastDraw + PANEL.REDRAW_MS - Date.now()));
+        }
+        const onResize = guard(() => { if (ui) layout(); }), onShow = guard(() => { if (document.visibilityState !== 'hidden') schedule(); });
+        page.addEventListener('resize', onResize); document.addEventListener('visibilitychange', onShow);
+        return {
+            watch: {
+                start: (msg, t, self) => { model.watch.start(msg, t, self); schedule(); },
+                hit: model.watch.hit,
+                update: (t) => { model.watch.update(t); schedule(); },
+                failed: onError,
+            },
+            clear: guard(() => { model.clear(); if (ui) draw(); }),
+            remove() { off = true; if (timer !== null) clearTimeout(timer); page.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onShow); if (ui) ui.host.remove(); },
+        };
+    }
+    // The panel follows its switch and the recorder's (it has nothing to read without the recorder). It shows itself at the first fight the page sees.
+    function syncPanel() {
+        const want = !!recToggles.damagePanel && !!recToggles.recorder && typeof Element !== 'undefined' && !!Element.prototype.attachShadow;
+        if (want && !panel) { panel = createPanel((err) => { console.error('[MWI Combat Tracker] ' + new Date().toISOString() + ' damage panel turned off by an error; the recording goes on', err); dropPanel(); }); recorder.watch(panel.watch); }
+        if (!want) dropPanel();
+    }
+    function dropPanel() { recorder.watch(null); const p = panel; panel = null; if (p) p.remove(); }
+
     // On any page that is not the game this script only adds the import button to the simulator (no hook, no menu).
     if (!/(^|\.)milkywayidle\.com$/.test(typeof location !== 'undefined' ? location.hostname : 'www.milkywayidle.com')) { startSim(); return; }
     loadRecorded();
     hook();
+    syncPanel();
     askForToken();
     page.addEventListener('pagehide', () => { saveRecorded(); sink.finish(); });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { saveRecorded(); sink.finish(); } });

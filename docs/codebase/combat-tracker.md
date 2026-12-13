@@ -1,8 +1,22 @@
-# Combat tracker: how the game draws damage numbers
+# Combat tracker: the live damage panel, and how the game draws damage numbers
 
-The userscript `userscript/mwics-exporter.user.js` (named MWI Combat Tracker since 0.5.0) drew the damage numbers on enemies and the teammates' names in each teammate's colour in 0.5.0 and 0.5.1. That per-player colouring was removed in 0.6.0 at the user's request: the script no longer touches the combat screen. Its stored colours (script storage key `mwicsTrackerColors`) are left in place, unused. `userscript/test/tracker.test.cjs` checks that the colouring stays removed.
+The userscript `userscript/mwics-exporter.user.js` (named MWI Combat Tracker since 0.5.0) drew the damage numbers on enemies and the teammates' names in each teammate's colour in 0.5.0 and 0.5.1. That per-player colouring was removed in 0.6.0 at the user's request: the script no longer touches the combat screen (the damage panel below is a box of its own over the page). Its stored colours (script storage key `mwicsTrackerColors`) are left in place, unused. `userscript/test/tracker.test.cjs` checks that the colouring stays removed.
 
 The notes below on how the game draws damage numbers are kept for any later display work.
+
+## The live damage panel (userscript, unreleased)
+
+A movable box over the game page: one bar per player, longest first, for this fight or for the session, with damage a second and the share of all damage dealt. Not built yet: the part of each bar that came from teammates' buffs, the lines over time, a player's details.
+
+- **How it gets the hits.** `createRecorder` has one watcher (`recorder.watch`): `start(message, t, selfId)` after a battle start, `hit({ t, slot, source, monster, amount, hit, crit })` for each damage event on a monster as it is attributed (slot -1 when the recorder names no player), `update(t)` after each `battle_updated`. The recorder catches whatever the watcher throws, drops it and tells it once (`failed`), so the watcher cannot change the recording. With the recorder off there is nothing to watch, and the panel is off too.
+- **What it counts** (`createDamageModel`, pure). The damage of a hit is the monster's HP drop, as in the recording, so a killing blow counts only the HP that was left. Hits are added up as they arrive: the limit on the stored list of hits does not touch the sums. "Not attributed" is the damage the recorder could not tie to one player (several players acting in one update, a damage-over-time tick that fits two casts, reflected damage).
+- **Time.** A fight lasts from its start to the start of the next one, so the wait between two fights counts, for at most 6 s after its last message (`PANEL.IDLE_MS`): a pause does not count. In 2606 recorded fights the next one started 3.1 to 4.5 s after the last hit. The same rule serves both views. "This fight" keeps the finished fight until the next one has run 3 s.
+- **Session.** It starts over when the zone or its tier changes (`currentFight`), when the party's members change, or at "New session" (from the next fight on). A level-up, a new run of the same zone or another order of the party does not end it; a zone that is not known yet is no change. It is saved at the end of each fight under `mwicsDamageSession.<character id>` (`mwicsDamageSession.test.<id>` on the test server), totals only, and goes on after a page reload; the fight a reload breaks off is not in it. "Clear recorded combat data" empties it too.
+- **Several tabs.** As with the recording, each tab works on its own character. The session is per character; the panel's place, fold and view (`mwicsDamagePanel`) are shared, each change laid over the stored ones.
+- **The box.** An element at the end of the page with a shadow root, z-index 1200 (under the game's dialogs at 1300). No game element is read or changed. It appears at the first fight message the page sees, redraws at most twice a second and not at all while the tab is hidden. Under 900 px of width it is docked at the bottom and does not move. An error in it removes it, with one line in the console, until the page reloads or the switch is set again.
+- **Language.** The game's own choice (`i18nextLng` in the page's storage), else the page's `lang`: en, pt or zh (`PANEL_LABELS`), anything else English.
+- **Switch.** Settings, "Damage panel", on at first (`damagePanel` in `mwicsRecorderToggles`).
+- **Tests.** `userscript/test/damage-panel.test.cjs` (the counting, the watcher's isolation, tabs) and `userscript/test/damage-panel-page.test.mjs` (the shipped script in headless Chrome on a stand-in page; `--time` measures the work per hit and per redraw, `--shots <folder>` writes pictures). Not checked: the box over the real game page.
 
 ## How the game draws damage numbers
 
