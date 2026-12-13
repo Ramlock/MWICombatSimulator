@@ -1250,7 +1250,7 @@
                     if (b.type !== type || b.end <= h.t) continue;
                     if (b.owner === null || b.owner === h.slot) { s.r += b.r; s.f += b.f; continue; }
                     const avg = CREDIT.AVERAGE.includes(type) || !!b.guess, key = b.owner + b.ability + avg;
-                    if (!effects.has(key)) effects.set(key, { slot: b.owner, avg, adds: [] });
+                    if (!effects.has(key)) effects.set(key, { slot: b.owner, ability: b.ability, avg, adds: [] });
                     effects.get(key).adds.push([i, b.r, b.f]);
                 }
                 return i;
@@ -1279,7 +1279,7 @@
             };
             return isFinite(f(null)) ? { f, list, odds: () => { set(null); return odds(); } } : null;
         }
-        // The teammates' parts of a hit, in damage: { parts: [{ slot, v, avg }], effects, method }. The rest of the hit is the player's own.
+        // The teammates' parts of a hit, in damage: { parts: [{ slot, ability, v, avg }], effects, method }. The rest of the hit is the player's own.
         function split(h) {
             let out = { parts: [], effects: 0, method: 'exact' };
             if (!h.hit || h.slot < 0) return out;
@@ -1291,7 +1291,7 @@
             const m = P.length > 1 ? formulaOf(h) : null;
             if (m && m.list.length) {
                 const a = attributeBonuses(m.f, m.list, { exactMax: CREDIT.EXACT_MAX, samples: CREDIT.SAMPLES });
-                out = { effects: m.list.length, method: a.method, parts: m.list.map((u, i) => ({ slot: u.slot, v: h.amount * a.shapley[i] / a.full, avg: u.avg || a.method !== 'exact' })) };
+                out = { effects: m.list.length, method: a.method, parts: m.list.map((u, i) => ({ slot: u.slot, ability: u.ability, v: h.amount * a.shapley[i] / a.full, avg: u.avg || a.method !== 'exact' })) };
             }
             const act = acts[h.source];
             if (act) {
@@ -1321,26 +1321,58 @@
     //   and no two hits of a fight were more than 2.7 s apart.)
     // - A session is the fights since the zone or the party changed, or since the button. It is saved per character at the end of each fight,
     //   so it goes on after a page reload; the fight a reload breaks off is not in it.
-    const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
-    // - The part of a player's damage that came from teammates' buffs (createBuffCredit) is kept per giver as [exact, average]; giver -1 (saved as '')
-    //   is a buff whose caster is not known. Every player's own part is the rest, so a bar always adds up to the damage dealt.
+    const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, POINTS: 60, FIGHT_STEP: 3000, SESSION_STEP: 15000, NAMES: 24, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
+    // - The part of a player's damage that came from teammates' buffs (createBuffCredit) is kept per giver and ability as [exact, average]; giver -1
+    //   (saved as '') is a buff whose caster is not known. Every player's own part is the rest, so a bar always adds up to the damage dealt.
+    // - Per player also the damage by ability (by: [damage, blows, landed, crits]; a damage-over-time tick is no blow) and by enemy (foe: [damage]).
+    // - A line over time is { step, pts: [[ms, damage of each player]] }. Each point but the last is at least step long; a full line joins its points
+    //   two by two and doubles step, so it never has more than POINTS. A fight's points follow the clock; a session's are whole fights put together.
+    // - What is saved has a bound: POINTS points, and NAMES names in each list (the damage of any further one goes to the name '', shown as "Others").
     // deps: place() = the fight's zone and tier as a text, null when not known; load(id) / save(id, session or null) = the saved session of a character;
     // abilities() = the game's ability data, null while it cannot be read (then no part is claimed for anyone).
     function createDamageModel(deps) {
         let cur = null, last = null, session = null, selfId = null, credit = null;
-        const num = (v) => typeof v === 'number' && isFinite(v) && v >= 0;
-        const readable = (s) => !!s && s.v === 1 && typeof s.party === 'string' && num(s.ms) && num(s.fights) && num(s.other) && !!s.dealt && typeof s.dealt === 'object' && Object.values(s.dealt).every(num) && !!s.got && typeof s.got === 'object' && Object.values(s.got).every((g) => !!g && typeof g === 'object' && Object.values(g).every((v) => Array.isArray(v) && v.length === 2 && v.every(isFinite)));
-        const add = (to, key, exact, avg) => { const v = to[key] || (to[key] = [0, 0]); v[0] += exact; v[1] += avg; };
+        const num = (v) => Number.isFinite(v) && v >= 0;
+        // An object nested deep times whose innermost values are lists of n numbers.
+        const tree = (o, deep, n, ok) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every((v) => (deep ? tree(v, deep - 1, n, ok) : Array.isArray(v) && v.length === n && v.every(ok)));
+        const readable = (s) => !!s && s.v === 1 && typeof s.party === 'string' && num(s.ms) && num(s.fights) && num(s.other) && !!s.dealt && typeof s.dealt === 'object' && Object.values(s.dealt).every(num)
+            && tree(s.got, 2, 2, Number.isFinite) && tree(s.by, 1, 4, num) && tree(s.foe, 1, 1, num)
+            && !!s.line && s.line.step >= PANEL.SESSION_STEP && Array.isArray(s.line.pts) && s.line.pts.length <= PANEL.POINTS && s.line.pts.every((p) => Array.isArray(p) && p.length === s.party.split(',').length + 1 && p.every(num));
+        const put = (to, key, v) => {
+            const k = Array.isArray(to[key]) || Object.keys(to).length < PANEL.NAMES ? key : '', x = to[k];
+            if (x) v.forEach((n, i) => { x[i] += n; }); else to[k] = v.slice();
+        };
+        const mix = (to, from) => { for (const [k, v] of Object.entries(from)) { if (Array.isArray(v)) put(to, k, v); else mix(to[k] || (to[k] = {}), v); } return to; };
         const idOf = (f, slot) => (f.players[slot] ? f.players[slot].id : '');
-        // got[i] = { giver: [exact, average] } of player i; in a session by player id.
-        const merge = (to, f) => f.players.forEach((p, i) => { const mine = to[p.id] || (to[p.id] = {}); for (const [g, v] of Object.entries(f.got[i])) add(mine, idOf(f, g), v[0], v[1]); });
+        const KEPT = ['by', 'foe', 'got'];
+        // Adds a fight to lists kept by player id ({ by, foe, got }); in a fight they are by place in the party.
+        const merge = (to, f) => f.players.forEach((p, i) => {
+            for (const k of KEPT) mix(to[k][p.id] || (to[k][p.id] = {}), k === 'got' ? Object.fromEntries(Object.entries(f.got[i]).map(([g, v]) => [idOf(f, g), v])) : f[k][i]);
+        });
         const timeOf = (f, now) => (f.ms !== null ? f.ms : Math.max(0, Math.min(now, f.last + PANEL.IDLE_MS) - f.t0));
+        const plus = (a, b) => a.map((v, k) => v + b[k]);
+        function halve(l) { const old = l.pts; l.step *= 2; l.pts = []; for (let i = 0; i < old.length; i += 2) l.pts.push(old[i + 1] ? plus(old[i], old[i + 1]) : old[i]); }
+        // The point of a fight's line that t falls in.
+        function pointAt(f, t) {
+            const l = f.line, at = () => Math.max(0, Math.floor((t - f.t0) / l.step));
+            while (at() >= PANEL.POINTS) halve(l);
+            while (l.pts.length <= at()) l.pts.push([0, ...f.players.map(() => 0)]);
+            return l.pts[at()];
+        }
+        const fightPoints = (f, ms) => Array.from({ length: Math.max(1, f.line.pts.length, Math.ceil(ms / f.line.step)) }, (_, i) => [Math.max(0, Math.min(f.line.step, ms - i * f.line.step)), ...(f.line.pts[i] || [0, ...f.players.map(() => 0)]).slice(1)]);
+        // A fight as one more point of a session's line, whose players stand in the order of their ids.
+        function addFight(l, f, ms) {
+            const p = [ms, ...f.players.map((x, i) => [x.id, f.dealt[i]]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((x) => x[1])], n = l.pts.length;
+            if (n && l.pts[n - 1][0] < l.step) l.pts[n - 1] = plus(l.pts[n - 1], p); else l.pts.push(p);
+            if (l.pts.length > PANEL.POINTS) halve(l);
+        }
         function close(t) {
             cur.ms = timeOf(cur, t);
             if (session) {
                 session.ms += cur.ms; session.fights++; session.other += cur.other;
                 cur.players.forEach((p, i) => { session.dealt[p.id] = (session.dealt[p.id] || 0) + cur.dealt[i]; });
-                merge(session.got, cur);
+                merge(session, cur);
+                addFight(session.line, cur, cur.ms);
                 if (selfId != null) deps.save(selfId, session);
             }
             last = cur; cur = null;
@@ -1349,12 +1381,12 @@
             start(msg, t, self) {
                 if (cur) close(t);
                 const players = (msg.players || []).map((p, i) => ({ id: p.character && p.character.id != null ? String(p.character.id) : 'slot' + i, name: (p.character && p.character.name) || '?' }));
-                const party = players.map((p) => p.id).sort().join(), place = deps.place();
+                const party = players.map((p) => p.id).sort().join(), place = deps.place(), each = () => players.map(() => ({}));
                 if (!session || self !== selfId) { const s = self != null ? deps.load(self) : null; session = readable(s) ? s : null; }
                 selfId = self;
-                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, got: {} };
+                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, line: { step: PANEL.SESSION_STEP, pts: [] } };
                 if (!session.place) session.place = place;
-                cur = { t0: t, last: t, ms: null, players, dealt: players.map(() => 0), got: players.map(() => ({})), other: 0 };
+                cur = { t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), by: each(), foe: each(), got: each(), line: { step: PANEL.FIGHT_STEP, pts: [] }, other: 0 };
                 if (!credit && players.length > 1) { const map = deps.abilities ? deps.abilities() : null; if (map) credit = createBuffCredit(map); }
                 cur.credit = !!credit && players.length > 1;
                 if (credit) credit.start(msg, t);
@@ -1363,35 +1395,59 @@
             hit(h) {
                 if (!cur) return;
                 if (!(h.slot >= 0 && h.slot < cur.dealt.length)) { cur.other += h.amount; return; }
+                const source = h.source || '?', blow = !/:dot$/.test(source);
                 cur.dealt[h.slot] += h.amount;
-                if (credit) for (const p of credit.split(h).parts) add(cur.got[h.slot], p.slot, p.avg ? 0 : p.v, p.avg ? p.v : 0);
+                pointAt(cur, h.t)[h.slot + 1] += h.amount;
+                put(cur.by[h.slot], source, [h.amount, +blow, +(blow && h.hit), +(blow && h.hit && !!h.crit)]);
+                if (h.amount) put(cur.foe[h.slot], cur.foes[h.monster] || '?', [h.amount]);
+                if (credit) for (const p of credit.split(h).parts) put(cur.got[h.slot][p.slot] || (cur.got[h.slot][p.slot] = {}), p.ability, p.avg ? [0, p.v] : [p.v, 0]);
             },
             update(t) { if (cur) cur.last = t; },
         };
         // What to show now, in raw numbers: span 'fight' or 'session'; null while there is nothing to show yet (waiting for a fight to start).
-        function view(span, now) {
-            let ms, fights, other, dealt, players, got, f;
+        // id: the player whose details are wanted too.
+        function view(span, now, id) {
+            let ms, fights, other, dealt, all, line, f, places;
             if (span === 'session') {
-                const live = cur, s = session;
-                if (!live || !s) return null;
-                players = live.players; ms = s.ms + timeOf(live, now); fights = s.fights + 1; other = s.other + live.other;
-                dealt = players.map((p, i) => (s.dealt[p.id] || 0) + live.dealt[i]); f = live;
-                const sum = {};
-                for (const [id, g] of Object.entries(s.got)) { sum[id] = {}; for (const [k, v] of Object.entries(g)) add(sum[id], k, v[0], v[1]); }
-                merge(sum, live);
-                got = players.map((p) => Object.fromEntries(Object.entries(sum[p.id] || {}).map(([k, v]) => [players.findIndex((q) => q.id === k), v])));
+                const s = session;
+                f = cur;
+                if (!f || !s) return null;
+                const live = timeOf(f, now), sum = Object.fromEntries(KEPT.map((k) => [k, mix({}, s[k])]));
+                ms = s.ms + live; fights = s.fights + 1; other = s.other + f.other;
+                dealt = f.players.map((p, i) => (s.dealt[p.id] || 0) + f.dealt[i]);
+                merge(sum, f);
+                all = Object.fromEntries(KEPT.map((k) => [k, f.players.map((p) => sum[k][p.id])]));
+                all.got = all.got.map((g) => Object.fromEntries(Object.entries(g).map(([k, v]) => [f.players.findIndex((q) => q.id === k), v])));
+                line = { step: s.line.step, pts: s.line.pts.slice() }; addFight(line, f, live);
+                const ids = f.players.map((p) => p.id).sort();
+                places = f.players.map((p) => ids.indexOf(p.id));
             } else {
                 f = cur && last && now - cur.t0 < PANEL.NEXT_FIGHT_MS ? last : cur || last;
                 if (!f) return null;
-                players = f.players; ms = timeOf(f, now); fights = 1; other = f.other; dealt = f.dealt; got = f.got;
+                ms = timeOf(f, now); fights = 1; other = f.other; dealt = f.dealt; all = f;
+                line = { step: f.line.step, pts: fightPoints(f, ms) }; places = f.players.map((p, i) => i);
             }
+            // A last point shorter than the others is shown with the one before it: alone, a single hit in its first moment would be a peak.
+            const n = line.pts.length;
+            if (n > 1 && line.pts[n - 1][0] < line.step) line.pts.splice(n - 2, 2, plus(line.pts[n - 2], line.pts[n - 1]));
             const total = dealt.reduce((a, d) => a + d, 0) + other, sec = Math.max(1, ms / 1000), share = (d) => (total > 0 ? d / total : 0);
-            const rows = players.map((p, slot) => {
+            const got = all.got.map((g) => Object.fromEntries(Object.entries(g).map(([k, v]) => [k, Object.values(v).reduce(plus, [0, 0])])));
+            const rows = f.players.map((p, slot) => {
                 const pieces = Object.entries(got[slot]).map(([g, v]) => ({ slot: Number(g), exact: v[0], avg: v[1] })).sort((a, b) => (a.slot < 0) - (b.slot < 0) || a.slot - b.slot);
                 const gaveAvg = got.reduce((a, g) => a + (g[slot] ? g[slot][1] : 0), 0), gave = got.reduce((a, g) => a + (g[slot] ? g[slot][0] : 0), 0) + gaveAvg;
-                return { slot, name: p.name, dealt: dealt[slot], rate: dealt[slot] / sec, share: share(dealt[slot]), own: dealt[slot] - pieces.reduce((a, x) => a + x.exact + x.avg, 0), pieces, gave, gaveAvg, gaveRate: gave / sec };
+                return { slot, id: p.id, name: p.name, dealt: dealt[slot], rate: dealt[slot] / sec, share: share(dealt[slot]), own: dealt[slot] - pieces.reduce((a, x) => a + x.exact + x.avg, 0), pieces, gave, gaveAvg, gaveRate: gave / sec };
             });
-            return { ms, fights, total, rate: total / sec, other, otherRate: other / sec, otherShare: share(other), credit: f.credit, rows };
+            let at = 0;
+            const points = line.pts.map((p) => { at += p[0]; return { at, ms: p[0], dealt: places.map((k) => p[k + 1]), rates: places.map((k) => p[k + 1] / Math.max(1, p[0] / 1000)) }; });
+            const slot = rows.findIndex((r) => r.id === id);
+            return { ms, fights, total, rate: total / sec, other, otherRate: other / sec, otherShare: share(other), credit: f.credit, rows, line: { step: line.step, points }, detail: slot < 0 ? null : detailOf(slot, dealt[slot], sec, all) };
+        }
+        // One player's damage by ability, by enemy and per teammate's buff, each with the most first; every share is of that player's own bar.
+        function detailOf(slot, dealt, sec, all) {
+            const most = (o, of) => Object.entries(o).map(([key, v]) => { const x = of(v); return { key, ...x, rate: x.dealt / sec, share: dealt > 0 ? x.dealt / dealt : 0 }; }).sort((a, b) => b.dealt - a.dealt || (a.key < b.key ? -1 : 1));
+            const by = most(all.by[slot], ([d, blows, landed, crits]) => ({ dealt: d, blows, landed, crits })), sum = (k) => by.reduce((a, x) => a + x[k], 0);
+            const mates = Object.entries(all.got[slot]).flatMap(([g, list]) => most(list, ([exact, avg]) => ({ slot: Number(g), dealt: exact + avg, exact, avg }))).filter((x) => x.dealt > 0);
+            return { slot, by, foes: most(all.foe[slot], ([d]) => ({ dealt: d })), mates: mates.sort((a, b) => (a.slot < 0) - (b.slot < 0) || b.dealt - a.dealt), blows: sum('blows'), landed: sum('landed'), crits: sum('crits') };
         }
         // The fight under way is in no session: the next start makes the new one.
         function newSession() { session = null; if (selfId != null) deps.save(selfId, null); }
@@ -1411,10 +1467,16 @@
         for (const [d, unit, digits] of [[1e3, 'k', 1], [1e6, 'M', 2]]) { const s = (v / d).toFixed(digits); if (Number(s) < 1000) return s + ' ' + unit; }
         return (v / 1e9).toFixed(2) + ' G';
     }
+    // The distance of the marks on a scale up to max, at most n of them above 0: 1, 2 or 5 times a power of ten; and for a time, in seconds.
+    function niceStep(max, n) { const p = Math.max(1, Math.pow(10, Math.floor(Math.log10(Math.max(1, max) / n)))); return [1, 2, 5, 10].map((k) => k * p).find((s) => max / s <= n) || 10 * p; }
+    const TIME_STEPS = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400, 28800, 86400];
+    function timeStep(sec, n) { return TIME_STEPS.find((s) => sec / s <= n) || 86400 * Math.ceil(sec / 86400 / n); }
+    // '/abilities/rain_of_arrows' as 'Rain Of Arrows', for a name the game's data does not give.
+    function plainName(hrid) { return String(hrid).split('/').pop().split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' '); }
     const PANEL_LABELS = {
-        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', gave: 'gave', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player', rateTip: 'Damage divided by the time of the fights and of the waits between them', gaveTip: "What this player's buffs added to teammates, a second", own: 'Own: ', added: 'Added by ', unknown: 'a buff of unknown origin', keyOwn: "Start of a bar: the player's own damage", keyMate: 'Other colours: added by that teammate', keyAvg: 'Striped and ≈: an estimate', keyGave: "Gave: what a player's buffs added to teammates" },
-        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por seg.', share: 'parte', gave: 'deu', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador', rateTip: 'Dano dividido pelo tempo das lutas e das esperas entre elas', gaveTip: 'O que os buffs deste jogador somaram aos colegas, por segundo', own: 'Próprio: ', added: 'Somado por ', unknown: 'um buff de origem desconhecida', keyOwn: 'Início da barra: dano do próprio jogador', keyMate: 'Outras cores: somado por esse colega', keyAvg: 'Listrado e ≈: uma estimativa', keyGave: 'Deu: o que os buffs do jogador somaram aos colegas' },
-        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', gave: '贡献', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害', rateTip: '伤害除以战斗时间与战斗间等待时间之和', gaveTip: '该玩家的增益每秒为队友增加的伤害', own: '自身：', added: '增加自 ', unknown: '来源不明的增益', keyOwn: '条形开头：玩家自身的伤害', keyMate: '其他颜色：该队友增加的伤害', keyAvg: '条纹与 ≈：估算值', keyGave: '贡献：玩家的增益为队友增加的伤害' },
+        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', gave: 'gave', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player', rateTip: 'Damage divided by the time of the fights and of the waits between them', gaveTip: "What this player's buffs added to teammates, a second", own: 'Own: ', added: 'Added by ', unknown: 'a buff of unknown origin', keyOwn: "Start of a bar: the player's own damage", keyMate: 'Other colours: added by that teammate', keyAvg: 'Striped and ≈: an estimate', keyGave: "Gave: what a player's buffs added to teammates", over: 'Damage a second over time', overTip: 'Each point is the average of at least ', byAbility: 'by ability, damage a second', byEnemy: 'By enemy', byMates: 'Added by teammates', back: 'Back to the lines', pick: 'Click for the details', hitRate: 'Hit rate', hitTip: 'Blows on enemies that landed; damage over time is not counted', critRate: 'Crit rate', critTip: 'Crits among the blows that landed', auto: 'Auto attack', dot: 'over time', others: 'Others', grey: 'Origin not known' },
+        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por seg.', share: 'parte', gave: 'deu', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador', rateTip: 'Dano dividido pelo tempo das lutas e das esperas entre elas', gaveTip: 'O que os buffs deste jogador somaram aos colegas, por segundo', own: 'Próprio: ', added: 'Somado por ', unknown: 'um buff de origem desconhecida', keyOwn: 'Início da barra: dano do próprio jogador', keyMate: 'Outras cores: somado por esse colega', keyAvg: 'Listrado e ≈: uma estimativa', keyGave: 'Deu: o que os buffs do jogador somaram aos colegas', over: 'Dano por segundo ao longo do tempo', overTip: 'Cada ponto é a média de pelo menos ', byAbility: 'por habilidade, dano por segundo', byEnemy: 'Por inimigo', byMates: 'Somado pelos colegas', back: 'Voltar às linhas', pick: 'Clique para ver os detalhes', hitRate: 'Taxa de acerto', hitTip: 'Golpes em inimigos que acertaram; dano ao longo do tempo não conta', critRate: 'Taxa de crítico', critTip: 'Críticos entre os golpes que acertaram', auto: 'Ataque automático', dot: 'contínuo', others: 'Outros', grey: 'Origem desconhecida' },
+        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', gave: '贡献', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害', rateTip: '伤害除以战斗时间与战斗间等待时间之和', gaveTip: '该玩家的增益每秒为队友增加的伤害', own: '自身：', added: '增加自 ', unknown: '来源不明的增益', keyOwn: '条形开头：玩家自身的伤害', keyMate: '其他颜色：该队友增加的伤害', keyAvg: '条纹与 ≈：估算值', keyGave: '贡献：玩家的增益为队友增加的伤害', over: '每秒伤害走势', overTip: '每个点为平均值，时长至少 ', byAbility: '按技能，每秒伤害', byEnemy: '按敌人', byMates: '队友增加', back: '返回走势图', pick: '点击查看详情', hitRate: '命中率', hitTip: '对敌人的攻击中命中的比例；持续伤害不计', critRate: '暴击率', critTip: '命中的攻击中暴击的比例', auto: '自动攻击', dot: '持续伤害', others: '其他', grey: '来源不明' },
     };
     function panelLabels(lang) {
         const key = String(lang || '').toLowerCase().split('-')[0];
@@ -1771,7 +1833,7 @@
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, attributeBonuses, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
+        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, attributeBonuses, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
         return;
     }
 
@@ -2242,9 +2304,13 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
 .row{display:grid;grid-template-columns:112px minmax(0,1fr) 70px 52px;gap:8px;align-items:center;padding:4px}.row>*{min-width:0}.r{text-align:right}
 .credit .row{grid-template-columns:84px minmax(0,1fr) 58px 48px 70px}.row>.gv,.key{display:none}.credit .row>.gv{display:block}.credit .key{display:flex}
 .row.h{font-size:12px;padding-bottom:2px}.row.h .on{color:#e4e8ee}.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar{display:flex;height:18px;border-radius:4px;overflow:hidden;background:#0f131a}.bar i{display:block;flex:none;height:100%}.bar i+i{border-left:1px solid #12161d}
+.bar{display:flex;height:18px;border-radius:4px;overflow:hidden;background:#0f131a}.bar i{display:block;flex:0 1 auto;min-width:0;height:100%}.bar i+i{border-left:1px solid #12161d}
 .avg{background-image:repeating-linear-gradient(135deg,#0007 0 3px,transparent 3px 7px)}.key{flex-wrap:wrap;gap:2px 14px;font-size:12px;padding:6px 4px 0;color:#98a3b3}.key i{display:inline-block;width:20px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px;background-color:#8b97a8}
 .ft{display:flex;justify-content:space-between;gap:12px;font-size:12px;padding:6px 4px 0;color:#98a3b3}.ft button{text-decoration:underline;text-underline-offset:2px}.wait{padding:10px 4px;color:#98a3b3}
+.pick{cursor:pointer;border-radius:6px}.pick:hover{background:#1c232e}.pick.sel{background:#232c39}.pick:focus-visible{outline:2px solid #5b9df0;outline-offset:-2px}
+.sh{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;font-size:12px;color:#98a3b3;padding:12px 4px 4px}.sh b{flex:1;font-weight:600}.rates{display:flex;gap:14px;flex-basis:100%}.sh button{margin-left:auto;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.chart{position:relative;height:164px}.chart svg{display:block;width:100%;height:100%}.chart text{fill:#98a3b3;font-size:11px}.chart .nm{position:absolute;right:0;font-size:12px;line-height:14px}
+.dr{display:grid;grid-template-columns:138px minmax(0,1fr) 66px 56px;gap:8px;align-items:center;padding:3px 4px;border-top:1px solid #222a35}.sh+.dr{border-top:0}.dr .bar{height:8px;background:none}.dr>*{min-width:0}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
 [hidden]{display:none!important}`;
     let panel = null;
     function panelPrefs() { try { const p = JSON.parse(GM_getValue(PANEL_KEY, '{}')); return p && typeof p === 'object' ? p : {}; } catch { return {}; } }
@@ -2262,13 +2328,23 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
         });
         const guard = (fn) => (...a) => { try { return fn(...a); } catch (err) { onError(err); } };
         const prefs = { span: 'fight', folded: false, right: 14, top: 58, ...panelPrefs() };
-        let ui = null, timer = null, lastDraw = 0, sortBy = 'dealt', off = false;
+        let ui = null, timer = null, lastDraw = 0, sortBy = 'dealt', picked = null, names = null, off = false; // picked: the id of the player whose details show
 
         const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
         const button = (cls, parent, text, tip, fn) => { const b = el('button', cls, parent, text); b.type = 'button'; if (tip) { b.title = tip; b.setAttribute('aria-label', tip); } b.addEventListener('click', guard(fn)); return b; };
         const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
         const setTitle = (e, v) => { if (e.title !== v) e.title = v; };
         const save = (patch) => { Object.assign(prefs, patch); savePanelPrefs(patch); };
+        const percent = (v) => (v * 100).toFixed(1) + ' %', grouped = (d) => String(Math.round(d)).replace(/\B(?=(\d{3})+$)/g, ' ');
+        const timeText = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min'; };
+        const colorOf = (slot) => (slot < 0 ? PANEL.OTHER : PANEL.COLORS[slot % PANEL.COLORS.length]);
+        // The game data's own names of abilities and enemies (English), read once.
+        function nameOf(hrid) {
+            const c = names ? null : clientData();
+            if (c) { names = new Map(); for (const map of [c.abilityDetailMap, c.combatMonsterDetailMap]) for (const [k, x] of Object.entries(map || {})) if (x && x.name) names.set(k, x.name); }
+            return (names && names.get(hrid)) || plainName(hrid);
+        }
+        function sourceName(key) { const L = ui.L, dot = key.endsWith(':dot'); return key === '' ? L.others : key === 'auto' ? L.auto : nameOf(dot ? key.slice(0, -4) : key) + (dot ? ' (' + L.dot + ')' : ''); }
 
         function build() {
             const host = document.createElement('div');
@@ -2290,8 +2366,16 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             }
             const key = el('div', 'key', bd);
             for (const [k, cls] of [['keyOwn', 'own'], ['keyMate', ''], ['keyAvg', 'avg'], ['keyGave', '']]) { const item = el('span', '', key); if (cls) el('i', cls, item); item.appendChild(document.createTextNode(L[k])); }
+            const over = el('div', '', bd), overHead = el('div', 'sh', over), chart = el('div', 'chart', over);
+            el('b', '', overHead, L.over);
+            const info = el('div', 'info', bd), lists = {};
+            for (const k of ['by', 'foes', 'mates']) { const sec = el('div', '', info), sh = el('div', 'sh', sec); lists[k] = { sec, title: el('b', '', sh, { by: '', foes: L.byEnemy, mates: L.byMates }[k]), sh, rows: new Map() }; }
+            lists.by.title.className = 'nm';
+            button('', lists.by.sh, L.back, '', () => { picked = null; draw(); });
+            const rates = el('span', 'rates', lists.by.sh), hits = el('span', '', rates), crits = el('span', '', rates);
+            hits.title = L.hitTip; crits.title = L.critTip;
             const ft = el('div', 'ft', bd), span = el('span', '', ft), fresh = button('', ft, L.fresh, L.freshTip, () => { model.newSession(); draw(); });
-            ui = { host, box, hd, L, rate, sumLabel, sum, seg, spans, fold, bd, wait, list, head, titles, key, ft, span, fresh, rows: new Map() };
+            ui = { host, box, hd, L, rate, sumLabel, sum, seg, spans, fold, bd, wait, list, head, titles, key, over, overHead, chart, info, lists, hits, crits, ft, span, fresh, rows: new Map() };
             drag();
             document.body.appendChild(host);
         }
@@ -2323,16 +2407,22 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             if (!r) {
                 const row = el('div', 'row');
                 r = { row, name: el('span', 'nm', row), bar: el('div', 'bar', row), rate: el('span', 'r', row), share: el('span', 'r mu', row), gave: el('span', 'r mu gv', row), color, parts: new Map() };
+                if (key !== 'other') {
+                    const x = r, pick = guard(() => { picked = picked === x.id ? null : x.id; draw(); });
+                    row.classList.add('pick'); row.tabIndex = 0; row.setAttribute('role', 'button');
+                    row.addEventListener('click', pick);
+                    row.addEventListener('keydown', guard((e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } }));
+                }
                 ui.rows.set(key, r);
             }
             return r;
         }
         // A bar: the player's own damage, then per teammate what that one's buffs added, the exact part plain and the average striped.
         function fill(r, name, v, max, tip) {
-            setText(r.name, name); setText(r.rate, compactNumber(v.rate)); setText(r.share, (v.share * 100).toFixed(1) + ' %');
+            setText(r.name, name); setText(r.rate, compactNumber(v.rate)); setText(r.share, percent(v.share));
             setText(r.gave, v.gave ? (v.gaveAvg ? '≈ ' : '') + '+' + compactNumber(v.gaveRate) : v.gave === 0 ? '0' : '');
             const parts = [['own', r.color, v.own === undefined ? v.dealt : v.own, '']];
-            for (const p of v.pieces || []) for (const k of ['exact', 'avg']) if (p[k] > 0) parts.push([p.slot + k, p.slot < 0 ? PANEL.OTHER : PANEL.COLORS[p.slot % PANEL.COLORS.length], p[k], k === 'avg' ? 'avg' : '']);
+            for (const p of v.pieces || []) for (const k of ['exact', 'avg']) if (p[k] > 0) parts.push([p.slot + k, colorOf(p.slot), p[k], k === 'avg' ? 'avg' : '']);
             parts.forEach(([key, color, dealt, cls], i) => {
                 let x = r.parts.get(key);
                 if (!x) { x = { e: el('i', cls) }; x.e.style.backgroundColor = color; r.parts.set(key, x); }
@@ -2343,27 +2433,77 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             for (const [key, x] of r.parts) if (!parts.some((p) => p[0] === key)) { x.e.remove(); r.parts.delete(key); }
             setTitle(r.row, tip);
         }
+        // Puts the kept rows in this order after the first `skip` elements, and drops those that are gone.
+        function arrange(parent, skip, kept, order) {
+            for (const [k, r] of kept) if (!order.includes(r.row)) { r.row.remove(); kept.delete(k); }
+            order.forEach((row, i) => { if (parent.children[i + skip] !== row) parent.insertBefore(row, parent.children[i + skip] || null); });
+        }
+        // One player's details, in the place of the lines.
+        function drawInfo(d, name, v) {
+            const { L, lists } = ui, mine = colorOf(d.slot), top = Math.max(1, ...[...d.by, ...d.foes].map((x) => x.dealt));
+            const rate = (n, of) => (of ? percent(n / of) : '–');
+            setText(lists.by.title, name + ': ' + L.byAbility);
+            setText(ui.hits, L.hitRate + ' ' + rate(d.landed, d.blows)); setText(ui.crits, L.critRate + ' ' + rate(d.crits, d.landed));
+            for (const [k, list] of Object.entries(lists)) {
+                list.sec.hidden = !d[k].length && k !== 'by';
+                arrange(list.sec, 1, list.rows, d[k].map((x) => {
+                    const key = k === 'mates' ? x.slot + x.key : x.key;
+                    let r = list.rows.get(key);
+                    if (!r) {
+                        const row = el('div', 'dr'), first = el('span', 'nm', row), dot = k === 'mates' ? el('i', 'dot', first) : null;
+                        r = { row, dot, name: el('span', '', first), mid: el('div', dot ? 'nm' : 'bar', row), rate: el('span', 'r', row), share: el('span', 'r mu', row) };
+                        if (!dot) r.fill = el('i', '', r.mid);
+                        list.rows.set(key, r);
+                    }
+                    const what = k === 'foes' ? (x.key === '' ? L.others : nameOf(x.key)) : sourceName(x.key), who = !r.dot ? what : x.slot < 0 ? L.grey : v.rows[x.slot].name;
+                    setText(r.name, who); setText(r.rate, (x.avg ? '≈ ' : '') + compactNumber(x.rate)); setText(r.share, percent(x.share));
+                    if (r.dot) { r.dot.style.backgroundColor = colorOf(x.slot); setText(r.mid, what); } else { r.fill.style.backgroundColor = mine; r.fill.style.width = (x.dealt / top * 100).toFixed(2) + '%'; }
+                    const amount = r.dot ? [x.exact && grouped(x.exact), x.avg && '≈ ' + grouped(x.avg)].filter(Boolean).join(' + ') : grouped(x.dealt);
+                    setTitle(r.row, (r.dot ? who + ', ' : '') + what + '. ' + L.total + amount + (x.blows ? '\n' + L.hitRate + ' ' + rate(x.landed, x.blows) + ', ' + L.critRate + ' ' + rate(x.crits, x.landed) : ''));
+                    return r.row;
+                }));
+            }
+        }
+        // The lines: one per player, each point drawn in the middle of its time, with the names at their ends.
+        function drawLines(v) {
+            const { chart, L } = ui, W = Math.max(220, chart.clientWidth), H = 164, left = 44, right = 70, up = 8, down = 20, pts = v.line.points;
+            const total = Math.max(1000, v.ms), top = Math.max(1, ...pts.flatMap((p) => p.rates)), x = (ms) => left + ms / total * (W - left - right), y = (r) => H - down - r / top * (H - up - down);
+            setTitle(ui.overHead, L.overTip + timeText(v.line.step));
+            const svg = (tag, at, parent, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, a] of Object.entries(at)) e.setAttribute(k, a); if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
+            const g = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true' }), yStep = niceStep(top, 3), xStep = timeStep(total / 1000, 5), unit = xStep < 60 ? [1, 's'] : xStep < 3600 ? [60, 'min'] : [3600, 'h'];
+            for (let r = 0; r <= top; r += yStep) { svg('line', { x1: left, x2: W - right, y1: y(r), y2: y(r), stroke: '#262e3a' }, g); svg('text', { x: left - 6, y: y(r) + 4, 'text-anchor': 'end' }, g, compactNumber(r).replace(/\.0+(?= )/, '')); }
+            for (let s = 0; s <= total / 1000; s += xStep) svg('text', { x: x(s * 1000), y: H - 4, 'text-anchor': 'middle' }, g, s / unit[0] + ' ' + unit[1]);
+            const ends = v.rows.map((r) => {
+                const rate = pts.map((p) => p.rates[r.slot]), path = [[0, rate[0]], ...pts.map((p, i) => [p.at - p.ms / 2, rate[i]]), [v.ms, rate[rate.length - 1]]];
+                svg('polyline', { points: path.map(([t, d]) => x(t).toFixed(1) + ',' + y(d).toFixed(1)).join(' '), fill: 'none', stroke: colorOf(r.slot), 'stroke-width': 1.8, 'stroke-linejoin': 'round' }, g);
+                return { r, at: y(rate[rate.length - 1]) - 7 };
+            }).sort((a, b) => a.at - b.at || a.r.slot - b.r.slot);
+            // Names that would lie on each other are moved apart, first downwards, then up from the floor.
+            ends.forEach((e, i) => { e.at = Math.max(e.at, i ? ends[i - 1].at + 14 : 0); });
+            for (let i = ends.length - 1; i >= 0; i--) ends[i].at = Math.min(ends[i].at, (i + 1 < ends.length ? ends[i + 1].at : H - down + 7) - 14);
+            chart.replaceChildren(g, ...ends.map(({ r, at }) => { const e = el('span', 'nm', null, r.name); Object.assign(e.style, { top: at.toFixed(1) + 'px', width: right - 6 + 'px', color: colorOf(r.slot) }); return e; }));
+        }
         function draw() {
             if (off) return;
             if (!ui) build();
-            const now = Date.now(), v = model.view(prefs.span, now), { L } = ui;
+            const now = Date.now(), v = model.view(prefs.span, now, picked), { L } = ui;
             lastDraw = now;
             for (const s of ['fight', 'session']) ui.spans[s].classList.toggle('on', prefs.span === s);
             setText(ui.fold, prefs.folded ? '+' : '–'); setTitle(ui.fold, prefs.folded ? L.unfold : L.fold); ui.fold.setAttribute('aria-label', ui.fold.title);
-            ui.rate.hidden = !v; ui.seg.hidden = prefs.folded; ui.bd.hidden = prefs.folded; ui.wait.hidden = !!v; ui.list.hidden = !v; ui.key.hidden = !v; ui.ft.hidden = !v;
+            ui.rate.hidden = !v; ui.seg.hidden = prefs.folded; ui.bd.hidden = prefs.folded; ui.wait.hidden = !!v; ui.list.hidden = !v; ui.key.hidden = !v; ui.ft.hidden = !v; ui.over.hidden = !v || !!v.detail; ui.info.hidden = !v || !v.detail;
             if (v) setText(ui.sum, compactNumber(v.rate) + '/s');
             if (v && !prefs.folded) {
                 ui.bd.classList.toggle('credit', v.credit);
-                const grouped = (d) => String(Math.round(d)).replace(/\B(?=(\d{3})+$)/g, ' '), max = Math.max(v.other, ...v.rows.map((r) => r.dealt));
-                const tipOf = (r) => [r.name + '. ' + L.total + grouped(r.dealt), ...(r.pieces.length ? [L.own + grouped(r.own)] : []), ...r.pieces.map((p) => L.added + (p.slot < 0 ? L.unknown : v.rows[p.slot].name) + ': ' + [p.exact && grouped(p.exact), p.avg && '≈ ' + grouped(p.avg)].filter(Boolean).join(' + '))].join('\n');
-                const order = sortDamageRows(v.rows, sortBy).map((r) => { const e = rowFor(r.slot, PANEL.COLORS[r.slot % PANEL.COLORS.length]); fill(e, r.name, r, max, tipOf(r)); return e.row; });
+                const max = Math.max(v.other, ...v.rows.map((r) => r.dealt));
+                const tipOf = (r) => [r.name + '. ' + L.total + grouped(r.dealt), ...(r.pieces.length ? [L.own + grouped(r.own)] : []), ...r.pieces.map((p) => L.added + (p.slot < 0 ? L.unknown : v.rows[p.slot].name) + ': ' + [p.exact && grouped(p.exact), p.avg && '≈ ' + grouped(p.avg)].filter(Boolean).join(' + ')), L.pick].join('\n');
+                const order = sortDamageRows(v.rows, sortBy).map((r) => { const e = rowFor(r.slot, colorOf(r.slot)), on = !!v.detail && v.detail.slot === r.slot; e.id = r.id; fill(e, r.name, r, max, tipOf(r)); e.row.classList.toggle('sel', on); e.row.setAttribute('aria-pressed', String(on)); return e.row; });
                 if (v.other > 0) { const e = rowFor('other', PANEL.OTHER); fill(e, L.other, { dealt: v.other, rate: v.otherRate, share: v.otherShare }, max, L.otherTip + '. ' + L.total + grouped(v.other)); e.name.classList.add('mu'); order.push(e.row); }
-                for (const [k, r] of ui.rows) if (!order.includes(r.row)) { r.row.remove(); ui.rows.delete(k); }
-                order.forEach((row, i) => { if (ui.list.children[i + 1] !== row) ui.list.insertBefore(row, ui.list.children[i + 1] || null); });
+                arrange(ui.list, 1, ui.rows, order);
                 for (const [by, b] of Object.entries(ui.titles)) b.classList.toggle('on', sortBy === by);
-                const s = Math.round(v.ms / 1000), time = s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min';
+                const time = timeText(v.ms);
                 setText(ui.span, prefs.span === 'session' ? time + ', ' + v.fights + ' ' + (v.fights === 1 ? L.oneFight : L.fights) : time);
                 ui.fresh.hidden = prefs.span !== 'session';
+                if (v.detail) drawInfo(v.detail, v.rows[v.detail.slot].name, v); else drawLines(v);
             }
             layout();
             if (model.ticking(now)) schedule();

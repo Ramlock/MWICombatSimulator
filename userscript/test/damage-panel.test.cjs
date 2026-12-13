@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'mwics-exporter.user.js'), 'utf8');
 const mod = { exports: {} };
 vm.runInNewContext(SRC, { module: mod, console });
-const { createRecorder, createDamageModel, sortDamageRows, panelLabels, PANEL_LABELS, PANEL, REC, createHitLog, compactNumber } = mod.exports;
+const { createRecorder, createDamageModel, sortDamageRows, panelLabels, PANEL_LABELS, PANEL, REC, createHitLog, compactNumber, niceStep, timeStep, plainName } = mod.exports;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const BIG = 1e12;
@@ -32,13 +32,24 @@ function rig(o) {
         hit: (slot, dmg, also) => { s.atk[slot] = (s.atk[slot] || 0) + 1; x.raw({ [slot]: { atkCounter: s.atk[slot], isAutoAtk: true } }, dmg, also); },
         raw: (pMap, dmg, also) => { s.hp -= dmg; r.handle({ type: 'battle_updated', battleId: s.id, pMap, mMap: { 0: { cHP: s.hp, dmgCounter: ++s.dmg, ...also } } }, s.t); },
         idle: () => r.handle({ type: 'battle_updated', battleId: s.id, pMap: {}, mMap: {} }, s.t),
-        view: (span) => { const v = m.view(span, s.t); return v && plain(v); },
+        view: (span, id) => { const v = m.view(span, s.t, id); return v && addsUp(plain(v)); },
     };
     if (o.self !== null) x.init(o.self || 1);
     return x;
 }
+// Whatever is shown, the line's points and the details add up to the bars, and the points to the time.
+const sum = (l, of) => l.reduce((a, x) => a + of(x), 0);
+function addsUp(v) {
+    const p = v.line.points, same = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6 * Math.max(1, b), what + ': ' + a + ' is not ' + b);
+    v.rows.forEach((r, i) => same(sum(p, (x) => x.dealt[i]), r.dealt, 'the line of ' + r.name));
+    same(sum(p, (x) => x.ms), v.ms, 'the time of the line'); same(p[p.length - 1].at, v.ms, 'its end');
+    assert.ok(p.length === 1 || p.every((x) => x.ms >= v.line.step), 'no point shorter than the step');
+    if (v.detail) { const d = v.detail, r = v.rows[d.slot]; same(sum(d.by, (x) => x.dealt), r.dealt, 'by ability'); same(sum(d.foes, (x) => x.dealt), r.dealt, 'by enemy'); same(sum(d.mates, (x) => x.dealt), r.dealt - r.own, "teammates' buffs"); }
+    return v;
+}
 const dealt = (v) => Object.fromEntries(v.rows.map((r) => [r.name, r.dealt]));
 
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-3, a + ' is not ' + b);
 let n = 0;
 async function test(name, fn) { await fn(); n++; console.log('ok - ' + name); }
 
@@ -171,14 +182,71 @@ await test('a player who changes place in the party keeps their own damage', () 
 });
 
 await test('a damaged or foreign saved session is dropped, not shown', () => {
-    const good = { v: 1, party: '1', place: 'zone-a', ms: 1000, fights: 1, other: 0, dealt: { 1: 5 }, got: {} };
+    const good = { v: 1, party: '1', place: 'zone-a', ms: 1000, fights: 1, other: 0, dealt: { 1: 5 }, by: { 1: { auto: [5, 1, 1, 0] } }, foe: { 1: { '/monsters/m': [5] } }, got: {}, line: { step: 15000, pts: [[1000, 5]] } };
     const play = (saved) => { const x = rig({ store: { 1: saved } }); x.fight([1]); x.wait(2000); x.hit(0, 40); return x.view('session'); };
     assert.equal(play(good).total, 45, 'the same one undamaged goes on'); assert.equal(play(good).ms, 3000);
     const { got, ...noPieces } = good;
-    for (const bad of [undefined, null, 5, 'x', {}, { v: 1 }, { ...good, v: 9 }, { ...good, ms: 'a' }, { ...good, dealt: { 1: 'b' } }, noPieces, { ...good, got: 5 }, { ...good, got: { 1: null } }, { ...good, got: { 1: { 2: 7 } } }, { ...good, got: { 1: { 2: [7] } } }, { ...good, got: { 1: { 2: [7, 'x'] } } }]) {
+    for (const bad of [undefined, null, 5, 'x', {}, { v: 1 }, { ...good, v: 9 }, { ...good, ms: 'a' }, { ...good, dealt: { 1: 'b' } }, noPieces, { ...good, got: 5 }, { ...good, got: { 1: null } }, { ...good, got: { 1: { 2: 7 } } }, { ...good, got: { 1: { 2: [7, 7] } } }, { ...good, got: { 1: { 2: { a: [7] } } } }, { ...good, got: { 1: { 2: { a: [7, 'x'] } } } },
+        { ...good, by: undefined }, { ...good, by: { 1: { auto: [5, 1] } } }, { ...good, foe: undefined }, { ...good, foe: { 1: [5] } }, { ...good, foe: { 1: { m: [-5] } } }, { ...good, line: undefined }, { ...good, line: { step: 0, pts: [] } }, { ...good, line: { step: 15000, pts: [[1000, 5, 6]] } }, { ...good, line: { step: 15000, pts: [[1000, null]] } }, { ...good, line: { step: 15000, pts: Array(61).fill([15000, 0]) } }]) {
         const v = play(bad);
         assert.equal(v.total, 40, JSON.stringify(bad)); assert.equal(v.ms, 2000, JSON.stringify(bad));
     }
+});
+
+await test('the lines of a fight: a point each 3 s, a short last one joined to the one before', () => {
+    const x = rig();
+    x.fight([1, 2]); x.wait(1000); x.hit(0, 300);
+    assert.deepEqual(x.view('fight').line, { step: 3000, points: [{ at: 1000, ms: 1000, dealt: [300, 0], rates: [300, 0] }] });
+    x.wait(3000); x.hit(1, 900); x.wait(2000); x.hit(0, 600);
+    assert.deepEqual(x.view('fight').line.points, [{ at: 3000, ms: 3000, dealt: [300, 0], rates: [100, 0] }, { at: 6000, ms: 3000, dealt: [600, 900], rates: [200, 300] }]);
+    x.wait(4000);
+    assert.deepEqual(x.view('fight').line.points[2], { at: 10000, ms: 4000, dealt: [600, 0], rates: [150, 0] }, 'the hit at 6 s is in the point that starts there; the wait for the next fight counts, as in "a second"');
+});
+
+await test('a long fight keeps at most 60 points: they are joined two by two', () => {
+    const x = rig();
+    x.fight([1, 2]);
+    for (let s = 1; s <= 179; s++) { x.wait(1000); x.hit(0, 10); }
+    let v = x.view('fight'); assert.equal(v.line.step, 3000); assert.equal(v.line.points.length, 59, '60 with the last, 2 s short one, joined');
+    for (let s = 180; s <= 200; s++) { x.wait(1000); x.hit(0, 10); }
+    v = x.view('fight'); assert.equal(v.line.step, 6000); assert.equal(v.line.points.length, 33);
+    assert.deepEqual(v.line.points[4], { at: 30000, ms: 6000, dealt: [60, 0], rates: [10, 0] });
+    for (let s = 201; s <= 4000; s++) { x.wait(1000); x.hit(0, 10); }
+    v = x.view('fight'); assert.equal(v.line.step, 96000); assert.ok(v.line.points.length <= PANEL.POINTS);
+});
+
+await test('the lines of the session: whole fights, 15 s a point or more, at most 60 points, the same after a reload and for players who change places', () => {
+    const x = rig(), go = (ids, d) => { x.fight(ids); x.wait(5000); x.hit(0, d); x.wait(1000); x.hit(1, 2 * d); x.wait(4000); };
+    go([1, 2], 100); go([2, 1], 100); x.fight([1, 2]);           // 10 s each: the second one fills the first point
+    let v = x.view('session'); assert.deepEqual(v.line, { step: 15000, points: [{ at: 20000, ms: 20000, dealt: [300, 300], rates: [15, 15] }] });
+    x.wait(3000);
+    for (let i = 0; i < 300; i++) go([1, 2], 10 + i);
+    x.fight([1, 2]); v = x.view('session'); assert.equal(v.line.step, 60000); assert.ok(v.line.points.length > 30 && v.line.points.length <= PANEL.POINTS, v.line.points.length + ' points');
+    const y = rig({ store: x.store, t: x.s.t }); y.fight([1, 2]);
+    assert.deepEqual(y.view('session', '2'), x.view('session', '2'), 'a reload changes nothing');
+});
+
+await test('a full session: each list stops at ' + PANEL.NAMES + ' names, the rest goes to "Others"; the saved text stays under 128 KB', () => {
+    const ids = [1000001, 1000002, 1000003, 1000004, 1000005], names = (kind) => [...Array.from({ length: PANEL.NAMES }, (_, i) => '/' + kind + '/a_rather_long_name_of_it_' + (10 + i)), ''], v = 1234567.1234567;
+    const all = (of) => Object.fromEntries(ids.map((id) => [id, of(id)])), list = (kind, x) => Object.fromEntries(names(kind).map((k) => [k, x]));
+    const full = { v: 1, party: ids.join(), place: 'zone-a', ms: 9e8, fights: 50000, other: v, dealt: all(() => 25 * v), by: all(() => list('abilities', [v, 1234567, 1234567, 1234567])), foe: all(() => list('monsters', [v])),
+        got: all((id) => Object.fromEntries([...ids.filter((x) => x !== id), ''].map((g) => [g, list('abilities', [v / 1000, v / 1000])]))), line: { step: 15000, pts: Array.from({ length: PANEL.POINTS }, () => [15e6, ...ids.map(() => 25 * v / PANEL.POINTS)]) } };
+    const size = (s) => JSON.stringify(s).length, x = rig({ store: { 1: plain(full) } });
+    x.fight(ids); x.wait(20000); x.hit(0, 700);
+    const d = x.view('session', '1000001').detail;
+    assert.equal(x.view('session').total, 125 * v + v + 700, 'the full one is read'); assert.equal(d.by.length, PANEL.NAMES + 1); assert.equal(d.foes.length, PANEL.NAMES + 1);
+    near(d.by.find((b) => b.key === '').dealt, v + 700); near(d.foes.find((b) => b.key === '').dealt, v + 700);
+    const t0 = performance.now(); x.wait(3000); x.fight(ids); const took = performance.now() - t0;
+    const s = x.store[1]; assert.equal(s.fights, 50001); assert.equal(s.line.pts.length, 31, '61 points joined'); assert.equal(s.line.step, 30000);
+    for (const k of ['by', 'foe']) assert.equal(Object.keys(s[k][1000001]).length, PANEL.NAMES + 1);
+    assert.ok(size(full) < 128 * 1024 && size(s) < 128 * 1024, size(full) + ' characters');
+    console.log('     a full session: ' + size(full) + ' characters; the end of a fight with it took ' + took.toFixed(1) + ' ms');
+});
+
+await test('the marks of a scale, and names the game data does not give', () => {
+    assert.deepEqual([niceStep(12400, 3), niceStep(9, 3), niceStep(1, 3), niceStep(60000, 3), niceStep(60001, 3)], [5000, 5, 1, 20000, 50000]);
+    assert.deepEqual([timeStep(18, 5), timeStep(42 * 60, 5), timeStep(9 * 3600, 5), timeStep(30 * 86400, 5)], [5, 600, 7200, 6 * 86400]);
+    assert.equal(plainName('/abilities/rain_of_arrows'), 'Rain Of Arrows'); assert.equal(plainName('?'), '?');
 });
 
 await test('rows sort by damage first, and by each column title', () => {
@@ -266,7 +334,7 @@ await test('several tabs: each works on its own character, and neither touches t
     for (let i = 1; i <= 3; i++) { fightIn(a, i, [1], 10); fightIn(b, 100 + i, [2], 7); }
     const s = sessions(store);
     assert.deepEqual(Object.keys(s).sort(), ['mwicsDamageSession.1', 'mwicsDamageSession.2']);
-    assert.deepEqual(s['mwicsDamageSession.1'].dealt, { 1: 20 }); assert.deepEqual(s['mwicsDamageSession.2'].dealt, { 2: 14 });
+    assert.deepEqual(s['mwicsDamageSession.1'].dealt, { 1: 20 }); assert.deepEqual(s['mwicsDamageSession.1'].foe, { 1: { '/monsters/m': [20] } }); assert.deepEqual(s['mwicsDamageSession.2'].dealt, { 2: 14 });
     a.commands['Clear recorded combat data']();
     assert.deepEqual(Object.keys(sessions(store)), ['mwicsDamageSession.2'], 'Clear empties the session of its own character');
 });

@@ -13,7 +13,7 @@ import { launchChrome } from '../../tools/chrome-launcher.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = fs.readFileSync(path.join(here, '..', 'mwics-exporter.user.js'), 'utf8');
 const ALL = JSON.parse(fs.readFileSync(path.join(here, '..', '..', 'src', 'combatsimulator', 'data', 'abilityDetailMap.json'), 'utf8'));
-const ABILITIES = Object.fromEntries(['critical_aura', 'fierce_aura', 'mystic_aura', 'guardian_aura', 'speed_aura'].map((k) => ['/abilities/' + k, ALL['/abilities/' + k]]));
+const ABILITIES = Object.fromEntries(['critical_aura', 'fierce_aura', 'mystic_aura', 'guardian_aura', 'speed_aura', 'rain_of_arrows', 'penetrating_shot', 'toxic_pollen', 'entangle'].map((k) => ['/abilities/' + k, ALL['/abilities/' + k]]));
 const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1]; };
 const SHOTS = arg('--shots'), TIME = process.argv.includes('--time');
 if (process.platform === 'win32' && !fs.existsSync('C:/Program Files/Google/Chrome/Application/chrome.exe')) { console.log('SKIPPED damage-panel-page: no Chrome here'); process.exit(0); }
@@ -37,18 +37,22 @@ const HARNESS = `(() => {
   const socket = new EventTarget(); socket.url = 'wss://api.milkywayidle.com/ws'; socket.addEventListener('message', (e) => e.data);
   T.send = (m) => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(m) }));
   const unit = (o) => ({ currentHitpoints: 1000, maxHitpoints: 1000, currentManapoints: 10, maxManapoints: 10, attackAttemptCounter: 0, damageSplatCounter: 0, criticalDamageSplatCounter: 0, preparingAbilityHrid: '', isPreparingAutoAttack: true, combatDetails: { combatStats: {} }, combatAbilities: [], combatConsumables: [], combatBuffMap: {}, totalLootMap: {}, totalSkillExperienceMap: {}, totalAbilityExperienceMap: {}, deathCount: 0, ...o });
-  const F = { id: 0, hp: 0, dmg: 0, atk: [], crit: 0 };
+  const F = { id: 0, hp: [], dmg: [], atk: [], crit: [], n: 0 };
+  T.FOES = ['stone_warden', 'ash_hound', 'ash_hound', 'cave_lurker']; // the last one is not in the game data
+  T.MORE = [['rain_of_arrows', 'penetrating_shot'], [], ['toxic_pollen', 'entangle'], [], []];
   // Each player brings one aura; all five are on everyone. Made-up stats.
   T.AURAS = { critical_aura: [['rate', 'critical_rate', 0, 0.06], ['damage', 'critical_damage', 0, 0.06]], fierce_aura: [['', 'physical_amplify', 0, 0.12]], mystic_aura: [['nature_amplify', 'nature_amplify', 0, 0.16]], guardian_aura: [['armor', 'armor', 0, 15]], speed_aura: [['attack_speed', 'attack_speed', 0.1, 0], ['cast_speed', 'cast_speed', 0, 0.1]] };
-  window.localStorageUtil = { getInitClientData: () => (T.noData ? null : { abilityDetailMap: ABILITIES }) };
+  window.localStorageUtil = { getInitClientData: () => (T.noData ? null : { abilityDetailMap: ABILITIES, combatMonsterDetailMap: { '/monsters/stone_warden': { name: 'Stone Warden' }, '/monsters/ash_hound': { name: 'Ash Hound' } } }) };
   T.kit = (i, n, at) => ({ combatDetails: { rangedMaxDamage: 900, magicMaxDamage: 800, slashMaxDamage: 700, rangedAccuracyRating: 900, magicAccuracyRating: 900, slashAccuracyRating: 900, totalCastSpeed: 0.3, combatStats: { combatStyleHrids: ['/combat_styles/' + ['ranged', 'slash', 'magic', 'slash', 'magic'][i]], damageType: '/damage_types/' + ['physical', 'physical', 'nature', 'physical', 'nature'][i], physicalAmplify: 0.4, natureAmplify: 0.5, criticalRate: 0.2, criticalDamage: 0.3 } },
-    combatAbilities: [{ abilityHrid: '/abilities/' + Object.keys(T.AURAS)[i], level: 40 }],
+    combatAbilities: [Object.keys(T.AURAS)[i], ...T.MORE[i]].map((k) => ({ abilityHrid: '/abilities/' + k, level: 40 })),
     combatBuffMap: Object.fromEntries(Object.entries(T.AURAS).slice(0, n).flatMap(([k, l]) => l.map(([part, type, ratioBoost, flatBoost]) => { const u = '/buff_uniques/' + k + (part ? '_' + part : ''); return [u, { uniqueHrid: u, typeHrid: '/buff_types/' + type, ratioBoost, flatBoost, startTime: new Date(at - 10000).toISOString(), duration: 120e9 }]; }))) });
   T.foe = () => ({ combatDetails: { rangedEvasionRating: 400, magicEvasionRating: 400, slashEvasionRating: 400, totalArmor: 60, totalNatureResistance: 80, combatStats: {} } });
   T.NAMES = ['Kestrel', 'Tomo', 'Brisa', 'Wren', 'Oda'];
   T.init = () => T.send({ type: 'init_character_data', character: { id: 1, name: 'Kestrel' } });
-  T.fight = (names = T.NAMES) => { F.id++; F.hp = 1e12; F.dmg = 0; F.crit = 0; F.atk = names.map(() => 0); T.send({ type: 'new_battle', battleId: F.id, combatStartTime: 'run', players: names.map((n, i) => unit({ character: { id: i + 1, name: n }, ...T.kit(i, names.length, Date.now()) })), monsters: [{ ...unit({ currentHitpoints: F.hp, maxHitpoints: F.hp, ...T.foe() }), hrid: '/monsters/m' }] }); };
-  T.hit = (slot, d) => { F.hp -= d; if (slot >= 0 && F.dmg % 3 === 0) F.crit = F.dmg + 1; T.send({ type: 'battle_updated', battleId: F.id, pMap: slot < 0 ? {} : { [slot]: { atkCounter: ++F.atk[slot], isAutoAtk: true } }, mMap: { 0: { cHP: F.hp, dmgCounter: ++F.dmg, critCounter: F.crit } } }); };
+  T.fight = (names = T.NAMES) => { F.id++; F.hp = T.FOES.map(() => 1e12); F.dmg = T.FOES.map(() => 0); F.crit = T.FOES.map(() => 0); F.n = 0; F.atk = names.map(() => 0); T.send({ type: 'new_battle', battleId: F.id, combatStartTime: 'run', players: names.map((n, i) => unit({ character: { id: i + 1, name: n }, ...T.kit(i, names.length, Date.now()) })), monsters: T.FOES.map((k) => ({ ...unit({ currentHitpoints: 1e12, maxHitpoints: 1e12, ...T.foe() }), hrid: '/monsters/' + k })) }); };
+  T.hit = (slot, d, m = 0, use = '') => { if (use) T.send({ type: 'battle_updated', battleId: F.id, pMap: { [slot]: { abilityHrid: '/abilities/' + use, isAutoAtk: false } }, mMap: {} }); F.hp[m] -= d; if (slot >= 0 && d && F.n++ % 3 === 0) F.crit[m] = F.dmg[m] + 1; T.send({ type: 'battle_updated', battleId: F.id, pMap: slot < 0 ? {} : { [slot]: { atkCounter: ++F.atk[slot], isAutoAtk: true } }, mMap: { [m]: { cHP: F.hp[m], dmgCounter: ++F.dmg[m], critCounter: F.crit[m] } } }); };
+  // n fights of 18 s with abilities, several enemies, a miss now and then, and damage that moves up and down
+  T.show = (n, per) => { for (let f = 0; f < n; f++) { T.fight(); for (let s = 0; s < 15; s++) { T.off += 1000; per.forEach((d, i) => { const own = T.MORE[i], k = f * 15 + s; T.hit(i, (s + i) % 9 === 4 ? 0 : Math.round(d * 1.35 * (1 + 0.16 * Math.sin(k / 60 + i * 2) + 0.07 * Math.sin(k * 1.7 + i))), (s * 3 + i) % 4, (s + i) % 3 ? own[(s + i) % 3 - 1] : ''); }); } T.off += 3000; } };
   // n fights of 18 s in which player i deals per[i] a second
   T.play = (n, per, other = 0) => { for (let f = 0; f < n; f++) { T.fight(); for (let s = 0; s < 15; s++) { T.off += 1000; per.forEach((d, i) => T.hit(i, Math.round(d * 18 / 15))); } if (other) T.hit(-1, other); T.off += 3000; } };
   T.root = () => document.getElementById('mwics-damage-panel')?.shadowRoot || null;
@@ -92,7 +96,7 @@ try {
         assert.deepEqual(r.rows.map((x) => x.name), ['Kestrel', 'Tomo', 'Brisa', 'Wren', 'Oda']);
         assert.ok(Math.abs(r.rows[0].w - 100) < 0.05, 'the pieces fill the bar: ' + r.rows[0].w); assert.ok(Math.abs(r.rows[4].w - 2700 / 9400 * 100) < 0.1, 'a bar is as long as its damage');
         assert.equal(new Set(r.rows.map((x) => x.color)).size, 5); assert.equal(r.rows[0].color, 'rgb(91, 157, 240)');
-        assert.equal(r.rows[0].rate, '9.4\u202fk', '9400 a second over the fight'); assert.equal(r.rows[0].share, '29.3\u202f%'); assert.match(r.rows[0].tip, /^Kestrel\. Damage dealt: 169\u202f200\nOwn: 1[0-9]{2}\u202f[0-9]{3}\nAdded by Tomo: [0-9]+\u202f[0-9]{3}\nAdded by Oda: ≈\u202f[0-9]+\u202f[0-9]{3}$/);
+        assert.equal(r.rows[0].rate, '9.4\u202fk', '9400 a second over the fight'); assert.equal(r.rows[0].share, '29.3\u202f%'); assert.match(r.rows[0].tip, /^Kestrel\. Damage dealt: 169\u202f200\nOwn: 1[0-9]{2}\u202f[0-9]{3}\nAdded by Tomo: [0-9]+\u202f[0-9]{3}\nAdded by Oda: ≈\u202f[0-9]+\u202f[0-9]{3}\nClick for the details$/);
         assert.match(r.sum, /Damage.*Party 32\.1\u202fk\/s/);
         assert.equal(Math.round(r.box.right), 1586); assert.equal(Math.round(r.box.y), 58);
     });
@@ -122,6 +126,43 @@ try {
         assert.equal(r.rows.length, 6); assert.equal(r.rows[5].name, 'Not attributed'); assert.equal(r.rows[5].share, '0.7\u202f%');
         await shot('part2-desktop-session.png');
         await size(1600, 900);
+    });
+
+    await test('the lines: one per player in its colour, their names at the ends without touching, marks on both scales; a click puts the details in their place', async () => {
+        const store = await run('return T.store'); await open({}); await size(1600, 900, 1.5);
+        await run(`T.show(140, ${PER}); T.fight(); for (let s = 0; s < 14; s++) { T.off += 1000; ${PER}.forEach((d, i) => T.hit(i, d + s * 90 * (i - 2), s % 4)); } await T.wait(650);`);
+        const lines = () => run(`return { on: T.shown('.chart'), info: T.shown('.info'), colors: T.qa('polyline').map((p) => p.getAttribute('stroke')), names: T.qa('.chart .nm').map((e) => { const r = e.getBoundingClientRect(); return { t: e.textContent, y: r.y, b: r.bottom, r: r.right }; }), marks: T.qa('.chart text').map((e) => e.textContent), box: T.box('.chart'), cut: T.cut(), ends: T.qa('polyline').map((p) => p.getAttribute('points').split(' ').length), tip: T.q('.sh').title }`);
+        let r = await lines();
+        const tidy = (l) => { assert.equal(l.on, true); assert.equal(l.info, false); assert.deepEqual(l.cut, []); assert.deepEqual(l.colors, ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8']); assert.deepEqual(l.names.map((x) => x.t).sort(), ['Brisa', 'Kestrel', 'Oda', 'Tomo', 'Wren']); l.names.forEach((x, i) => assert.ok(x.y >= l.box.y - 1 && x.b <= l.box.bottom && (!i || x.y >= l.names[i - 1].b - 0.5), JSON.stringify(l.names))); };
+        tidy(r); assert.deepEqual(r.marks, ['0', '5\u202fk', '0\u202fs', '5\u202fs', '10\u202fs']); assert.match(r.tip, /at least 3\u202fs$/);
+        await shot('part3-desktop-fight.png');
+        await click(SESSION); await run('await T.wait(50)'); r = await lines(); tidy(r);
+        assert.deepEqual(r.marks, ['0', '5\u202fk', '10\u202fk', '0\u202fmin', '10\u202fmin', '20\u202fmin', '30\u202fmin', '40\u202fmin']); assert.ok(r.ends[0] > 25 && r.ends[0] <= 62, r.ends[0] + ' points');
+        await shot('part3-desktop-session.png');
+        const row = (i) => `.row:not(.h):nth-child(${i + 2})`;
+        const info = () => run(`return { lines: T.shown('.chart'), on: T.shown('.info'), heads: T.qa('.info > div').filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), hits: T.q('.info .sh').textContent, tips: T.qa('.dr').map((d) => d.title), sel: T.qa('.sel').map((e) => e.children[0].textContent), rate: T.rows()[0].rate, cut: T.cut(), wide: T.q('.bd').scrollWidth > T.q('.bd').clientWidth }`);
+        await click(row(0)); let d = await info();
+        assert.equal(d.lines, false); assert.equal(d.on, true); assert.deepEqual(d.sel, ['Kestrel']); assert.deepEqual(d.cut, []); assert.equal(d.wide, false);
+        assert.deepEqual(d.heads, ['Kestrel: by ability, damage a second', 'By enemy', 'Added by teammates']);
+        assert.deepEqual(d.lists[0].map((x) => x[0]).sort(), ['Auto attack', 'Penetrating Shot', 'Rain Of Arrows']); assert.deepEqual(d.lists[1].map((x) => x[0]).sort(), ['Ash Hound', 'Cave Lurker', 'Stone Warden']);
+        assert.ok(d.lists[2].some((x) => x[0] === 'Tomo' && x[1] === 'Fierce Aura' && !x[2].includes('≈')) && d.lists[2].some((x) => x[0] === 'Oda' && x[1] === 'Speed Aura' && x[2].startsWith('≈')) && d.lists[2].some((x) => x[0] === 'Brisa' && x[1] === 'Toxic Pollen'), JSON.stringify(d.lists[2]));
+        const part = (l) => l.reduce((a, x) => a + parseFloat(x[3]), 0); assert.ok(Math.abs(part(d.lists[0]) - 100) < 0.16 && Math.abs(part(d.lists[1]) - 100) < 0.16, 'the shares add up to the bar');
+        assert.match(d.hits, /Back to the lines.*Hit rate [89][0-9]\.[0-9]\u202f%.*Crit rate 3[0-9]\.[0-9]\u202f%/); assert.match(d.tips[0], /Damage dealt: [0-9\u202f]+\nHit rate /);
+        await shot('part3-desktop-player.png');
+        await click(row(1)); d = await info(); assert.deepEqual(d.sel, ['Tomo']); assert.deepEqual(d.lists[0].map((x) => x[0]), ['Auto attack'], 'the details follow the player');
+        await click(row(1)); d = await info(); assert.equal(d.lines, true); assert.equal(d.on, false); assert.deepEqual(d.sel, []);
+        await run(`T.q('${row(2)}').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }))`); assert.deepEqual((await info()).sel, ['Brisa'], 'by key too');
+        await click('.info .sh button'); assert.equal((await info()).lines, true, 'Back to the lines');
+        await size(620, 900, 1.5); await run('await T.wait(50)'); await click(row(0)); await run('await T.wait(50)'); d = await info(); assert.deepEqual(d.cut, []); assert.equal(d.wide, false); await shot('part3-narrow-player.png');
+        await click(row(0)); await run('await T.wait(50)'); tidy(await lines()); await shot('part3-narrow.png');
+        await size(360, 640); await run('T.off += 1000; T.hit(0, 5); await T.wait(650)'); tidy(await lines()); await size(1600, 900);
+        assert.deepEqual(await run('return T.errors'), []);
+        // a buff whose caster is not known, and a player who leaves while their details show
+        await open({}); await run(`T.MORE[3] = ['speed_aura']; T.play(1, ${PER}); T.fight(); T.off += 4000; T.hit(0, 500); await T.wait(650)`); await click(row(0)); d = await info();
+        assert.deepEqual(d.lists[2].map((x) => [x[0], x[1], x[2][0]]), [['Tomo', 'Fierce Aura', d.lists[2][0][2][0]], ['Origin not known', 'Speed Aura', '≈']]);
+        await run("T.off += 3000; T.fight(['Kestrel', 'Tomo']); T.off += 4000; T.hit(1, 500); await T.wait(650)"); await click(row(0)); assert.deepEqual((await info()).sel, ['Tomo']);
+        await run("T.off += 3000; T.fight(['Kestrel']); T.off += 4000; T.hit(0, 500); await T.wait(650)"); d = await info(); assert.equal(d.lines, true); assert.deepEqual(d.sel, []); assert.deepEqual(await run('return T.errors'), []);
+        await open(store); await run(`T.off = 2.6e6; T.play(1, ${PER}, 4000); await T.wait(650)`);
     });
 
     await test('a column title orders the rows, a second click goes back to damage; "Not attributed" stays last', async () => {
@@ -199,6 +240,7 @@ try {
         for (const [lang, title] of [['pt', 'Dano'], ['zh', '伤害']]) {
             await open({}, lang); await run(`T.play(2, ${PER}, 900); T.fight(); T.off += 4000; T.hit(0, 3); await T.wait(650)`); await click(SESSION);
             assert.equal(await run(`return T.q('.hd b').textContent`), title); assert.deepEqual(await run('return T.cut()'), [], lang);
+            await click('.row:not(.h)'); await run('await T.wait(50)'); assert.deepEqual(await run('return T.cut()'), [], lang + ' details'); if (SHOTS) { await size(1600, 900, 1.5); await shot('part3-desktop-' + lang + '-player.png'); await size(1600, 900); } await click('.row:not(.h)');
             if (SHOTS) { await size(1600, 900, 1.5); await shot('part2-desktop-' + lang + '.png'); await size(1600, 900); }
         }
     });
@@ -220,9 +262,11 @@ try {
             const off = [], more = []; for (let r = 0; r < 200; r++) { let a, b; if (r % 2) { a = pass(false); b = pass(true); } else { b = pass(true); a = pass(false); } off.push(a); more.push(b - a); }
             T.fast = true; T.fight(); for (let i = 0; i < 5; i++) T.hit(i, 9); await T.wait(50); T.draws.length = 0;
             for (let r = 0; r < 300; r++) { T.off += 600; if (r % 40 === 0) T.fight(); for (let i = 0; i < 5; i++) T.hit(i, 1000 + (r * 7919 * (i + 1)) % 5000); await T.wait(5); }
-            return { off, more, draws: T.draws.map((x) => x.took), errors: T.errors };`);
+            const lines = T.draws.map((x) => x.took); T.draws.length = 0; T.q('.row.pick').click();
+            for (let r = 0; r < 300; r++) { T.off += 600; if (r % 40 === 0) T.fight(); for (let i = 0; i < 5; i++) T.hit(i, 1000 + (r * 7919 * (i + 1)) % 5000, r % 4, T.MORE[i][r % 2]); await T.wait(5); }
+            return { off, more, draws: lines, info: T.draws.map((x) => x.took), errors: T.errors };`);
         assert.deepEqual(d.errors, []); assert.ok(d.draws.length >= 300);
-        console.log('recorder alone, µs per hit: ' + stat(d.off)); console.log('added by the panel, µs per hit: ' + stat(d.more)); console.log('one redraw with its layout, ms: ' + stat(d.draws));
+        console.log('recorder alone, µs per hit: ' + stat(d.off)); console.log('added by the panel, µs per hit: ' + stat(d.more)); console.log('one redraw with the lines, ms: ' + stat(d.draws)); console.log('one redraw with the details, ms: ' + stat(d.info));
     }
     console.log(n + ' tests passed');
 } catch (e) { console.error(e); code = 1; } finally { await chrome.close(); await new Promise((r) => setTimeout(r, 500)); try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch { /* Chrome may hold it a moment longer */ } }

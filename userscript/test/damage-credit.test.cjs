@@ -53,7 +53,7 @@ function rig(o = {}) {
         },
         foeUse: (i, a) => { r.handle({ type: 'battle_updated', battleId: s.id, pMap: {}, mMap: { [i]: { abilityHrid: ab(a), isAutoAtk: false } } }, s.t); r.handle({ type: 'battle_updated', battleId: s.id, pMap: {}, mMap: { [i]: { atkCounter: (s.fa = (s.fa || 0) + 1), isAutoAtk: true } } }, s.t); },
         tick: (drops) => send({}, drops),
-        view: (span) => plain(m.view(span || 'fight', Math.max(s.t, s.t0 + 3000))), // "this fight" shows the one before for its first 3 s
+        view: (span, id) => plain(m.view(span || 'fight', Math.max(s.t, s.t0 + 3000), id)), // "this fight" shows the one before for its first 3 s
         row: (slot, span) => x.view(span).rows[slot],
     };
     r.handle({ type: 'init_character_data', character: { id: 1 } }, s.t);
@@ -327,6 +327,37 @@ test('any mix of buffs, debuffs, crits, casts and ticks adds up to the damage th
     const v = x.view('session'); v.rows.forEach(addsUp); near(v.rows.reduce((a, r) => a + r.gave, 0), v.rows.reduce((a, r) => a + r.pieces.reduce((b, p) => b + p.exact + p.avg, 0), 0), 'what was given is what was received', 1e-3);
     assert.ok(v.rows.every((r) => r.gave > 0 && r.gaveAvg <= r.gave), 'every one of these five gave something');
     assert.deepEqual(plain(sortDamageRows(v.rows, 'gave')).map((r) => r.gave), v.rows.map((r) => r.gave).sort((a, b) => b - a));
+});
+
+test("a player's details: by ability, by enemy, hit rate, crit rate, and each teammate's buff; they add up to the bar, for the fight and the session", () => {
+    const x = rig(), foes = [{}, {}], team = [{ id: 1, style: 'ranged', ab: { rain_of_arrows: 1 } }, { id: 2, ab: { fierce_aura: 1, critical_aura: 1 }, buffs: {} }];
+    const on = { ...fierce(0.2, T0 - 10000 - LAG), ...buff('critical_aura_damage', 'critical_damage', { f: 0.25 }, T0 - 10000 - LAG, 120), ...buff('critical_aura_rate', 'critical_rate', { f: 0.1 }, T0 - 10000 - LAG, 120) };
+    team[0].buffs = on; team[0].cs = { physicalAmplify: 0.2, criticalDamage: 0.25, criticalRate: 0.1 };
+    x.fight(team, foes); x.wait(5000);
+    x.use(0, 'auto', [600, null]); x.use(0, 'auto', [0, null]); x.use(0, 'rain_of_arrows', [300, 900], { crit: true }); x.use(0, 'rain_of_arrows', [0, 600]);
+    const look = (v) => { const d = v.detail, r = v.rows[0]; return { d, r, by: Object.fromEntries(d.by.map((b) => [b.key, [b.dealt, b.blows, b.landed, b.crits]])) }; };
+    let { d, r, by } = look(x.view('fight', '1'));
+    assert.deepEqual(by, { [ab('rain_of_arrows')]: [1800, 4, 3, 2], auto: [600, 2, 1, 0] }); assert.deepEqual([d.blows, d.landed, d.crits], [6, 4, 2]);
+    assert.equal(d.by[0].key, ab('rain_of_arrows'), 'the most first'); near(d.by[0].share, 0.75); near(d.by[0].rate, 360);
+    assert.deepEqual(d.foes.map((f) => f.dealt), [2400], 'two enemies of one kind are one row');
+    near(d.mates.reduce((a, m) => a + m.dealt, 0), r.dealt - r.own, 'the buffs add up to the pieces'); assert.equal(r.dealt, 2400);
+    const aura = d.mates.find((m) => m.key === ab('critical_aura')), strong = d.mates.find((m) => m.key === ab('fierce_aura'));
+    assert.equal(d.mates.length, 2); assert.ok(aura.exact > 0 && aura.avg > 0, 'crit damage exact, crit chance an average'); assert.equal(strong.avg, 0); assert.equal(strong.slot, 1);
+    near(strong.exact, (600 + 600) / 6 + d.mates.reduce((a, m) => a + m.dealt, 0) - aura.dealt - 200, 'Fierce Aura', 1e-6); assert.ok(strong.exact > 200, 'a sixth of the plain hits, and its part of the crits');
+    x.wait(5000); x.fight(team, foes); x.wait(5000); x.use(0, 'auto', [1000, null]);
+    ({ d, r, by } = look(x.view('session', '1'))); assert.deepEqual(by.auto, [1600, 3, 2, 0]); assert.deepEqual([d.blows, d.landed, d.crits], [7, 5, 2]); assert.equal(r.dealt, 3400);
+    near(d.mates.reduce((a, m) => a + m.dealt, 0), r.dealt - r.own, 'in the session too'); assert.equal(d.mates.length, 2);
+    assert.equal(x.view('session', '2').detail.by.length, 0); assert.equal(x.view('session').detail, null); assert.equal(x.view('session', '9').detail, null, 'a player who left');
+});
+
+test('in the details a tick of damage over time is its own row and no blow; a buff of unknown origin stays apart', () => {
+    const x = rig(), two = [{ id: 1, type: 'nature', style: 'magic', ab: { toxic_pollen: 1 }, cs: { natureAmplify: 0.2 }, buffs: { ...mystic(0.2, T0 - 10000 - LAG), ...buff('speed_aura_attack_speed', 'attack_speed', { r: 0.05 }, T0 - 10000 - LAG, 120) } }, { id: 2, ab: { mystic_aura: 1, speed_aura: 1 } }, { id: 3, ab: { mystic_aura: 1 } }];
+    x.fight(two); x.wait(4000); x.use(0, 'auto', [600]);
+    const d = x.view('fight', '1').detail;
+    assert.deepEqual(d.mates.map((m) => [m.slot, m.key]), [[1, ab('speed_aura')], [-1, ab('mystic_aura')]], 'two players have Mystic Aura and no cast was seen: last, though it is more'); near(d.mates[1].exact, 600 * (0.2 * 1.05 + 0.2) / 2 / (1.2 * 1.05));
+    const y = rig(); y.fight([{ id: 1, ab: { maim: 1 } }]); y.wait(1000); y.use(0, 'maim', [900]); for (let i = 0; i < 3; i++) { y.wait(3000); y.tick([300]); }
+    const e = y.view('fight', '1');
+    assert.equal(e.rows[0].dealt, 1800); assert.deepEqual(e.detail.by.map((b) => [b.key, b.dealt, b.blows, b.landed]), [[ab('maim'), 900, 1, 1], [ab('maim') + ':dot', 900, 0, 0]]); assert.equal(e.detail.blows, 1);
 });
 
 console.log(n + ' tests passed');
