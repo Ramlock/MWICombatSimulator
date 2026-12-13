@@ -1,0 +1,271 @@
+// Node test for the teammates' part of the live damage panel (userscript/mwics-exporter.user.js): which part of a hit came from whose buff (createBuffCredit),
+// driven through the recorder and the panel's counting by game messages. Every expected value is worked out by hand from the game's damage formula.
+// The ability data is the simulator's own copy of the game's. Recorded fights: damage-recorded.test.mjs.
+// Run: node userscript/test/damage-credit.test.cjs
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+
+const root = path.join(__dirname, '..', '..');
+const ABILITIES = JSON.parse(fs.readFileSync(path.join(root, 'src', 'combatsimulator', 'data', 'abilityDetailMap.json'), 'utf8'));
+const mod = { exports: {} };
+vm.runInNewContext(fs.readFileSync(path.join(root, 'userscript', 'mwics-exporter.user.js'), 'utf8'), { module: mod, console });
+const { createRecorder, createDamageModel, createBuffCredit, CREDIT, sortDamageRows } = mod.exports;
+const plain = (x) => JSON.parse(JSON.stringify(x));
+const near = (a, b, what, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, (what || '') + ': ' + a + ' is not ' + b);
+const ab = (name) => '/abilities/' + name;
+
+const T0 = 1700000000000, BIG = 1e12, LAG = 2400; // LAG: how far the start times the game writes on a buff run behind the messages of the casts
+const buff = (name, type, v, startMs, sec) => ({ ['/buff_uniques/' + name]: { uniqueHrid: '/buff_uniques/' + name, typeHrid: '/buff_types/' + type, ratioBoost: v.r || 0, flatBoost: v.f || 0, startTime: sec ? new Date(startMs).toISOString() : '0001-01-01T00:00:00Z', duration: (sec || 0) * 1e9 } });
+const fierce = (f, start) => buff('fierce_aura', 'physical_amplify', { f }, start, 120);
+const mystic = (f, start) => buff('mystic_aura_nature_amplify', 'nature_amplify', { f }, start, 120);
+const unit = (o) => ({ currentHitpoints: 1000, maxHitpoints: 1000, currentManapoints: 10, maxManapoints: 10, attackAttemptCounter: 0, damageSplatCounter: 0, criticalDamageSplatCounter: 0, preparingAbilityHrid: '', isPreparingAutoAttack: true, combatAbilities: [], combatConsumables: [], combatBuffMap: {}, totalLootMap: {}, totalSkillExperienceMap: {}, totalAbilityExperienceMap: {}, deathCount: 0, ...o });
+const DETAILS = { magicMaxDamage: 99, smashMaxDamage: 100, rangedMaxDamage: 99, slashMaxDamage: 100, stabMaxDamage: 100, magicAccuracyRating: 100, smashAccuracyRating: 100, rangedAccuracyRating: 100, slashAccuracyRating: 100, stabAccuracyRating: 100, totalArmor: 0, totalWaterResistance: 0, totalNatureResistance: 0, totalFireResistance: 0, totalCastSpeed: 0 };
+const FOE = { magicEvasionRating: 100, smashEvasionRating: 100, rangedEvasionRating: 100, slashEvasionRating: 100, stabEvasionRating: 100, totalArmor: 0, totalWaterResistance: 0, totalNatureResistance: 0, totalFireResistance: 0 };
+// A player: { id, style, type, cs (combat stats), d (combat details), ab: { ability: level }, buffs }.
+const player = (p) => unit({ character: { id: p.id, name: 'P' + p.id }, combatDetails: { ...DETAILS, ...p.d, combatStats: { combatStyleHrids: ['/combat_styles/' + (p.style || 'smash')], damageType: '/damage_types/' + (p.type || 'physical'), ...p.cs } }, combatAbilities: Object.entries(p.ab || {}).map(([k, level]) => ({ abilityHrid: ab(k), level })), combatBuffMap: p.buffs || {} });
+
+// A recorder with the panel's counting behind it. use(slot, ability or 'auto', [drop per enemy], { crit }) is one action of that player.
+function rig(o = {}) {
+    const store = o.store || {}, r = createRecorder({ clientData: () => ({ abilityDetailMap: o.abilities || ABILITIES }) });
+    const m = createDamageModel({ place: () => 'zone', load: (id) => store[id], save: (id, s) => { store[id] = s === null ? null : plain(s); }, abilities: () => (o.abilities === null ? null : o.abilities || ABILITIES) });
+    r.watch(m.watch);
+    const s = { t: o.t || T0, id: 0, atk: {}, hp: [], dmg: [], crit: [] };
+    const send = (pMap, drops, crit) => {
+        const mMap = {};
+        (drops || []).forEach((d, i) => { if (d === null) return; s.hp[i] -= d; s.dmg[i]++; if (crit) s.crit[i] = s.dmg[i]; mMap[i] = { cHP: s.hp[i], dmgCounter: s.dmg[i], critCounter: s.crit[i] }; });
+        r.handle({ type: 'battle_updated', battleId: s.id, pMap, mMap }, s.t);
+    };
+    const act = (slot, a) => ({ [slot]: { atkCounter: ++s.atk[slot], isAutoAtk: true, prep: a } });
+    const x = {
+        r, m, s, store,
+        wait: (ms) => { s.t += ms; },
+        fight: (players, foes = [{}]) => {
+            s.id++; s.t0 = s.t; s.atk = players.map(() => 0); s.hp = foes.map(() => BIG); s.dmg = foes.map(() => 0); s.crit = foes.map(() => 0);
+            r.handle({ type: 'new_battle', battleId: s.id, combatStartTime: 'run', players: players.map(player), monsters: foes.map((f) => ({ ...unit({ currentHitpoints: BIG, maxHitpoints: BIG, combatDetails: { ...FOE, ...f.d, combatStats: { ...f.cs } }, combatAbilities: Object.entries(f.ab || {}).map(([k, level]) => ({ abilityHrid: ab(k), level })) }), hrid: '/monsters/m' })) }, s.t);
+        },
+        // the game names the ability a unit prepares before it acts: one update prepares it, the next one is the act
+        use: (slot, a, drops, opt = {}) => {
+            if (a !== 'auto') r.handle({ type: 'battle_updated', battleId: s.id, pMap: { [slot]: { abilityHrid: ab(a), isAutoAtk: false } }, mMap: {} }, s.t);
+            const p = act(slot); p[slot].isAutoAtk = true; delete p[slot].prep;
+            send(p, drops, opt.crit);
+        },
+        foeUse: (i, a) => { r.handle({ type: 'battle_updated', battleId: s.id, pMap: {}, mMap: { [i]: { abilityHrid: ab(a), isAutoAtk: false } } }, s.t); r.handle({ type: 'battle_updated', battleId: s.id, pMap: {}, mMap: { [i]: { atkCounter: (s.fa = (s.fa || 0) + 1), isAutoAtk: true } } }, s.t); },
+        tick: (drops) => send({}, drops),
+        view: (span) => plain(m.view(span || 'fight', Math.max(s.t, s.t0 + 3000))), // "this fight" shows the one before for its first 3 s
+        row: (slot, span) => x.view(span).rows[slot],
+    };
+    r.handle({ type: 'init_character_data', character: { id: 1 } }, s.t);
+    return x;
+}
+const from = (row, slot) => row.pieces.find((p) => p.slot === slot) || { exact: 0, avg: 0 };
+const addsUp = (row) => near(row.own + row.pieces.reduce((s, p) => s + p.exact + p.avg, 0), row.dealt, 'the pieces add up to the damage dealt');
+// one hit of slot 0 with an aura of slot 1 on it
+const oneHit = (me, mate, how, drop, opt, foe) => { const x = rig(); x.fight([{ id: 1, ...me }, { id: 2, ...mate }], [foe || {}]); x.wait(1000); x.use(0, how, [drop], opt); const row = x.row(0); addsUp(row); return row; };
+
+let n = 0;
+const test = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
+
+test('a teammate gets the damage with their buff minus the damage without it, all of the overlap with the own gear: 30 of 180, 150 own', () => {
+    // 100 base, own gear x1.5 (auto attack damage 0.5), the aura x1.2
+    const r = oneHit({ cs: { autoAttackDamage: 0.5, physicalAmplify: 0.2 }, buffs: fierce(0.2, T0 - 9000) }, { ab: { fierce_aura: 1 } }, 'auto', 180);
+    near(from(r, 1).exact, 30); near(from(r, 1).avg, 0); near(r.own, 150);
+});
+
+test('two teammates split what they add together evenly', () => {
+    // x1.25 and x1.2: alone 0.25 and 0.2, together 0.5: (0.25 + 0.3) / 2 and (0.2 + 0.25) / 2
+    const x = rig(), me = { id: 1, cs: { physicalAmplify: 0.25 }, buffs: fierce(0.25, T0 - 9000) };
+    x.fight([me, { id: 2, ab: { fierce_aura: 1 } }, { id: 3, ab: { fracturing_impact: 31 } }]); // level 31: 5 % + 30 x 0.05 % = 6.5 %
+    x.wait(1000); x.use(2, 'fracturing_impact', [10]); x.use(0, 'auto', [1.25 * 1.065 * 8000]);
+    const r = x.row(0); addsUp(r);
+    near(from(r, 1).exact, 8000 * (0.25 + 1.25 * 1.065 - 1.065) / 2); near(from(r, 2).exact, 8000 * (0.065 + 1.25 * 0.065) / 2); near(r.own, 8000);
+});
+
+test("a player's own aura is their own damage", () => {
+    const r = oneHit({ cs: { physicalAmplify: 0.2 }, ab: { fierce_aura: 1 }, buffs: fierce(0.2, T0 - 9000) }, {}, 'auto', 120);
+    assert.deepEqual(r.pieces, []); near(r.own, 120);
+});
+
+test('crit damage is exact, crit chance an average; neither touches a hit that is no crit', () => {
+    // the roll is 1 to 99 (mean 50), a crit is the top. Crit chance 0.2, 0.1 of it the aura's; crit damage 0.5, 0.25 of it the aura's.
+    // all: 99 x 1.5 = 148.5; no chance buff: half of it stays a crit, 99.25; no crit damage buff: 123.75; neither: 86.875
+    const me = { style: 'magic', type: 'nature', cs: { criticalRate: 0.2, criticalDamage: 0.5 }, buffs: { ...buff('critical_aura_rate', 'critical_rate', { f: 0.1 }, T0 - 9000, 120), ...buff('critical_aura_damage', 'critical_damage', { f: 0.25 }, T0 - 9000, 120) } };
+    const r = oneHit(me, { ab: { critical_aura: 1 } }, 'auto', 1485, { crit: true });
+    near(from(r, 1).avg, 430.625); near(from(r, 1).exact, 185.625); near(r.own, 868.75);
+    assert.deepEqual(oneHit(me, { ab: { critical_aura: 1 } }, 'auto', 700).pieces, []);
+});
+
+test('a ranged crit has the 30 % of the hit chance in its crit chance', () => {
+    // accuracy = evasion: hit chance 0.5, so 0.15 + 0.15 of which 0.05 the aura's: 1/6 of the crits become a plain hit (mean 50 instead of 99)
+    const r = oneHit({ style: 'ranged', cs: { criticalRate: 0.15 }, buffs: buff('critical_aura_rate', 'critical_rate', { f: 0.05 }, T0 - 9000, 120) }, { ab: { critical_aura: 1 } }, 'auto', 990, { crit: true });
+    near(from(r, 1).avg, 990 * (1 - (5 / 6 * 99 + 1 / 6 * 50) / 99));
+});
+
+test('attack speed counts on auto attacks only, as an average; own speed stays own', () => {
+    const me = { ab: { frenzy: 1, entangle: 1 }, buffs: { ...buff('speed_aura_attack_speed', 'attack_speed', { r: 0.2 }, T0 - 9000, 120), ...buff('house_attack_speed', 'attack_speed', { r: 0.04 }), ...buff('frenzy', 'attack_speed', { r: 0.06 }, T0 - 1000, 20) } };
+    const r = oneHit(me, { ab: { speed_aura: 1 } }, 'auto', 1300);
+    near(from(r, 1).avg, 200); near(from(r, 1).exact, 0);
+    assert.deepEqual(oneHit(me, { ab: { speed_aura: 1 } }, 'entangle', 1300).pieces, []);
+});
+
+test('cast speed: an ability with no cooldown like an auto attack, one with a cooldown only for the cast time saved', () => {
+    const me = (haste) => ({ style: 'magic', type: 'nature', ab: { entangle: 1, toxic_pollen: 1 }, d: { totalCastSpeed: 0.5 }, cs: haste ? { abilityHaste: haste } : {}, buffs: buff('speed_aura_cast_speed', 'cast_speed', { f: 0.25 }, T0 - 9000, 120) }), mate = { ab: { speed_aura: 1 } };
+    near(from(oneHit(me(), mate, 'entangle', 1500), 1).avg, 250, 'no cooldown: 1.5 against 1.25');
+    near(from(oneHit(me(), mate, 'toxic_pollen', 16600), 1).avg, 16600 - 16600 * (15 + 2 / 1.5) / (15 + 2 / 1.25), '15 s cooldown, 2 s cast');
+    near(from(oneHit(me(100), mate, 'toxic_pollen', 9100), 1).avg, 9100 - 9100 * (7.5 + 2 / 1.5) / (7.5 + 2 / 1.25), 'haste 100: 7.5 s cooldown');
+});
+
+test("a debuff on an enemy: not on the cast's own hits, only on the enemies it hit, until it ends", () => {
+    const x = rig(), me = { id: 1, style: 'magic', type: 'nature' };
+    x.fight([me, { id: 2, ab: { toxic_pollen: 1 } }], [{ d: { totalNatureResistance: 100 } }, { d: { totalNatureResistance: 100 } }]);
+    x.wait(1000); x.use(1, 'toxic_pollen', [500, 0]);           // it misses the second enemy
+    assert.deepEqual(x.row(1).pieces, []);
+    x.wait(500); x.use(0, 'auto', [null, 1000]);
+    assert.deepEqual(x.row(0).pieces, [], 'the enemy it missed');
+    x.use(0, 'auto', [1000]);                                     // resistance 100 - 20: 100/180 with it, 100/200 without
+    near(from(x.row(0), 1).exact, 100);
+    x.wait(9499); x.use(0, 'auto', [1000]); near(from(x.row(0), 1).exact, 200, 'its last moment: 10 s');
+    x.wait(2); x.use(0, 'auto', [1000]); near(from(x.row(0), 1).exact, 200, 'ended');
+    addsUp(x.row(0)); near(x.row(1).gave, 200); near(x.row(1).gaveAvg, 0); near(x.row(0).gave, 0);
+});
+
+test('resistance: penetration works on what is left above zero, below zero the damage grows by the points', () => {
+    const go = (res, pen, drop) => { const x = rig(); x.fight([{ id: 1, style: 'magic', type: 'nature', cs: { naturePenetration: pen } }, { id: 2, ab: { toxic_pollen: 1 } }], [{ d: { totalNatureResistance: res } }]); x.wait(1000); x.use(1, 'toxic_pollen', [5]); x.use(0, 'auto', [drop]); return from(x.row(0), 1).exact; };
+    near(go(100, 0.25, 1800), 160, '80 / 1.25 = 64 against 100 / 1.25 = 80');
+    near(go(10, 0.25, 1210), 1210 - 1210 * (100 / 108) / 1.1, '-10 against 8');
+});
+
+test('lower enemy evasion is an average: more hits land', () => {
+    const x = rig(); x.fight([{ id: 1, style: 'magic', type: 'nature' }, { id: 2, ab: { frost_surge: 1 } }]);
+    x.wait(1000); x.use(1, 'frost_surge', [5]); x.use(0, 'auto', [1000]);                     // evasion 90 instead of 100 against accuracy 100
+    near(from(x.row(0), 1).avg, 1000 * (1 - 0.5 / (1 / (1 + Math.pow(0.9, 1.4))))); near(from(x.row(0), 1).exact, 0);
+});
+
+test('resistance that turns into damage (Shield Bash) earns Guardian Aura its part', () => {
+    // all four 40, 20 of it the aura's: the roll is (51 + 80) / 2 = 65.5 against (31 + 60) / 2 = 45.5
+    const g = (k) => buff('guardian_aura_' + k, k, { f: 20 }, T0 - 9000, 120);
+    const r = oneHit({ d: { totalArmor: 40, totalWaterResistance: 40, totalNatureResistance: 40, totalFireResistance: 40 }, ab: { shield_bash: 1 }, buffs: { ...g('armor'), ...g('water_resistance'), ...g('nature_resistance'), ...g('fire_resistance') } }, { ab: { guardian_aura: 1 } }, 'shield_bash', 655);
+    near(from(r, 1).exact, 200); near(from(r, 1).avg, 0);
+});
+
+test('the buff clock is measured from the casts: without it a buff would end early, and it does end', () => {
+    const x = rig(), me = (b) => ({ id: 1, cs: { physicalAmplify: 0.25 }, buffs: b }), mate = { id: 2, ab: { fierce_aura: 1 } };
+    x.fight([me(fierce(0.25, T0 - 60000)), mate]);
+    x.wait(1000); x.use(1, 'fierce_aura'); const cast = x.s.t;                                  // the game writes a start LAG ms before this message
+    x.wait(9000); const b = fierce(0.25, cast - LAG); x.fight([me(b), mate]);
+    x.s.t = cast + 119000; x.fight([me(b), mate]);                                             // ends at cast + 120 s; by the written start 2.4 s sooner
+    x.wait(900); x.use(0, 'auto', [1250]); near(from(x.row(0), 1).exact, 250, 'still on');
+    x.wait(200); x.use(0, 'auto', [1000]); near(from(x.row(0), 1).exact, 250, 'over'); near(x.row(0).own, 2000);
+});
+
+test('a PC clock an hour off is no matter once a cast was seen', () => {
+    const x = rig({ t: T0 + 3600000 }), me = (b) => ({ id: 1, cs: { physicalAmplify: 0.25 }, buffs: b }), mate = { id: 2, ab: { fierce_aura: 1 } };
+    x.fight([me(fierce(0.25, T0 - 60000)), mate]); x.wait(1000); x.use(1, 'fierce_aura'); x.wait(5000);
+    x.fight([me(fierce(0.25, T0 + 1000 - LAG)), mate]); x.wait(3000); x.use(0, 'auto', [1250]); near(from(x.row(0), 1).exact, 250);
+    x.wait(125000); x.use(0, 'auto', [1000]); near(x.row(0).own, 2000, 'and it ends');
+});
+
+test("a recast in the middle of a fight uses the strength the game last sent; a first cast waits for the next fight", () => {
+    const x = rig(), none = { id: 1 }, mate = { id: 2, ab: { fierce_aura: 50 } };
+    x.fight([none, mate]); x.wait(1000); x.use(1, 'fierce_aura'); x.wait(1000); x.use(0, 'auto', [1250]);
+    assert.deepEqual(x.row(0).pieces, [], 'its strength depends on levels the game does not send: no credit yet');
+    x.wait(3000); const b = fierce(0.25, T0 + 1000 - LAG); x.fight([{ id: 1, cs: { physicalAmplify: 0.25 }, buffs: b }, mate]); x.wait(1000); x.use(0, 'auto', [1250]); near(from(x.row(0), 1).exact, 250);
+    x.wait(130000); x.fight([none, mate]); x.wait(1000); x.use(0, 'auto', [1000]); assert.deepEqual(x.row(0).pieces, [], 'ran out between fights');
+    x.use(1, 'fierce_aura'); x.use(0, 'auto', [1250]); near(from(x.row(0), 1).exact, 250, 'back, with the remembered strength');
+});
+
+test('an own buff cast or ended in the middle of a fight changes what a teammate adds', () => {
+    // Berserk at level 1: 18 % own amplify. The aura's 0.25 is 0.25 / 1.43 of the hit with it, 0.25 / 1.25 without.
+    const x = rig(); x.fight([{ id: 1, cs: { physicalAmplify: 0.25 }, ab: { berserk: 1 }, buffs: fierce(0.25, T0 - 9000) }, { id: 2, ab: { fierce_aura: 1 } }]);
+    x.wait(1000); x.use(0, 'berserk'); x.use(0, 'auto', [1430]); near(from(x.row(0), 1).exact, 250);
+    x.wait(20001); x.use(0, 'auto', [1250]); near(from(x.row(0), 1).exact, 500); near(x.row(0).own, 1180 + 1000);
+});
+
+test("an enemy's own buff changes what a debuff adds", () => {
+    // Toughness at level 1 on the enemy: armor 100 x 1.2 + 20 = 140; Puncture takes 20 of the base 100
+    const x = rig(); x.fight([{ id: 1 }, { id: 2, ab: { puncture: 1 } }], [{ d: { totalArmor: 100 }, ab: { toughness: 1 } }]);
+    x.wait(1000); x.foeUse(0, 'toughness'); x.use(1, 'puncture', [5]); x.use(0, 'auto', [2400]); near(from(x.row(0), 1).exact, 2400 - 2400 * 220 / 240);
+});
+
+test('a damage-over-time tick takes the pieces of the hit that started it, also once the buff is over', () => {
+    const x = rig(); x.fight([{ id: 1, style: 'slash', cs: { physicalAmplify: 0.25 }, ab: { maim: 1 }, buffs: fierce(0.25, T0 - 117000) }, { id: 2, ab: { fierce_aura: 1 } }]);
+    x.wait(1000); x.use(0, 'maim', [900]); near(from(x.row(0), 1).exact, 180);                // the aura ends at T0 + 3 s
+    for (const s of [3, 6, 9]) { x.s.t = T0 + 1000 + s * 1000; x.tick([300]); }                // 900 over three ticks
+    const r = x.row(0); assert.equal(x.view().other, 0); near(r.dealt, 1800); near(from(r, 1).exact, 360); addsUp(r);
+});
+
+test('a tick that fits two casts is "Not attributed", with no pieces', () => {
+    const x = rig(); const me = (id) => ({ id, style: 'slash', ab: { maim: 1 } }); x.fight([me(1), me(2)]);
+    x.wait(1000); x.use(0, 'maim', [900]); x.use(1, 'maim', [900]); x.wait(3000); x.tick([300]);
+    const v = x.view(); assert.equal(v.other, 300); assert.deepEqual(v.rows.map((r) => r.dealt), [900, 900]);
+});
+
+test('a buff whose caster is not in the party shows as "not attributed" inside the bar', () => {
+    const r = oneHit({ cs: { physicalAmplify: 0.25 }, buffs: fierce(0.25, T0 - 9000) }, {}, 'auto', 1250);
+    near(from(r, -1).exact, 250); near(r.own, 1000);
+});
+
+test('up to ' + CREDIT.EXACT_MAX + ' effects are split exactly, more never reach the exact method: shown as an average, still adding up', () => {
+    const made = (k) => Object.fromEntries(Array.from({ length: k }, (_, i) => [ab('d' + i), { hrid: ab('d' + i), cooldownDuration: 1e9, castDuration: 1e9, abilityEffects: [{ targetType: 'enemy', effectType: '/ability_effect_types/damage', combatStyleHrid: '/combat_styles/smash', damageType: '/damage_types/physical', baseDamageRatio: 1, buffs: [{ uniqueHrid: '/buff_uniques/d' + i, typeHrid: '/buff_types/damage_taken', flatBoost: 0.1, duration: 60e9 }] }] }]));
+    for (const k of [10, 11, 20]) {
+        const abilities = made(k), credit = createBuffCredit(abilities), msg = { players: [player({ id: 1 }), player({ id: 2, ab: Object.fromEntries(Object.keys(abilities).map((h) => [h.split('/').pop(), 1])) })], monsters: [{ ...unit({ combatDetails: { ...FOE, combatStats: {} } }), hrid: '/monsters/m' }] };
+        credit.start(msg, T0);
+        for (const h of Object.keys(abilities)) credit.split({ t: T0 + 1, slot: 1, source: h, monster: 0, amount: 5, hit: true });
+        const s = credit.split({ t: T0 + 2, slot: 0, source: 'auto', monster: 0, amount: 1000 * (1 + k / 10), hit: true });
+        assert.equal(s.effects, k); assert.equal(s.method, k <= 10 ? 'exact' : 'sampled', k + ' effects');
+        near(s.parts.reduce((a, p) => a + p.v, 0), 100 * k, k + ' effects', 1e-6); assert.ok(s.parts.every((p) => p.avg === (k > 10)), 'a sampled split is marked as an average');
+    }
+});
+
+test('the session keeps the pieces by player, over a reload, another party order and a new slot', () => {
+    const store = {}, a = { id: 1, cs: { physicalAmplify: 0.25 }, buffs: fierce(0.25, T0 - 9000) }, b = { id: 2, ab: { fierce_aura: 1 } };
+    const x = rig({ store }); x.fight([a, b]); x.wait(1000); x.use(0, 'auto', [1250]); x.wait(3000); x.fight([a, b]);
+    const y = rig({ store, t: x.s.t + 1000 }); y.fight([b, a]); y.wait(1000); y.use(1, 'auto', [1250]);
+    const r = y.row(1, 'session'); near(r.dealt, 2500); near(from(r, 0).exact, 500); near(y.row(0, 'session').gave, 500); addsUp(r);
+});
+
+test('two players with the same aura: it is the one who cast it last; while that is not known, nobody', () => {
+    const x = rig(), me = { id: 1, cs: { physicalAmplify: 0.25 }, buffs: fierce(0.25, T0 - 9000) }, mates = [{ id: 2, ab: { fierce_aura: 1 } }, { id: 3, ab: { fierce_aura: 9 } }];
+    x.fight([me, ...mates]); x.wait(1000); x.use(0, 'auto', [1250]); near(from(x.row(0), -1).exact, 250);
+    x.use(2, 'fierce_aura'); x.wait(5000); x.fight([{ ...me, buffs: fierce(0.25, T0 + 1000 - LAG) }, ...mates]); x.wait(1000); x.use(0, 'auto', [1250]); near(from(x.row(0), 2).exact, 250);
+});
+
+test('accuracy from a teammate is an average: more hits land', () => {
+    // no ability of the game does this today: a made-up one, accuracy 100 x 1.25 against evasion 100
+    const abilities = { [ab('aim')]: { hrid: ab('aim'), abilityEffects: [{ targetType: 'allAllies', effectType: '/ability_effect_types/buff', buffs: [{ uniqueHrid: '/buff_uniques/aim', typeHrid: '/buff_types/accuracy', ratioBoost: 0.25, duration: 120e9 }] }] } };
+    const x = rig({ abilities }); x.fight([{ id: 1, d: { smashAccuracyRating: 125 }, buffs: buff('aim', 'accuracy', { r: 0.25 }, T0 - 9000, 120) }, { id: 2, ab: { aim: 1 } }]); x.wait(1000); x.use(0, 'auto', [1000]);
+    near(from(x.row(0), 1).avg, 1000 * (1 - 0.5 * (1 + Math.pow(0.8, 1.4))));
+});
+
+test('without the game data no pieces are claimed, and the bars still count', () => {
+    const x = rig({ abilities: null }); x.fight([{ id: 1, cs: { physicalAmplify: 0.25 }, buffs: fierce(0.25, T0 - 9000) }, { id: 2, ab: { fierce_aura: 1 } }]); x.wait(1000); x.use(0, 'auto', [1250]);
+    const v = x.view(); assert.equal(v.credit, false); assert.equal(v.rows[0].dealt, 1250); assert.deepEqual(v.rows[0].pieces, []);
+    const y = rig(); y.fight([{ id: 1 }]); assert.equal(y.view().credit, false, 'alone there is nobody to credit');
+});
+
+test('messages with missing stats give no pieces and no error', () => {
+    const x = rig(); let failed = null; x.r.watch({ ...x.m.watch, failed: (e) => { failed = e; } });
+    const bare = (o) => { const p = player(o); delete p.combatDetails; return p; };
+    x.r.handle({ type: 'new_battle', battleId: 1, combatStartTime: 'run', players: [{ ...bare({ id: 1 }), combatBuffMap: fierce(0.2, T0) }, bare({ id: 2, ab: { fierce_aura: 1 } })], monsters: [{ ...unit({ currentHitpoints: BIG }), hrid: '/monsters/m' }] }, T0);
+    x.s.t0 = T0; x.s.id = 1; x.s.atk = [0, 0]; x.s.hp = [BIG]; x.s.dmg = [0]; x.s.crit = [0]; x.wait(1000); x.use(0, 'auto', [50]); x.use(1, 'fierce_aura');
+    assert.equal(failed, null); const r = x.row(0); assert.equal(r.dealt, 50); assert.deepEqual(r.pieces, []);
+});
+
+test('any mix of buffs, debuffs, crits, casts and ticks adds up to the damage the recorder counted', () => {
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = (a) => a[Math.floor(rnd() * a.length)];
+    const x = rig(), kit = [{ fierce_aura: 30, maim: 40, berserk: 9, puncture: 5 }, { critical_aura: 20, penetrating_shot: 30, frenzy: 9 }, { mystic_aura: 10, toxic_pollen: 50, entangle: 60, natures_veil: 9 }, { speed_aura: 40, firestorm: 50, smoke_burst: 20, frost_surge: 5 }, { guardian_aura: 40, shield_bash: 60, fracturing_impact: 50 }];
+    const style = ['slash', 'ranged', 'magic', 'magic', 'smash'], type = ['physical', 'physical', 'nature', 'fire', 'physical'];
+    for (let f = 0; f < 30; f++) {
+        const st = x.s.t - 30000, auras = { ...fierce(0.1, st), ...mystic(0.2, st), ...buff('critical_aura_rate', 'critical_rate', { f: 0.07 }, st, 120), ...buff('critical_aura_damage', 'critical_damage', { f: 0.07 }, st, 120), ...buff('speed_aura_attack_speed', 'attack_speed', { r: 0.1 }, st, 120), ...buff('speed_aura_cast_speed', 'cast_speed', { f: 0.1 }, st, 120), ...buff('guardian_aura_armor', 'armor', { f: 12 }, st, 120) };
+        x.fight(kit.map((k, i) => ({ id: i + 1, ab: k, style: style[i], type: type[i], buffs: auras, d: { totalCastSpeed: 0.3, totalArmor: 50 }, cs: { physicalAmplify: 0.3, natureAmplify: 0.4, criticalRate: 0.3, criticalDamage: 0.4, armorPenetration: 0.2 } })), [0, 1, 2].map((i) => ({ d: { totalArmor: 40 * i - 10, totalNatureResistance: 50, totalFireResistance: 60 } })));
+        for (let i = 0; i < 60; i++) { x.wait(300); const s = Math.floor(rnd() * 5), a = pick(['auto', ...Object.keys(kit[s])]), area = ABILITIES[ab(a)]?.abilityEffects[0].targetType === 'allEnemies', hurts = a === 'auto' || ABILITIES[ab(a)].abilityEffects[0].effectType.endsWith('/damage'); x.use(s, a, hurts ? [0, 1, 2].map((m) => (m && !area ? null : rnd() < 0.2 ? 0 : 1 + Math.floor(rnd() * 900))) : [], { crit: rnd() < 0.4 }); }
+        const enc = x.r.state.cur, v = x.view(); v.rows.forEach((r, i) => { assert.equal(r.dealt, enc.players[i].dealt.total); addsUp(r); });
+        x.wait(3000);
+    }
+    const v = x.view('session'); v.rows.forEach(addsUp); near(v.rows.reduce((a, r) => a + r.gave, 0), v.rows.reduce((a, r) => a + r.pieces.reduce((b, p) => b + p.exact + p.avg, 0), 0), 'what was given is what was received', 1e-3);
+    assert.ok(v.rows.every((r) => r.gave > 0 && r.gaveAvg <= r.gave), 'every one of these five gave something');
+    assert.deepEqual(plain(sortDamageRows(v.rows, 'gave')).map((r) => r.gave), v.rows.map((r) => r.gave).sort((a, b) => b - a));
+});
+
+console.log(n + ' tests passed');

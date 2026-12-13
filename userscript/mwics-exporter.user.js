@@ -729,9 +729,11 @@
         function setGroup(g) { S.lastGroup = g || null; if (S.win && S.win.open) groupFor(S.win.startedAt, S.lastGroup); }
         let gd = gameData(getClient());
 
-        // One watcher may listen: start(message, t, selfId) after a battle start, hit({ t, slot, source, monster, amount, hit, crit }) for each damage
-        // event on a monster (slot -1 when no player can be named), update(t) after a battle_updated. It only listens: whatever it throws is caught
-        // here, and it is dropped and told once (failed), so it can never stop or change the recording.
+        // One watcher may listen: start(message, t, selfId) after a battle start, cast({ t, side, slot, ability }) for each act with an ability that
+        // carries buffs (side 'p' or 'm', after the hits of the same message), hit({ t, slot, source, monster, amount, hit, crit, from }) for each
+        // damage event on a monster (slot -1 when no player can be named; from: for a damage-over-time tick, when the hit that started it landed),
+        // update(t) after a battle_updated. It only listens: whatever it throws is caught here, and it is dropped and told once (failed), so it can
+        // never stop or change the recording.
         let watcher = null;
         const watch = (w) => { watcher = w || null; };
         function tell(what, a, b, c) {
@@ -975,6 +977,7 @@
             for (const x of ma) logCast(enc, t, x, 'm');
             for (const x of me) if (x.dDmg > 0) damageEvent(enc, t, x, pa, 'm');
             for (const x of pe) if (x.dDmg > 0) damageEvent(enc, t, x, ma, 'p');
+            for (const x of pa.concat(ma)) if (gd.buffAb.has(x.exec)) tell('cast', { t, side: x.side, slot: x.idx, ability: x.exec });
             for (const x of pe) {
                 const pr = enc.players[x.idx];
                 if (x.rise > 0) healEvent(enc, t, x, pa, pr);
@@ -1026,12 +1029,12 @@
         function damageEvent(enc, t, x, actors, side) {
             const d = x.dDmg, dmg = x.drop;
             if (d !== 1) { ambiguous(enc, t, x, side, actors, 'multi-event'); return; }
-            let src = null, casterSide, casterIdx, ab, dotTick = false;
+            let src = null, casterSide, casterIdx, ab, dotTick = false, from;
             if (actors.length === 1) { src = actors[0]; ab = src.exec; }
             else if (actors.length === 0) {
                 const m = matchDot(tKey(enc, side, x.idx), t, dmg);
                 if (m === 'many' || !m) { ambiguous(enc, t, x, side, actors, m === 'many' ? 'dot-overlap' : 'no-actor'); return; }
-                src = { side: m.casterSide, idx: m.casterIdx, exec: m.ability, hrid: m.casterHrid }; ab = m.ability + ':dot'; dotTick = true;
+                src = { side: m.casterSide, idx: m.casterIdx, exec: m.ability, hrid: m.casterHrid }; ab = m.ability + ':dot'; dotTick = true; from = m.t;
             } else { ambiguous(enc, t, x, side, actors, 'multi-actor'); return; }
             const hit = dmg > 0;
             // A crit counts only on a hit; a crit-flagged event that did no damage is kept apart in critsOnMiss (nothing recorded is lost).
@@ -1042,7 +1045,7 @@
                 const hrid = (enc.monsters[x.idx] || {}).hrid || '?';
                 pr.dealt.total += dmg; bump(pr.dealt.byMonster, hrid, dmg);
                 enc.hl.add(t, src.idx, ab, x.idx, dmg, hit, x.crit);
-                tell('hit', { t, slot: src.idx, source: ab, monster: x.idx, amount: dmg, hit, crit: x.crit });
+                tell('hit', { t, slot: src.idx, source: ab, monster: x.idx, amount: dmg, hit, crit: x.crit, from });
                 const b = pr.dealt.bySource[ab] || (pr.dealt.bySource[ab] = { amount: 0, events: 0, hits: 0, misses: 0, crits: 0, critsOnMiss: 0 });
                 b.amount += dmg; tally(b); tally(pr.events.dealt);
             } else {
@@ -1122,26 +1125,190 @@
         return { handle, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
     }
 
+    // ================= Live damage panel: whose buffs were in a hit (pure; no DOM) =================
+    // For a hit of D damage only a ratio is needed: the game's damage formula without a teammate's effect over the formula with it. What is not a
+    // teammate's (gear, levels, the roll, a task bonus) cancels out or is already in the stats the game sends at each battle start. The even split of
+    // what the teammates' effects add together is attributeBonuses' alone; nothing of the player's own takes part in it, so where a teammate's buff
+    // multiplies the player's own bonuses that part is the teammate's.
+    // - What is on: the buffs of the last new_battle with their strengths, moved on by the casts seen since. A buff runs out by its own duration.
+    //   The start times the game writes on buffs are on its clock, not the PC's: the gap is the median of (cast message - start time written).
+    // - An aura's strength depends on its caster's levels, so a cast uses the last strength the game sent; before the first one there is no credit.
+    // - A debuff on an enemy is never sent: it is worked out from the hit that put it there, its ability's level and its duration.
+    // - Whose it is: who cast it, else the one party member with that ability equipped, else nobody (slot -1).
+    // Effects on chance or speed (CREDIT.AVERAGE) say how many more crits, hits or attacks there are over time, not which: marked as an average.
+    const CREDIT = { EXACT_MAX: 10, SAMPLES: 200, CLOCK_CASTS: 31, TICKS_MS: 20000, AVERAGE: ['critical_rate', 'accuracy', 'evasion', 'attack_speed', 'cast_speed'] };
+    // Per damage type: the amplify stat and buff, the resistance stat and buff, the penetration stat.
+    const DAMAGE_KINDS = {
+        physical: ['physicalAmplify', 'physical_amplify', 'totalArmor', 'armor', 'armorPenetration'], water: ['waterAmplify', 'water_amplify', 'totalWaterResistance', 'water_resistance', 'waterPenetration'],
+        nature: ['natureAmplify', 'nature_amplify', 'totalNatureResistance', 'nature_resistance', 'naturePenetration'], fire: ['fireAmplify', 'fire_amplify', 'totalFireResistance', 'fire_resistance', 'firePenetration'],
+    };
+    function createBuffCredit(abilityMap) {
+        const tail = (h) => String(h || '').split('/').pop();
+        // Per ability: its damage effect, times in seconds, the buffs it puts on its own side and on the enemies it hits; per buff id: its definition.
+        const acts = {}, defs = {};
+        for (const [h, a] of Object.entries(abilityMap || {})) {
+            const effects = a.abilityEffects || [], x = acts[h] = { dmg: effects.find((e) => tail(e.effectType) === 'damage') || null, cooldown: nz(a.cooldownDuration, 0) / 1e9, cast: nz(a.castDuration, 0) / 1e9, own: [], foe: [] };
+            for (const e of effects) for (const b of e.buffs || []) {
+                const d = { id: b.uniqueHrid, ability: h, type: tail(b.typeHrid), b, ms: nz(b.duration, 0) / 1e6, aura: e.targetType === 'allAllies', leveled: !!(a.isSpecialAbility && b.multiplierForSkillHrid) };
+                defs[d.id] = d;
+                (/enem/i.test(String(e.targetType)) ? x.foe : x.own).push(d);
+            }
+        }
+        const atLevel = (d, level) => ({ r: nz(d.b.ratioBoost, 0) + (nz(level, 1) - 1) * nz(d.b.ratioBoostLevelBonus, 0), f: nz(d.b.flatBoost, 0) + (nz(level, 1) - 1) * nz(d.b.flatBoostLevelBonus, 0) });
+        const caster = new Map(), strength = new Map(), written = new Map(), casts = new Map(), clock = [], ticks = new Map();
+        let P = [], M = [], gap = 0;
+
+        // A player or a monster as the battle start gives it. sent: per buff type, the sum inside the stats; fixed: the part of it that does not run out here.
+        function unitOf(e, id) {
+            const d = e.combatDetails || {}, u = { id, d, cs: d.combatStats || {}, levels: new Map((e.combatAbilities || []).filter(Boolean).map((a) => [a.abilityHrid, a.level])), sent: {}, fixed: {}, on: new Map(), list: [] };
+            for (const [k, b] of Object.entries(e.combatBuffMap || {})) {
+                const def = defs[b.uniqueHrid || k], type = tail(b.typeHrid), v = { r: nz(b.ratioBoost, 0), f: nz(b.flatBoost, 0) };
+                for (const to of def ? [u.sent] : [u.sent, u.fixed]) { const x = to[type] || (to[type] = { r: 0, f: 0 }); x.r += v.r; x.f += v.f; }
+                if (def) u.list.push({ def, type, ...v, at: isoMs(b.startTime) });
+            }
+            return u;
+        }
+        function ownerOf(def, slot) {
+            if (!def.aura) return slot;
+            const last = P.findIndex((p) => p.id === caster.get(def.id));
+            if (last >= 0 && P[last].levels.has(def.ability)) return last;
+            const has = P.filter((p) => p.levels.has(def.ability));
+            return has.length === 1 ? P.indexOf(has[0]) : -1;
+        }
+        function start(msg, t) {
+            P = (msg.players || []).map((p, i) => unitOf(p, p.character && p.character.id != null ? String(p.character.id) : 'slot' + i));
+            M = (msg.monsters || []).map((m, i) => unitOf(m, 'm' + i));
+            // A buff whose start time changed since the last battle start was cast in between, and the last cast seen is that one.
+            const seen = new Set();
+            P.forEach((p, slot) => {
+                for (const b of p.list) {
+                    const key = p.id + b.def.id, old = written.get(key);
+                    b.owner = ownerOf(b.def, slot);
+                    if (b.at === null) continue;
+                    written.set(key, b.at);
+                    const c = b.owner >= 0 && P[b.owner].id + b.def.ability;
+                    if (old !== b.at && casts.has(c) && !seen.has(c)) { seen.add(c); clock.push(casts.get(c) - b.at); if (clock.length > CREDIT.CLOCK_CASTS) clock.shift(); }
+                }
+            });
+            casts.clear();
+            if (clock.length) gap = clock.slice().sort((a, b) => a - b)[clock.length >> 1];
+            for (const p of P) for (const b of p.list) {
+                p.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: b.at === null ? Infinity : b.at + b.def.ms + gap, owner: b.owner, ability: b.def.ability });
+                if (b.owner >= 0) strength.set(P[b.owner].id + b.def.id, { r: b.r, f: b.f });
+            }
+            for (const [k, x] of ticks) if (t - x.t > CREDIT.TICKS_MS) ticks.delete(k);
+        }
+        function cast(c) {
+            const a = acts[c.ability], side = c.side === 'p' ? P : M, by = side[c.slot];
+            if (!a || !by) return;
+            if (side === P) casts.set(by.id + c.ability, c.t);
+            for (const d of a.own) {
+                const v = strength.get(by.id + d.id) || (d.leveled ? null : atLevel(d, by.levels.get(c.ability)));
+                if (side === P && d.aura) caster.set(d.id, by.id);
+                if (v) for (const u of d.aura ? side : [by]) u.on.set(d.id, { type: d.type, r: v.r, f: v.f, end: c.t + d.ms, owner: side === P ? c.slot : null, ability: c.ability });
+            }
+        }
+        // The hit's formula: f(on) with on[i] = teammates' effect i applies; f(on, true) = a crit's damage before rounding. null when a stat is missing.
+        function formulaOf(h) {
+            const p = P[h.slot], m = M[h.monster], act = h.source === 'auto' ? null : acts[h.source], e = act && act.dmg;
+            if (!p || !m || (h.source !== 'auto' && !e)) return null;
+            const style = tail(e ? e.combatStyleHrid : (p.cs.combatStyleHrids || [])[0]), kind = DAMAGE_KINDS[tail(e ? e.damageType : p.cs.damageType)];
+            if (!kind) return null;
+            const stats = [], effects = new Map();
+            // One stat as base x (1 + ratios) + flats, over the buffs on now. total: its value at the battle start, whose buffs are taken out of it first.
+            const stat = (u, type, total) => {
+                const sent = u.sent[type] || { r: 0, f: 0 }, s = { base: (total - sent.f) / (1 + sent.r), ...(u.fixed[type] || { r: 0, f: 0 }) };
+                const i = stats.push(s) - 1;
+                for (const b of u.on.values()) {
+                    if (b.type !== type || b.end <= h.t) continue;
+                    if (b.owner === null || b.owner === h.slot) { s.r += b.r; s.f += b.f; continue; }
+                    const avg = CREDIT.AVERAGE.includes(type), key = b.owner + b.ability + avg;
+                    if (!effects.has(key)) effects.set(key, { slot: b.owner, avg, adds: [] });
+                    effects.get(key).adds.push([i, b.r, b.f]);
+                }
+                return i;
+            };
+            const up = e ? nz(p.levels.get(h.source), 1) - 1 : 0, per = (k) => (e ? nz(e[k], 0) + up * nz(e[k + 'LevelBonus'], 0) : 0);
+            const flat = per('baseDamageFlat'), top = (e ? per('baseDamageRatio') : 1) * p.d[style + 'MaxDamage'], armorPart = per('armorDamageRatio'), allPart = per('overallResistanceDamageRatio');
+            const amp = stat(p, kind[1], 1 + nz(p.cs[kind[0]], 0)), taken = stat(m, 'damage_taken', 1 + nz(m.cs.damageTaken, 0)), res = stat(m, kind[3], m.d[kind[2]]), pen = nz(p.cs[kind[4]], 0);
+            const acc = stat(p, 'accuracy', p.d[style + 'AccuracyRating'] * (1 + per('bonusAccuracyRatio'))), ev = stat(m, 'evasion', m.d[style + 'EvasionRating']);
+            const chance = h.crit ? stat(p, 'critical_rate', nz(p.cs.criticalRate, 0)) : -1, power = h.crit ? stat(p, 'critical_damage', 1 + nz(p.cs.criticalDamage, 0)) : -1;
+            const speedNow = p.sent.attack_speed || { r: 0 }, speed = e ? stat(p, 'cast_speed', 1 + nz(p.d.totalCastSpeed, nz(p.cs.castSpeed, 0))) : stat(p, 'attack_speed', 1 + speedNow.r);
+            const own = armorPart || allPart ? Object.values(DAMAGE_KINDS).map((k) => stat(p, k[3], p.d[k[2]])) : null;
+            const wait = act ? act.cooldown * 100 / (100 + nz(p.cs.abilityHaste, 0)) : 0, post = 1 + nz(e ? p.cs.abilityDamage : p.cs.autoAttackDamage, 0);
+            const list = [...effects.values()], R = new Float64Array(stats.length), F = new Float64Array(stats.length), x = (i) => stats[i].base * (1 + R[i]) + F[i];
+            const odds = () => { const a = Math.pow(x(acc), 1.4), land = a / (a + Math.pow(x(ev), 1.4)); return { land, crit: h.crit ? Math.min(1, x(chance) + (style === 'ranged' ? 0.3 * land : 0)) : 0 }; };
+            const set = (on) => { stats.forEach((s, i) => { R[i] = s.r; F[i] = s.f; }); list.forEach((u, k) => { if (!on || on[k]) for (const [i, r, f] of u.adds) { R[i] += r; F[i] += f; } }); };
+            set(null);
+            const all = odds().crit;
+            const f = (on, critOnly) => {
+                set(on);
+                const left = x(res), worn = pen > 0 && left > 0 ? left / (1 + pen) : left, more = flat + (own ? armorPart * x(own[0]) + allPart * (x(own[0]) + (x(own[1]) + x(own[2]) + x(own[3])) / 3) / 2 : 0);
+                const size = x(amp) * x(taken) * post * (worn < 0 ? (100 - worn) / 100 : 100 / (100 + worn)), high = top + more, mean = (1 + more + high) / 2;
+                if (critOnly) return size * high * x(power);
+                const o = odds(), stays = all > 0 ? o.crit / all : 1;
+                const roll = h.crit ? stays * high * x(power) + (1 - stays) * mean : mean;
+                return size * roll * o.land * (act ? (wait > 0 ? 1 / (wait + act.cast / x(speed)) : x(speed)) : x(speed));
+            };
+            return isFinite(f(null)) ? { f, list, odds: () => { set(null); return odds(); } } : null;
+        }
+        // The teammates' parts of a hit, in damage: { parts: [{ slot, v, avg }], effects, method }. The rest of the hit is the player's own.
+        function split(h) {
+            let out = { parts: [], effects: 0, method: 'exact' };
+            if (!h.hit || h.slot < 0) return out;
+            const key = (source, t) => h.slot + '|' + h.monster + '|' + source + '|' + t;
+            if (/:dot$/.test(h.source)) {
+                const x = ticks.get(key(h.source.slice(0, -4), h.from));
+                return x ? { ...x.out, parts: x.out.parts.map((p) => ({ ...p, v: p.v / x.amount * h.amount })) } : out;
+            }
+            const m = P.length > 1 ? formulaOf(h) : null;
+            if (m && m.list.length) {
+                const a = attributeBonuses(m.f, m.list, { exactMax: CREDIT.EXACT_MAX, samples: CREDIT.SAMPLES });
+                out = { effects: m.list.length, method: a.method, parts: m.list.map((u, i) => ({ slot: u.slot, v: h.amount * a.shapley[i] / a.full, avg: u.avg || a.method !== 'exact' })) };
+            }
+            const act = acts[h.source];
+            if (act) {
+                if (act.dmg && act.dmg.damageOverTimeRatio > 0) ticks.set(key(h.source, h.t), { t: h.t, amount: h.amount, out });
+                for (const d of act.foe) if (M[h.monster]) M[h.monster].on.set(d.id, { type: d.type, ...atLevel(d, P[h.slot] && P[h.slot].levels.get(h.source)), end: h.t + d.ms, owner: h.slot, ability: h.source });
+            }
+            return out;
+        }
+        // What the same inputs say about a hit before it is split, to compare with recorded fights: a crit's damage (it has no roll), the chances.
+        function predict(h) {
+            const m = formulaOf({ ...h, crit: true });
+            return m && { crit: m.f(null, true), odds: m.odds() };
+        }
+        return { start, cast, split, predict, clock: () => ({ gap, casts: clock.length }) };
+    }
+
     // ================= Live damage panel: what it counts (pure; no DOM) =================
     // Fed by the recorder's watcher (recorder.watch): start at every new_battle, hit for every damage event on a monster, update after every
     // battle_updated. The hits are added up as they arrive, so the limit on the stored list of hits does not touch these sums.
     // - A fight lasts from its start to the start of the next one, so the wait between two fights counts, for at most IDLE_MS after its last
-    //   message: a pause does not count. (In 2606 recorded fights the next one started 3.1 to 4.5 s after the last hit, and no two hits of a
-    //   fight were more than 2.7 s apart.)
+    //   message: a pause does not count. (In 2606 recorded fights the next one started 3.4 s after the last hit in the median and 4.5 s at most,
+    //   and no two hits of a fight were more than 2.7 s apart.)
     // - A session is the fights since the zone or the party changed, or since the button. It is saved per character at the end of each fight,
     //   so it goes on after a page reload; the fight a reload breaks off is not in it.
     const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
-    // deps: place() = the fight's zone and tier as a text, null when not known; load(id) / save(id, session or null) = the saved session of a character.
+    // - The part of a player's damage that came from teammates' buffs (createBuffCredit) is kept per giver as [exact, average]; giver -1 (saved as '')
+    //   is a buff whose caster is not known. Every player's own part is the rest, so a bar always adds up to the damage dealt.
+    // deps: place() = the fight's zone and tier as a text, null when not known; load(id) / save(id, session or null) = the saved session of a character;
+    // abilities() = the game's ability data, null while it cannot be read (then no part is claimed for anyone).
     function createDamageModel(deps) {
-        let cur = null, last = null, session = null, selfId = null;
+        let cur = null, last = null, session = null, selfId = null, credit = null;
         const num = (v) => typeof v === 'number' && isFinite(v) && v >= 0;
-        const readable = (s) => !!s && s.v === 1 && typeof s.party === 'string' && num(s.ms) && num(s.fights) && num(s.other) && !!s.dealt && typeof s.dealt === 'object' && Object.values(s.dealt).every(num);
+        const readable = (s) => !!s && s.v === 1 && typeof s.party === 'string' && num(s.ms) && num(s.fights) && num(s.other) && !!s.dealt && typeof s.dealt === 'object' && Object.values(s.dealt).every(num) && !!s.got && typeof s.got === 'object' && Object.values(s.got).every((g) => !!g && typeof g === 'object' && Object.values(g).every((v) => Array.isArray(v) && v.length === 2 && v.every(isFinite)));
+        const add = (to, key, exact, avg) => { const v = to[key] || (to[key] = [0, 0]); v[0] += exact; v[1] += avg; };
+        const idOf = (f, slot) => (f.players[slot] ? f.players[slot].id : '');
+        // got[i] = { giver: [exact, average] } of player i; in a session by player id.
+        const merge = (to, f) => f.players.forEach((p, i) => { const mine = to[p.id] || (to[p.id] = {}); for (const [g, v] of Object.entries(f.got[i])) add(mine, idOf(f, g), v[0], v[1]); });
         const timeOf = (f, now) => (f.ms !== null ? f.ms : Math.max(0, Math.min(now, f.last + PANEL.IDLE_MS) - f.t0));
         function close(t) {
             cur.ms = timeOf(cur, t);
             if (session) {
                 session.ms += cur.ms; session.fights++; session.other += cur.other;
                 cur.players.forEach((p, i) => { session.dealt[p.id] = (session.dealt[p.id] || 0) + cur.dealt[i]; });
+                merge(session.got, cur);
                 if (selfId != null) deps.save(selfId, session);
             }
             last = cur; cur = null;
@@ -1153,28 +1320,46 @@
                 const party = players.map((p) => p.id).sort().join(), place = deps.place();
                 if (!session || self !== selfId) { const s = self != null ? deps.load(self) : null; session = readable(s) ? s : null; }
                 selfId = self;
-                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {} };
+                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, got: {} };
                 if (!session.place) session.place = place;
-                cur = { t0: t, last: t, ms: null, players, dealt: players.map(() => 0), other: 0 };
+                cur = { t0: t, last: t, ms: null, players, dealt: players.map(() => 0), got: players.map(() => ({})), other: 0 };
+                if (!credit && players.length > 1) { const map = deps.abilities ? deps.abilities() : null; if (map) credit = createBuffCredit(map); }
+                cur.credit = !!credit && players.length > 1;
+                if (credit) credit.start(msg, t);
             },
-            hit(h) { if (!cur) return; if (h.slot >= 0 && h.slot < cur.dealt.length) cur.dealt[h.slot] += h.amount; else cur.other += h.amount; },
+            cast(c) { if (cur && credit) credit.cast(c); },
+            hit(h) {
+                if (!cur) return;
+                if (!(h.slot >= 0 && h.slot < cur.dealt.length)) { cur.other += h.amount; return; }
+                cur.dealt[h.slot] += h.amount;
+                if (credit) for (const p of credit.split(h).parts) add(cur.got[h.slot], p.slot, p.avg ? 0 : p.v, p.avg ? p.v : 0);
+            },
             update(t) { if (cur) cur.last = t; },
         };
         // What to show now, in raw numbers: span 'fight' or 'session'; null while there is nothing to show yet (waiting for a fight to start).
         function view(span, now) {
-            let ms, fights, other, dealt, players;
+            let ms, fights, other, dealt, players, got, f;
             if (span === 'session') {
                 const live = cur, s = session;
                 if (!live || !s) return null;
                 players = live.players; ms = s.ms + timeOf(live, now); fights = s.fights + 1; other = s.other + live.other;
-                dealt = players.map((p, i) => (s.dealt[p.id] || 0) + live.dealt[i]);
+                dealt = players.map((p, i) => (s.dealt[p.id] || 0) + live.dealt[i]); f = live;
+                const sum = {};
+                for (const [id, g] of Object.entries(s.got)) { sum[id] = {}; for (const [k, v] of Object.entries(g)) add(sum[id], k, v[0], v[1]); }
+                merge(sum, live);
+                got = players.map((p) => Object.fromEntries(Object.entries(sum[p.id] || {}).map(([k, v]) => [players.findIndex((q) => q.id === k), v])));
             } else {
-                const f = cur && last && now - cur.t0 < PANEL.NEXT_FIGHT_MS ? last : cur || last;
+                f = cur && last && now - cur.t0 < PANEL.NEXT_FIGHT_MS ? last : cur || last;
                 if (!f) return null;
-                players = f.players; ms = timeOf(f, now); fights = 1; other = f.other; dealt = f.dealt;
+                players = f.players; ms = timeOf(f, now); fights = 1; other = f.other; dealt = f.dealt; got = f.got;
             }
             const total = dealt.reduce((a, d) => a + d, 0) + other, sec = Math.max(1, ms / 1000), share = (d) => (total > 0 ? d / total : 0);
-            return { ms, fights, total, rate: total / sec, other, otherRate: other / sec, otherShare: share(other), rows: players.map((p, slot) => ({ slot, name: p.name, dealt: dealt[slot], rate: dealt[slot] / sec, share: share(dealt[slot]) })) };
+            const rows = players.map((p, slot) => {
+                const pieces = Object.entries(got[slot]).map(([g, v]) => ({ slot: Number(g), exact: v[0], avg: v[1] })).sort((a, b) => (a.slot < 0) - (b.slot < 0) || a.slot - b.slot);
+                const gaveAvg = got.reduce((a, g) => a + (g[slot] ? g[slot][1] : 0), 0), gave = got.reduce((a, g) => a + (g[slot] ? g[slot][0] : 0), 0) + gaveAvg;
+                return { slot, name: p.name, dealt: dealt[slot], rate: dealt[slot] / sec, share: share(dealt[slot]), own: dealt[slot] - pieces.reduce((a, x) => a + x.exact + x.avg, 0), pieces, gave, gaveAvg, gaveRate: gave / sec };
+            });
+            return { ms, fights, total, rate: total / sec, other, otherRate: other / sec, otherShare: share(other), credit: f.credit, rows };
         }
         // The fight under way is in no session: the next start makes the new one.
         function newSession() { session = null; if (selfId != null) deps.save(selfId, null); }
@@ -1185,7 +1370,7 @@
     }
     // A sorted copy: most first; names from a to z; equal ones in party order.
     function sortDamageRows(rows, by) {
-        const key = ['name', 'rate', 'share'].includes(by) ? by : 'dealt';
+        const key = ['name', 'rate', 'share', 'gave'].includes(by) ? by : 'dealt';
         return rows.slice().sort((a, b) => (key === 'name' ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : b[key] - a[key]) || a.slot - b.slot);
     }
     // 12.3 k, 1.23 M (a narrow no-break space before the prefix).
@@ -1195,9 +1380,9 @@
         return (v / 1e9).toFixed(2) + ' G';
     }
     const PANEL_LABELS = {
-        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player' },
-        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por segundo', share: 'parte', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador' },
-        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害' },
+        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', gave: 'gave', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player', rateTip: 'Damage divided by the time of the fights and of the waits between them', gaveTip: "What this player's buffs added to teammates, a second", own: 'Own: ', added: 'Added by ', unknown: 'a buff of unknown origin', keyOwn: "Start of a bar: the player's own damage", keyMate: 'Other colours: added by that teammate', keyAvg: 'Striped and ≈: worked out as an average', keyGave: "Gave: what a player's buffs added to teammates" },
+        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por seg.', share: 'parte', gave: 'deu', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador', rateTip: 'Dano dividido pelo tempo das lutas e das esperas entre elas', gaveTip: 'O que os buffs deste jogador somaram aos colegas, por segundo', own: 'Próprio: ', added: 'Somado por ', unknown: 'um buff de origem desconhecida', keyOwn: 'Início da barra: dano do próprio jogador', keyMate: 'Outras cores: somado por esse colega', keyAvg: 'Listrado e ≈: calculado como média', keyGave: 'Deu: o que os buffs do jogador somaram aos colegas' },
+        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', gave: '贡献', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害', rateTip: '伤害除以战斗时间与战斗间等待时间之和', gaveTip: '该玩家的增益每秒为队友增加的伤害', own: '自身：', added: '增加自 ', unknown: '来源不明的增益', keyOwn: '条形开头：玩家自身的伤害', keyMate: '其他颜色：该队友增加的伤害', keyAvg: '条纹与 ≈：按平均值计算', keyGave: '贡献：玩家的增益为队友增加的伤害' },
     };
     function panelLabels(lang) {
         const key = String(lang || '').toLowerCase().split('-')[0];
@@ -1554,7 +1739,7 @@
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, sortDamageRows, compactNumber, attributeBonuses, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
+        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, attributeBonuses, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
         return;
     }
 
@@ -2023,8 +2208,10 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
 .fold{width:20px;text-align:center;font-size:16px;line-height:20px}
 .bd{padding:8px 12px 10px;border-top:1px solid #2a323e;overflow-x:hidden;overflow-y:auto;scrollbar-color:#3a4555 transparent;scrollbar-width:thin}
 .row{display:grid;grid-template-columns:112px minmax(0,1fr) 70px 52px;gap:8px;align-items:center;padding:4px}.row>*{min-width:0}.r{text-align:right}
+.credit .row{grid-template-columns:84px minmax(0,1fr) 58px 48px 70px}.row>.gv,.key{display:none}.credit .row>.gv{display:block}.credit .key{display:flex}
 .row.h{font-size:12px;padding-bottom:2px}.row.h .on{color:#e4e8ee}.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar{height:18px;border-radius:4px;overflow:hidden;background:#0f131a}.bar i{display:block;height:100%}
+.bar{display:flex;height:18px;border-radius:4px;overflow:hidden;background:#0f131a}.bar i{display:block;flex:none;height:100%}.bar i+i{border-left:1px solid #12161d}
+.avg{background-image:repeating-linear-gradient(135deg,#0007 0 3px,transparent 3px 7px)}.key{flex-wrap:wrap;gap:2px 14px;font-size:12px;padding:6px 4px 0;color:#98a3b3}.key i{display:inline-block;width:20px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px;background-color:#8b97a8}
 .ft{display:flex;justify-content:space-between;gap:12px;font-size:12px;padding:6px 4px 0;color:#98a3b3}.ft button{text-decoration:underline;text-underline-offset:2px}.wait{padding:10px 4px;color:#98a3b3}
 [hidden]{display:none!important}`;
     let panel = null;
@@ -2039,6 +2226,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             place: () => { const f = liveFight(Date.now()); return f && f.kind !== 'idle' ? (f.zone || f.kind) + (f.tier ? ' T' + f.tier : '') : null; },
             load: (id) => { try { return JSON.parse(GM_getValue(PANEL_SESSION_PREFIX + id, 'null')); } catch { return null; } },
             save: (id, s) => GM_setValue(PANEL_SESSION_PREFIX + id, s ? JSON.stringify(s) : ''),
+            abilities: () => { const c = clientData(); return (c && c.abilityDetailMap) || null; },
         });
         const guard = (fn) => (...a) => { try { return fn(...a); } catch (err) { onError(err); } };
         const prefs = { span: 'fight', folded: false, right: 14, top: 58, ...panelPrefs() };
@@ -2065,11 +2253,13 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             for (const s of ['fight', 'session']) spans[s] = button('', seg, L[s], '', () => { save({ span: s }); draw(); });
             const fold = button('fold', hd, '', L.fold, () => { save({ folded: !prefs.folded }); draw(); });
             const bd = el('div', 'bd', box), wait = el('div', 'wait', bd, L.waiting), list = el('div', '', bd), head = el('div', 'row h', list), titles = {};
-            for (const [by, text, cls] of [['name', L.player, ''], ['dealt', '', ''], ['rate', L.rate, 'r'], ['share', L.share, 'r']]) {
-                if (text) titles[by] = button(cls, head, text, L.sort, () => { sortBy = sortBy === by ? 'dealt' : by; draw(); }); else el('span', '', head);
+            for (const [by, text, cls, tip] of [['name', L.player, ''], ['dealt', '', ''], ['rate', L.rate, 'r', L.rateTip], ['share', L.share, 'r'], ['gave', L.gave, 'r gv', L.gaveTip]]) {
+                if (text) titles[by] = button(cls, head, text, (tip ? tip + '. ' : '') + L.sort, () => { sortBy = sortBy === by ? 'dealt' : by; draw(); }); else el('span', '', head);
             }
+            const key = el('div', 'key', bd);
+            for (const [k, cls] of [['keyOwn', 'own'], ['keyMate', ''], ['keyAvg', 'avg'], ['keyGave', '']]) { const item = el('span', '', key); if (cls) el('i', cls, item); item.appendChild(document.createTextNode(L[k])); }
             const ft = el('div', 'ft', bd), span = el('span', '', ft), fresh = button('', ft, L.fresh, L.freshTip, () => { model.newSession(); draw(); });
-            ui = { host, box, hd, L, rate, sumLabel, sum, seg, spans, fold, bd, wait, list, head, titles, ft, span, fresh, rows: new Map() };
+            ui = { host, box, hd, L, rate, sumLabel, sum, seg, spans, fold, bd, wait, list, head, titles, key, ft, span, fresh, rows: new Map() };
             drag();
             document.body.appendChild(host);
         }
@@ -2100,16 +2290,25 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             let r = ui.rows.get(key);
             if (!r) {
                 const row = el('div', 'row');
-                r = { row, name: el('span', 'nm', row), bar: el('i', '', el('div', 'bar', row)), rate: el('span', 'r', row), share: el('span', 'r mu', row) };
-                r.bar.style.backgroundColor = color;
+                r = { row, name: el('span', 'nm', row), bar: el('div', 'bar', row), rate: el('span', 'r', row), share: el('span', 'r mu', row), gave: el('span', 'r mu gv', row), color, parts: new Map() };
                 ui.rows.set(key, r);
             }
             return r;
         }
+        // A bar: the player's own damage, then per teammate what that one's buffs added, the exact part plain and the average striped.
         function fill(r, name, v, max, tip) {
             setText(r.name, name); setText(r.rate, compactNumber(v.rate)); setText(r.share, (v.share * 100).toFixed(1) + ' %');
-            const w = (max > 0 ? (v.dealt / max) * 100 : 0).toFixed(2) + '%';
-            if (r.w !== w) { r.w = w; r.bar.style.width = w; }
+            setText(r.gave, v.gave ? (v.gaveAvg ? '≈ ' : '') + '+' + compactNumber(v.gaveRate) : v.gave === 0 ? '0' : '');
+            const parts = [['own', r.color, v.own === undefined ? v.dealt : v.own, '']];
+            for (const p of v.pieces || []) for (const k of ['exact', 'avg']) if (p[k] > 0) parts.push([p.slot + k, p.slot < 0 ? PANEL.OTHER : PANEL.COLORS[p.slot % PANEL.COLORS.length], p[k], k === 'avg' ? 'avg' : '']);
+            parts.forEach(([key, color, dealt, cls], i) => {
+                let x = r.parts.get(key);
+                if (!x) { x = { e: el('i', cls) }; x.e.style.backgroundColor = color; r.parts.set(key, x); }
+                const w = (max > 0 ? (dealt / max) * 100 : 0).toFixed(2) + '%';
+                if (x.w !== w) { x.w = w; x.e.style.width = w; }
+                if (r.bar.children[i] !== x.e) r.bar.insertBefore(x.e, r.bar.children[i] || null);
+            });
+            for (const [key, x] of r.parts) if (!parts.some((p) => p[0] === key)) { x.e.remove(); r.parts.delete(key); }
             setTitle(r.row, tip);
         }
         function draw() {
@@ -2119,11 +2318,13 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             lastDraw = now;
             for (const s of ['fight', 'session']) ui.spans[s].classList.toggle('on', prefs.span === s);
             setText(ui.fold, prefs.folded ? '+' : '–'); setTitle(ui.fold, prefs.folded ? L.unfold : L.fold); ui.fold.setAttribute('aria-label', ui.fold.title);
-            ui.rate.hidden = !v; ui.seg.hidden = prefs.folded; ui.bd.hidden = prefs.folded; ui.wait.hidden = !!v; ui.list.hidden = !v; ui.ft.hidden = !v;
+            ui.rate.hidden = !v; ui.seg.hidden = prefs.folded; ui.bd.hidden = prefs.folded; ui.wait.hidden = !!v; ui.list.hidden = !v; ui.key.hidden = !v; ui.ft.hidden = !v;
             if (v) setText(ui.sum, compactNumber(v.rate) + '/s');
             if (v && !prefs.folded) {
+                ui.bd.classList.toggle('credit', v.credit);
                 const grouped = (d) => String(Math.round(d)).replace(/\B(?=(\d{3})+$)/g, ' '), max = Math.max(v.other, ...v.rows.map((r) => r.dealt));
-                const order = sortDamageRows(v.rows, sortBy).map((r) => { const e = rowFor(r.slot, PANEL.COLORS[r.slot % PANEL.COLORS.length]); fill(e, r.name, r, max, r.name + '. ' + L.total + grouped(r.dealt)); return e.row; });
+                const tipOf = (r) => [r.name + '. ' + L.total + grouped(r.dealt), ...(r.pieces.length ? [L.own + grouped(r.own)] : []), ...r.pieces.map((p) => L.added + (p.slot < 0 ? L.unknown : v.rows[p.slot].name) + ': ' + [p.exact && grouped(p.exact), p.avg && '≈ ' + grouped(p.avg)].filter(Boolean).join(' + '))].join('\n');
+                const order = sortDamageRows(v.rows, sortBy).map((r) => { const e = rowFor(r.slot, PANEL.COLORS[r.slot % PANEL.COLORS.length]); fill(e, r.name, r, max, tipOf(r)); return e.row; });
                 if (v.other > 0) { const e = rowFor('other', PANEL.OTHER); fill(e, L.other, { dealt: v.other, rate: v.otherRate, share: v.otherShare }, max, L.otherTip + '. ' + L.total + grouped(v.other)); e.name.classList.add('mu'); order.push(e.row); }
                 for (const [k, r] of ui.rows) if (!order.includes(r.row)) { r.row.remove(); ui.rows.delete(k); }
                 order.forEach((row, i) => { if (ui.list.children[i + 1] !== row) ui.list.insertBefore(row, ui.list.children[i + 1] || null); });
@@ -2145,7 +2346,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
         return {
             watch: {
                 start: (msg, t, self) => { model.watch.start(msg, t, self); schedule(); },
-                hit: model.watch.hit,
+                cast: model.watch.cast, hit: model.watch.hit,
                 update: (t) => { model.watch.update(t); schedule(); },
                 failed: onError,
             },

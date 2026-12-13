@@ -171,10 +171,13 @@ await test('a player who changes place in the party keeps their own damage', () 
 });
 
 await test('a damaged or foreign saved session is dropped, not shown', () => {
-    for (const bad of [undefined, null, 5, 'x', {}, { v: 1 }, { v: 1, party: '1', place: 'zone-a', ms: 'a', fights: 1, other: 0, dealt: {} }, { v: 1, party: '1', place: 'zone-a', ms: 1, fights: 1, other: 0, dealt: { 1: 'b' } }, { v: 9, party: '1', place: 'zone-a', ms: 1, fights: 1, other: 0, dealt: {} }]) {
-        const x = rig({ store: { 1: bad } });
-        x.fight([1]); x.wait(2000); x.hit(0, 40);
-        assert.equal(x.view('session').total, 40, JSON.stringify(bad)); assert.equal(x.view('session').ms, 2000);
+    const good = { v: 1, party: '1', place: 'zone-a', ms: 1000, fights: 1, other: 0, dealt: { 1: 5 }, got: {} };
+    const play = (saved) => { const x = rig({ store: { 1: saved } }); x.fight([1]); x.wait(2000); x.hit(0, 40); return x.view('session'); };
+    assert.equal(play(good).total, 45, 'the same one undamaged goes on'); assert.equal(play(good).ms, 3000);
+    const { got, ...noPieces } = good;
+    for (const bad of [undefined, null, 5, 'x', {}, { v: 1 }, { ...good, v: 9 }, { ...good, ms: 'a' }, { ...good, dealt: { 1: 'b' } }, noPieces, { ...good, got: 5 }, { ...good, got: { 1: null } }, { ...good, got: { 1: { 2: 7 } } }, { ...good, got: { 1: { 2: [7] } } }, { ...good, got: { 1: { 2: [7, 'x'] } } }]) {
+        const v = play(bad);
+        assert.equal(v.total, 40, JSON.stringify(bad)); assert.equal(v.ms, 2000, JSON.stringify(bad));
     }
 });
 

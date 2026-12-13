@@ -1,0 +1,156 @@
+// Recorded fights replayed through the live damage panel (userscript/mwics-exporter.user.js): each fight is turned back into the game's messages, sent
+// through the recorder, and the panel's figures are compared with what was recorded.
+//  1. Damage per player and "Not attributed" equal the recorder's own sums, fight by fight, and the pieces of each bar add up to it.
+//  2. A crit has no random roll: the buff math must predict its damage from what was known at that moment (within 1 point).
+//  3. The averages: predicted chances to crit and to hit against how often it happened.
+// The recordings are private and kept outside the repository (the helper's combat-*.jsonl files); they are only read. Without them this is skipped.
+// Run: MWICS_RECORDINGS=<folder> node userscript/test/damage-recorded.test.mjs [--tail-mb 200] [--match combat-2026-12]
+//   --tail-mb: only the end of each file, for a quick run. It prints counts and shares only, never a name or an amount.
+// Takes any party size and every damage type; what the recordings do not hold is listed as not checked.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), arg = (k, d) => { const i = process.argv.indexOf(k); return i < 0 ? d : process.argv[i + 1]; };
+const dir = process.env.MWICS_RECORDINGS || '', files = dir && fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^combat-.*\.jsonl$/.test(f) && f.includes(arg('--match', ''))).sort() : [];
+if (!files.length) { console.log('SKIPPED damage-recorded: no recorded fights here (set MWICS_RECORDINGS to the folder with the combat-*.jsonl files)'); process.exit(0); }
+const U = createRequire(import.meta.url)('../mwics-exporter.user.js');
+const AB = JSON.parse(fs.readFileSync(path.join(root, 'src', 'combatsimulator', 'data', 'abilityDetailMap.json'), 'utf8'));
+const tail = (h) => String(h || '').split('/').pop();
+
+// ---- reading: each recording window (the stats of its start, every buff change) and its fights, cut down to what the replay needs ----
+const windows = new Map(), fights = new Map();
+for (const f of files) {
+    const p = path.join(dir, f), server = f.includes('test') ? 'test' : 'live', size = fs.statSync(p).size, start = Math.max(0, size - Number(arg('--tail-mb', 1e9)) * 1e6);
+    for await (const line of readline.createInterface({ input: fs.createReadStream(p, { start }) })) {
+        let rec; try { rec = JSON.parse(line).rec; } catch { continue; }
+        const d = rec && rec.data;
+        if (rec && rec.type === 'window') {
+            const k = server + d.startedAt, w = windows.get(k) || { server, events: [] }, lastT = w.events.length ? w.events[w.events.length - 1].t : 0; // a stored window keeps its last 2000 changes: each newer copy adds its own
+            const first = d.buffEvents.length >= 2000 && d.buffEvents[0].t > lastT && d.battles > 0;
+            if (first) w.gapAt = d.buffEvents[0].t; // changes before this one were never stored together: the fights of the next minutes are left out
+            for (const e of d.buffEvents) if (e.t > lastT) w.events.push(e);
+            windows.set(k, Object.assign(w, { startedAt: d.startedAt, endedAt: d.endedAt, n: d.numberOfPlayers, players: d.players.map((x) => x.stats), monsterStats: d.monsterStats }));
+        } else if (rec && rec.type === 'encounter' && d.players) {
+            fights.set(server + d.startedAt, { server, startedAt: d.startedAt, battleId: d.battleId, monsters: d.monsters, casts: d.casts || [], hits: d.hits, dealt: d.players.map((x) => x.dealt.total), other: d.unattributed.dealt, lost: (d.ambiguous || []).filter((a) => a.kind === 'dealt') });
+        }
+    }
+}
+
+// ---- back into messages ----
+const FLAT = { physical_amplify: 'physicalAmplify', water_amplify: 'waterAmplify', nature_amplify: 'natureAmplify', fire_amplify: 'fireAmplify', critical_rate: 'criticalRate', critical_damage: 'criticalDamage' };
+const RATIO = { damage: 'MaxDamage', accuracy: 'AccuracyRating' }, STYLES = ['stab', 'slash', 'smash', 'ranged', 'magic'];
+// The stats the game would have sent with these buffs, from those it sent at the window's start with the buffs of then.
+function statsWith(stats, was, now) {
+    const d = structuredClone(stats), sum = (m, t, k) => Object.values(m).reduce((s, b) => s + (tail(b.typeHrid) === t ? b[k] || 0 : 0), 0);
+    for (const [t, k] of Object.entries(FLAT)) d.combatStats[k] = (d.combatStats[k] || 0) + sum(now, t, 'flatBoost') - sum(was, t, 'flatBoost');
+    for (const [t, k] of Object.entries(RATIO)) for (const s of STYLES) d[s + k] *= (1 + sum(now, t, 'ratioBoost')) / (1 + sum(was, t, 'ratioBoost'));
+    d.totalCastSpeed = (d.totalCastSpeed || 0) + sum(now, 'cast_speed', 'flatBoost') - sum(was, 'cast_speed', 'flatBoost');
+    return d;
+}
+const HP = 1e12, unit = (o) => ({ currentHitpoints: HP, maxHitpoints: HP, currentManapoints: 1, maxManapoints: 1, attackAttemptCounter: 0, damageSplatCounter: 0, criticalDamageSplatCounter: 0, preparingAbilityHrid: '', isPreparingAutoAttack: true, combatConsumables: [], combatBuffMap: {}, totalLootMap: {}, totalSkillExperienceMap: {}, totalAbilityExperienceMap: {}, deathCount: 0, ...o });
+function battleOf(w, e, buffs) {
+    return { type: 'new_battle', battleId: e.startedAt, combatStartTime: 'run', players: w.players.map((p, i) => unit({ character: { id: i + 1, name: 'P' + (i + 1) }, combatDetails: statsWith(p.combatDetails, p.buffs, buffs[i]), combatAbilities: p.abilities, combatBuffMap: { ...buffs[i] } })), monsters: e.monsters.map((m) => { const s = w.monsterStats[m.hrid] || {}; return unit({ hrid: m.hrid, combatDetails: s.combatDetails, combatAbilities: s.abilities }); }) };
+}
+// The updates of a fight: [t, acting units, hits]. Hits of one act share a message; a tick has no acting unit; what was not attributed keeps its reason.
+function updatesOf(e) {
+    const out = [], hits = e.hits ? U.unpackHits(e.hits, e.startedAt) : [];
+    for (const h of hits) {
+        const last = out[out.length - 1], dot = h.source.endsWith(':dot'), kill = (e.left[h.monster] -= h.amount) <= 0, x = { monster: h.monster, amount: h.amount, crit: h.crit, n: 1, kill };
+        if (!dot && last && last.t === h.t && last.key === h.slot + h.source && !last.hits.some((y) => y.monster === h.monster)) last.hits.push(x);
+        else out.push({ t: h.t, order: 1, key: dot ? null : h.slot + h.source, acts: dot ? [] : [{ side: 'p', idx: h.slot, ability: h.source }], hits: [x] });
+    }
+    for (const a of e.lost) out.push({ t: a.t, order: 2, acts: a.actors.filter((x) => x.side === 'p'), hits: [{ monster: a.target.idx, amount: a.hpChange, crit: a.crit, n: a.dmgDelta }] });
+    for (const c of e.casts) if (!(c.side === 'p' && hits.some((h) => h.t === c.t && h.slot === c.idx && h.source === c.ability))) out.push({ t: c.t, order: 0, acts: [c], hits: [] });
+    return out.sort((a, b) => a.t - b.t || a.order - b.order);
+}
+
+// ---- replay and compare ----
+const groups = new Map(), count = { windows: 0, fights: 0, hits: 0, wrong: 0, offSum: 0, before: 0, unstored: 0, sampled: 0 }, gaps = [], perFight = [];
+const groupOf = (k) => groups.get(k) || groups.set(k, { crits: 0, ok: 0, miss: {}, critP: 0, critV: 0, critN: 0, critHit: 0, hitP: 0, hitV: 0, hitN: 0, hitHit: 0 }).get(k);
+const byWindow = [...windows.values()].sort((a, b) => a.startedAt - b.startedAt), all = [...fights.values()].sort((a, b) => a.startedAt - b.startedAt), owners = new Map();
+for (const e of all) { // the last window of that server that had started
+    const list = owners.get(e.server) || owners.set(e.server, { w: byWindow.filter((w) => w.server === e.server), i: -1 }).get(e.server);
+    while (list.i + 1 < list.w.length && list.w[list.i + 1].startedAt <= e.startedAt) list.i++;
+    const w = list.w[list.i]; if (w && w.n === e.dealt.length && e.startedAt <= w.endedAt + 60000) (w.fights || (w.fights = [])).push(e);
+}
+for (const w of byWindow) {
+    if (!w.fights || !w.players.every((p) => p.combatDetails)) continue;
+    count.windows++;
+    const rec = U.createRecorder({ clientData: () => ({ abilityDetailMap: AB }) }), math = U.createBuffCredit(AB), model = U.createDamageModel({ place: () => 'zone', load: () => null, save() {}, abilities: () => AB });
+    let now = null, ei = 0, kill = false, sess = [0, 0], usable = true;
+    const buffs = w.players.map((p) => ({ ...p.buffs })), shares = { total: 0, exact: 0, avg: 0 };
+    rec.watch({
+        start(m, t, self) { math.start(m, t); model.watch.start(m, t, self); }, cast(c) { math.cast(c); model.watch.cast(c); }, update: model.watch.update,
+        hit(h) {
+            if (h.slot >= 0 && !h.source.endsWith(':dot') && usable) {
+                const p = math.predict(h), e = h.source === 'auto' ? null : AB[h.source]?.abilityEffects.find((x) => tail(x.effectType) === 'damage'), cs = w.players[h.slot].combatDetails.combatStats;
+                if (p) {
+                    const g = groupOf(w.server + ', party of ' + w.n + ', ' + tail(e ? e.combatStyleHrid : cs.combatStyleHrids[0]) + ' ' + tail(e ? e.damageType : cs.damageType));
+                    g.hitN++; g.hitP += p.odds.land; g.hitV += p.odds.land * (1 - p.odds.land); if (h.hit) g.hitHit++;
+                    if (h.hit) { g.critN++; g.critP += p.odds.crit; g.critV += p.odds.crit * (1 - p.odds.crit); if (h.crit) g.critHit++; }
+                    // the task bonus is not known live: either value will do; a killing blow is cut at the enemy's last hit points
+                    if (h.hit && h.crit && !kill) { g.crits++; if ([1, 1 + (cs.taskDamage || 0)].some((x) => Math.abs(h.amount - Math.ceil(p.crit * x - 1e-9)) <= 1)) g.ok++; else { const r = (h.amount / p.crit).toFixed(2); g.miss[r] = (g.miss[r] || 0) + 1; } }
+                }
+            }
+            if (math.split(h).method === 'sampled') count.sampled++;
+            model.watch.hit(h); count.hits++;
+        },
+        failed(err) { throw err; },
+    });
+    rec.handle({ type: 'init_character_data', character: { id: 1 } }, w.startedAt);
+    const check = (e, t) => {
+        const v = model.view('fight', t + 1e7); count.fights++;
+        if (v.other !== e.other || v.rows.some((r, i) => r.dealt !== e.dealt[i])) count.wrong++;
+        for (const r of v.rows) { count.offSum = Math.max(count.offSum, Math.abs(r.own + r.pieces.reduce((s, p) => s + p.exact + p.avg, 0) - r.dealt)); if (r.own < -1e-6) count.negative = (count.negative || 0) + 1; }
+        sess[0] += v.total; sess[1] += v.other;
+        if (w.n > 1 && usable) perFight.push({ total: v.total, exact: v.rows.reduce((s, r) => s + r.gave - r.gaveAvg, 0), avg: v.rows.reduce((s, r) => s + r.gaveAvg, 0) });
+    };
+    let prev = null;
+    for (const e of w.fights) {
+        while (ei < w.events.length && w.events[ei].t <= e.startedAt) { const v = w.events[ei++]; if (v.change === 'removed') delete buffs[v.slot][v.uniqueHrid]; else buffs[v.slot][v.uniqueHrid] = v; }
+        if (!e.hits && e.dealt.some((d) => d > 0)) { count.before++; continue; } // recorded before the Tracker stored each hit
+        if (e.hits && e.hits.dropped) { count.unstored++; continue; }
+        usable = !w.gapAt || e.startedAt < w.startedAt || e.startedAt > w.gapAt + 180000;
+        if (prev) check(prev, prev.startedAt);
+        e.left = e.monsters.map((m) => m.maxHP);
+        rec.handle(battleOf(w, e, buffs), e.startedAt);
+        const s = { atk: {}, hp: e.monsters.map(() => HP), dmg: e.monsters.map(() => 0), crit: e.monsters.map(() => 0) };
+        for (const u of updatesOf(e)) {
+            const send = (pMap, mMap) => rec.handle({ type: 'battle_updated', battleId: e.startedAt, pMap, mMap }, u.t), maps = { p: {}, m: {} }, ready = { p: {}, m: {} };
+            for (const a of u.acts) { const k = a.side + a.idx; if (a.ability !== 'auto') ready[a.side][a.idx] = { abilityHrid: a.ability, isAutoAtk: false }; s.atk[k] = (s.atk[k] || 0) + (a.atkDelta || 1); maps[a.side][a.idx] = { atkCounter: s.atk[k], isAutoAtk: true }; }
+            if (Object.keys(ready.p).length + Object.keys(ready.m).length) send(ready.p, ready.m);
+            kill = u.hits.some((h) => h.kill);
+            for (const h of u.hits) { s.hp[h.monster] -= h.amount; s.dmg[h.monster] += h.n; if (h.crit) s.crit[h.monster] = s.dmg[h.monster]; maps.m[h.monster] = { ...maps.m[h.monster], cHP: s.hp[h.monster], dmgCounter: s.dmg[h.monster], critCounter: s.crit[h.monster] }; }
+            send(maps.p, maps.m);
+        }
+        prev = e;
+    }
+    if (prev) {
+        check(prev, prev.startedAt);
+        const v = model.view('session', prev.startedAt + 1e7); if (Math.abs(v.total - sess[0]) > 1e-3 || v.other !== sess[1]) count.sessions = (count.sessions || 0) + 1;
+        const c = math.clock(); if (c.casts > 10) gaps.push(c.gap);
+    }
+}
+
+// ---- the report: a share with its 99 % margin ----
+const pct = (x, d = 1) => (x * 100).toFixed(d), margin = (k, n) => 2.576 * Math.sqrt((k / n) * (1 - k / n) / n);
+console.log(`${count.windows} windows, ${count.fights} fights, ${count.hits} hits replayed; left out: ${count.before} fights recorded without their hits, ${count.unstored} with hits past the stored limit`);
+gaps.sort((a, b) => a - b); if (gaps.length) console.log(`the buff clock ran ${gaps[0]} to ${gaps[gaps.length - 1]} ms behind the messages (median ${gaps[gaps.length >> 1]}, ${gaps.length} windows with more than 10 casts)`);
+for (const [k, g] of [...groups].sort()) {
+    const off = (p, v, hit, m) => `${pct(hit / m)} % against ${pct(p / m)} % predicted (± ${pct(2.576 * Math.sqrt(v) / m)})`;
+    console.log(`${k}: ${g.crits} crits, ${g.crits ? pct(g.ok / g.crits) + ' % ± ' + pct(margin(g.ok, g.crits)) + ' within 1 point' : 'none to check'}; crits ${g.critN ? off(g.critP, g.critV, g.critHit, g.critN) : '-'}; hits ${off(g.hitP, g.hitV, g.hitHit, g.hitN)}`);
+    const top = Object.entries(g.miss).sort((a, b) => b[1] - a[1]).slice(0, 5); if (top.length) console.log('    misses, recorded / predicted: ' + top.map(([r, c]) => r + ' x' + c).join(', '));
+}
+if (perFight.length) { const T = perFight.reduce((s, f) => s + f.total, 0), q = (k) => { const m = perFight.reduce((s, f) => s + f[k], 0) / T; return pct(m, 2) + ' % ± ' + pct(2.576 * Math.sqrt(perFight.reduce((s, f) => s + (f[k] - m * f.total) ** 2, 0)) / T, 2); }; console.log(`teammates' part of all damage over ${perFight.length} party fights: ${q('exact')} exact, ${q('avg')} average; hits split by sampling: ${count.sampled}`); }
+const has = (s) => [...groups].some(([k, g]) => k.includes(s) && g.crits), missing = [...[2, 3, 4, 5].map((k) => 'party of ' + k), ...STYLES.map((s) => s + ' '), 'water', 'fire', 'nature', 'physical'].filter((s) => !has(s)).map((s) => s.trim());
+console.log('not checked, not in these recordings: ' + (missing.join(', ') || 'nothing'));
+
+assert.ok(count.fights > 0, 'no fight could be replayed');
+assert.equal(count.wrong, 0, count.wrong + ' fights where the panel and the recorder differ'); assert.equal(count.sessions || 0, 0, 'a session that is not the sum of its fights');
+assert.ok(count.offSum < 1e-3, 'a bar whose pieces do not add up, by ' + count.offSum); assert.equal(count.negative || 0, 0, 'a bar with less than nothing of its own');
+for (const [k, g] of groups) if (g.crits >= 1000) assert.ok(g.ok / g.crits > 0.95, k + ': only ' + pct(g.ok / g.crits) + ' % of the crits were predicted');
+console.log('ok - the panel matches the recorder in every fight, every bar adds up, and the crits come out as predicted');
