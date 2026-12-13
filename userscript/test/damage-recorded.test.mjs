@@ -30,8 +30,8 @@ for (const f of files) {
         const d = rec && rec.data;
         if (rec && rec.type === 'window') {
             const k = server + d.startedAt, w = windows.get(k) || { server, events: [] }, lastT = w.events.length ? w.events[w.events.length - 1].t : 0; // a stored window keeps its last 2000 changes: each newer copy adds its own
-            const first = d.buffEvents.length >= 2000 && d.buffEvents[0].t > lastT && d.battles > 0;
-            if (first) w.gapAt = d.buffEvents[0].t; // changes before this one were never stored together: the fights of the next minutes are left out
+            // Copies that arrive late (the page kept recording while the helper was off) all hold the newest 2000: the changes between two copies are then lost.
+            if (d.buffEvents.length >= 2000 && d.buffEvents[0].t > lastT) (w.lost || (w.lost = [])).push([lastT || d.startedAt, d.buffEvents[0].t]);
             for (const e of d.buffEvents) if (e.t > lastT) w.events.push(e);
             windows.set(k, Object.assign(w, { startedAt: d.startedAt, endedAt: d.endedAt, n: d.numberOfPlayers, players: d.players.map((x) => x.stats), monsterStats: d.monsterStats }));
         } else if (rec && rec.type === 'encounter' && d.players) {
@@ -80,7 +80,7 @@ function updatesOf(e) {
 }
 
 // ---- replay and compare ----
-const groups = new Map(), count = { windows: 0, fights: 0, hits: 0, wrong: 0, offSum: 0, before: 0, unstored: 0, sampled: 0 }, gaps = [], perFight = [];
+const groups = new Map(), count = { windows: 0, fights: 0, hits: 0, wrong: 0, offSum: 0, before: 0, unstored: 0, blind: 0, sampled: 0 }, gaps = [], perFight = [];
 const groupOf = (k) => groups.get(k) || groups.set(k, { crits: 0, ok: 0, miss: {}, critP: 0, critV: 0, critN: 0, critHit: 0, hitP: 0, hitV: 0, hitN: 0, hitHit: 0 }).get(k);
 const byWindow = [...windows.values()].sort((a, b) => a.startedAt - b.startedAt), all = [...fights.values()].sort((a, b) => a.startedAt - b.startedAt), owners = new Map();
 for (const e of all) { // the last window of that server that had started
@@ -97,12 +97,12 @@ for (const w of byWindow) {
     rec.watch({
         start(m, t, self) { math.start(m, t); next.start(battleOf(w, cur, buffs, 1), t); model.watch.start(m, t, self); }, cast(c) { math.cast(c); next.cast(c); model.watch.cast(c); }, update: model.watch.update,
         hit(h) {
-            if (h.slot >= 0 && !h.source.endsWith(':dot') && usable) {
+            if (h.slot >= 0 && !h.source.endsWith(':dot')) {
                 const p = math.predict(h), e = h.source === 'auto' ? null : AB[h.source]?.abilityEffects.find((x) => tail(x.effectType) === 'damage'), cs = w.players[h.slot].combatDetails.combatStats;
                 if (p) {
                     const g = groupOf(w.server + ', party of ' + w.n + ', ' + tail(e ? e.combatStyleHrid : cs.combatStyleHrids[0]) + ' ' + tail(e ? e.damageType : cs.damageType));
-                    g.hitN++; g.hitP += p.odds.land; g.hitV += p.odds.land * (1 - p.odds.land); if (h.hit) g.hitHit++;
-                    if (h.hit) { g.critN++; g.critP += p.odds.crit; g.critV += p.odds.crit * (1 - p.odds.crit); if (h.crit) g.critHit++; }
+                    if (usable) { g.hitN++; g.hitP += p.odds.land; g.hitV += p.odds.land * (1 - p.odds.land); if (h.hit) g.hitHit++; }
+                    if (h.hit && usable) { g.critN++; g.critP += p.odds.crit; g.critV += p.odds.crit * (1 - p.odds.crit); if (h.crit) g.critHit++; }
                     // the task bonus is not known live: either value will do; a killing blow is cut at the enemy's last hit points
                     const fits = (q) => [1, 1 + (cs.taskDamage || 0)].some((x) => Math.abs(h.amount - Math.ceil(q.crit * x - 1e-9)) <= 1);
                     // A recording holds the ability levels of its start only (the live panel gets them at every battle). An ability counts as one level up from the
@@ -111,7 +111,7 @@ for (const w of byWindow) {
                         const k = h.slot + h.source; streak[k] = !fits(p) && fits(next.predict(h)) ? (streak[k] || 0) + 1 : 0;
                         if (streak[k] === 3) { (w.ups || (w.ups = {}))[k] = (w.ups[k] || 0) + 1; count.levels = (count.levels || 0) + 1; }
                     }
-                    if (h.hit && h.crit && !kill) { g.crits++; if (fits(p)) g.ok++; else { const r = (h.amount / p.crit).toFixed(2); g.miss[r] = (g.miss[r] || 0) + 1; } }
+                    if (h.hit && h.crit && !kill && usable) { g.crits++; if (fits(p)) g.ok++; else { const r = (h.amount / p.crit).toFixed(2); g.miss[r] = (g.miss[r] || 0) + 1; } }
                 }
             }
             if (math.split(h).method === 'sampled') count.sampled++; next.split(h);
@@ -132,7 +132,7 @@ for (const w of byWindow) {
         while (ei < w.events.length && w.events[ei].t <= e.startedAt) { const v = w.events[ei++]; if (v.change === 'removed') delete buffs[v.slot][v.uniqueHrid]; else buffs[v.slot][v.uniqueHrid] = v; }
         if (!e.hits && e.dealt.some((d) => d > 0)) { count.before++; continue; } // recorded before the Tracker stored each hit
         if ((e.hits && e.hits.dropped) || e.lost.reduce((s, a) => s + a.hpChange, 0) !== e.other) { count.unstored++; continue; } // a fight stores 100 unattributed events at most; its totals have them all
-        usable = !w.gapAt || e.startedAt < w.startedAt || e.startedAt > w.gapAt + 180000;
+        usable = e.startedAt <= w.endedAt && !(w.lost || []).some(([a, b]) => e.startedAt > a - 60000 && e.startedAt < b + 180000); if (!usable) count.blind++; // its buffs are not known (nor those after the last stored copy): no crit of it is checked
         if (prev) check(prev, prev.startedAt);
         e.left = e.monsters.map((m) => m.maxHP); cur = e;
         rec.handle(battleOf(w, e, buffs), e.startedAt);
@@ -156,7 +156,7 @@ for (const w of byWindow) {
 
 // ---- the report: a share with its 99 % margin ----
 const pct = (x, d = 1) => (x * 100).toFixed(d), margin = (k, n) => 2.576 * Math.sqrt((k / n) * (1 - k / n) / n);
-console.log(`${count.windows} windows, ${count.fights} fights, ${count.hits} hits replayed, ${count.levels || 0} ability level-ups followed; left out: ${count.before} fights recorded without their hits, ${count.unstored} with more hits or unattributed events than are stored`);
+console.log(`${count.windows} windows, ${count.fights} fights, ${count.hits} hits replayed, ${count.levels || 0} ability level-ups followed; left out: ${count.before} fights recorded without their hits, ${count.unstored} with more hits or unattributed events than are stored; ${count.blind} fights whose buff changes were not stored: damage checked, crits not`);
 gaps.sort((a, b) => a - b); if (gaps.length) console.log(`the buff clock ran ${gaps[0]} to ${gaps[gaps.length - 1]} ms behind the messages (median ${gaps[gaps.length >> 1]}, ${gaps.length} windows with more than 10 casts)`);
 for (const [k, g] of [...groups].sort()) {
     const off = (p, v, hit, m) => `${pct(hit / m)} % against ${pct(p / m)} % predicted (± ${pct(2.576 * Math.sqrt(v) / m)})`;
