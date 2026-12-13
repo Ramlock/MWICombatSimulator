@@ -1,4 +1,12 @@
 {
+    "2026-12-13":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: a change refused only because it pays back too late is now always in the over the payback limit list, with its days; it can be tried again after a later change is chosen, and leaves the list if it is then chosen"
+        ]
+    },
     "2026-12-12":
     {
         "fork": "Ramlock",

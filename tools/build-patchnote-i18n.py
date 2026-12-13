@@ -8,6 +8,9 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-13": [
+        "假设分析：仅因回本太慢而被拒绝的改动，现在始终列在超出回本上限的列表中，并显示其回本天数；在之后选定其他改动后，它可以再次被尝试，若随后被选中则从该列表移除",
+    ],
     "2026-12-12": [
         "假设分析：查看详情列出搜索尝试过的每项改动，按玩家和类型（房屋、神龛、装备等）分组，显示其最后的数值、成本和回本时间，以及出局原因（最好情况低于值得显示的最小收益、无法按时回本、被其他改动超过或与之打平）",
         "假设分析：公会神龛：从 Combat Tracker 导入（Tracker 0.14.0 或更高版本）时自动填入公会各神龛等级；你输入的等级仍然优先",
@@ -303,6 +306,9 @@ EN = [
 ]
 
 PT = [
+    [
+        "Análise hipotética: uma mudança recusada só porque demora demais para se pagar agora fica sempre na lista acima do limite de retorno, com os seus dias; ela pode ser testada de novo depois que outra mudança for escolhida, e sai da lista se for escolhida então",
+    ],
     [
         "Análise hipotética: Ver detalhes lista todas as mudanças que a busca testou, por jogador e tipo (casas, santuários, equipamento e assim por diante), com o último valor, o custo e o retorno, e por que cada uma saiu (melhor caso abaixo do menor ganho que vale mostrar, não se paga a tempo, superada por outra mudança ou empatada com ela)",
         "Análise hipotética: Santuários da guilda: os níveis dos santuários da guilda se preenchem sozinhos a partir de uma importação do Combat Tracker (Tracker 0.14.0 ou mais novo); um nível que você digitar continua valendo",
