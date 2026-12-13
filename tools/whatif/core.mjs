@@ -1234,6 +1234,7 @@ export async function main(settings, seams) {
                 if (!result.overPayback.some((x) => x.id === c.id)) result.overPayback.push({ ...row(c), paybackDays: paybackDays(c.cost.cost, fresh.buyerNet) });
             } else {
                 dead.add(orig.id);
+                result.overPayback = result.overPayback.filter((x) => x.id !== c.id); // refused as too late at an earlier step: listed once, by its last refusal
                 result.notConfirmed.push({ ...row(c), step: step + 1, fresh, ...checkOf(fresh, ending), ...mark });
             }
             console.log(`step ${step + 1}: ${c.desc} ${ending === 'slow' ? 'pays back past the limit' : 'not confirmed'} on fresh seeds (${fresh.seeds} per arm), left out`);
