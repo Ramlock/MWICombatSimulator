@@ -1134,7 +1134,8 @@
     //   One whose cast was seen ends that long after the cast's message. For any other there is only the start time the game writes, on its own clock:
     //   the gap to the PC's is the median of (cast message - start time written). A gap that would have a buff the game just sent start in the future or
     //   be over already is wrong (messages that come minutes late): then a teammate's is given to nobody.
-    // - An aura's strength depends on its caster's levels, so a cast uses the last strength the game sent; before the first one there is no credit.
+    // - An aura's strength depends on its caster's levels, so a cast uses the last strength the game sent. Before the first one it is worked out as in the
+    //   simulator (scaleAbilityBuff) from the levels of the last battle start, which a coffee drunk since can raise: marked as not exact.
     // - A debuff on an enemy is never sent: it is worked out from the hit that put it there, its ability's level and its duration.
     // - Curse (a weapon's stat, no ability): each landed hit of its wearer adds one to that enemy, CURSE.MAX at most, all renewed for CURSE.MS. The
     //   enemy then takes that much more damage from everyone. With two wearers the last one to hit has them all (as in the simulator; not seen in a recording).
@@ -1160,6 +1161,11 @@
             }
         }
         const atLevel = (d, level) => ({ r: nz(d.b.ratioBoost, 0) + (nz(level, 1) - 1) * nz(d.b.ratioBoostLevelBonus, 0), f: nz(d.b.flatBoost, 0) + (nz(level, 1) - 1) * nz(d.b.flatBoostLevelBonus, 0) });
+        // An aura's strength from its caster's own level in its skill; null while the game's message does not hold that level.
+        const scaled = (d, level, by) => {
+            const v = atLevel(d, level), m = 1 + Number(by.d[tail(d.b.multiplierForSkillHrid) + 'Level']) * nz(d.b.multiplierPerSkillLevel, 0);
+            return isFinite(m) ? { r: v.r * m, f: v.f * m } : null;
+        };
         const caster = new Map(), strength = new Map(), written = new Map(), seenAt = new Map(), casts = new Map(), clock = [], ticks = new Map();
         let P = [], M = [], gap = 0;
 
@@ -1224,9 +1230,9 @@
             if (!a || !by) return;
             if (side === P) casts.set(by.id + c.ability, c.t);
             for (const d of a.own) {
-                const v = strength.get(by.id + d.id) || (d.leveled ? null : atLevel(d, by.levels.get(c.ability)));
+                const sent = strength.get(by.id + d.id), level = by.levels.get(c.ability), v = sent || (d.leveled ? scaled(d, level, by) : atLevel(d, level));
                 if (side === P && d.aura) caster.set(d.id, by.id);
-                if (v) for (const u of d.aura ? side : [by]) u.on.set(d.id, { type: d.type, r: v.r, f: v.f, end: c.t + d.ms, owner: side === P ? c.slot : null, ability: c.ability });
+                if (v) for (const u of d.aura ? side : [by]) u.on.set(d.id, { type: d.type, r: v.r, f: v.f, end: c.t + d.ms, owner: side === P ? c.slot : null, ability: c.ability, guess: d.leveled && !sent });
             }
         }
         // The hit's formula: f(on) with on[i] = teammates' effect i applies; f(on, true) = a crit's damage before rounding. null when a stat is missing.
@@ -1243,7 +1249,7 @@
                 for (const b of u.on.values()) {
                     if (b.type !== type || b.end <= h.t) continue;
                     if (b.owner === null || b.owner === h.slot) { s.r += b.r; s.f += b.f; continue; }
-                    const avg = CREDIT.AVERAGE.includes(type), key = b.owner + b.ability + avg;
+                    const avg = CREDIT.AVERAGE.includes(type) || !!b.guess, key = b.owner + b.ability + avg;
                     if (!effects.has(key)) effects.set(key, { slot: b.owner, avg, adds: [] });
                     effects.get(key).adds.push([i, b.r, b.f]);
                 }
@@ -1406,9 +1412,9 @@
         return (v / 1e9).toFixed(2) + ' G';
     }
     const PANEL_LABELS = {
-        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', gave: 'gave', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player', rateTip: 'Damage divided by the time of the fights and of the waits between them', gaveTip: "What this player's buffs added to teammates, a second", own: 'Own: ', added: 'Added by ', unknown: 'a buff of unknown origin', keyOwn: "Start of a bar: the player's own damage", keyMate: 'Other colours: added by that teammate', keyAvg: 'Striped and ≈: worked out as an average', keyGave: "Gave: what a player's buffs added to teammates" },
-        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por seg.', share: 'parte', gave: 'deu', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador', rateTip: 'Dano dividido pelo tempo das lutas e das esperas entre elas', gaveTip: 'O que os buffs deste jogador somaram aos colegas, por segundo', own: 'Próprio: ', added: 'Somado por ', unknown: 'um buff de origem desconhecida', keyOwn: 'Início da barra: dano do próprio jogador', keyMate: 'Outras cores: somado por esse colega', keyAvg: 'Listrado e ≈: calculado como média', keyGave: 'Deu: o que os buffs do jogador somaram aos colegas' },
-        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', gave: '贡献', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害', rateTip: '伤害除以战斗时间与战斗间等待时间之和', gaveTip: '该玩家的增益每秒为队友增加的伤害', own: '自身：', added: '增加自 ', unknown: '来源不明的增益', keyOwn: '条形开头：玩家自身的伤害', keyMate: '其他颜色：该队友增加的伤害', keyAvg: '条纹与 ≈：按平均值计算', keyGave: '贡献：玩家的增益为队友增加的伤害' },
+        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', gave: 'gave', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player', rateTip: 'Damage divided by the time of the fights and of the waits between them', gaveTip: "What this player's buffs added to teammates, a second", own: 'Own: ', added: 'Added by ', unknown: 'a buff of unknown origin', keyOwn: "Start of a bar: the player's own damage", keyMate: 'Other colours: added by that teammate', keyAvg: 'Striped and ≈: an estimate', keyGave: "Gave: what a player's buffs added to teammates" },
+        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por seg.', share: 'parte', gave: 'deu', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador', rateTip: 'Dano dividido pelo tempo das lutas e das esperas entre elas', gaveTip: 'O que os buffs deste jogador somaram aos colegas, por segundo', own: 'Próprio: ', added: 'Somado por ', unknown: 'um buff de origem desconhecida', keyOwn: 'Início da barra: dano do próprio jogador', keyMate: 'Outras cores: somado por esse colega', keyAvg: 'Listrado e ≈: uma estimativa', keyGave: 'Deu: o que os buffs do jogador somaram aos colegas' },
+        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', gave: '贡献', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害', rateTip: '伤害除以战斗时间与战斗间等待时间之和', gaveTip: '该玩家的增益每秒为队友增加的伤害', own: '自身：', added: '增加自 ', unknown: '来源不明的增益', keyOwn: '条形开头：玩家自身的伤害', keyMate: '其他颜色：该队友增加的伤害', keyAvg: '条纹与 ≈：估算值', keyGave: '贡献：玩家的增益为队友增加的伤害' },
     };
     function panelLabels(lang) {
         const key = String(lang || '').toLowerCase().split('-')[0];

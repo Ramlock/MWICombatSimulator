@@ -107,7 +107,7 @@ try {
         assert.ok(Math.abs(k.parts[1].w - tomo * 100) < 0.02 && Math.abs(k.parts[2].w - oda * 100) < 0.02, JSON.stringify([k.parts, tomo, oda]));
         assert.deepEqual(w.parts.slice(1).map((p) => [p.color, p.avg]), [[colors[0], false], [colors[0], true], [colors[1], false], [colors[4], true]], "Wren: crit damage, crit chance, amplify, speed");
         assert.equal(w.gave, '0', 'an aura of armor adds no damage here'); assert.match(r.rows[4].gave, /^≈\u202f\+[0-9.]+\u202fk$/); assert.match(r.rows[1].gave, /^\+[0-9.]+\u202fk$/);
-        assert.match(r.key, /own damage.*that teammate.*average.*Gave/); assert.match(r.titles[1][1], /waits between/);
+        assert.match(r.key, /own damage.*that teammate.*an estimate.*Gave/); assert.match(r.titles[1][1], /waits between/);
         await open(); assert.deepEqual(await run(`T.noData = true; T.play(1, ${PER}); await T.wait(650); return [T.rows()[0].parts.length, T.shown('.key'), T.shown('.gv')]`), [1, false, false], 'no game data: plain bars, nothing claimed');
         await open(); assert.deepEqual(await run(`T.fight(['Kestrel']); T.off += 4000; T.hit(0, 500); await T.wait(650); return [T.rows().length, T.shown('.key'), T.shown('.gv')]`), [1, false, false], 'alone: nobody to credit');
     });

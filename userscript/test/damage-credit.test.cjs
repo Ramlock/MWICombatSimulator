@@ -166,13 +166,25 @@ test('a PC clock an hour off is no matter once a cast was seen', () => {
     x.wait(125000); x.use(0, 'auto', [1000]); near(x.row(0).own, 2000, 'and it ends');
 });
 
-test("a recast in the middle of a fight uses the strength the game last sent; a first cast waits for the next fight", () => {
+test("a recast in the middle of a fight uses the strength the game last sent", () => {
     const x = rig(), none = { id: 1 }, mate = { id: 2, ab: { fierce_aura: 50 } };
     x.fight([none, mate]); x.wait(1000); x.use(1, 'fierce_aura'); x.wait(1000); x.use(0, 'auto', [1250]);
-    assert.deepEqual(x.row(0).pieces, [], 'its strength depends on levels the game does not send: no credit yet');
+    assert.deepEqual(x.row(0).pieces, [], 'nothing to work its strength out from: no credit yet');
     x.wait(3000); const b = fierce(0.25, T0 + 1000 - LAG); x.fight([{ id: 1, cs: { physicalAmplify: 0.25 }, buffs: b }, mate]); x.wait(1000); x.use(0, 'auto', [1250]); near(from(x.row(0), 1).exact, 250);
     x.wait(130000); x.fight([none, mate]); x.wait(1000); x.use(0, 'auto', [1000]); assert.deepEqual(x.row(0).pieces, [], 'ran out between fights');
     x.use(1, 'fierce_aura'); x.use(0, 'auto', [1250]); near(from(x.row(0), 1).exact, 250, 'back, with the remembered strength');
+});
+
+test("an aura's strength before the game has sent it: from its level and its caster's skill level, marked as not exact", () => {
+    // Fierce Aura at level 50: 4 % + 49 x 0.08 % = 7.92 %, times 1 + 100 melee levels x 0.5 % = 11.88 %
+    const x = rig(), none = { id: 1 }, mate = { id: 2, ab: { fierce_aura: 50 }, d: { meleeLevel: 100 } };
+    x.fight([none, mate]); x.wait(1000); x.use(1, 'fierce_aura'); const cast = x.s.t; x.wait(1000); x.use(0, 'auto', [11188]);
+    const p = from(x.row(0), 1); near(p.avg, 1188, 'worked out'); near(p.exact, 0, 'and never called exact'); addsUp(x.row(0));
+    x.wait(3000); x.fight([{ ...none, cs: { physicalAmplify: 0.12 }, buffs: fierce(0.12, cast - LAG) }, mate]); x.wait(1000); x.use(0, 'auto', [1120]);
+    const q = from(x.row(0), 1); near(q.exact, 120, 'what the game sent counts from then on'); near(q.avg, 0);
+    x.wait(1000); x.use(1, 'fierce_aura'); x.use(0, 'auto', [1120]); near(from(x.row(0), 1).exact, 240, 'and so does a recast');
+    // an ability that is no aura does not depend on a skill level: a debuff of a teammate stays exact (Fracturing Impact at level 31: 6.5 %)
+    const y = rig(); y.fight([none, { id: 2, ab: { fracturing_impact: 31 }, d: { meleeLevel: 100 } }]); y.wait(1000); y.use(1, 'fracturing_impact', [10]); y.use(0, 'auto', [1065]); near(from(y.row(0), 1).exact, 65);
 });
 
 test('an own buff cast or ended in the middle of a fight changes what a teammate adds', () => {
