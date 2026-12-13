@@ -7,7 +7,7 @@ import { drawProb } from '../talisman/rollplan/rules.mjs';
 import { loadRules } from '../talisman/rollplan/game-data.mjs';
 import { makeClasses } from '../talisman/rollplan/collapse.mjs';
 import { buildModel, solveValues, propagate, evaluate, movePrices } from '../talisman/rollplan/solver.mjs';
-import { collapsedIndex } from '../talisman/rollplan/rollout.mjs';
+import { collapsedIndex, meanCi } from '../talisman/rollplan/rollout.mjs';
 import { solveBudget, makePool } from '../talisman/rollplan/budget.mjs';
 import { makeJointPlanner } from '../talisman/rollplan/joint.mjs';
 import { makeBudgetBelt } from '../talisman/rollplan/joint-budget.mjs';
@@ -184,6 +184,9 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
         const cli = (...a) => JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('../talisman/rollplan/lookup.mjs', import.meta.url)), '--values', join(dir, 'values.json'), '--prices', join(dir, 'prices.json'), '--H', String(Hb), '--tiers', '1', '--json', ...a], { encoding: 'utf8' }));
         const got = cli('--talisman', spec, '--coin', String(coin)), want = await bn.lookup(tal, [], coin); // the command runs the default belt
         check(`lookup command with --coin: the planner's answer (${want.action}, value ${M(want.value)}; the command's ${got.action}, ${M(got.value)})`, got.action === want.action && near(got.value, want.value, 1e-3));
+        const first = cli('--talisman', spec, '--coin', String(coin), '--income', '50000');
+        const rolled = cli('--talisman', spec, '--coin', '200000', '--income', '50000', '--waiting', `${ids[4]}:1;${ids[5]}:1`);
+        check(`lookup command with --income: create on an empty slot first; with --waiting naming the two others, the plan's next step (${rolled.action})`, first.ahead === true && first.action === 'create' && !rolled.ahead && Number.isFinite(rolled.value), JSON.stringify({ first, rolled }));
         // what is solved, saved and loaded again: the same plan and the same lookup with no slot solved again
         bb.save(join(dir, 'belt.bin'));
         const wantB = await bb.lookup(tal, [], coin), bl = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, sweepAll: true }), nLoaded = bl.load(join(dir, 'belt.bin')), rl = await bl.plan(), again = await bl.lookup(tal, [], coin);
@@ -208,6 +211,37 @@ console.log(`small model: ${model.nS} states, unlimited Coin at H ${H}: value ${
         inCi(ri.P[Li], bi.realProfit) && inCi(ri.X[Li], bi.cost) && inCi(ri.T[Li], bi.days) && bi.truncated === 0);
     const w = await ib.lookup(null, [], 0);
     check('lookup with income and no Coin: create, paid with the income (a wait)', w.action === 'create' && w.expected.days > 0);
+
+    // create first: with Coin per day every empty slot gets a talisman before any is rolled, lowest slot first, each as soon as the Coin
+    // covers it; what the belt ends on stays the plan's (checked just above, with create first on), the way there earns more
+    {
+        const I = 5e4, c = jp.mp.create, uc = Math.round(c / 1e4), off = makeBudgetBelt(jp, { H: Hb, income: I, levels: lv, pool, createFirst: false }), bo = await off.rollouts(2000, 7, Li);
+        // a run ends elsewhere only where the plan would have left a slot empty, which now holds a talisman (extra): few, and only those
+        const moved = bi.steps.filter((x, i) => JSON.stringify(x.at(-1)) !== JSON.stringify(bo.steps[i].at(-1))).length;
+        check(`create first, with Coin per day: every run ends at the same profit per day, Coin and day as without it, bit for bit, but the ${bi.extra} of ${bi.n} where the plan leaves a slot empty (${moved} differ; ${ci(bi.realProfit)} and ${ci(bo.realProfit)}; ${ci(bi.cost)} and ${ci(bo.cost)}; ${bi.days.mean.toFixed(2)} ± ${bi.days.half99.toFixed(2)} and ${bo.days.mean.toFixed(2)} ± ${bo.days.half99.toFixed(2)} days)`, moved <= bi.extra && bi.extra < 0.05 * bi.n && bo.extra === 0 && ['realProfit', 'cost', 'days'].every((k) => Math.abs(bi[k].mean - bo[k].mean) <= 0.1 * bo[k].half99), JSON.stringify({ moved, extra: bi.extra }));
+        check('create first: on the curve every run only goes forward in days and Coin, and never spends more than the savings and the income so far',
+            bi.steps.every((x) => x.every((y, i) => (i === 0 || (y.days >= x[i - 1].days - 1e-9 && y.cost >= x[i - 1].cost - 1e-6)) && y.cost <= Li * 1e4 + I * y.days + 1e-3)));
+        const at1 = (b, k) => meanCi(b.steps.map((x) => x[k].profit)), on1 = at1(bi, 3), off1 = at1(bo, 0);
+        check(`create first: the curve counts the talismans that wait: the belt earns ${ci(on1)} per day once the first talisman is done, ${ci(off1)} without`, on1.mean - off1.mean > Math.hypot(on1.half99, off1.half99) && bi.steps.every((x) => x.length === 6) && bo.steps.every((x) => x.length === 3));
+        // Coin for one create and a half: the first at once, the others as the Coin comes in, before any roll
+        const L1 = uc + Math.floor(uc / 2), few = await ib.rollouts(200, 7, L1), due = [1, 2, 3].map((i) => Math.max(0, (i * c - L1 * 1e4) / I));
+        check(`create first, Coin for only one create: the three are paid at day ${due.map((d) => d.toFixed(2)).join(', ')}, before any roll, and each adds to the belt's profit or leaves it as it was`,
+            few.steps.every((x) => [0, 1, 2].every((i) => x[i].ahead && near(x[i].days, due[i]) && near(x[i].cost, (i + 1) * c) && (i === 0 || x[i].profit >= x[i - 1].profit)) && x.slice(3).every((y) => !y.ahead && y.days >= due[2] - 1e-9)));
+        // no Coin per day: nothing changes, to the bit
+        const z1 = await bn.rollouts(500, 7, Li), zb = makeBudgetBelt(jp, { H: Hb, income: 0, levels: lv, pool, createFirst: false }), z0 = await zb.rollouts(500, 7, Li), coin = Li * 1e4;
+        check(`create first, no Coin per day: the same runs and the same lookup as without it, bit for bit (value ${ci(z1.objective)} and ${ci(z0.objective)})`, JSON.stringify(z1) === JSON.stringify(z0) && JSON.stringify(await bn.lookup(tal, [], coin)) === JSON.stringify(await zb.lookup(tal, [], coin)));
+        // the lookup: create on the empty slots, then the plan's answer, its expected Coin less the creates already paid
+        const wait1 = { lines: [{ id: ids[4], grade: 1 }], lock: -1 }, wait2 = { lines: [{ id: ids[5], grade: 1 }], lock: -1 };
+        const l0 = await ib.lookup(tal, [], coin), l1 = await ib.lookup(tal, [], 0, [wait1]), l2 = await ib.lookup(tal, [], coin, [wait1, wait2]), lo = await off.lookup(tal, [], coin + 2 * c);
+        check("lookup, create first: with a slot still empty, create there (paid from the Coin on hand, or a wait); with every slot holding one, the plan's answer for that Coin plus the two creates already paid, its expected Coin less them",
+            l0.action === 'create' && l0.ahead && !l0.wait && l0.coinAfter === coin - c && l1.action === 'create' && l1.ahead && l1.wait && l2.action === lo.action && !l2.ahead && l2.value === lo.value && near(l2.expected.cost, Math.max(0, lo.expected.cost - 2 * c)) && l2.expected.days === lo.expected.days && l2.coin === coin, JSON.stringify({ l0, l1, l2, lo }));
+        const done = { lines: [{ id: ids[1], grade: 4 }], lock: -1 }, l3 = await ib.lookup(tal, [done], coin), l4 = await ib.lookup(wait1, [done, tal], coin);
+        let over = false; try { await ib.lookup(tal, [done], coin, [wait1, wait2]); } catch { over = true; }
+        check('lookup, create first: a finished talisman counts as a filled slot, the last slot is rolled at once, and more talismans than slots is refused', l3.ahead && !l4.ahead && over, JSON.stringify({ l3, l4 }));
+        // an H too low for a talisman to pay for itself as drawn: none is created ahead
+        const low = await makeBudgetBelt(jp, { H: 0.01, income: I, levels: 20, pool }).lookup(tal, [], 1e5);
+        check('lookup, create first: none is created ahead where it would not pay for itself', !low.ahead && low.action === 'stop', JSON.stringify(low));
+    }
 }
 await pool.close();
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
