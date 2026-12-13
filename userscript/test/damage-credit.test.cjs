@@ -277,6 +277,30 @@ test('a fight the game sends again half-way: what is on an enemy then counts for
     const own = on([{ id: 2, ab: { guardian_aura: 1 } }], { d: { totalArmor: 100 }, buffs: buff('guardian_aura_armor', 'armor', { f: 100 }, T0 - 2000, 120) }); own.use(0, 'auto', [500]); assert.deepEqual(own.row(0).pieces, [], "an enemy's own buff is nobody's");
 });
 
+test('messages that come later and later: a buff whose cast was seen ends by its own cast, not by the middle of the last gaps', () => {
+    const x = rig(), me = { id: 1, cs: { physicalAmplify: 0.2 } }, mate = { id: 2, ab: { fierce_aura: 1 } }; let lag = 0, at = T0 - 1000;
+    x.fight([{ ...me, buffs: fierce(0.2, at) }, mate]);
+    for (let i = 0; i < 12; i++) { x.wait(100000); lag += i < 10 ? 0 : 40000; x.use(1, 'fierce_aura', []); at = x.s.t - lag; x.wait(4000); x.fight([{ ...me, buffs: fierce(0.2, at) }, mate]); }
+    x.wait(115000); x.use(0, 'auto', [1200]); near(from(x.row(0), 1).exact, 200, '119 s after the cast');
+    x.wait(1100); x.use(0, 'auto', [1000]); near(from(x.row(0), 1).exact, 200, '120.1 s after it: nothing more');
+    x.wait(3000); x.fight([{ ...me, buffs: fierce(0.2, at) }, mate]); x.wait(1000); x.use(0, 'auto', [1200]); near(from(x.row(0), 1).exact, 200, 'the game still sends it: it is on'); x.wait(3200); x.use(0, 'auto', [1000]); near(from(x.row(0), 1).exact, 200, 'but not for the whole fight');
+});
+
+test('a buff whose cast was not seen ends by the start time the game wrote and the measured gap', () => {
+    const x = rig(), me = { id: 1, cs: { physicalAmplify: 0.2 } }, mate = { id: 2, ab: { fierce_aura: 1 } }; let at = T0 - 1000 - LAG;
+    x.fight([{ ...me, buffs: fierce(0.2, at) }, mate]);
+    for (let i = 0; i < 5; i++) { x.wait(100000); x.use(1, 'fierce_aura', []); at = x.s.t - LAG; x.wait(4000); x.fight([{ ...me, buffs: fierce(0.2, at) }, mate]); }
+    x.wait(90000); at = x.s.t - 100000 + 60000 - LAG; x.fight([{ ...me, buffs: fierce(0.2, at) }, mate]); // cast 40 s ago, in between
+    x.wait(79000); x.use(0, 'auto', [1200]); near(from(x.row(0), 1).exact, 200, '119 s after it'); x.wait(1100); x.use(0, 'auto', [1000]); near(from(x.row(0), 1).exact, 200, '120.1 s after it: nothing more');
+});
+
+test("a gap that cannot be true is not used: what the game just sent is on, and is given to nobody", () => {
+    const run = (ago) => { const x = rig(); x.fight([{ id: 1, cs: { physicalAmplify: 0.2 }, buffs: fierce(0.2, T0 - ago) }, { id: 2, ab: { fierce_aura: 1 } }]); x.wait(1000); x.use(0, 'auto', [1200]); const r = x.row(0); addsUp(r); return r; };
+    near(from(run(60000), 1).exact, 200, 'started a minute ago');
+    for (const ago of [-60000, 200000]) { const r = run(ago); near(from(r, 1).exact, 0); near(from(r, -1).exact, 200, ago < 0 ? 'starts in the future' : 'ended long ago'); near(r.own, 1000); }
+    const x = rig(); x.fight([{ id: 1, buffs: fierce(0.2, T0 + 60000), ab: { fierce_aura: 1 } }, { id: 2 }]); x.wait(1000); x.use(0, 'auto', [1200]); assert.deepEqual(x.row(0).pieces, [], "the player's own stays own");
+});
+
 test('any mix of buffs, debuffs, crits, casts and ticks adds up to the damage the recorder counted', () => {
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = (a) => a[Math.floor(rnd() * a.length)];
     const x = rig(), kit = [{ fierce_aura: 30, maim: 40, berserk: 9, puncture: 5 }, { critical_aura: 20, penetrating_shot: 30, frenzy: 9 }, { mystic_aura: 10, toxic_pollen: 50, entangle: 60, natures_veil: 9 }, { speed_aura: 40, firestorm: 50, smoke_burst: 20, frost_surge: 5 }, { guardian_aura: 40, shield_bash: 60, fracturing_impact: 50 }];

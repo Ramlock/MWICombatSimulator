@@ -51,9 +51,20 @@ function statsWith(stats, was, now) {
     d.totalCastSpeed = (d.totalCastSpeed || 0) + sum(now, 'cast_speed', 'flatBoost') - sum(was, 'cast_speed', 'flatBoost');
     return d;
 }
+// A recording keeps each enemy as it was first seen. After a page reload that is an enemy of a fight under way, its debuffs already in its stats: they are
+// taken out, as the enemies of the next fights have none.
+const FOE_STATS = { armor: ['totalArmor'], water_resistance: ['totalWaterResistance'], nature_resistance: ['totalNatureResistance'], fire_resistance: ['totalFireResistance'], evasion: STYLES.map((x) => x + 'EvasionRating') };
+function freshFoe(s) {
+    if (!s.combatDetails) return s.combatDetails;
+    const d = structuredClone(s.combatDetails), by = {};
+    for (const b of Object.values(s.buffs || {})) { const x = by[tail(b.typeHrid)] || (by[tail(b.typeHrid)] = { r: 0, f: 0 }); x.r += b.ratioBoost || 0; x.f += b.flatBoost || 0; }
+    for (const [type, x] of Object.entries(by)) for (const k of FOE_STATS[type] || []) d[k] = (d[k] - x.f) / (1 + x.r);
+    if (by.damage_taken) d.combatStats.damageTaken -= by.damage_taken.f;
+    return d;
+}
 const HP = 1e12, unit = (o) => ({ currentHitpoints: HP, maxHitpoints: HP, currentManapoints: 1, maxManapoints: 1, attackAttemptCounter: 0, damageSplatCounter: 0, criticalDamageSplatCounter: 0, preparingAbilityHrid: '', isPreparingAutoAttack: true, combatConsumables: [], combatBuffMap: {}, totalLootMap: {}, totalSkillExperienceMap: {}, totalAbilityExperienceMap: {}, deathCount: 0, ...o });
 function battleOf(w, e, buffs, up = 0) {
-    return { type: 'new_battle', battleId: e.startedAt, combatStartTime: 'run', players: w.players.map((p, i) => unit({ character: { id: i + 1, name: 'P' + (i + 1) }, combatDetails: statsWith(p.combatDetails, p.buffs, buffs[i]), combatAbilities: p.abilities.filter(Boolean).map((a) => ({ ...a, level: a.level + ((w.ups || {})[i + a.abilityHrid] || 0) + up })), combatBuffMap: { ...buffs[i] } })), monsters: e.monsters.map((m) => { const s = w.monsterStats[m.hrid] || {}; return unit({ hrid: m.hrid, combatDetails: s.combatDetails && { ...s.combatDetails, combatStats: { ...s.combatDetails.combatStats, damageTaken: (s.combatDetails.combatStats.damageTaken || 0) - Object.values(s.buffs || {}).reduce((a, b) => a + (tail(b.typeHrid) === 'damage_taken' ? b.flatBoost : 0), 0) } }, combatAbilities: s.abilities }); }) }; // the stored enemy can be one of a fight under way, with a debuff on it
+    return { type: 'new_battle', battleId: e.startedAt, combatStartTime: 'run', players: w.players.map((p, i) => unit({ character: { id: i + 1, name: 'P' + (i + 1) }, combatDetails: statsWith(p.combatDetails, p.buffs, buffs[i]), combatAbilities: p.abilities.filter(Boolean).map((a) => ({ ...a, level: a.level + ((w.ups || {})[i + a.abilityHrid] || 0) + up })), combatBuffMap: { ...buffs[i] } })), monsters: e.monsters.map((m) => { const s = w.monsterStats[m.hrid] || {}; return unit({ hrid: m.hrid, combatDetails: freshFoe(s), combatAbilities: s.abilities }); }) };
 }
 // The updates of a fight: [t, acting units, hits]. Hits of one act share a message; a tick has no acting unit; what was not attributed keeps its reason.
 function updatesOf(e) {
@@ -120,7 +131,7 @@ for (const w of byWindow) {
     for (const e of w.fights) {
         while (ei < w.events.length && w.events[ei].t <= e.startedAt) { const v = w.events[ei++]; if (v.change === 'removed') delete buffs[v.slot][v.uniqueHrid]; else buffs[v.slot][v.uniqueHrid] = v; }
         if (!e.hits && e.dealt.some((d) => d > 0)) { count.before++; continue; } // recorded before the Tracker stored each hit
-        if (e.hits && e.hits.dropped) { count.unstored++; continue; }
+        if ((e.hits && e.hits.dropped) || e.lost.reduce((s, a) => s + a.hpChange, 0) !== e.other) { count.unstored++; continue; } // a fight stores 100 unattributed events at most; its totals have them all
         usable = !w.gapAt || e.startedAt < w.startedAt || e.startedAt > w.gapAt + 180000;
         if (prev) check(prev, prev.startedAt);
         e.left = e.monsters.map((m) => m.maxHP); cur = e;
@@ -145,7 +156,7 @@ for (const w of byWindow) {
 
 // ---- the report: a share with its 99 % margin ----
 const pct = (x, d = 1) => (x * 100).toFixed(d), margin = (k, n) => 2.576 * Math.sqrt((k / n) * (1 - k / n) / n);
-console.log(`${count.windows} windows, ${count.fights} fights, ${count.hits} hits replayed, ${count.levels || 0} ability level-ups followed; left out: ${count.before} fights recorded without their hits, ${count.unstored} with hits past the stored limit`);
+console.log(`${count.windows} windows, ${count.fights} fights, ${count.hits} hits replayed, ${count.levels || 0} ability level-ups followed; left out: ${count.before} fights recorded without their hits, ${count.unstored} with more hits or unattributed events than are stored`);
 gaps.sort((a, b) => a - b); if (gaps.length) console.log(`the buff clock ran ${gaps[0]} to ${gaps[gaps.length - 1]} ms behind the messages (median ${gaps[gaps.length >> 1]}, ${gaps.length} windows with more than 10 casts)`);
 for (const [k, g] of [...groups].sort()) {
     const off = (p, v, hit, m) => `${pct(hit / m)} % against ${pct(p / m)} % predicted (± ${pct(2.576 * Math.sqrt(v) / m)})`;
@@ -159,5 +170,6 @@ console.log('not checked, not in these recordings: ' + (missing.join(', ') || 'n
 assert.ok(count.fights > 0, 'no fight could be replayed');
 assert.equal(count.wrong, 0, count.wrong + ' fights where the panel and the recorder differ'); assert.equal(count.sessions || 0, 0, 'a session that is not the sum of its fights');
 assert.ok(count.offSum < 1e-3, 'a bar whose pieces do not add up, by ' + count.offSum); assert.equal(count.negative || 0, 0, 'a bar with less than nothing of its own');
-for (const [k, g] of groups) if (g.crits >= 1000) assert.ok(g.ok / g.crits > 0.95, k + ': only ' + pct(g.ok / g.crits) + ' % of the crits were predicted');
+// The ability data here is the live game's, so a test server with other abilities is printed above and not checked.
+for (const [k, g] of groups) if (g.crits >= 1000 && k.startsWith('live')) assert.ok(g.ok / g.crits > 0.95, k + ': only ' + pct(g.ok / g.crits) + ' % of the crits were predicted');
 console.log('ok - the panel matches the recorder in every fight, every bar adds up, and the crits come out as predicted');

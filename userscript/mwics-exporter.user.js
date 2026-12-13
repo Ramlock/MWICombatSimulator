@@ -1131,14 +1131,16 @@
     // what the teammates' effects add together is attributeBonuses' alone; nothing of the player's own takes part in it, so where a teammate's buff
     // multiplies the player's own bonuses that part is the teammate's.
     // - What is on: the buffs of the last new_battle with their strengths, moved on by the casts seen since. A buff runs out by its own duration.
-    //   The start times the game writes on buffs are on its clock, not the PC's: the gap is the median of (cast message - start time written).
+    //   One whose cast was seen ends that long after the cast's message. For any other there is only the start time the game writes, on its own clock:
+    //   the gap to the PC's is the median of (cast message - start time written). A gap that would have a buff the game just sent start in the future or
+    //   be over already is wrong (messages that come minutes late): then a teammate's is given to nobody.
     // - An aura's strength depends on its caster's levels, so a cast uses the last strength the game sent; before the first one there is no credit.
     // - A debuff on an enemy is never sent: it is worked out from the hit that put it there, its ability's level and its duration.
     // - Curse (a weapon's stat, no ability): each landed hit of its wearer adds one to that enemy, CURSE.MAX at most, all renewed for CURSE.MS. The
     //   enemy then takes that much more damage from everyone. With two wearers the last one to hit has them all (as in the simulator; not seen in a recording).
     // - Whose it is: who cast it, else the one party member with that ability equipped (or that stat), else nobody (slot -1).
     // Effects on chance or speed (CREDIT.AVERAGE) say how many more crits, hits or attacks there are over time, not which: marked as an average.
-    const CREDIT = { EXACT_MAX: 10, SAMPLES: 200, CLOCK_CASTS: 31, TICKS_MS: 20000, AVERAGE: ['critical_rate', 'accuracy', 'evasion', 'attack_speed', 'cast_speed'] };
+    const CREDIT = { EXACT_MAX: 10, SAMPLES: 200, CLOCK_CASTS: 31, CLOCK_OFF_MS: 3000, TICKS_MS: 20000, AVERAGE: ['critical_rate', 'accuracy', 'evasion', 'attack_speed', 'cast_speed'] };
     // Per damage type: the amplify stat and buff, the resistance stat and buff, the penetration stat.
     const DAMAGE_KINDS = {
         physical: ['physicalAmplify', 'physical_amplify', 'totalArmor', 'armor', 'armorPenetration'], water: ['waterAmplify', 'water_amplify', 'totalWaterResistance', 'water_resistance', 'waterPenetration'],
@@ -1158,7 +1160,7 @@
             }
         }
         const atLevel = (d, level) => ({ r: nz(d.b.ratioBoost, 0) + (nz(level, 1) - 1) * nz(d.b.ratioBoostLevelBonus, 0), f: nz(d.b.flatBoost, 0) + (nz(level, 1) - 1) * nz(d.b.flatBoostLevelBonus, 0) });
-        const caster = new Map(), strength = new Map(), written = new Map(), casts = new Map(), clock = [], ticks = new Map();
+        const caster = new Map(), strength = new Map(), written = new Map(), seenAt = new Map(), casts = new Map(), clock = [], ticks = new Map();
         let P = [], M = [], gap = 0;
 
         // A player or a monster as the battle start gives it. sent: per buff type, the sum inside the stats; fixed: the part of it that does not run out here.
@@ -1193,19 +1195,27 @@
                     if (b.at === null) continue;
                     written.set(key, b.at);
                     const c = b.owner >= 0 && P[b.owner].id + b.def.ability;
+                    if (old !== b.at) { if (casts.has(c)) seenAt.set(key, casts.get(c)); else seenAt.delete(key); }
                     if (old !== b.at && casts.has(c) && !seen.has(c)) { seen.add(c); clock.push(casts.get(c) - b.at); if (clock.length > CREDIT.CLOCK_CASTS) clock.shift(); }
                 }
             });
             casts.clear();
             if (clock.length) gap = clock.slice().sort((a, b) => a - b)[clock.length >> 1];
-            for (const p of P) for (const b of p.list) {
-                p.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: b.at === null ? Infinity : b.at + b.def.ms + gap, owner: b.owner, ability: b.def.ability });
+            const age = (b) => t - b.at - gap, unseen = (u, b) => b.at !== null && !seenAt.has(u.id + b.def.id);
+            const clockOff = [...P, ...M].some((u) => u.list.some((b) => unseen(u, b) && (age(b) < -CREDIT.CLOCK_OFF_MS || age(b) > b.def.ms + CREDIT.CLOCK_OFF_MS)));
+            const endOf = (u, b) => {
+                if (b.at === null) return Infinity;
+                const end = (seenAt.has(u.id + b.def.id) ? seenAt.get(u.id + b.def.id) : b.at + gap) + b.def.ms;
+                return end > t ? end : 2 * t - end; // still sent, so still on: the messages slowed down since it began; taken to last as long again as it is over
+            };
+            for (const [slot, p] of P.entries()) for (const b of p.list) {
+                p.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: endOf(p, b), owner: clockOff && unseen(p, b) && b.owner !== slot ? -1 : b.owner, ability: b.def.ability });
                 if (b.owner >= 0) strength.set(P[b.owner].id + b.def.id, { r: b.r, f: b.f });
             }
             // A fight sent again half-way (a page reload) has enemies with buffs on them already.
             for (const m of M) for (const b of m.list) {
                 const owner = b.def.foe ? onlyOne(b.def) : null;
-                m.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: b.at === null ? Infinity : b.at + b.def.ms + gap, owner, ability: b.def.ability, n: owner >= 0 && b.def.id === CURSE.ID ? Math.round(b.f / P[owner].cs.curse) : 0 });
+                m.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: endOf(m, b), owner: clockOff && owner !== null ? -1 : owner, ability: b.def.ability, n: owner >= 0 && b.def.id === CURSE.ID ? Math.round(b.f / P[owner].cs.curse) : 0 });
             }
             for (const [k, x] of ticks) if (t - x.t > CREDIT.TICKS_MS) ticks.delete(k);
         }
