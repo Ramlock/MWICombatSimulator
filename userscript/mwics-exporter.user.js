@@ -1134,7 +1134,9 @@
     //   The start times the game writes on buffs are on its clock, not the PC's: the gap is the median of (cast message - start time written).
     // - An aura's strength depends on its caster's levels, so a cast uses the last strength the game sent; before the first one there is no credit.
     // - A debuff on an enemy is never sent: it is worked out from the hit that put it there, its ability's level and its duration.
-    // - Whose it is: who cast it, else the one party member with that ability equipped, else nobody (slot -1).
+    // - Curse (a weapon's stat, no ability): each landed hit of its wearer adds one to that enemy, CURSE.MAX at most, all renewed for CURSE.MS. The
+    //   enemy then takes that much more damage from everyone. With two wearers the last one to hit has them all (as in the simulator; not seen in a recording).
+    // - Whose it is: who cast it, else the one party member with that ability equipped (or that stat), else nobody (slot -1).
     // Effects on chance or speed (CREDIT.AVERAGE) say how many more crits, hits or attacks there are over time, not which: marked as an average.
     const CREDIT = { EXACT_MAX: 10, SAMPLES: 200, CLOCK_CASTS: 31, TICKS_MS: 20000, AVERAGE: ['critical_rate', 'accuracy', 'evasion', 'attack_speed', 'cast_speed'] };
     // Per damage type: the amplify stat and buff, the resistance stat and buff, the penetration stat.
@@ -1142,16 +1144,17 @@
         physical: ['physicalAmplify', 'physical_amplify', 'totalArmor', 'armor', 'armorPenetration'], water: ['waterAmplify', 'water_amplify', 'totalWaterResistance', 'water_resistance', 'waterPenetration'],
         nature: ['natureAmplify', 'nature_amplify', 'totalNatureResistance', 'nature_resistance', 'naturePenetration'], fire: ['fireAmplify', 'fire_amplify', 'totalFireResistance', 'fire_resistance', 'firePenetration'],
     };
+    const CURSE = { ID: '/buff_uniques/curse', MAX: 5, MS: 15000 };
     function createBuffCredit(abilityMap) {
         const tail = (h) => String(h || '').split('/').pop();
         // Per ability: its damage effect, times in seconds, the buffs it puts on its own side and on the enemies it hits; per buff id: its definition.
-        const acts = {}, defs = {};
+        const acts = {}, defs = { [CURSE.ID]: { id: CURSE.ID, ability: CURSE.ID, type: 'damage_taken', ms: CURSE.MS, foe: true } };
         for (const [h, a] of Object.entries(abilityMap || {})) {
             const effects = a.abilityEffects || [], x = acts[h] = { dmg: effects.find((e) => tail(e.effectType) === 'damage') || null, cooldown: nz(a.cooldownDuration, 0) / 1e9, cast: nz(a.castDuration, 0) / 1e9, own: [], foe: [] };
             for (const e of effects) for (const b of e.buffs || []) {
-                const d = { id: b.uniqueHrid, ability: h, type: tail(b.typeHrid), b, ms: nz(b.duration, 0) / 1e6, aura: e.targetType === 'allAllies', leveled: !!(a.isSpecialAbility && b.multiplierForSkillHrid) };
+                const d = { id: b.uniqueHrid, ability: h, type: tail(b.typeHrid), b, ms: nz(b.duration, 0) / 1e6, aura: e.targetType === 'allAllies', leveled: !!(a.isSpecialAbility && b.multiplierForSkillHrid), foe: /enem/i.test(String(e.targetType)) };
                 defs[d.id] = d;
-                (/enem/i.test(String(e.targetType)) ? x.foe : x.own).push(d);
+                (d.foe ? x.foe : x.own).push(d);
             }
         }
         const atLevel = (d, level) => ({ r: nz(d.b.ratioBoost, 0) + (nz(level, 1) - 1) * nz(d.b.ratioBoostLevelBonus, 0), f: nz(d.b.flatBoost, 0) + (nz(level, 1) - 1) * nz(d.b.flatBoostLevelBonus, 0) });
@@ -1172,7 +1175,10 @@
             if (!def.aura) return slot;
             const last = P.findIndex((p) => p.id === caster.get(def.id));
             if (last >= 0 && P[last].levels.has(def.ability)) return last;
-            const has = P.filter((p) => p.levels.has(def.ability));
+            return onlyOne(def);
+        }
+        function onlyOne(def) {
+            const has = P.filter((p) => (def.id === CURSE.ID ? p.cs.curse > 0 : p.levels.has(def.ability)));
             return has.length === 1 ? P.indexOf(has[0]) : -1;
         }
         function start(msg, t) {
@@ -1195,6 +1201,11 @@
             for (const p of P) for (const b of p.list) {
                 p.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: b.at === null ? Infinity : b.at + b.def.ms + gap, owner: b.owner, ability: b.def.ability });
                 if (b.owner >= 0) strength.set(P[b.owner].id + b.def.id, { r: b.r, f: b.f });
+            }
+            // A fight sent again half-way (a page reload) has enemies with buffs on them already.
+            for (const m of M) for (const b of m.list) {
+                const owner = b.def.foe ? onlyOne(b.def) : null;
+                m.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: b.at === null ? Infinity : b.at + b.def.ms + gap, owner, ability: b.def.ability, n: owner >= 0 && b.def.id === CURSE.ID ? Math.round(b.f / P[owner].cs.curse) : 0 });
             }
             for (const [k, x] of ticks) if (t - x.t > CREDIT.TICKS_MS) ticks.delete(k);
         }
@@ -1270,6 +1281,11 @@
             if (act) {
                 if (act.dmg && act.dmg.damageOverTimeRatio > 0) ticks.set(key(h.source, h.t), { t: h.t, amount: h.amount, out });
                 for (const d of act.foe) if (M[h.monster]) M[h.monster].on.set(d.id, { type: d.type, ...atLevel(d, P[h.slot] && P[h.slot].levels.get(h.source)), end: h.t + d.ms, owner: h.slot, ability: h.source });
+            }
+            const curse = P[h.slot] ? nz(P[h.slot].cs.curse, 0) : 0, foe = M[h.monster];
+            if (curse > 0 && foe) {
+                const was = foe.on.get(CURSE.ID), n = Math.min(CURSE.MAX, (was && was.end > h.t ? was.n : 0) + 1);
+                foe.on.set(CURSE.ID, { type: 'damage_taken', r: 0, f: curse * n, end: h.t + CURSE.MS, owner: h.slot, ability: CURSE.ID, n });
             }
             return out;
         }

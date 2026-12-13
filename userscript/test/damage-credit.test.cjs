@@ -43,7 +43,7 @@ function rig(o = {}) {
         wait: (ms) => { s.t += ms; },
         fight: (players, foes = [{}]) => {
             s.id++; s.t0 = s.t; s.atk = players.map(() => 0); s.hp = foes.map(() => BIG); s.dmg = foes.map(() => 0); s.crit = foes.map(() => 0);
-            r.handle({ type: 'new_battle', battleId: s.id, combatStartTime: 'run', players: players.map(player), monsters: foes.map((f) => ({ ...unit({ currentHitpoints: BIG, maxHitpoints: BIG, combatDetails: { ...FOE, ...f.d, combatStats: { ...f.cs } }, combatAbilities: Object.entries(f.ab || {}).map(([k, level]) => ({ abilityHrid: ab(k), level })) }), hrid: '/monsters/m' })) }, s.t);
+            r.handle({ type: 'new_battle', battleId: s.id, combatStartTime: 'run', players: players.map(player), monsters: foes.map((f) => ({ ...unit({ currentHitpoints: BIG, maxHitpoints: BIG, combatDetails: { ...FOE, ...f.d, combatStats: { ...f.cs } }, combatAbilities: Object.entries(f.ab || {}).map(([k, level]) => ({ abilityHrid: ab(k), level })), combatBuffMap: f.buffs || {} }), hrid: '/monsters/m' })) }, s.t);
         },
         // the game names the ability a unit prepares before it acts: one update prepares it, the next one is the act
         use: (slot, a, drops, opt = {}) => {
@@ -250,6 +250,31 @@ test('messages with missing stats give no pieces and no error', () => {
     x.r.handle({ type: 'new_battle', battleId: 1, combatStartTime: 'run', players: [{ ...bare({ id: 1 }), combatBuffMap: fierce(0.2, T0) }, bare({ id: 2, ab: { fierce_aura: 1 } })], monsters: [{ ...unit({ currentHitpoints: BIG }), hrid: '/monsters/m' }] }, T0);
     x.s.t0 = T0; x.s.id = 1; x.s.atk = [0, 0]; x.s.hp = [BIG]; x.s.dmg = [0]; x.s.crit = [0]; x.wait(1000); x.use(0, 'auto', [50]); x.use(1, 'fierce_aura');
     assert.equal(failed, null); const r = x.row(0); assert.equal(r.dealt, 50); assert.deepEqual(r.pieces, []);
+});
+
+test('curse: each hit of its wearer makes that enemy take more damage from everyone, five times at most, for 15 s', () => {
+    const x = rig(), given = (drops) => { const had = from(x.row(0), 1).exact; x.use(0, 'auto', drops); return from(x.row(0), 1).exact - had; };
+    x.fight([{ id: 1 }, { id: 2, cs: { curse: 0.02 }, ab: { penetrating_shot: 1 } }], [{}, {}]);
+    x.wait(4000); near(given([1000, null]), 0, 'before the first hit');
+    x.use(1, 'auto', [0, null]); near(given([1000, null]), 0, 'a miss puts none');
+    for (let i = 1; i <= 7; i++) { x.wait(1000); x.use(1, i % 2 ? 'auto' : 'penetrating_shot', [10, null]); const k = Math.min(i, 5); near(given([1000 + 20 * k, null]), 20 * k, i + ' hits'); }
+    near(given([null, 1000]), 0, 'the other enemy has none');
+    x.wait(14999); near(given([1100, null]), 100, 'the last hit renewed all five'); x.wait(1); near(given([1000, null]), 0, 'gone after 15 s');
+    x.use(1, 'auto', [10, null]); near(given([1020, null]), 20, 'and starts over');
+    assert.deepEqual(x.row(1).pieces, [], "the wearer's own hits: own damage"); x.view().rows.forEach(addsUp);
+});
+
+test('a fight the game sends again half-way: what is on an enemy then counts for whoever put it there, and goes on', () => {
+    const curse = (f) => buff('curse', 'damage_taken', { f }, T0 - 2000, 15), on = (mates, foe) => { const x = rig(); x.fight([{ id: 1 }, ...mates], [foe]); x.wait(1000); return x; };
+    const x = on([{ id: 2, cs: { curse: 0.02 } }], { cs: { damageTaken: 0.04 }, buffs: curse(0.04) });
+    x.use(0, 'auto', [1040]); near(from(x.row(0), 1).exact, 40); near(x.row(0).own, 1000);
+    x.use(1, 'auto', [10]); x.use(0, 'auto', [1060]); near(from(x.row(0), 1).exact, 100, 'the third, not the first');
+    const y = on([{ id: 2 }], { cs: { damageTaken: 0.04 }, buffs: curse(0.04) });
+    y.use(0, 'auto', [1040]); near(from(y.row(0), -1).exact, 40, 'nobody here wears it: given to nobody');
+    const hurt = { cs: { damageTaken: 0.05 }, buffs: buff('fracturing_impact', 'damage_taken', { f: 0.05 }, T0 - 2000, 10) };
+    const z = on([{ id: 2, ab: { fracturing_impact: 1 } }], hurt); z.use(0, 'auto', [1050]); near(from(z.row(0), 1).exact, 50, 'a debuff: who has the ability');
+    z.wait(9000); z.use(0, 'auto', [1000]); near(from(z.row(0), 1).exact, 50, 'and it ends');
+    const own = on([{ id: 2, ab: { guardian_aura: 1 } }], { d: { totalArmor: 100 }, buffs: buff('guardian_aura_armor', 'armor', { f: 100 }, T0 - 2000, 120) }); own.use(0, 'auto', [500]); assert.deepEqual(own.row(0).pieces, [], "an enemy's own buff is nobody's");
 });
 
 test('any mix of buffs, debuffs, crits, casts and ticks adds up to the damage the recorder counted', () => {
