@@ -29,8 +29,8 @@
 //   --budget <coin> | --export <exporter JSON>   budget: typed, else `coin` of the exporter JSON (3.1); every
 //                                player's budget unless --budgets names that player
 //   --max-payback <days>         default 0 = no limit (profit goal): a change whose buyer's payback (cost over the buyer's gain per day) is over this
-//                                is not chosen: not eligible at its step (result.overPayback), and a pick whose fresh reading is over it fails the
-//                                pick check (result.notConfirmed). A free change always passes.
+//                                is not chosen: its pick check refuses it, in the race or after it (result.overPayback), and it may be tried again
+//                                after a later step. A free change always passes.
 //   --budgets A=1.5M,B=200K      a budget per player (budgets.mjs): each change is paid from its own player's coin; a budget of 0 is no limit,
 //                                each step records every player's running spend (result.json steps[].runningSpend)
 //   --low-priority               run this process and every run process at the lowest priority (Windows: idle class)
@@ -62,7 +62,7 @@
 //   --comdrop 20 --comexp 20 --tier 4 --zone /actions/combat/infernal_abyss
 // Pick check (tools/whatif/sure.mjs): each greedy pick, and each player's chosen food and drink filling, is re-measured on fresh seeds
 // (20001.., 16 per arm, up to 64) against the chain (the baseline so far) before it joins; one that is not confirmed is left out
-// (result.notConfirmed) and the next best is tried. A trigger pick is refined first (tools/whatif/refine.mjs), so its row is final.
+// (result.notConfirmed, or result.overPayback when it only pays back too late) and the next best is tried. A trigger pick is refined first (tools/whatif/refine.mjs), so its row is final.
 // Live report: with an IPC channel the optimizer sends { type: 'partial', result } at five points (after the foods, after the drinks,
 // after the candidates are priced, after the last halving, and after each confirmed step and each failed pick): snapshot().
 // Every run is cached in <out>/runs.jsonl by (resulting setups, options, seed); a rerun with the same args

@@ -755,6 +755,21 @@
             ]
         }
     },
+    "2026-12-13": {
+        "from": "en",
+        "zh": {
+            "title": "2026年12月13日",
+            "notes": [
+                "假设分析：仅因回本太慢而被拒绝的改动，现在始终列在超出回本上限的列表中，并显示其回本天数；在之后选定其他改动后，它可以再次被尝试，若随后被选中则从该列表移除"
+            ]
+        },
+        "pt": {
+            "title": "13/12/2026",
+            "notes": [
+                "Análise hipotética: uma mudança recusada só porque demora demais para se pagar agora fica sempre na lista acima do limite de retorno, com os seus dias; ela pode ser testada de novo depois que outra mudança for escolhida, e sai da lista se for escolhida então"
+            ]
+        }
+    },
     "2026-12-12": {
         "from": "en",
         "zh": {

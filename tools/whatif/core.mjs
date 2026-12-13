@@ -730,14 +730,14 @@ export async function main(settings, seams) {
     }
     // today's pick check (sure.mjs verdict) on the reading seeds already in the cache, block by block: 'wait' (the seeds are not all
     // there), 'pass', or 'fail' (left out: `ending` says which of sure.mjs LEFT_OUT_ENDINGS, or 'slow': it would have passed but pays back
-    // past the limit). Runs nothing, so the same rule is applied again by confirmPick later from the same cache.
+    // past the limit, so refusePick lists it in result.overPayback). Runs nothing, so the same rule is applied again by confirmPick later from the same cache.
     function peekCheck(base, c, h) {
         for (let k = SURE_BLOCK; k <= SURE_MAX; k += SURE_BLOCK) {
             if (readCount(base, c, h) < k) return { verdict: 'wait' };
             const fresh = freshRead(base, c, k, h), v = verdict(fresh, k, { z, goal, max: SURE_MAX });
             if (v === 'more') continue;
             const slow = v === 'pass' && overPaybackLimit(c.cost.cost, fresh.buyerNet, payLimit);
-            return { verdict: v === 'pass' && !slow ? 'pass' : 'fail', ending: slow ? 'slow' : v, fresh, slow };
+            return { verdict: v === 'pass' && !slow ? 'pass' : 'fail', ending: slow ? 'slow' : v, fresh };
         }
         return { verdict: 'wait' };
     }
@@ -889,7 +889,7 @@ export async function main(settings, seams) {
         };
         // A failed pick check (rounds.mjs reopen): the changes of the failed one's pool that only it had put out come back into the race, judged on the
         // estimates as they stand (`bars`: the players' bars of the round, as eliminate() takes them); the log names them and the failed check, and onBack
-        // gives them to the caller (result.notConfirmed[].back). One path for a leader refuted in the race and for a pick that failed after its lock.
+        // gives them to the caller (the failed one's entry's `back`: markBack). One path for a leader refuted in the race and for a pick that failed after its lock.
         // The leaders this race's pick check left out, by ending (the round record's candidates.leftOut, the Search rounds table).
         const leftOutBy = { loss: 0, small: 0, unsure: 0 };
         const fallBack = (failed, bars) => {
@@ -1148,8 +1148,8 @@ export async function main(settings, seams) {
         result.endedByCap = endedByCap;
         result.baselineOps = [];
         // A failed pick check brings back what only the failed pick had put out (race fallBack): its entry in result.notConfirmed (the latest one with its
-        // id, pushed when it failed) lists them as `back` ([] when none came back).
-        const markBack = (failed, back) => { const e = result.notConfirmed.findLast((x) => x.id === failed.id); if (e) e.back = back.map((c) => ({ id: c.id, desc: c.desc })); }; // the next publish carries it
+        // id, pushed when it failed), or in result.overPayback for one that pays back too late, lists them as `back` ([] when none came back).
+        const markBack = (failed, back) => { const e = [...result.overPayback, ...result.notConfirmed].findLast((x) => x.id === failed.id); if (e) e.back = back.map((c) => ({ id: c.id, desc: c.desc })); }; // the next publish carries it
         if (kinds.length) {
             // STAGE F, then STAGE D: the foods and the drinks are decided first, whole fillings of every open slot, each against the
             // baseline so far; all players' choices together are the baseline the rest of the search is measured on. Only the ticked kinds
@@ -1224,8 +1224,20 @@ export async function main(settings, seams) {
         partsTracker.setCandidates(cands.length);
         result.timeOnly = cands.filter((c) => c.timeOnly); // time-only levers (skill levels) are shown, never bought
         let cur = cands, singlesDone = false;
-        const dead = new Set(); // ids of picks that failed their check: never tried again
+        const dead = new Set(); // ids of picks that failed their check (not those that only pay back too late): never tried again
         const reopenFor = []; // a pick that failed its check after its lock: the next race on the same base reopens its pool (race fallBack)
+        // A step's pick its check left out, in the race or after its lock (the one path). One that only pays back past the limit ('slow') is listed once by id
+        // in result.overPayback with its days and may be tried again after a later step, which can change what it earns; any other is not confirmed
+        // (result.notConfirmed) and never tried again. `orig`: the race's candidate a refined pick came from.
+        const refusePick = (c, orig, { fresh, ending }, mark = {}) => {
+            if (ending === 'slow') {
+                if (!result.overPayback.some((x) => x.id === c.id)) result.overPayback.push({ ...row(c), paybackDays: paybackDays(c.cost.cost, fresh.buyerNet) });
+            } else {
+                dead.add(orig.id);
+                result.notConfirmed.push({ ...row(c), step: step + 1, fresh, ...checkOf(fresh, ending), ...mark });
+            }
+            console.log(`step ${step + 1}: ${c.desc} ${ending === 'slow' ? 'pays back past the limit' : 'not confirmed'} on fresh seeds (${fresh.seeds} per arm), left out`);
+        };
         // Sets accepted together whose check failed, by member ids, per base (keyOf): not offered again in that race (it restarts on the same base and
         // replays its stored rounds); no member is refuted.
         const failedSets = new Map(), failedAt = (ops) => { const k = keyOf(ops); if (!failedSets.has(k)) failedSets.set(k, new Set()); return failedSets.get(k); };
@@ -1264,6 +1276,8 @@ export async function main(settings, seams) {
             for (const m of members) spent = pay(spent, m);
             baseOps = [...baseOps, ...setOps(members)];
             chain.add(keyOf(baseOps));
+            const taken = new Set([orig.id, ...members.map((m) => m.id)]);
+            result.overPayback = result.overPayback.filter((x) => !taken.has(x.id)); // refused as too late at an earlier step, taken now: no longer left out
             const running = { runningCost: Object.values(spent).reduce((a, x) => a + x, 0), runningSpend: { ...spent } };
             if (members.length === 1) {
                 const best = members[0];
@@ -1296,11 +1310,9 @@ export async function main(settings, seams) {
         };
         for (; step <= maxSteps;) { // (the race runs once more after the last step, so the leaders are the ones for the final base; no pick joins past maxSteps)
             const label = `step ${step + 1}`, at = step === 0 ? 'screen' : `greedy step ${step}`; // `at`: this step's race stage, the row its checks are drawn on
-            // A leader that fails the pick check on its reading seeds leaves the race: one that pays back past the limit is listed once
-            // (result.overPayback), any other is a pick that is not confirmed (result.notConfirmed, never tried again).
+            // A leader that fails the pick check on its reading seeds leaves the race (refusePick; inRace: it had no run of its own).
             const refuteStep = (c, p) => {
-                if (p.slow) { if (!result.overPayback.some((x) => x.id === c.id)) result.overPayback.push({ ...row(c), paybackDays: paybackDays(c.cost.cost, p.fresh.buyerNet) }); }
-                else { dead.add(c.id); result.notConfirmed.push({ ...row(c), step: step + 1, fresh: p.fresh, ...checkOf(p.fresh, p.ending), inRace: true }); console.log(`${label}: ${c.desc} not confirmed on fresh seeds (${p.fresh.seeds} per arm), left out`); }
+                refusePick(c, c, p, { inRace: true });
                 publish(result);
             };
             const res = await race(cur, baseOps, { stage: at, byPlayer: false, onRefute: refuteStep, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), failedSets: failedAt(baseOps), left: (p) => (p in budgets ? budgets[p] - (spent[p] ?? 0) : 0) });
@@ -1321,7 +1333,7 @@ export async function main(settings, seams) {
             }
             logCandidates(step + 1, res.leaders.filter((c) => !c.timeOnly).slice(0, 5));
             // The locked pick joins only once it is confirmed on fresh seeds against the chain as it is now (the same cache as its reading
-            // seeds); one that is not is left out (result.notConfirmed, never tried again). No lock ends the chain. A trigger pick is refined
+            // seeds); one that is not is left out (refusePick). No lock ends the chain. A trigger pick is refined
             // first, so the row that is confirmed and shown is the owner's trigger from its value in the chain to its final one.
             const ok = res.locked && step < maxSteps ? [res.locked] : [];
             const checkPickAt = async (c) => {
@@ -1365,10 +1377,10 @@ export async function main(settings, seams) {
             // A pick the user accepted with "Accept current winner" joins as it is: no refinement, no pick check, no fresh reading (result.steps[].acceptedAsIs).
             const asIs = ok.length > 0 && res.accepted.includes(res.locked);
             const picked = asIs ? { best: res.locked, orig: res.locked, fresh: null, failed: [] } : await firstConfirmed(ok, checkPickAt, ({ cand, orig, fresh, ending }) => {
-                result.notConfirmed.push({ ...row(cand), step: step + 1, fresh, ...checkOf(fresh, ending) });
-                console.log(`${label}: ${cand.desc} not confirmed on fresh seeds (${fresh.seeds} per arm), left out`);
-                dead.add(orig.id);
-                cur = cur.filter((f) => f !== orig);
+                refusePick(cand, orig, { fresh, ending });
+                // reopenFor refutes it in every later race on this base. One that pays back too late stays in `cur`, as one refused in the race does, so
+                // the next step's rebuild can offer it again.
+                if (ending !== 'slow') cur = cur.filter((f) => f !== orig);
                 reopenFor.push(orig);
                 publish(result); // snapshot 5: a failed pick
             });
