@@ -157,6 +157,19 @@ try {
         await click(row(0)); await run('await T.wait(50)'); tidy(await lines()); await shot('part3-narrow.png');
         await size(360, 640); await run('T.off += 1000; T.hit(0, 5); await T.wait(650)'); tidy(await lines()); await size(1600, 900);
         assert.deepEqual(await run('return T.errors'), []);
+        // who helped whom, opened from the panel, in the same place
+        await run("T.play(1, " + PER + ")"); await size(1600, 900, 1.5); await run('T.off += 1000; T.hit(0, 5); await T.wait(650)');
+        const HELP = '.sh button:last-child', table = () => run(`const c = T.qa('.tb > *'); return { on: T.shown('.tb'), lines: T.shown('.chart'), info: T.shown('.info'), cols: getComputedStyle(T.q('.tb')).gridTemplateColumns.split(' ').length, cells: c.map((e) => e.textContent), tips: c.map((e) => e.title), over: c.filter((e) => e.scrollWidth > e.clientWidth + 1 && !e.classList.contains('nm')).map((e) => e.textContent), cut: T.cut(), rows: T.rows() }`);
+        await click(HELP); let t = await table();
+        assert.deepEqual([t.on, t.lines, t.info], [true, false, false]); assert.equal(t.cols, 7); assert.equal(t.cells.length, 7 * 7); assert.deepEqual(t.over, []); assert.deepEqual(t.cut, []);
+        assert.deepEqual(t.cells.slice(0, 7), ['From ↓ to →', 'Kestrel', 'Tomo', 'Brisa', 'Wren', 'Oda', 'gave']); assert.deepEqual(t.rows.map((r) => r.gave), [1, 2, 3, 4, 5].map((i) => t.cells[7 * i + 6]), 'the same "gave" as beside the bars');
+        assert.equal(t.cells[7 * 4 + 6], '0'); assert.match(t.cells[7 * 5 + 1], /^≈\u202f\+/); assert.match(t.cells[7 * 2 + 1], /^\+[0-9]/); assert.match(t.tips[7 * 2 + 1], /^Tomo → Kestrel: [0-9\u202f]+$/); assert.deepEqual(t.cells.slice(43, 48), t.rows.map((r) => r.rate));
+        await shot('part4-desktop-table.png');
+        await size(620, 900, 1.5); await run('await T.wait(50)'); t = await table(); assert.deepEqual(t.over, []); assert.deepEqual(t.cut, []); await shot('part4-narrow-table.png');
+        await size(360, 640); await run('await T.wait(50)'); t = await table(); assert.deepEqual(t.over, [], 'on a phone'); await size(1600, 900);
+        await click(row(0)); t = await table(); assert.deepEqual([t.on, t.info], [false, true], 'a player over the table'); await click('.info .sh button'); t = await table(); assert.deepEqual([t.on, t.lines], [false, true]);
+        await click(HELP); await click('.help .sh button'); t = await table(); assert.deepEqual([t.on, t.lines], [false, true], 'and back');
+        await click(HELP); await run("T.off += 3000; T.fight(['Kestrel']); T.off += 4000; T.hit(0, 500); await T.wait(650)"); t = await table(); assert.deepEqual([t.on, t.lines], [false, true], 'alone: nobody to help'); assert.equal(await run("return T.shown('" + HELP + "')"), false);
         // a buff whose caster is not known, and a player who leaves while their details show
         await open({}); await run(`T.MORE[3] = ['speed_aura']; T.play(1, ${PER}); T.fight(); T.off += 4000; T.hit(0, 500); await T.wait(650)`); await click(row(0)); d = await info();
         assert.deepEqual(d.lists[2].map((x) => [x[0], x[1], x[2][0]]), [['Tomo', 'Fierce Aura', d.lists[2][0][2][0]], ['Origin not known', 'Speed Aura', '≈']]);
@@ -240,7 +253,7 @@ try {
         for (const [lang, title] of [['pt', 'Dano'], ['zh', '伤害']]) {
             await open({}, lang); await run(`T.play(2, ${PER}, 900); T.fight(); T.off += 4000; T.hit(0, 3); await T.wait(650)`); await click(SESSION);
             assert.equal(await run(`return T.q('.hd b').textContent`), title); assert.deepEqual(await run('return T.cut()'), [], lang);
-            await click('.row:not(.h)'); await run('await T.wait(50)'); assert.deepEqual(await run('return T.cut()'), [], lang + ' details'); if (SHOTS) { await size(1600, 900, 1.5); await shot('part3-desktop-' + lang + '-player.png'); await size(1600, 900); } await click('.row:not(.h)');
+            await click('.row:not(.h)'); await run('await T.wait(50)'); assert.deepEqual(await run('return T.cut()'), [], lang + ' details'); await click('.info .sh button'); await click('.sh button:last-child'); await run('await T.wait(50)'); assert.equal(await run(`return T.shown('.tb')`), true); assert.deepEqual(await run(`return T.cut().concat(T.qa('.tb > *:not(.nm)').filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))`), [], lang + ' table'); await click('.row:not(.h)'); if (SHOTS) { await size(1600, 900, 1.5); await shot('part3-desktop-' + lang + '-player.png'); await size(1600, 900); } await click('.row:not(.h)');
             if (SHOTS) { await size(1600, 900, 1.5); await shot('part2-desktop-' + lang + '.png'); await size(1600, 900); }
         }
     });

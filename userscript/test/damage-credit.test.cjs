@@ -11,7 +11,7 @@ const root = path.join(__dirname, '..', '..');
 const ABILITIES = JSON.parse(fs.readFileSync(path.join(root, 'src', 'combatsimulator', 'data', 'abilityDetailMap.json'), 'utf8'));
 const mod = { exports: {} };
 vm.runInNewContext(fs.readFileSync(path.join(root, 'userscript', 'mwics-exporter.user.js'), 'utf8'), { module: mod, console });
-const { createRecorder, createDamageModel, createBuffCredit, CREDIT, sortDamageRows } = mod.exports;
+const { createRecorder, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, helpTable } = mod.exports;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const near = (a, b, what, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, (what || '') + ': ' + a + ' is not ' + b);
 const ab = (name) => '/abilities/' + name;
@@ -348,6 +348,19 @@ test("a player's details: by ability, by enemy, hit rate, crit rate, and each te
     ({ d, r, by } = look(x.view('session', '1'))); assert.deepEqual(by.auto, [1600, 3, 2, 0]); assert.deepEqual([d.blows, d.landed, d.crits], [7, 5, 2]); assert.equal(r.dealt, 3400);
     near(d.mates.reduce((a, m) => a + m.dealt, 0), r.dealt - r.own, 'in the session too'); assert.equal(d.mates.length, 2);
     assert.equal(x.view('session', '2').detail.by.length, 0); assert.equal(x.view('session').detail, null); assert.equal(x.view('session', '9').detail, null, 'a player who left');
+});
+
+test('who helped whom: a row per giver, a column per player; each column adds up to the damage dealt, each row to "gave"', () => {
+    const x = rig(), on = { ...fierce(0.2, T0 - 10000 - LAG), ...buff('speed_aura_attack_speed', 'attack_speed', { r: 0.05 }, T0 - 10000 - LAG, 120), ...mystic(0.2, T0 - 10000 - LAG) };
+    const team = [{ id: 1, ab: { fierce_aura: 1 }, cs: { physicalAmplify: 0.2 }, buffs: on }, { id: 2, ab: { speed_aura: 1, mystic_aura: 1 }, cs: { physicalAmplify: 0.2 }, buffs: on }, { id: 3, type: 'nature', style: 'magic', ab: { mystic_aura: 1 }, cs: { natureAmplify: 0.2 }, buffs: on }];
+    x.fight(team); x.wait(5000); x.use(0, 'auto', [1050]); x.use(1, 'auto', [1200]); x.use(2, 'auto', [600]);
+    const v = x.view(), t = plain(helpTable(v)), part = (c) => (c ? c.exact + c.avg : 0);
+    assert.deepEqual(t.map((r) => r.slot), [0, 1, 2, -1], 'the row of unknown origin comes last, and only because there is one');
+    v.rows.forEach((r, i) => near(t.reduce((a, g) => a + part(g.cells[i]), 0), r.dealt, 'column ' + i));
+    v.rows.forEach((r, i) => near(t[i].cells.reduce((a, c, k) => a + (k === i ? 0 : part(c)), 0), r.gave, 'row ' + i));
+    near(t[1].cells[0].avg, 1050 * 0.05 / 1.05, 'Speed Aura on the first player'); near(t[0].cells[1].exact, 1200 * 0.2 / 1.2, 'Fierce Aura on the second'); assert.equal(part(t[0].cells[2]), 0, 'Fierce Aura does nothing for a nature hit');
+    near(t[0].cells[0].exact, 1000, "the diagonal is the player's own damage"); assert.ok(part(t[3].cells[2]) > 90, 'Mystic Aura, which two of them have');
+    assert.deepEqual(plain(helpTable({ rows: v.rows.slice(0, 1).map((r) => ({ ...r, pieces: [] })) })).map((r) => r.slot), [0]);
 });
 
 test('in the details a tick of damage over time is its own row and no blow; a buff of unknown origin stays apart', () => {

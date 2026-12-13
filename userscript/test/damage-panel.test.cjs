@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'mwics-exporter.user.js'), 'utf8');
 const mod = { exports: {} };
 vm.runInNewContext(SRC, { module: mod, console });
-const { createRecorder, createDamageModel, sortDamageRows, panelLabels, PANEL_LABELS, PANEL, REC, createHitLog, compactNumber, niceStep, timeStep, plainName } = mod.exports;
+const { createRecorder, createDamageModel, sortDamageRows, panelLabels, PANEL_LABELS, PANEL, REC, createHitLog, compactNumber, niceStep, timeStep, plainName, helpTable } = mod.exports;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const BIG = 1e12;

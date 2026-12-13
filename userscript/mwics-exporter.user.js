@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.14.0
+// @version      0.15.0
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server: the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -1456,6 +1456,12 @@
         const ticking = (now) => !!cur && now < cur.last + PANEL.IDLE_MS;
         return { watch, view, newSession, clear, ticking };
     }
+    // Who helped whom, from what view() gives: a row per giver in party order, a cell per player with what the giver's buffs added to that player's damage
+    // (null: nothing); on the giver's own place, the own damage. A last row (slot -1) holds the buffs of unknown origin, if any.
+    function helpTable(v) {
+        const row = (slot) => ({ slot, cells: v.rows.map((r) => (r.slot === slot ? { exact: r.own, avg: 0 } : r.pieces.find((p) => p.slot === slot) || null)) });
+        return [...v.rows.map((r) => r.slot), ...(v.rows.some((r) => r.pieces.some((p) => p.slot < 0)) ? [-1] : [])].map(row);
+    }
     // A sorted copy: most first; names from a to z; equal ones in party order.
     function sortDamageRows(rows, by) {
         const key = ['name', 'rate', 'share', 'gave'].includes(by) ? by : 'dealt';
@@ -1474,9 +1480,9 @@
     // '/abilities/rain_of_arrows' as 'Rain Of Arrows', for a name the game's data does not give.
     function plainName(hrid) { return String(hrid).split('/').pop().split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' '); }
     const PANEL_LABELS = {
-        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', gave: 'gave', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player', rateTip: 'Damage divided by the time of the fights and of the waits between them', gaveTip: "What this player's buffs added to teammates, a second", own: 'Own: ', added: 'Added by ', unknown: 'a buff of unknown origin', keyOwn: "Start of a bar: the player's own damage", keyMate: 'Other colours: added by that teammate', keyAvg: 'Striped and ≈: an estimate', keyGave: "Gave: what a player's buffs added to teammates", over: 'Damage a second over time', overTip: 'Each point is the average of at least ', byAbility: 'by ability, damage a second', byEnemy: 'By enemy', byMates: 'Added by teammates', back: 'Back to the lines', pick: 'Click for the details', hitRate: 'Hit rate', hitTip: 'Blows on enemies that landed; damage over time is not counted', critRate: 'Crit rate', critTip: 'Crits among the blows that landed', auto: 'Auto attack', dot: 'over time', others: 'Others', grey: 'Origin not known' },
-        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por seg.', share: 'parte', gave: 'deu', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador', rateTip: 'Dano dividido pelo tempo das lutas e das esperas entre elas', gaveTip: 'O que os buffs deste jogador somaram aos colegas, por segundo', own: 'Próprio: ', added: 'Somado por ', unknown: 'um buff de origem desconhecida', keyOwn: 'Início da barra: dano do próprio jogador', keyMate: 'Outras cores: somado por esse colega', keyAvg: 'Listrado e ≈: uma estimativa', keyGave: 'Deu: o que os buffs do jogador somaram aos colegas', over: 'Dano por segundo ao longo do tempo', overTip: 'Cada ponto é a média de pelo menos ', byAbility: 'por habilidade, dano por segundo', byEnemy: 'Por inimigo', byMates: 'Somado pelos colegas', back: 'Voltar às linhas', pick: 'Clique para ver os detalhes', hitRate: 'Taxa de acerto', hitTip: 'Golpes em inimigos que acertaram; dano ao longo do tempo não conta', critRate: 'Taxa de crítico', critTip: 'Críticos entre os golpes que acertaram', auto: 'Ataque automático', dot: 'contínuo', others: 'Outros', grey: 'Origem desconhecida' },
-        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', gave: '贡献', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害', rateTip: '伤害除以战斗时间与战斗间等待时间之和', gaveTip: '该玩家的增益每秒为队友增加的伤害', own: '自身：', added: '增加自 ', unknown: '来源不明的增益', keyOwn: '条形开头：玩家自身的伤害', keyMate: '其他颜色：该队友增加的伤害', keyAvg: '条纹与 ≈：估算值', keyGave: '贡献：玩家的增益为队友增加的伤害', over: '每秒伤害走势', overTip: '每个点为平均值，时长至少 ', byAbility: '按技能，每秒伤害', byEnemy: '按敌人', byMates: '队友增加', back: '返回走势图', pick: '点击查看详情', hitRate: '命中率', hitTip: '对敌人的攻击中命中的比例；持续伤害不计', critRate: '暴击率', critTip: '命中的攻击中暴击的比例', auto: '自动攻击', dot: '持续伤害', others: '其他', grey: '来源不明' },
+        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', gave: 'gave', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player', rateTip: 'Damage divided by the time of the fights and of the waits between them', gaveTip: "What this player's buffs added to teammates, a second", own: 'Own: ', added: 'Added by ', unknown: 'a buff of unknown origin', keyOwn: "Start of a bar: the player's own damage", keyMate: 'Other colours: added by that teammate', keyAvg: 'Striped and ≈: an estimate', keyGave: "Gave: what a player's buffs added to teammates", over: 'Damage a second over time', overTip: 'Each point is the average of at least ', byAbility: 'by ability, damage a second', byEnemy: 'By enemy', byMates: 'Added by teammates', back: 'Back to the lines', pick: 'Click for the details', hitRate: 'Hit rate', hitTip: 'Blows on enemies that landed; damage over time is not counted', critRate: 'Crit rate', critTip: 'Crits among the blows that landed', auto: 'Auto attack', dot: 'over time', others: 'Others', grey: 'Origin not known', help: 'Who helped whom', fromTo: 'From ↓ to →', dealt: 'Damage dealt', helpNote: 'Outlined: own damage. All figures are a second.' },
+        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por seg.', share: 'parte', gave: 'deu', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador', rateTip: 'Dano dividido pelo tempo das lutas e das esperas entre elas', gaveTip: 'O que os buffs deste jogador somaram aos colegas, por segundo', own: 'Próprio: ', added: 'Somado por ', unknown: 'um buff de origem desconhecida', keyOwn: 'Início da barra: dano do próprio jogador', keyMate: 'Outras cores: somado por esse colega', keyAvg: 'Listrado e ≈: uma estimativa', keyGave: 'Deu: o que os buffs do jogador somaram aos colegas', over: 'Dano por segundo ao longo do tempo', overTip: 'Cada ponto é a média de pelo menos ', byAbility: 'por habilidade, dano por segundo', byEnemy: 'Por inimigo', byMates: 'Somado pelos colegas', back: 'Voltar às linhas', pick: 'Clique para ver os detalhes', hitRate: 'Taxa de acerto', hitTip: 'Golpes em inimigos que acertaram; dano ao longo do tempo não conta', critRate: 'Taxa de crítico', critTip: 'Críticos entre os golpes que acertaram', auto: 'Ataque automático', dot: 'contínuo', others: 'Outros', grey: 'Origem desconhecida', help: 'Quem ajudou quem', fromTo: 'De ↓ para →', dealt: 'Dano causado', helpNote: 'Com contorno: dano próprio. Todos os valores são por segundo.' },
+        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', gave: '贡献', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害', rateTip: '伤害除以战斗时间与战斗间等待时间之和', gaveTip: '该玩家的增益每秒为队友增加的伤害', own: '自身：', added: '增加自 ', unknown: '来源不明的增益', keyOwn: '条形开头：玩家自身的伤害', keyMate: '其他颜色：该队友增加的伤害', keyAvg: '条纹与 ≈：估算值', keyGave: '贡献：玩家的增益为队友增加的伤害', over: '每秒伤害走势', overTip: '每个点为平均值，时长至少 ', byAbility: '按技能，每秒伤害', byEnemy: '按敌人', byMates: '队友增加', back: '返回走势图', pick: '点击查看详情', hitRate: '命中率', hitTip: '对敌人的攻击中命中的比例；持续伤害不计', critRate: '暴击率', critTip: '命中的攻击中暴击的比例', auto: '自动攻击', dot: '持续伤害', others: '其他', grey: '来源不明', help: '谁帮助了谁', fromTo: '从 ↓ 到 →', dealt: '造成伤害', helpNote: '带边框：自身伤害。所有数字均为每秒。' },
     };
     function panelLabels(lang) {
         const key = String(lang || '').toLowerCase().split('-')[0];
@@ -1833,7 +1839,7 @@
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, attributeBonuses, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
+        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, attributeBonuses, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
         return;
     }
 
@@ -1852,7 +1858,7 @@
     }
     let recToggles = loadRecToggles();
     const recorder = createRecorder({ clientData: () => clientData(), server: SERVER });
-    const VERSION = '0.14.0'; // keep equal to @version (a test checks it)
+    const VERSION = '0.15.0'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
@@ -2311,6 +2317,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
 .sh{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;font-size:12px;color:#98a3b3;padding:12px 4px 4px}.sh b{flex:1;font-weight:600}.rates{display:flex;gap:14px;flex-basis:100%}.sh button{margin-left:auto;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
 .chart{position:relative;height:164px}.chart svg{display:block;width:100%;height:100%}.chart text{fill:#98a3b3;font-size:11px}.chart .nm{position:absolute;right:0;font-size:12px;line-height:14px}
 .dr{display:grid;grid-template-columns:138px minmax(0,1fr) 66px 56px;gap:8px;align-items:center;padding:3px 4px;border-top:1px solid #222a35}.sh+.dr{border-top:0}.dr .bar{height:8px;background:none}.dr>*{min-width:0}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+.tb{display:grid;gap:3px;padding:0 4px;align-items:center;font-size:12px}.tb>*{min-width:0}.tb .c{padding:5px 0;text-align:center;border-radius:4px;white-space:nowrap;background:#0f131a}.tb .own{background:none;box-shadow:inset 0 0 0 1px #2a323e;color:#98a3b3}.tb .t{text-align:center}.note{font-size:12px;color:#98a3b3;padding:6px 4px 0}
+@media(max-width:430px){.tb{font-size:10px;gap:1px}}
 [hidden]{display:none!important}`;
     let panel = null;
     function panelPrefs() { try { const p = JSON.parse(GM_getValue(PANEL_KEY, '{}')); return p && typeof p === 'object' ? p : {}; } catch { return {}; } }
@@ -2328,7 +2336,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
         });
         const guard = (fn) => (...a) => { try { return fn(...a); } catch (err) { onError(err); } };
         const prefs = { span: 'fight', folded: false, right: 14, top: 58, ...panelPrefs() };
-        let ui = null, timer = null, lastDraw = 0, sortBy = 'dealt', picked = null, names = null, off = false; // picked: the id of the player whose details show
+        let ui = null, timer = null, lastDraw = 0, sortBy = 'dealt', picked = null, table = false, names = null, off = false; // picked: the id of the player whose details show; table: who helped whom shows
 
         const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
         const button = (cls, parent, text, tip, fn) => { const b = el('button', cls, parent, text); b.type = 'button'; if (tip) { b.title = tip; b.setAttribute('aria-label', tip); } b.addEventListener('click', guard(fn)); return b; };
@@ -2368,6 +2376,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             for (const [k, cls] of [['keyOwn', 'own'], ['keyMate', ''], ['keyAvg', 'avg'], ['keyGave', '']]) { const item = el('span', '', key); if (cls) el('i', cls, item); item.appendChild(document.createTextNode(L[k])); }
             const over = el('div', '', bd), overHead = el('div', 'sh', over), chart = el('div', 'chart', over);
             el('b', '', overHead, L.over);
+            const open = button('', overHead, L.help, '', () => { table = true; draw(); });
+            const help = el('div', 'help', bd), helpHead = el('div', 'sh', help), grid = el('div', 'tb', help);
+            el('b', '', helpHead, L.help); button('', helpHead, L.back, '', () => { table = false; draw(); }); el('div', 'note', help, L.helpNote);
             const info = el('div', 'info', bd), lists = {};
             for (const k of ['by', 'foes', 'mates']) { const sec = el('div', '', info), sh = el('div', 'sh', sec); lists[k] = { sec, title: el('b', '', sh, { by: '', foes: L.byEnemy, mates: L.byMates }[k]), sh, rows: new Map() }; }
             lists.by.title.className = 'nm';
@@ -2375,7 +2386,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             const rates = el('span', 'rates', lists.by.sh), hits = el('span', '', rates), crits = el('span', '', rates);
             hits.title = L.hitTip; crits.title = L.critTip;
             const ft = el('div', 'ft', bd), span = el('span', '', ft), fresh = button('', ft, L.fresh, L.freshTip, () => { model.newSession(); draw(); });
-            ui = { host, box, hd, L, rate, sumLabel, sum, seg, spans, fold, bd, wait, list, head, titles, key, over, overHead, chart, info, lists, hits, crits, ft, span, fresh, rows: new Map() };
+            ui = { host, box, hd, L, rate, sumLabel, sum, seg, spans, fold, bd, wait, list, head, titles, key, over, overHead, open, help, grid, cells: [], chart, info, lists, hits, crits, ft, span, fresh, rows: new Map() };
             drag();
             document.body.appendChild(host);
         }
@@ -2408,7 +2419,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
                 const row = el('div', 'row');
                 r = { row, name: el('span', 'nm', row), bar: el('div', 'bar', row), rate: el('span', 'r', row), share: el('span', 'r mu', row), gave: el('span', 'r mu gv', row), color, parts: new Map() };
                 if (key !== 'other') {
-                    const x = r, pick = guard(() => { picked = picked === x.id ? null : x.id; draw(); });
+                    const x = r, pick = guard(() => { picked = picked === x.id ? null : x.id; table = false; draw(); });
                     row.classList.add('pick'); row.tabIndex = 0; row.setAttribute('role', 'button');
                     row.addEventListener('click', pick);
                     row.addEventListener('keydown', guard((e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } }));
@@ -2464,6 +2475,26 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
                 }));
             }
         }
+        // Who helped whom, in the place of the lines. The cells are kept while the table has the same size, like the rows of the bars.
+        function drawHelp(v) {
+            const { grid, L } = ui, list = helpTable(v), sec = Math.max(1, v.ms / 1000), n = v.rows.length, size = (n + 2) * (list.length + 2);
+            if (ui.cells.length !== size) { ui.cells = Array.from({ length: size }, () => el('span')); grid.replaceChildren(...ui.cells); grid.style.gridTemplateColumns = 'minmax(0,1.35fr) repeat(' + (n + 1) + ',minmax(0,1fr))'; }
+            const part = (c) => (c ? c.exact + c.avg : 0), top = Math.max(1, ...list.flatMap((r) => r.cells.map((c, i) => (i === r.slot ? 0 : part(c)))));
+            let i = 0;
+            const put = (cls, text, color = '', back = '', tip = '') => { const e = ui.cells[i++]; if (e.className !== cls) e.className = cls; setText(e, text); setTitle(e, tip); e.style.color = color; e.style.backgroundColor = back; };
+            const added = (d, avg) => (d ? (avg ? '≈ ' : '') + '+' + compactNumber(d / sec) : '0');
+            put('nm mu', L.fromTo); for (const r of v.rows) put('nm t', r.name, colorOf(r.slot)); put('t mu', L.gave);
+            for (const g of list) {
+                const name = g.slot < 0 ? L.grey : v.rows[g.slot].name;
+                put('nm', name, colorOf(g.slot), '', name);
+                g.cells.forEach((c, to) => {
+                    const own = to === g.slot, d = part(c);
+                    put(own ? 'c own' : 'c', own ? compactNumber(d / sec) : added(d, c && c.avg), d ? '' : '#98a3b3', own || !d ? '' : colorOf(g.slot) + Math.round(50 + d / top * 100).toString(16), own ? name + ', ' + L.own + grouped(d) : name + ' → ' + v.rows[to].name + ': ' + (c && c.avg ? '≈ ' : '') + grouped(d));
+                });
+                put('t', g.slot < 0 ? '' : added(v.rows[g.slot].gave, v.rows[g.slot].gaveAvg));
+            }
+            put('nm mu', L.dealt); for (const r of v.rows) put('t', compactNumber(r.rate)); put('', '');
+        }
         // The lines: one per player, each point drawn in the middle of its time, with the names at their ends.
         function drawLines(v) {
             const { chart, L } = ui, W = Math.max(220, chart.clientWidth), H = 164, left = 44, right = 70, up = 8, down = 20, pts = v.line.points;
@@ -2490,7 +2521,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             lastDraw = now;
             for (const s of ['fight', 'session']) ui.spans[s].classList.toggle('on', prefs.span === s);
             setText(ui.fold, prefs.folded ? '+' : '–'); setTitle(ui.fold, prefs.folded ? L.unfold : L.fold); ui.fold.setAttribute('aria-label', ui.fold.title);
-            ui.rate.hidden = !v; ui.seg.hidden = prefs.folded; ui.bd.hidden = prefs.folded; ui.wait.hidden = !!v; ui.list.hidden = !v; ui.key.hidden = !v; ui.ft.hidden = !v; ui.over.hidden = !v || !!v.detail; ui.info.hidden = !v || !v.detail;
+            ui.rate.hidden = !v; ui.seg.hidden = prefs.folded; ui.bd.hidden = prefs.folded; ui.wait.hidden = !!v; ui.list.hidden = !v; ui.key.hidden = !v; ui.ft.hidden = !v; const help = !!v && v.credit && table && !v.detail; ui.help.hidden = !help; ui.over.hidden = !v || !!v.detail || help; ui.info.hidden = !v || !v.detail; ui.open.hidden = !v || !v.credit;
             if (v) setText(ui.sum, compactNumber(v.rate) + '/s');
             if (v && !prefs.folded) {
                 ui.bd.classList.toggle('credit', v.credit);
@@ -2503,7 +2534,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
                 const time = timeText(v.ms);
                 setText(ui.span, prefs.span === 'session' ? time + ', ' + v.fights + ' ' + (v.fights === 1 ? L.oneFight : L.fights) : time);
                 ui.fresh.hidden = prefs.span !== 'session';
-                if (v.detail) drawInfo(v.detail, v.rows[v.detail.slot].name, v); else drawLines(v);
+                if (v.detail) drawInfo(v.detail, v.rows[v.detail.slot].name, v); else if (help) drawHelp(v); else drawLines(v);
             }
             layout();
             if (model.ticking(now)) schedule();

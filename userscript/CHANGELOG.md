@@ -4,6 +4,14 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.15.0 (2026-12-13)
+
+- New: a live damage panel over the game page. One bar per player, for this fight or the whole session, with damage a second and the share of the party's damage. It shows itself at the first fight; drag its title to move it, "–" folds it, and "Damage panel" in Settings turns it off. The game's own screen is not changed.
+- Each bar shows which part of a player's damage came from teammates' buffs, in that teammate's colour, and "gave" says what a player's buffs added to the others. Striped parts and ≈ are estimates: buffs that work by chance or speed, and an aura whose strength the game has not sent yet.
+- Under the bars, a line per player over time. Click a player for the damage by ability and by enemy, the hit rate and crit rate, and what each teammate's buff added. "Who helped whom" shows it all in one table.
+- The session goes on after a page reload. It starts over when you change zone or party, or with "New session".
+- The panel reads what the combat recorder reads, so it needs "Combat recorder" on. The recording itself is unchanged.
+
 ### 0.14.0 (2026-12-12)
 
 - "Copy character export" and your own slot of the party for the simulator page ("Import party from game") also carry your guild's level of each combat shrine (Force, Tempo, Spirit, Rarity, Scholar), under the same "Guild buffs" switch. The simulator's What-if window fills its guild shrine level fields from it. Other party members' profiles do not show their guild's shrine levels, so their slots carry none. Nothing else changes.
