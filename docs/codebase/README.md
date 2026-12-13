@@ -20,7 +20,7 @@ Documents upstream `testing` at commit `95db2f6` of `https://github.com/shykai/M
 - `game-data-fields.md`: where the game sends each kind of character data (message, field path), for our read-only exporter; why the HTML is not a source.
 - `whatif-places.md`: the what-if over places (zones and tiers): the place list, the first, second and closing looks, the survival rule, the cut, the runner's run of places and its record.
 - `whatif-runner.md`: the local what-if runner (serves the simulator, runs the optimizer at the lowest priority), its interface, and the optimizer's per-player budget, progress, stop and result fields.
-- `combat-tracker.md`: how the game draws damage numbers (notes kept from the per-player colouring, removed in userscript 0.6.0).
+- `combat-tracker.md`: the live damage panel (what it counts, whose buffs were in a hit, how it watches the recorder, where it is kept); how the game draws damage numbers (notes kept from the per-player colouring, removed in userscript 0.6.0).
 
 `js/i18n.js` is the i18next translation setup (about 1.3 MB of strings). `dist/` is the committed webpack build the site serves.
 
