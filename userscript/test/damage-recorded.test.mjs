@@ -95,7 +95,7 @@ for (const w of byWindow) {
     let cur = null, ei = 0, kill = false, sess = [0, 0], usable = true;
     const buffs = w.players.map((p) => ({ ...p.buffs })), shares = { total: 0, exact: 0, avg: 0 };
     rec.watch({
-        start(m, t, self) { math.start(m, t); next.start(battleOf(w, cur, buffs, 1), t); model.watch.start(m, t, self); }, cast(c) { math.cast(c); next.cast(c); model.watch.cast(c); }, update: model.watch.update,
+        start(m, t, self) { math.start(m, t); next.start(battleOf(w, cur, buffs, 1), t); model.watch.start(m, t, self); }, cast(c) { math.cast(c); next.cast(c); model.watch.cast(c); }, life(c) { math.life(c); next.life(c); model.watch.life(c); }, update: model.watch.update,
         hit(h) {
             if (h.slot >= 0 && !h.source.endsWith(':dot')) {
                 const p = math.predict(h), e = h.source === 'auto' ? null : AB[h.source]?.abilityEffects.find((x) => tail(x.effectType) === 'damage'), cs = w.players[h.slot].combatDetails.combatStats;

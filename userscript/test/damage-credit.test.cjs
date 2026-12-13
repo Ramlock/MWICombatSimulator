@@ -350,6 +350,19 @@ test("a player's details: by ability, by enemy, hit rate, crit rate, and each te
     assert.equal(x.view('session', '2').detail.by.length, 0); assert.equal(x.view('session').detail, null); assert.equal(x.view('session', '9').detail, null, 'a player who left');
 });
 
+test('a player who dies and respawns has lost every buff; those they gave stay on the others; a Revive keeps them; an aura does not reach the dead', () => {
+    // the simulator's rules: processPlayerRespawnEvent clears the respawning player's buffs only, processRevive clears none, an ability reaches only those with HP left
+    const team = () => [{ id: 1, cs: { physicalAmplify: 0.2 }, buffs: fierce(0.2, T0 - 10000 - LAG) }, { id: 2, ab: { fierce_aura: 1 }, cs: { physicalAmplify: 0.2 }, buffs: fierce(0.2, T0 - 10000 - LAG) }, { id: 3, ab: { revive: 1 } }];
+    const rise = (x, slot, hp, extra) => x.r.handle({ type: 'battle_updated', battleId: x.s.id, pMap: { [slot]: { cHP: hp }, ...extra }, mMap: {} }, x.s.t);
+    const go = () => { const x = rig(); x.fight(team()); x.wait(4000); return x; }, gave = (x) => { const b = x.row(0); x.use(0, 'auto', [1200]); const a = x.row(0); return a.pieces.reduce((s, p) => s + p.exact + p.avg, 0) - b.pieces.reduce((s, p) => s + p.exact + p.avg, 0); };
+    let x = go(); near(gave(x), 200, 'alive'); rise(x, 0, 0); x.wait(5000); rise(x, 0, 1000); near(gave(x), 0, 'respawned: nothing on them any more');
+    x.use(1, 'fierce_aura'); near(gave(x), 200, 'a new cast counts again');
+    x = go(); rise(x, 1, 0); near(gave(x), 200, 'the caster is dead: the aura stays on the others'); x.wait(5000); rise(x, 1, 1000); near(gave(x), 200, 'and after the caster respawned');
+    const revive = (y) => { y.r.handle({ type: 'battle_updated', battleId: y.s.id, pMap: { 2: { abilityHrid: ab('revive'), isAutoAtk: false } }, mMap: {} }, y.s.t); rise(y, 0, 300, { 2: { atkCounter: ++y.s.atk[2], isAutoAtk: true } }); };
+    x = go(); rise(x, 0, 0); x.wait(5000); revive(x); near(gave(x), 200, 'revived by a teammate: the buffs are still on');
+    x = rig(); x.fight([{ id: 1 }, team()[1], team()[2]]); x.wait(4000); rise(x, 0, 0); x.use(1, 'fierce_aura'); revive(x); near(gave(x), 0, 'cast while they were dead'); x.use(1, 'fierce_aura'); near(gave(x), 200, 'cast again once they are up');
+});
+
 test('who helped whom: a row per giver, a column per player; each column adds up to the damage dealt, each row to "gave"', () => {
     const x = rig(), on = { ...fierce(0.2, T0 - 10000 - LAG), ...buff('speed_aura_attack_speed', 'attack_speed', { r: 0.05 }, T0 - 10000 - LAG, 120), ...mystic(0.2, T0 - 10000 - LAG) };
     const team = [{ id: 1, ab: { fierce_aura: 1 }, cs: { physicalAmplify: 0.2 }, buffs: on }, { id: 2, ab: { speed_aura: 1, mystic_aura: 1 }, cs: { physicalAmplify: 0.2 }, buffs: on }, { id: 3, type: 'nature', style: 'magic', ab: { mystic_aura: 1 }, cs: { natureAmplify: 0.2 }, buffs: on }];

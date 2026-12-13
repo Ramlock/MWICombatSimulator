@@ -732,6 +732,7 @@
         // One watcher may listen: start(message, t, selfId) after a battle start, cast({ t, side, slot, ability }) for each act with an ability that
         // carries buffs (side 'p' or 'm', after the hits of the same message), hit({ t, slot, source, monster, amount, hit, crit, from }) for each
         // damage event on a monster (slot -1 when no player can be named; from: for a damage-over-time tick, when the hit that started it landed),
+        // life({ t, slot, up, revived }) when a player's HP reaches 0 (up false) or comes back (revived: by a teammate's Revive in the same message),
         // update(t) after a battle_updated. It only listens: whatever it throws is caught here, and it is dropped and told once (failed), so it can
         // never stop or change the recording.
         let watcher = null;
@@ -977,6 +978,7 @@
             for (const x of ma) logCast(enc, t, x, 'm');
             for (const x of me) if (x.dDmg > 0) damageEvent(enc, t, x, pa, 'm');
             for (const x of pe) if (x.dDmg > 0) damageEvent(enc, t, x, ma, 'p');
+            for (const x of pe) if ((x.p.hp > 0) !== (x.u.hp > 0)) tell('life', { t, slot: x.idx, up: x.u.hp > 0, revived: x.u.hp > 0 && pa.some((a) => a.exec === '/abilities/revive') });
             for (const x of pa.concat(ma)) if (gd.buffAb.has(x.exec)) tell('cast', { t, side: x.side, slot: x.idx, ability: x.exec });
             for (const x of pe) {
                 const pr = enc.players[x.idx];
@@ -1171,7 +1173,7 @@
 
         // A player or a monster as the battle start gives it. sent: per buff type, the sum inside the stats; fixed: the part of it that does not run out here.
         function unitOf(e, id) {
-            const d = e.combatDetails || {}, u = { id, d, cs: d.combatStats || {}, levels: new Map((e.combatAbilities || []).filter(Boolean).map((a) => [a.abilityHrid, a.level])), sent: {}, fixed: {}, on: new Map(), list: [] };
+            const d = e.combatDetails || {}, u = { id, d, cs: d.combatStats || {}, dead: e.currentHitpoints === 0, levels: new Map((e.combatAbilities || []).filter(Boolean).map((a) => [a.abilityHrid, a.level])), sent: {}, fixed: {}, on: new Map(), list: [] };
             for (const [k, b] of Object.entries(e.combatBuffMap || {})) {
                 const def = defs[b.uniqueHrid || k], type = tail(b.typeHrid), v = { r: nz(b.ratioBoost, 0), f: nz(b.flatBoost, 0) };
                 for (const to of def ? [u.sent] : [u.sent, u.fixed]) { const x = to[type] || (to[type] = { r: 0, f: 0 }); x.r += v.r; x.f += v.f; }
@@ -1232,8 +1234,16 @@
             for (const d of a.own) {
                 const sent = strength.get(by.id + d.id), level = by.levels.get(c.ability), v = sent || (d.leveled ? scaled(d, level, by) : atLevel(d, level));
                 if (side === P && d.aura) caster.set(d.id, by.id);
-                if (v) for (const u of d.aura ? side : [by]) u.on.set(d.id, { type: d.type, r: v.r, f: v.f, end: c.t + d.ms, owner: side === P ? c.slot : null, ability: c.ability, guess: d.leveled && !sent });
+                if (v) for (const u of d.aura ? side : [by]) if (!u.dead) u.on.set(d.id, { type: d.type, r: v.r, f: v.f, end: c.t + d.ms, owner: side === P ? c.slot : null, ability: c.ability, guess: d.leveled && !sent });
             }
+        }
+        // A player who respawns has lost the buffs that run out, not those they gave to others; one brought back by Revive keeps them
+        // (the simulator's processPlayerRespawnEvent and processRevive).
+        function life(c) {
+            const p = P[c.slot];
+            if (!p) return;
+            p.dead = !c.up;
+            if (c.up && !c.revived) for (const [id, b] of p.on) if (b.end !== Infinity) p.on.delete(id);
         }
         // The hit's formula: f(on) with on[i] = teammates' effect i applies; f(on, true) = a crit's damage before rounding. null when a stat is missing.
         function formulaOf(h) {
@@ -1310,7 +1320,7 @@
             const m = formulaOf({ ...h, crit: true });
             return m && { crit: m.f(null, true), odds: m.odds() };
         }
-        return { start, cast, split, predict, clock: () => ({ gap, casts: clock.length }) };
+        return { start, cast, life, split, predict, clock: () => ({ gap, casts: clock.length }) };
     }
 
     // ================= Live damage panel: what it counts (pure; no DOM) =================
@@ -1392,6 +1402,7 @@
                 if (credit) credit.start(msg, t);
             },
             cast(c) { if (cur && credit) credit.cast(c); },
+            life(c) { if (cur && credit) credit.life(c); },
             hit(h) {
                 if (!cur) return;
                 if (!(h.slot >= 0 && h.slot < cur.dealt.length)) { cur.other += h.amount; return; }
@@ -2549,7 +2560,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
         return {
             watch: {
                 start: (msg, t, self) => { model.watch.start(msg, t, self); schedule(); },
-                cast: model.watch.cast, hit: model.watch.hit,
+                cast: model.watch.cast, life: model.watch.life, hit: model.watch.hit,
                 update: (t) => { model.watch.update(t); schedule(); },
                 failed: onError,
             },
