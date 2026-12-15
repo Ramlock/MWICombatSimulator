@@ -4,6 +4,10 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.15.1 (2026-12-15)
+
+- Damage panel, Session view: each line now shows the session's average damage a second up to that time, so it ends at its bar's value and the names at the lines' ends come in the same order as the bars. This fight is unchanged.
+
 ### 0.15.0 (2026-12-13)
 
 - New: a live damage panel over the game page. One bar per player, for this fight or the whole session, with damage a second and the share of the party's damage. It shows itself at the first fight; drag its title to move it, "–" folds it, and "Damage panel" in Settings turns it off. The game's own screen is not changed.

@@ -138,7 +138,9 @@ try {
         await shot('part3-desktop-fight.png');
         await click(SESSION); await run('await T.wait(50)'); r = await lines(); tidy(r);
         assert.deepEqual(r.marks, ['0', '5\u202fk', '10\u202fk', '0\u202fmin', '10\u202fmin', '20\u202fmin', '30\u202fmin', '40\u202fmin']); assert.ok(r.ends[0] > 25 && r.ends[0] <= 62, r.ends[0] + ' points');
+        assert.deepEqual(r.names.slice().sort((a, b) => a.y - b.y).map((x) => x.t), (await run('return T.rows()')).map((x) => x.name), "session: the names at the lines' ends come in the bars' order");
         await shot('part3-desktop-session.png');
+        if (SHOTS) fs.copyFileSync(path.join(SHOTS, 'part3-desktop-session.png'), path.join(SHOTS, 'session-average.png'));
         const row = (i) => `.row:not(.h):nth-child(${i + 2})`;
         const info = () => run(`return { lines: T.shown('.chart'), on: T.shown('.info'), heads: T.qa('.info > div').filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), hits: T.q('.info .sh').textContent, tips: T.qa('.dr').map((d) => d.title), sel: T.qa('.sel').map((e) => e.children[0].textContent), rate: T.rows()[0].rate, cut: T.cut(), wide: T.q('.bd').scrollWidth > T.q('.bd').clientWidth }`);
         await click(row(0)); let d = await info();

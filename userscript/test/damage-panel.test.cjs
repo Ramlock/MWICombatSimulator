@@ -32,18 +32,19 @@ function rig(o) {
         hit: (slot, dmg, also) => { s.atk[slot] = (s.atk[slot] || 0) + 1; x.raw({ [slot]: { atkCounter: s.atk[slot], isAutoAtk: true } }, dmg, also); },
         raw: (pMap, dmg, also) => { s.hp -= dmg; r.handle({ type: 'battle_updated', battleId: s.id, pMap, mMap: { 0: { cHP: s.hp, dmgCounter: ++s.dmg, ...also } } }, s.t); },
         idle: () => r.handle({ type: 'battle_updated', battleId: s.id, pMap: {}, mMap: {} }, s.t),
-        view: (span, id) => { const v = m.view(span, s.t, id); return v && addsUp(plain(v)); },
+        view: (span, id) => { const v = m.view(span, s.t, id); return v && addsUp(plain(v), span); },
     };
     if (o.self !== null) x.init(o.self || 1);
     return x;
 }
 // Whatever is shown, the line's points and the details add up to the bars, and the points to the time.
 const sum = (l, of) => l.reduce((a, x) => a + of(x), 0);
-function addsUp(v) {
+function addsUp(v, span) {
     const p = v.line.points, same = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6 * Math.max(1, b), what + ': ' + a + ' is not ' + b);
     v.rows.forEach((r, i) => same(sum(p, (x) => x.dealt[i]), r.dealt, 'the line of ' + r.name));
     same(sum(p, (x) => x.ms), v.ms, 'the time of the line'); same(p[p.length - 1].at, v.ms, 'its end');
     assert.ok(p.length === 1 || p.every((x) => x.ms >= v.line.step), 'no point shorter than the step');
+    if (span === 'session') v.rows.forEach((r, i) => assert.ok(Math.abs(p[p.length - 1].rates[i] - r.rate) < 1e-9 * Math.max(1, r.rate), 'a session line ends at its bar: ' + r.name));
     if (v.detail) { const d = v.detail, r = v.rows[d.slot]; same(sum(d.by, (x) => x.dealt), r.dealt, 'by ability'); same(sum(d.foes, (x) => x.dealt), r.dealt, 'by enemy'); same(sum(d.mates, (x) => x.dealt), r.dealt - r.own, "teammates' buffs"); }
     return v;
 }

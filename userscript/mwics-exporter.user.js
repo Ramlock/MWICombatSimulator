@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.15.0
+// @version      0.15.1
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server: the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -1448,8 +1448,15 @@
                 const gaveAvg = got.reduce((a, g) => a + (g[slot] ? g[slot][1] : 0), 0), gave = got.reduce((a, g) => a + (g[slot] ? g[slot][0] : 0), 0) + gaveAvg;
                 return { slot, id: p.id, name: p.name, dealt: dealt[slot], rate: dealt[slot] / sec, share: share(dealt[slot]), own: dealt[slot] - pieces.reduce((a, x) => a + x.exact + x.avg, 0), pieces, gave, gaveAvg, gaveRate: gave / sec };
             });
+            // A fight's point is the rate of its own stretch; a session's is the session's average so far (damage and time up to that point), so its last
+            // point is the bar's rate and the names at the lines' ends come in the bars' order.
             let at = 0;
-            const points = line.pts.map((p) => { at += p[0]; return { at, ms: p[0], dealt: places.map((k) => p[k + 1]), rates: places.map((k) => p[k + 1] / Math.max(1, p[0] / 1000)) }; });
+            const run = places.map(() => 0), points = line.pts.map((p) => {
+                at += p[0];
+                const d = places.map((k) => p[k + 1]);
+                d.forEach((x, i) => { run[i] += x; });
+                return { at, ms: p[0], dealt: d, rates: span === 'session' ? run.map((x) => x / Math.max(1, at / 1000)) : d.map((x) => x / Math.max(1, p[0] / 1000)) };
+            });
             const slot = rows.findIndex((r) => r.id === id);
             return { ms, fights, total, rate: total / sec, other, otherRate: other / sec, otherShare: share(other), credit: f.credit, rows, line: { step: line.step, points }, detail: slot < 0 ? null : detailOf(slot, dealt[slot], sec, all) };
         }
@@ -1869,7 +1876,7 @@
     }
     let recToggles = loadRecToggles();
     const recorder = createRecorder({ clientData: () => clientData(), server: SERVER });
-    const VERSION = '0.15.0'; // keep equal to @version (a test checks it)
+    const VERSION = '0.15.1'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
@@ -2506,7 +2513,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             }
             put('nm mu', L.dealt); for (const r of v.rows) put('t', compactNumber(r.rate)); put('', '');
         }
-        // The lines: one per player, each point drawn in the middle of its time, with the names at their ends.
+        // The lines: one per player, each point drawn in the middle of its time (a session's average so far at its end), with the names at their ends.
         function drawLines(v) {
             const { chart, L } = ui, W = Math.max(220, chart.clientWidth), H = 164, left = 44, right = 70, up = 8, down = 20, pts = v.line.points;
             const total = Math.max(1000, v.ms), top = Math.max(1, ...pts.flatMap((p) => p.rates)), x = (ms) => left + ms / total * (W - left - right), y = (r) => H - down - r / top * (H - up - down);
@@ -2516,7 +2523,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             for (let r = 0; r <= top; r += yStep) { svg('line', { x1: left, x2: W - right, y1: y(r), y2: y(r), stroke: '#262e3a' }, g); svg('text', { x: left - 6, y: y(r) + 4, 'text-anchor': 'end' }, g, compactNumber(r).replace(/\.0+(?= )/, '')); }
             for (let s = 0; s <= total / 1000; s += xStep) svg('text', { x: x(s * 1000), y: H - 4, 'text-anchor': 'middle' }, g, s / unit[0] + ' ' + unit[1]);
             const ends = v.rows.map((r) => {
-                const rate = pts.map((p) => p.rates[r.slot]), path = [[0, rate[0]], ...pts.map((p, i) => [p.at - p.ms / 2, rate[i]]), [v.ms, rate[rate.length - 1]]];
+                const rate = pts.map((p) => p.rates[r.slot]), path = [[0, rate[0]], ...pts.map((p, i) => [prefs.span === 'session' ? p.at : p.at - p.ms / 2, rate[i]]), [v.ms, rate[rate.length - 1]]];
                 svg('polyline', { points: path.map(([t, d]) => x(t).toFixed(1) + ',' + y(d).toFixed(1)).join(' '), fill: 'none', stroke: colorOf(r.slot), 'stroke-width': 1.8, 'stroke-linejoin': 'round' }, g);
                 return { r, at: y(rate[rate.length - 1]) - 7 };
             }).sort((a, b) => a.at - b.at || a.r.slot - b.r.slot);
