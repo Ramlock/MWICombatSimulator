@@ -153,6 +153,9 @@ try {
         const giver = cr.rows.findIndex((x) => x.name === 'Brisa'); await click(row(giver)); await run('await T.wait(50)');
         const cd = await run(`return { heads: T.qa('.info > div').filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), cut: T.cut() }`);
         assert.deepEqual(cd.heads, ['Brisa: by ability, damage a second', 'By enemy', 'Added to teammates']); assert.deepEqual(cd.cut, []);
+        const marks = await run(`return [...T.qa('.info > div')[0].querySelectorAll('.dr')].map((d) => [d.children[0].textContent, d.children[2].textContent, d.querySelector('.bar i').classList.contains('avg')])`);
+        assert.ok(marks.filter((x) => x[0] !== 'Mystic Aura').every((x) => x[1].includes('≈') && x[2]), 'a received part was taken out: each own figure is an estimate: ' + JSON.stringify(marks));
+        assert.ok(marks.some((x) => x[0] === 'Mystic Aura' && !x[1].includes('≈') && !x[2]), 'an aura with only what it added, exact, stays plain: ' + JSON.stringify(marks));
         assert.ok(cd.lists[0].some((x) => x[0] === 'Toxic Pollen'), 'Toxic Pollen is in its caster\'s abilities: ' + JSON.stringify(cd.lists[0])); assert.ok(cd.lists[2].every((x) => x[0] !== 'Brisa'), JSON.stringify(cd.lists[2]));
         await shot('credited-details.png'); await click(row(giver)); await run('await T.wait(50)');
         const ks = cr.rows.findIndex((x) => x.name === 'Kestrel'); await click(row(ks)); await run('await T.wait(50)');

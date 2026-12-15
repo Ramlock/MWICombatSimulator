@@ -354,6 +354,7 @@ test("credited: Toxic Pollen's debuff and an aura move from the receiver's bar t
     near(c.rows[0].dealt, v.rows[0].own); near(from(c.rows[1], 0).exact + from(c.rows[1], 0).avg, from(v.rows[0], 1).exact + from(v.rows[0], 1).avg, 'it is in the giver\'s bar, in the receiver\'s colour');
     const d = c.detail, by = Object.fromEntries(d.by.map((b) => [b.key, b.dealt]));
     assert.equal(d.credited, true); near(d.by.reduce((a, b) => a + b.dealt, 0), c.rows[1].dealt, 'by ability adds up to the credited bar');
+    assert.ok(d.by.every((b) => !b.avg), 'nothing was added to this player: every figure stays exact');
     assert.ok(by[ab('toxic_pollen')] > 5, 'Toxic Pollen: its own 5 plus what its debuff added'); near(d.mates.reduce((a, m) => a + m.dealt, 0), c.rows[1].dealt - c.rows[1].own, 'the teammates list: what this player added to them');
     assert.ok(d.mates.every((m) => m.slot === 0)); near(x.view('fight', '2').detail.by.reduce((a, b) => a + b.dealt, 0), v.rows[1].dealt, 'the dealt view: as before');
     assert.deepEqual(x.view('fight', '2').detail.mates, [], 'in the dealt view nobody added to the second player');

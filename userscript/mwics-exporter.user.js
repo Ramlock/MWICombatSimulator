@@ -1486,7 +1486,8 @@
         function detailOf(slot, dealt, sec, all, c) {
             const most = (o, of, base) => Object.entries(o).map(([key, v]) => { const x = of(v); return { key, ...x, rate: x.dealt / sec, share: base > 0 ? x.dealt / base : 0 }; }).sort((a, b) => b.dealt - a.dealt || (a.key < b.key ? -1 : 1));
             const base = c ? c.dealt : dealt, keep = c && dealt > 0 ? (dealt - c.took.filter((p) => p.slot >= 0).reduce((a, p) => a + p.exact + p.avg, 0)) / dealt : 1, byAb = {};
-            for (const [k, [d, blows, landed, crits]] of Object.entries(all.by[slot])) byAb[k] = [d * keep, 0, blows, landed, crits];
+            // That proportional part is an estimate: it is kept as an average (≈, striped) whenever something was taken out.
+            for (const [k, [d, blows, landed, crits]] of Object.entries(all.by[slot])) byAb[k] = keep < 1 ? [0, d * keep, blows, landed, crits] : [d, 0, blows, landed, crits];
             if (c) all.got.forEach((g, t) => { if (t !== slot) for (const [k, [e, a]] of Object.entries(g[slot] || {})) { const x = byAb[k] || (byAb[k] = [0, 0, 0, 0, 0]); x[0] += e; x[1] += a; } });
             const by = most(byAb, ([exact, avg, blows, landed, crits]) => ({ dealt: exact + avg, exact, avg, blows, landed, crits }), base), sum = (k) => by.reduce((a, x) => a + x[k], 0);
             const mates = (c ? all.got.flatMap((g, t) => (t === slot ? [] : most(g[slot] || {}, ([exact, avg]) => ({ slot: t, dealt: exact + avg, exact, avg }), base)))
@@ -2517,7 +2518,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
                     // A part both exact and an average (Critical Aura: crit damage exact, crit rate average) shows both, as the bar does.
                     const exact = x.dealt > 0 && x.exact ? x.rate * x.exact / x.dealt : 0;
                     setText(r.rate, x.avg && exact ? compactNumber(exact) + ' + ≈ ' + compactNumber(x.rate - exact) : (x.avg ? '≈ ' : '') + compactNumber(x.rate));
-                    if (r.dot) { r.dot.style.backgroundColor = colorOf(x.slot); setText(r.mid, what); } else { r.fill.style.backgroundColor = mine; r.fill.style.width = (x.dealt / top * 100).toFixed(2) + '%'; }
+                    if (r.dot) { r.dot.style.backgroundColor = colorOf(x.slot); setText(r.mid, what); } else { r.fill.classList.toggle('avg', !!x.avg); r.fill.style.backgroundColor = mine; r.fill.style.width = (x.dealt / top * 100).toFixed(2) + '%'; }
                     const amount = x.avg ? [x.exact && grouped(x.exact), '≈ ' + grouped(x.avg)].filter(Boolean).join(' + ') : grouped(x.dealt);
                     setTitle(r.row, (r.dot ? who + ', ' : '') + what + '. ' + L.total + amount + (x.blows ? '\n' + L.hitRate + ' ' + rate(x.landed, x.blows) + ', ' + L.critRate + ' ' + rate(x.crits, x.landed) : ''));
                     return r.row;

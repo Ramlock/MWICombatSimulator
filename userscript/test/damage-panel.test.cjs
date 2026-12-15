@@ -233,7 +233,7 @@ await test('a full session: each list stops at ' + PANEL.NAMES + ' names, the re
     const ids = [1000001, 1000002, 1000003, 1000004, 1000005], names = (kind) => [...Array.from({ length: PANEL.NAMES }, (_, i) => '/' + kind + '/a_rather_long_name_of_it_' + (10 + i)), ''], v = 1234567.1234567;
     const all = (of) => Object.fromEntries(ids.map((id) => [id, of(id)])), list = (kind, x) => Object.fromEntries(names(kind).map((k) => [k, x]));
     const full = { v: 1, party: ids.join(), place: 'zone-a', ms: 9e8, fights: 50000, other: v, dealt: all(() => 25 * v), by: all(() => list('abilities', [v, 1234567, 1234567, 1234567])), foe: all(() => list('monsters', [v])),
-        got: all((id) => Object.fromEntries([...ids.filter((x) => x !== id), ''].map((g) => [g, list('abilities', [v / 1000, v / 1000])]))), line: { step: 15000, pts: Array.from({ length: PANEL.POINTS }, () => [15e6, ...ids.map(() => 25 * v / PANEL.POINTS)]) } };
+        got: all((id) => Object.fromEntries([...ids.filter((x) => x !== id), ''].map((g) => [g, list('abilities', [v / 1000, v / 1000])]))), line: { step: 15000, pts: Array.from({ length: PANEL.POINTS }, () => [15e6, ...ids.map(() => 25 * v / PANEL.POINTS), ...ids.map(() => 25 * v / PANEL.POINTS)]) } }; // dealt and credited per point
     const size = (s) => JSON.stringify(s).length, x = rig({ store: { 1: plain(full) } });
     x.fight(ids); x.wait(20000); x.hit(0, 700);
     const d = x.view('session', '1000001').detail;
