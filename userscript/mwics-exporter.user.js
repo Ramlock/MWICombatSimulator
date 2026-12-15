@@ -1429,11 +1429,12 @@
                 const source = h.source || '?', blow = !/:dot$/.test(source);
                 const pt = pointAt(cur, h.t), n = cur.dealt.length, parts = credit ? credit.split(h).parts : [];
                 cur.dealt[h.slot] += h.amount; pt[h.slot + 1] += h.amount;
-                let mine = h.amount, guess = false;
-                for (const p of parts) if (p.slot >= 0 && p.slot < n) { cur.cred[p.slot] += p.v; pt[n + 1 + p.slot] += p.v; mine -= p.v; guess = guess || (p.avg && p.v !== 0); }
+                let mine = h.amount;
+                for (const p of parts) if (p.slot >= 0 && p.slot < n) { cur.cred[p.slot] += p.v; pt[n + 1 + p.slot] += p.v; mine -= p.v; }
                 cur.cred[h.slot] += mine; pt[n + 1 + h.slot] += mine;
-                // The hitter's own part of the hit, by ability: exact unless a teammate's part taken out of it is an average. [exact, average, damage]
-                put(cur.mine[h.slot], source, guess ? [0, mine, h.amount] : [mine, 0, h.amount]);
+                // The hitter's own part of the hit, by ability: the hit less the teammates' parts, shown solid like the own part of a player's bar (the
+                // uncertainty is carried by those parts). [exact, average (none since 0.16.1; kept for the format), damage]
+                put(cur.mine[h.slot], source, [mine, 0, h.amount]);
                 put(cur.by[h.slot], source, [h.amount, +blow, +(blow && h.hit), +(blow && h.hit && !!h.crit)]);
                 if (h.amount) put(cur.foe[h.slot], cur.foes[h.monster] || '?', [h.amount]);
                 for (const p of parts) put(cur.got[h.slot][p.slot] || (cur.got[h.slot][p.slot] = {}), p.ability, p.avg ? [0, p.v] : [p.v, 0]);
@@ -2384,7 +2385,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
 .pick{cursor:pointer;border-radius:6px}.pick:hover{background:#1c232e}.pick.sel{background:#232c39}.pick:focus-visible{outline:2px solid #5b9df0;outline-offset:-2px}
 .sh{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;font-size:12px;color:#98a3b3;padding:12px 4px 4px}.sh b{flex:1;font-weight:600}.rates{display:flex;gap:14px;flex-basis:100%}.sh button{margin-left:auto;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}.sh button.tg{margin-left:0;flex:1;text-align:left;text-decoration:none;color:inherit}.tg::before{content:'▸ '}.tg[aria-expanded=true]::before{content:'▾ '}.shut .dr{display:none}
 .chart{position:relative;height:164px}.chart svg{display:block;width:100%;height:100%}.chart text{fill:#98a3b3;font-size:11px}.chart .nm{position:absolute;right:0;font-size:12px;line-height:14px}
-.dr{display:grid;grid-template-columns:138px minmax(0,1fr) 66px 56px;gap:8px;align-items:center;padding:3px 4px;border-top:1px solid #222a35}.sh+.dr{border-top:0}.dr .bar{height:8px;background:none}.dr>*{min-width:0}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+.dr{display:grid;grid-template-columns:128px minmax(0,1fr) 112px 52px;gap:8px;align-items:center;padding:3px 4px;border-top:1px solid #222a35}.sh+.dr{border-top:0}.dr .bar{height:8px;background:none}.dr>*{min-width:0}.dr>.r{white-space:nowrap}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
 .tb{display:grid;gap:3px;padding:0 4px;align-items:center;font-size:12px}.tb>*{min-width:0}.tb .c{padding:5px 0;text-align:center;border-radius:4px;white-space:nowrap;background:#0f131a}.tb .own{background:none;box-shadow:inset 0 0 0 1px #2a323e;color:#98a3b3}.tb .t{text-align:center}.note{font-size:12px;color:#98a3b3;padding:6px 4px 0}
 @media(max-width:430px){.tb{font-size:10px;gap:1px}}
 [hidden]{display:none!important}`;

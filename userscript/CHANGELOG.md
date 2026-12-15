@@ -7,7 +7,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 ### 0.16.1 (2026-12-15)
 
 - Damage panel, Credited: the lines now follow the switch also for a session begun before 0.16.0 (its earlier points get their credited part from the session's own sums), so each line ends at its bar.
-- A player's details in Credited: each ability's figure is split into its exact part (plain, solid bar) and its estimated part (≈, striped bar); an ability's own damage is exact unless an estimated teammate's part was taken out of it, so the figures add up against "Added to teammates".
+- A player's details in Credited: each ability's figure is split into its exact part (plain, solid bar) and its estimated part (≈, striped bar); an ability's own hits are exact (the hit less the teammates' parts, as in the player's bar), so the figures add up against "Added to teammates". The figure column is wide enough for both parts on one line.
 - "By enemy" in a player's details folds, closed at first; the panel remembers it.
 
 ### 0.16.0 (2026-12-15)
