@@ -1,6 +1,7 @@
 // Recorded fights replayed through the live damage panel (userscript/mwics-exporter.user.js): each fight is turned back into the game's messages, sent
 // through the recorder, and the panel's figures are compared with what was recorded.
-//  1. Damage per player and "Not attributed" equal the recorder's own sums, fight by fight, and the pieces of each bar add up to it.
+//  1. Damage per player and "Not attributed" equal the recorder's own sums, fight by fight, and the pieces of each bar add up to it; the credited
+//     view's bars add up to the same, fight by fight and per session.
 //  2. A crit has no random roll: the buff math must predict its damage from what was known at that moment (within 1 point).
 //  3. The averages: predicted chances to crit and to hit against how often it happened.
 // The recordings are private and kept outside the repository (the helper's combat-*.jsonl files); they are only read. Without them this is skipped.
@@ -120,10 +121,13 @@ for (const w of byWindow) {
         failed(err) { throw err; },
     });
     rec.handle({ type: 'init_character_data', character: { id: 1 } }, w.startedAt);
+    // The credited view of the same moment: the bars add up to the same as the dealt ones, and each to its own pieces.
+    const credited = (v, c) => { const sum = (x) => x.rows.reduce((a, r) => a + r.dealt, 0); count.offCredited = Math.max(count.offCredited || 0, Math.abs(sum(c) - sum(v)), ...c.rows.map((r) => Math.abs(r.own + r.pieces.reduce((s, p) => s + p.exact + p.avg, 0) - r.dealt))); };
     const check = (e, t) => {
         const v = model.view('fight', t + 1e7); count.fights++;
         if (v.other !== e.other || v.rows.some((r, i) => r.dealt !== e.dealt[i])) count.wrong++;
         for (const r of v.rows) { count.offSum = Math.max(count.offSum, Math.abs(r.own + r.pieces.reduce((s, p) => s + p.exact + p.avg, 0) - r.dealt)); if (r.own < -1e-6) count.negative = (count.negative || 0) + 1; }
+        credited(v, model.view('fight', t + 1e7, null, 'credited'));
         sess[0] += v.total; sess[1] += v.other;
         if (w.n > 1 && usable) perFight.push({ total: v.total, exact: v.rows.reduce((s, r) => s + r.gave - r.gaveAvg, 0), avg: v.rows.reduce((s, r) => s + r.gaveAvg, 0) });
     };
@@ -149,7 +153,7 @@ for (const w of byWindow) {
     }
     if (prev) {
         check(prev, prev.startedAt);
-        const v = model.view('session', prev.startedAt + 1e7); if (Math.abs(v.total - sess[0]) > 1e-3 || v.other !== sess[1]) count.sessions = (count.sessions || 0) + 1;
+        const v = model.view('session', prev.startedAt + 1e7); credited(v, model.view('session', prev.startedAt + 1e7, null, 'credited')); if (Math.abs(v.total - sess[0]) > 1e-3 || v.other !== sess[1]) count.sessions = (count.sessions || 0) + 1;
         const c = math.clock(); if (c.casts > 10) gaps.push(c.gap);
     }
 }
@@ -169,7 +173,8 @@ console.log('not checked, not in these recordings: ' + (missing.join(', ') || 'n
 
 assert.ok(count.fights > 0, 'no fight could be replayed');
 assert.equal(count.wrong, 0, count.wrong + ' fights where the panel and the recorder differ'); assert.equal(count.sessions || 0, 0, 'a session that is not the sum of its fights');
-assert.ok(count.offSum < 1e-3, 'a bar whose pieces do not add up, by ' + count.offSum); assert.equal(count.negative || 0, 0, 'a bar with less than nothing of its own');
+assert.ok(count.offSum < 1e-3, 'a bar whose pieces do not add up, by ' + count.offSum); assert.ok((count.offCredited || 0) < 1e-3, 'credited bars that do not add up to the dealt ones, by ' + count.offCredited);
+console.log('credited view: the bars add up to the dealt ones within ' + (count.offCredited || 0).toExponential(1) + ', fight by fight and per session'); assert.equal(count.negative || 0, 0, 'a bar with less than nothing of its own');
 // The ability data here is the live game's, so a test server with other abilities is printed above and not checked.
 for (const [k, g] of groups) if (g.crits >= 1000 && k.startsWith('live')) assert.ok(g.ok / g.crits > 0.95, k + ': only ' + pct(g.ok / g.crits) + ' % of the crits were predicted');
 console.log('ok - the panel matches the recorder in every fight, every bar adds up, and the crits come out as predicted');

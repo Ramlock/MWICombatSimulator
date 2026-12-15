@@ -186,9 +186,11 @@ await test('a damaged or foreign saved session is dropped, not shown', () => {
     const good = { v: 1, party: '1', place: 'zone-a', ms: 1000, fights: 1, other: 0, dealt: { 1: 5 }, by: { 1: { auto: [5, 1, 1, 0] } }, foe: { 1: { '/monsters/m': [5] } }, got: {}, line: { step: 15000, pts: [[1000, 5]] } };
     const play = (saved) => { const x = rig({ store: { 1: saved } }); x.fight([1]); x.wait(2000); x.hit(0, 40); return x.view('session'); };
     assert.equal(play(good).total, 45, 'the same one undamaged goes on'); assert.equal(play(good).ms, 3000);
+    { const x = rig({ store: { 1: good } }); x.fight([1]); x.wait(2000); x.hit(0, 40); const c = x.m.view('session', x.s.t, null, 'credited'), p = c.line.points;
+      assert.equal(c.total, 45, 'a session saved by 0.15.x loads in the credited view'); assert.deepEqual(p.map((q) => q.dealt), [[45]], 'its points: credited = dealt'); assert.equal(p[0].rates[0], c.rows[0].rate); }
     const { got, ...noPieces } = good;
     for (const bad of [undefined, null, 5, 'x', {}, { v: 1 }, { ...good, v: 9 }, { ...good, ms: 'a' }, { ...good, dealt: { 1: 'b' } }, noPieces, { ...good, got: 5 }, { ...good, got: { 1: null } }, { ...good, got: { 1: { 2: 7 } } }, { ...good, got: { 1: { 2: [7, 7] } } }, { ...good, got: { 1: { 2: { a: [7] } } } }, { ...good, got: { 1: { 2: { a: [7, 'x'] } } } },
-        { ...good, by: undefined }, { ...good, by: { 1: { auto: [5, 1] } } }, { ...good, foe: undefined }, { ...good, foe: { 1: [5] } }, { ...good, foe: { 1: { m: [-5] } } }, { ...good, line: undefined }, { ...good, line: { step: 0, pts: [] } }, { ...good, line: { step: 15000, pts: [[1000, 5, 6]] } }, { ...good, line: { step: 15000, pts: [[1000, null]] } }, { ...good, line: { step: 15000, pts: Array(61).fill([15000, 0]) } }]) {
+        { ...good, by: undefined }, { ...good, by: { 1: { auto: [5, 1] } } }, { ...good, foe: undefined }, { ...good, foe: { 1: [5] } }, { ...good, foe: { 1: { m: [-5] } } }, { ...good, line: undefined }, { ...good, line: { step: 0, pts: [] } }, { ...good, line: { step: 15000, pts: [[1000, 5, 6, 7]] } }, { ...good, line: { step: 15000, pts: [[1000, null]] } }, { ...good, line: { step: 15000, pts: Array(61).fill([15000, 0]) } }]) {
         const v = play(bad);
         assert.equal(v.total, 40, JSON.stringify(bad)); assert.equal(v.ms, 2000, JSON.stringify(bad));
     }

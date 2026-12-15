@@ -86,7 +86,8 @@ try {
     const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const s = await page.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, name), Buffer.from(s.data, 'base64')); };
     const test = async (name, fn) => { await fn(); n++; console.log('ok - ' + name); };
     const PER = '[9400, 8300, 7600, 4100, 2700]';
-    const FOLD = '.fold', FIGHT = '.seg button:nth-child(1)', SESSION = '.seg button:nth-child(2)', NEW = '.ft button';
+    const FOLD = '.fold', FIGHT = '.seg button:nth-child(1)', SESSION = '.seg button:nth-child(2)', NEW = '.ft button', DEALT = '.mode button:nth-child(1)', CREDITED = '.mode button:nth-child(2)';
+    let kept = null; // the store after Credited was picked
 
     await test('nothing shows before a fight; then one bar per player, the longest first, at the top right, and the game page is not changed', async () => {
         await size(1600, 900); await open();
@@ -142,6 +143,23 @@ try {
         await shot('part3-desktop-session.png');
         if (SHOTS) fs.copyFileSync(path.join(SHOTS, 'part3-desktop-session.png'), path.join(SHOTS, 'session-average.png'));
         const row = (i) => `.row:not(.h):nth-child(${i + 2})`;
+        // Credited: the bars, the key and the lines follow; a giver's details say what their abilities added to teammates
+        const dealtRows = await run('return T.rows()'); await click(CREDITED); await run('await T.wait(50)'); r = await lines(); tidy(r);
+        const cr = await run(`return { rows: T.rows(), key: T.q('.key').textContent, on: T.qa('.mode button').map((b) => b.classList.contains('on')), mode: JSON.parse(T.store.mwicsDamagePanel).mode, store: T.store, head: T.cut() }`);
+        assert.deepEqual(cr.on, [false, true]); assert.equal(cr.mode, 'credited'); assert.match(cr.key, /Credited: other colours/); assert.deepEqual(cr.head, []); kept = cr.store;
+        assert.deepEqual(r.names.slice().sort((a, b) => a.y - b.y).map((x) => x.t), cr.rows.map((x) => x.name), "credited: the names at the lines' ends come in the bars' order");
+        assert.notDeepEqual(cr.rows.map((x) => x.rate), dealtRows.map((x) => x.rate), 'the rates follow the view');
+        await shot('credited.png');
+        const giver = cr.rows.findIndex((x) => x.name === 'Brisa'); await click(row(giver)); await run('await T.wait(50)');
+        const cd = await run(`return { heads: T.qa('.info > div').filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), cut: T.cut() }`);
+        assert.deepEqual(cd.heads, ['Brisa: by ability, damage a second', 'By enemy', 'Added to teammates']); assert.deepEqual(cd.cut, []);
+        assert.ok(cd.lists[0].some((x) => x[0] === 'Toxic Pollen'), 'Toxic Pollen is in its caster\'s abilities: ' + JSON.stringify(cd.lists[0])); assert.ok(cd.lists[2].every((x) => x[0] !== 'Brisa'), JSON.stringify(cd.lists[2]));
+        await shot('credited-details.png'); await click(row(giver)); await run('await T.wait(50)');
+        const ks = cr.rows.findIndex((x) => x.name === 'Kestrel'); await click(row(ks)); await run('await T.wait(50)');
+        const kd = await run(`return T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent)))`);
+        assert.ok(kd[0].some((x) => x[0] === 'Critical Aura' && / \+ ≈\u202f/.test(x[2])) && kd[2].some((x) => x[1] === 'Critical Aura' && / \+ ≈\u202f/.test(x[2])), 'an exact and an average part show both: ' + JSON.stringify(kd));
+        await click(row(ks)); await click(DEALT); await run('await T.wait(50)');
+        assert.deepEqual((await run('return T.rows()')).map((x) => x.rate), dealtRows.map((x) => x.rate), 'Dealt: as before');
         const info = () => run(`return { lines: T.shown('.chart'), on: T.shown('.info'), heads: T.qa('.info > div').filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), hits: T.q('.info .sh').textContent, tips: T.qa('.dr').map((d) => d.title), sel: T.qa('.sel').map((e) => e.children[0].textContent), rate: T.rows()[0].rate, cut: T.cut(), wide: T.q('.bd').scrollWidth > T.q('.bd').clientWidth }`);
         await click(row(0)); let d = await info();
         assert.equal(d.lines, false); assert.equal(d.on, true); assert.deepEqual(d.sel, ['Kestrel']); assert.deepEqual(d.cut, []); assert.equal(d.wide, false);
@@ -168,7 +186,7 @@ try {
         assert.equal(t.cells[7 * 4 + 6], '0'); assert.match(t.cells[7 * 5 + 1], /^≈\u202f\+/); assert.match(t.cells[7 * 2 + 1], /^\+[0-9]/); assert.match(t.tips[7 * 2 + 1], /^Tomo → Kestrel: [0-9\u202f]+$/); assert.deepEqual(t.cells.slice(43, 48), t.rows.map((r) => r.rate));
         await shot('part4-desktop-table.png');
         await size(620, 900, 1.5); await run('await T.wait(50)'); t = await table(); assert.deepEqual(t.over, []); assert.deepEqual(t.cut, []); await shot('part4-narrow-table.png');
-        await size(360, 640); await run('await T.wait(50)'); t = await table(); assert.deepEqual(t.over, [], 'on a phone'); await size(1600, 900);
+        await size(360, 640); await run('await T.wait(50)'); t = await table(); assert.deepEqual(t.over, [], 'on a phone'); await size(1600, 900); await run('await T.wait(50)'); // the click below waits for the layout of the new size
         await click(row(0)); t = await table(); assert.deepEqual([t.on, t.info], [false, true], 'a player over the table'); await click('.info .sh button'); t = await table(); assert.deepEqual([t.on, t.lines], [false, true]);
         await click(HELP); await click('.help .sh button'); t = await table(); assert.deepEqual([t.on, t.lines], [false, true], 'and back');
         await click(HELP); await run("T.off += 3000; T.fight(['Kestrel']); T.off += 4000; T.hit(0, 500); await T.wait(650)"); t = await table(); assert.deepEqual([t.on, t.lines], [false, true], 'alone: nobody to help'); assert.equal(await run("return T.shown('" + HELP + "')"), false);
@@ -183,6 +201,12 @@ try {
     await test('a column title orders the rows, a second click goes back to damage; "Not attributed" stays last', async () => {
         await click('.row.h button'); assert.deepEqual(await run('return T.rows().map((x) => x.name)'), ['Brisa', 'Kestrel', 'Oda', 'Tomo', 'Wren', 'Not attributed']);
         await click('.row.h button'); assert.deepEqual(await run('return T.rows().map((x) => x.name)'), ['Kestrel', 'Tomo', 'Brisa', 'Wren', 'Oda', 'Not attributed']);
+    });
+
+    await test('the Dealt / Credited switch is remembered over a reload', async () => {
+        await open(kept); await run(`T.play(1, ${PER}); await T.wait(650)`);
+        assert.deepEqual(await run(`return T.qa('.mode button').map((b) => b.classList.contains('on'))`), [false, true]);
+        await click(DEALT); assert.equal(await run('return JSON.parse(T.store.mwicsDamagePanel).mode'), 'dealt');
     });
 
     await test('it folds to its title with the button under the same mouse, unfolds, and remembers both over a reload', async () => {

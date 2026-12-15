@@ -4,6 +4,11 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.16.0 (2026-12-15)
+
+- Damage panel: a new switch, Dealt / Credited, beside This fight / Session. Credited moves what a player's buffs and debuffs added to teammates' damage (an aura, Toxic Pollen's debuff) from the teammates' bars into that player's bar, in the teammate's colour; the bars add up to the same party total. "a second", "share", the sort and the lines follow the switch, and a player's details list what each ability added to teammates. The panel remembers the choice.
+- A player's details show a buff that is partly exact and partly an estimate (Critical Aura) as both parts, the way the bar shows them.
+
 ### 0.15.1 (2026-12-15)
 
 - Damage panel, Session view: each line now shows the session's average damage a second up to that time, so it ends at its bar's value and the names at the lines' ends come in the same order as the bars. This fight is unchanged.

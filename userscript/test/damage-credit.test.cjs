@@ -53,7 +53,7 @@ function rig(o = {}) {
         },
         foeUse: (i, a) => { r.handle({ type: 'battle_updated', battleId: s.id, pMap: {}, mMap: { [i]: { abilityHrid: ab(a), isAutoAtk: false } } }, s.t); r.handle({ type: 'battle_updated', battleId: s.id, pMap: {}, mMap: { [i]: { atkCounter: (s.fa = (s.fa || 0) + 1), isAutoAtk: true } } }, s.t); },
         tick: (drops) => send({}, drops),
-        view: (span, id) => plain(m.view(span || 'fight', Math.max(s.t, s.t0 + 3000), id)), // "this fight" shows the one before for its first 3 s
+        view: (span, id, mode) => plain(m.view(span || 'fight', Math.max(s.t, s.t0 + 3000), id, mode)), // "this fight" shows the one before for its first 3 s
         row: (slot, span) => x.view(span).rows[slot],
     };
     r.handle({ type: 'init_character_data', character: { id: 1 } }, s.t);
@@ -327,6 +327,36 @@ test('any mix of buffs, debuffs, crits, casts and ticks adds up to the damage th
     const v = x.view('session'); v.rows.forEach(addsUp); near(v.rows.reduce((a, r) => a + r.gave, 0), v.rows.reduce((a, r) => a + r.pieces.reduce((b, p) => b + p.exact + p.avg, 0), 0), 'what was given is what was received', 1e-3);
     assert.ok(v.rows.every((r) => r.gave > 0 && r.gaveAvg <= r.gave), 'every one of these five gave something');
     assert.deepEqual(plain(sortDamageRows(v.rows, 'gave')).map((r) => r.gave), v.rows.map((r) => r.gave).sort((a, b) => b - a));
+    for (const span of ['fight', 'session']) credits(x.view(span), x.view(span, undefined, 'credited'), span);
+});
+// The credited view of the same moment: the same total; each bar is its own damage plus what its buffs added to the others, which leave their bars;
+// the line adds up to the bars, and a session's line ends at them.
+function credits(v, c, span) {
+    const sum = (rows) => rows.reduce((a, r) => a + r.dealt, 0);
+    near(sum(c.rows), sum(v.rows), span + ': the bars add up to the same', 1e-6 * sum(v.rows)); near(c.total, v.total, 'the party total');
+    c.rows.forEach((r, i) => {
+        addsUp(r); near(r.own, v.rows[i].own, 'own damage');
+        const given = v.rows.filter((t) => t.slot !== i).reduce((a, t) => a + from(t, i).exact + from(t, i).avg, 0);
+        near(r.dealt, v.rows[i].own + given + from(v.rows[i], -1).exact + from(v.rows[i], -1).avg, 'own + given + unknown', 1e-6 * r.dealt);
+        near(r.gave, v.rows[i].gave, 'gave stays'); near(r.hit, v.rows[i].dealt, 'the damage dealt is kept');
+        near(c.line.points.reduce((a, p) => a + p.dealt[i], 0), r.dealt, span + ': the credited line adds up to its bar', 1e-6 * Math.max(1, r.dealt));
+        if (span === 'session') near(c.line.points[c.line.points.length - 1].rates[i], r.rate, 'the session line ends at its bar', 1e-9 * Math.max(1, r.rate));
+    });
+    assert.deepEqual(plain(helpTable(c)), plain(helpTable(v)), 'who helped whom is the same in both');
+}
+
+test("credited: Toxic Pollen's debuff and an aura move from the receiver's bar to the giver's; the details say what the giver's abilities added", () => {
+    const x = rig(), team = [{ id: 1, style: 'magic', type: 'nature', ab: { entangle: 1 }, buffs: fierce(0.2, T0 - 10000 - LAG) }, { id: 2, ab: { toxic_pollen: 1, fierce_aura: 1 } }];
+    x.fight(team, [{ d: { totalNatureResistance: 100 } }]); x.wait(1000); x.use(1, 'toxic_pollen', [5]); x.use(0, 'auto', [1800]); x.use(1, 'auto', [700]);
+    const v = x.view(), c = x.view('fight', '2', 'credited'), pollen = from(v.rows[0], 1).exact;
+    assert.ok(pollen > 0, 'the debuff added to the first player'); credits(v, c, 'fight');
+    assert.deepEqual(c.rows[0].pieces, [], 'nothing of the second player stays in the first bar');
+    near(c.rows[0].dealt, v.rows[0].own); near(from(c.rows[1], 0).exact + from(c.rows[1], 0).avg, from(v.rows[0], 1).exact + from(v.rows[0], 1).avg, 'it is in the giver\'s bar, in the receiver\'s colour');
+    const d = c.detail, by = Object.fromEntries(d.by.map((b) => [b.key, b.dealt]));
+    assert.equal(d.credited, true); near(d.by.reduce((a, b) => a + b.dealt, 0), c.rows[1].dealt, 'by ability adds up to the credited bar');
+    assert.ok(by[ab('toxic_pollen')] > 5, 'Toxic Pollen: its own 5 plus what its debuff added'); near(d.mates.reduce((a, m) => a + m.dealt, 0), c.rows[1].dealt - c.rows[1].own, 'the teammates list: what this player added to them');
+    assert.ok(d.mates.every((m) => m.slot === 0)); near(x.view('fight', '2').detail.by.reduce((a, b) => a + b.dealt, 0), v.rows[1].dealt, 'the dealt view: as before');
+    assert.deepEqual(x.view('fight', '2').detail.mates, [], 'in the dealt view nobody added to the second player');
 });
 
 test("a player's details: by ability, by enemy, hit rate, crit rate, and each teammate's buff; they add up to the bar, for the fight and the session", () => {
