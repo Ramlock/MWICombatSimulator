@@ -196,6 +196,18 @@ await test('a damaged or foreign saved session is dropped, not shown', () => {
     }
 });
 
+await test('a session saved by 0.15.x with buff credit: its credited lines follow the switch and end at the credited bars', () => {
+    const old = { v: 1, party: '1,2', place: 'zone-a', ms: 30000, fights: 2, other: 0, dealt: { 1: 100, 2: 20 }, by: { 1: { auto: [100, 2, 2, 0] }, 2: { auto: [20, 1, 1, 0] } }, foe: { 1: { '/monsters/m': [100] }, 2: { '/monsters/m': [20] } },
+        got: { 1: { 2: { '/abilities/x': [30, 0] } } }, line: { step: 15000, pts: [[15000, 60, 0], [15000, 40, 20]] } };
+    const x = rig({ store: { 1: old } }); x.fight([1, 2]); x.wait(2000); x.hit(0, 10); x.hit(1, 10);
+    const d = x.m.view('session', x.s.t, '2', 'dealt'), c = x.m.view('session', x.s.t, '2', 'credited');
+    addsUp(plain(x.m.view('session', x.s.t, null, 'credited')), 'session');
+    assert.deepEqual(c.rows.map((r) => r.dealt), [80, 60], 'the bars: 30 moved to the giver');
+    assert.notDeepEqual(c.line.points.map((p) => p.rates), d.line.points.map((p) => p.rates), 'the lines are not those of Dealt');
+    const b = c.detail.by.find((q) => q.key === 'auto'), a = c.detail.by.find((q) => q.key === '/abilities/x');
+    assert.ok(Math.abs(b.exact - 30) < 1e-9 && b.avg === 0, 'nothing was taken out of the giver: own hits exact'); assert.equal(a.exact, 30);
+});
+
 await test('the lines of a fight: a point each 3 s, a short last one joined to the one before', () => {
     const x = rig();
     x.fight([1, 2]); x.wait(1000); x.hit(0, 300);

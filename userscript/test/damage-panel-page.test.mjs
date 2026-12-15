@@ -153,9 +153,17 @@ try {
         const giver = cr.rows.findIndex((x) => x.name === 'Brisa'); await click(row(giver)); await run('await T.wait(50)');
         const cd = await run(`return { heads: T.qa('.info > div').filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), cut: T.cut() }`);
         assert.deepEqual(cd.heads, ['Brisa: by ability, damage a second', 'By enemy', 'Added to teammates']); assert.deepEqual(cd.cut, []);
-        const marks = await run(`return [...T.qa('.info > div')[0].querySelectorAll('.dr')].map((d) => [d.children[0].textContent, d.children[2].textContent, d.querySelector('.bar i').classList.contains('avg')])`);
-        assert.ok(marks.filter((x) => x[0] !== 'Mystic Aura').every((x) => x[1].includes('≈') && x[2]), 'a received part was taken out: each own figure is an estimate: ' + JSON.stringify(marks));
-        assert.ok(marks.some((x) => x[0] === 'Mystic Aura' && !x[1].includes('≈') && !x[2]), 'an aura with only what it added, exact, stays plain: ' + JSON.stringify(marks));
+        // Only the estimated part of an ability is striped and marked ≈; its exact part is solid and plain.
+        const marks = await run(`const on = (i) => !i.hidden && parseFloat(i.style.width) > 0; return [...T.qa('.info > div')[0].querySelectorAll('.dr')].map((d) => { const [a, b] = d.querySelectorAll('.bar i'); return [d.children[0].textContent, d.children[2].textContent, on(a) && getComputedStyle(a).backgroundImage === 'none', on(b) && getComputedStyle(b).backgroundImage !== 'none'] })`);
+        for (const [name, text, solid, striped] of marks) assert.deepEqual([text.includes('≈'), / \+ ≈/.test(text)], [striped, solid && striped], 'the figure says what the bar shows: ' + JSON.stringify([name, text, solid, striped]));
+        assert.ok(marks.some((x) => x[0] === 'Mystic Aura' && !x[1].includes('≈') && x[2] && !x[3]), 'an aura with only what it added, exact, stays plain: ' + JSON.stringify(marks));
+        assert.ok(marks.some((x) => x[2]) && marks.some((x) => x[3]), 'both parts are shown: ' + JSON.stringify(marks));
+        // By enemy is folded until opened, and stays as it was left
+        let fo;
+        const foes = () => run(`const s = T.qa('.info > div')[1]; return { open: s.querySelector('.tg').getAttribute('aria-expanded'), shown: [...s.querySelectorAll('.dr')].filter((d) => d.offsetParent).length, pref: JSON.parse(T.store.mwicsDamagePanel).foes }`);
+        fo = await foes(); assert.deepEqual([fo.open, fo.shown, fo.pref], ['false', 0, undefined], 'By enemy starts folded');
+        await click('.tg'); fo = await foes(); assert.equal(fo.open, 'true'); assert.ok(fo.shown > 0); assert.equal(fo.pref, true);
+        await click('.tg'); fo = await foes(); assert.deepEqual([fo.open, fo.shown, fo.pref], ['false', 0, false]);
         assert.ok(cd.lists[0].some((x) => x[0] === 'Toxic Pollen'), 'Toxic Pollen is in its caster\'s abilities: ' + JSON.stringify(cd.lists[0])); assert.ok(cd.lists[2].every((x) => x[0] !== 'Brisa'), JSON.stringify(cd.lists[2]));
         await shot('credited-details.png'); await click(row(giver)); await run('await T.wait(50)');
         const ks = cr.rows.findIndex((x) => x.name === 'Kestrel'); await click(row(ks)); await run('await T.wait(50)');
