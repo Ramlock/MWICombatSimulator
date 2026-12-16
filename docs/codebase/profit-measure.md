@@ -24,7 +24,7 @@ Every private input comes in by argument (recording folder, export folder, helpe
 
 ## Predicted side
 
-- **Party:** the newest export taken at or before the day's end, from the recorded exports and the export files; a day with none before it takes the earliest and is flagged "setup newer than the day". An export whose selected entries lack a `player` part is not a party.
+- **Party:** of the exports holding the day's fight's party size (a recorded export can hold only the recorder's own setup), the newest taken at or before the day's end, from the recorded exports and the export files; a day with none before it takes the earliest and is flagged "setup newer than the day". An export whose selected entries lack a `player` part is not a party.
 - **Run:** `tools/whatif/batch.mjs` with one spec per party, fight and buff level (the setups written to `<out>/setups/<export id>/`), every core, no core limit; runs are kept by spec in `<out>/runs/`, so a repeated day costs nothing.
 - **Value and margin:** the mean over seeds of `profitAfterTaxPerDay` (also `profitPerDay` pre-tax, and the same less `rareAfterTaxPerDay`); margin = 2.576 sd / sqrt(seeds).
 
