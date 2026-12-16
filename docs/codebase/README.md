@@ -15,6 +15,7 @@ Documents upstream `testing` at commit `95db2f6` of `https://github.com/shykai/M
 - `test-loop.md`: `tools/test/run-tests.mjs`, the one way to run the test files (one log each, one line per file, under HeavyRun).
 - `rules-and-typed-prices.md`: the Rules switch (live / test server: data set and patch rules) and typed prices for drops with no market price.
 - `results-and-profit.md`: what `SimResult` counts; drop, revenue, expense and profit arithmetic and its assumptions.
+- `profit-measure.md`: `tools/calibration/profit.mjs`, the simulator's predicted daily profit against the Combat Tracker's recorded profit, day by day with 99 % margins, and the check for a day played with no recording.
 - `game-data.md`: one row per file in `src/combatsimulator/data/`, with unused fields.
 - `observed-gaps.md`: unused data, dead code, TODOs, hard-coded constants, ignored inputs.
 - `game-data-fields.md`: where the game sends each kind of character data (message, field path), for our read-only exporter; why the HTML is not a source.
