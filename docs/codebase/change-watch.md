@@ -18,7 +18,7 @@ node tools/watch/change-watch.mjs --config <settings.json> --report-file <path> 
 
 ## Messages and state
 
-- A fire writes one message to `outbox/` beside the settings and sends it with the relay the settings name (`--send-message <recipient> --body-file <file> --from <from>`, plus `--task` when the settings have one). A change on the live server sends it normally; any other change (upstream only, the test server, a failed read) is sent held (`--with-next-turn`). The message's first line carries `{now}`, which the relay stamps at send.
+- A fire writes one message to `outbox/` beside the settings and sends it with the relay the settings name (`--send-message <recipient> --body-file <file> --from <from>`, plus `--task` when the settings have one, and always `--future-time`: every time in the body is a dated past event, but the relay refuses a clock time later than now, so a patch note's `22:00` sent at `00:19` would be refused). A change on the live server sends it normally; any other change (upstream only, the test server, a failed read) is sent held (`--with-next-turn`). The message's first line carries `{now}`, which the relay stamps at send.
 - A failed read (git, a page, a bundle) is named once, held, and then only logged until it reads again, which clears it quietly.
 - The state (`state.json`) is saved only after the send worked, so a failed send is retried next run. Nothing moved: no message, one log line per source and `quiet: nothing moved`. Every line in `watch.log` has a timestamp.
 - The settings file holds `relay`, `recipient`, `from` and an optional `task`; it, `state.json`, `watch.log` and `outbox/` live outside this repo, beside each other.

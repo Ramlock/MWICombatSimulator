@@ -190,6 +190,9 @@ const listOf = (what, a) => a.length ? `${a.length} ${what} (${cap(a)})` : '';
 // The relay's send: true when it printed INBOX OK.
 export function sendWithRelay(settings, bodyFile, held) {
     const args = ['--send-message', settings.recipient, '--body-file', bodyFile, '--from', settings.from];
+    // Every time in the body is a dated past event (a patch note, the last run), but the relay refuses a clock time later than now unless told:
+    // "2026-09-27 22:00 BRT" sent at 00:19 would read as later today.
+    args.push('--future-time');
     if (held) args.push('--with-next-turn');
     if (settings.task) args.push('--task', settings.task);
     const r = spawnSync(settings.relay, args, { encoding: 'utf8' });
