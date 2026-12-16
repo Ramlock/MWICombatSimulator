@@ -137,8 +137,6 @@ async function main() {
     if (!existsSync(TREND)) writeFileSync(TREND, TREND_HEAD.join('\n') + '\n');
 
     for (const day of days) {
-        const exp = R.pickExport(exportsAll, day);
-        if (!exp) { log(day, 'no export of the party: skipped'); continue; }
         // The rare-table items of every monster the day's fight zone can spawn (set once the fight is known).
         let rare = new Set();
         const value = (loot) => {
@@ -153,8 +151,9 @@ async function main() {
         const rd = R.recordedDay(rec, day, value, cost);
         const comdrop = R.communityDropLevel(rec, day);
         const fight = { zone: rd.zone, tier: rd.tier };
+        const exp = R.pickExport(exportsAll, day, rd.n);
+        if (!exp) { log(day, `no export of a ${rd.n}-player party: skipped`); continue; }
         const names = exp.party.names;
-        if (rd.n !== names.length) { log(day, `fight has ${rd.n} players, the export ${names.length}: skipped`); continue; }
         log(day, `${rd.zone.split('/').pop()} T${rd.tier} ${rd.n}p, ${rd.hours.toFixed(1)} h, ${rd.encounters} fights; export ${exp.source} ${new Date(exp.t).toISOString()}; community drop level ${comdrop.toFixed(2)}`);
         const seeds = await predict(exp, fight, comdrop, prices);
 

@@ -36,6 +36,9 @@ check('a changed setup is a new export', R.partyFromExport({ 1: setup('A', [['x'
 const exps = [{ t: s - 5 * H, party: p1 }, { t: s + 30 * H, party: p2 }];
 check('the newest export at or before the day end is used', R.pickExport(exps, '2026-12-10').t === s - 5 * H && !R.pickExport(exps, '2026-12-10').newerThanDay);
 check('a day before every export takes the earliest, marked newer', R.pickExport(exps, '2026-12-01').newerThanDay === true);
+const solo = R.partyFromExport({ 1: A, selected: [1] });
+const exps2 = [{ t: s - 30 * H, party: p1 }, { t: s - 5 * H, party: solo }];
+check('an export of another party size is passed over', R.pickExport(exps2, '2026-12-10', 2).t === s - 30 * H && R.pickExport(exps2, '2026-12-10', 1).t === s - 5 * H);
 
 // One day of recording: two fights, the longer is the day's; per block and per slot values.
 const win = (start, end, zone, n) => ({ id: `${start}:${n}`, startedAt: start, endedAt: end, zone, tier: 4, n, battles: 1, players: [{ slot: 0, abilities: A.abilities }, { slot: 1, abilities: B.abilities }].slice(0, n) });

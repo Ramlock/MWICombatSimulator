@@ -104,10 +104,12 @@ export function exportFiles(dir) {
     }).filter(Boolean);
 }
 
-// The export a day is predicted with: the newest taken at or before the day's end, else the earliest (marked newer).
-export function pickExport(exports, day) {
+// The export a day is predicted with: of the exports holding the fight's party size n (a recorded export can hold fewer
+// players than the party, when the recorder saw only its own setup), the newest taken at or before the day's end, else
+// the earliest (marked newer).
+export function pickExport(exports, day, n) {
     const [, end] = dayBounds(day);
-    const all = [...exports].sort((a, b) => a.t - b.t);
+    const all = [...exports].filter((e) => n === undefined || e.party.names.length === n).sort((a, b) => a.t - b.t);
     const before = all.filter((e) => e.t < end);
     if (before.length) return { ...before[before.length - 1], newerThanDay: false };
     return all.length ? { ...all[0], newerThanDay: true } : null;
