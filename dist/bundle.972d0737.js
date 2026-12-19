@@ -6822,6 +6822,76 @@ const RUNNER_ZIP_URL = 'https://github.com/Ramlock/MWICombatSimulator/releases/l
 
 /***/ }),
 
+/***/ "./src/whatif/runnerLink.mjs":
+/*!***********************************!*\
+  !*** ./src/whatif/runnerLink.mjs ***!
+  \***********************************/
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) => {
+
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   PAGE_ORIGIN: () => (/* binding */ PAGE_ORIGIN),
+/* harmony export */   PAGE_URL: () => (/* binding */ PAGE_URL),
+/* harmony export */   PERMISSION_NAMES: () => (/* binding */ PERMISSION_NAMES),
+/* harmony export */   RUNNER_API: () => (/* binding */ RUNNER_API),
+/* harmony export */   RUNNER_PORT: () => (/* binding */ RUNNER_PORT),
+/* harmony export */   RUNNER_RETRY_MS: () => (/* binding */ RUNNER_RETRY_MS),
+/* harmony export */   RUNNER_TIMEOUT_MS: () => (/* binding */ RUNNER_TIMEOUT_MS),
+/* harmony export */   RUNNER_URL: () => (/* binding */ RUNNER_URL),
+/* harmony export */   afterProbe: () => (/* binding */ afterProbe),
+/* harmony export */   engineDiffers: () => (/* binding */ engineDiffers),
+/* harmony export */   engineOf: () => (/* binding */ engineOf),
+/* harmony export */   onOpen: () => (/* binding */ onOpen),
+/* harmony export */   siteSettingsAddress: () => (/* binding */ siteSettingsAddress)
+/* harmony export */ });
+// How the public page and the local What-if runner find each other: the one place that names both addresses and the version of what they say to
+// each other, shared by the page (src/main.js) and the runner (tools/whatif/runner/server.mjs), and the page's rules for what its window shows.
+// DOM-free, tested in Node (tools/test/whatif-link.mjs). Docs: docs/codebase/whatif-window.md, "Reaching the runner"; docs/codebase/whatif-runner.md, "Who may ask".
+const PAGE_ORIGIN = 'https://ramlock.github.io';
+const PAGE_URL = 'https://ramlock.github.io/MWICombatSimulator/dist/';
+const RUNNER_PORT = 8787;
+const RUNNER_URL = 'http://127.0.0.1:' + RUNNER_PORT;
+// The request and answer format. Raise it whenever a request or an answer changes shape: a new search option is one (an older runner refuses an
+// option it does not know), a new field the page cannot do without is another.
+const RUNNER_API = 1;
+
+const RUNNER_TIMEOUT_MS = 3000; // every request to the runner
+const RUNNER_RETRY_MS = 3000;   // how often an open window asks again for a runner that does not answer
+// The browser permission for requests to this PC, by its name and by the older alias a browser may still know it under.
+const PERMISSION_NAMES = ['loopback-network', 'local-network-access'];
+
+// The window's views (the panes of index.html, shown by data-runner-view): 'search', 'old' (the search pane, starts refused), and the panes
+// 'checking', 'connect', 'unsupported', 'waiting', 'blocked', 'other', 'newer', 'framed'.
+// What the window does when it opens: { view, probe }. `permission` is 'prompt', 'granted', 'denied', or null when the browser does not know the
+// permission. A probe is sent only where it cannot raise the browser's prompt: 'prompt' waits for a click on Connect. A framed page asks nothing.
+function onOpen({ framed, permission }) {
+    if (framed) return { view: 'framed', probe: false };
+    if (permission === 'denied') return { view: 'blocked', probe: false };
+    if (permission === 'prompt') return { view: 'connect', probe: false };
+    return { view: 'checking', probe: true };
+}
+
+// The view after a request for /api/version. `answer`: its body, or null when the request failed. A closed port, a blocked permission and a runner
+// that refuses the page all fail alike, so the permission, read after the request, says which it was.
+function afterProbe({ permission, answer }) {
+    if (answer === null || answer === undefined) return permission === 'granted' ? 'waiting' : permission === 'denied' ? 'blocked' : permission === 'prompt' ? 'connect' : 'unsupported';
+    if (typeof answer !== 'object' || typeof answer.runner !== 'string' || typeof answer.engine !== 'string') return 'other';
+    const api = Number.isInteger(answer.api) ? answer.api : 0; // a runner from before `api` sends none
+    return api < RUNNER_API ? 'old' : api > RUNNER_API ? 'newer' : 'search';
+}
+
+// Whether the runner's simulator is another release's than the page's (a warning, never a block). Unknown on either side: no warning.
+const engineDiffers = (answer, pageEngine) => !!pageEngine && /^[0-9a-f]+$/.test(answer?.engine ?? '') && answer.engine !== pageEngine;
+
+// The page's own engine: the hash in its bundle.<hash>.js script address (webpack.config.js), null for a build without one.
+const engineOf = (scriptSrcs) => scriptSrcs.map((s) => /(?:^|\/)bundle\.([0-9a-f]+)\.js(?:[?#]|$)/.exec(s)?.[1]).find(Boolean) ?? null;
+
+// The browser's own settings page for this site's permissions, as text to copy (a page cannot link to it).
+const siteSettingsAddress = (userAgent) => (/\bEdg\//.test(userAgent) ? 'edge' : 'chrome') + '://settings/content/siteDetails?site=' + encodeURIComponent(PAGE_ORIGIN);
+
+
+/***/ }),
+
 /***/ "./src/whatif/tip.mjs":
 /*!****************************!*\
   !*** ./src/whatif/tip.mjs ***!
@@ -7401,7 +7471,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"1":"b5a702f9","2":"c34966d5","3":"97dbda56","5":"b346ca34","src_multiWorker_js-_004d1":"7740cdeb","src_multiWorker_js-_004d2":"7740cdeb","src_multiWorker_js-_004d3":"7740cdeb","src_multiWorker_js-_004d0":"7740cdeb","src_multiWorker_js-_004d4":"7740cdeb"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"1":"038ee1dc","2":"8afbc2c3","3":"98b0597b","5":"ec02cd15","src_multiWorker_js-_004d1":"57fb0d00","src_multiWorker_js-_004d2":"57fb0d00","src_multiWorker_js-_004d3":"57fb0d00","src_multiWorker_js-_004d0":"57fb0d00","src_multiWorker_js-_004d4":"57fb0d00"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -7537,12 +7607,14 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__ = __webpack_require__(/*! ./whatif/placesPanel.mjs */ "./src/whatif/placesPanel.mjs");
 /* harmony import */ var _whatif_chartView_mjs__WEBPACK_IMPORTED_MODULE_47__ = __webpack_require__(/*! ./whatif/chartView.mjs */ "./src/whatif/chartView.mjs");
 /* harmony import */ var _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_48__ = __webpack_require__(/*! ./whatif/runnerDownload.mjs */ "./src/whatif/runnerDownload.mjs");
-/* harmony import */ var _talismanView_mjs__WEBPACK_IMPORTED_MODULE_49__ = __webpack_require__(/*! ./talismanView.mjs */ "./src/talismanView.mjs");
-/* harmony import */ var _whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_50__ = __webpack_require__(/*! ./whatif/morph.mjs */ "./src/whatif/morph.mjs");
-/* harmony import */ var _whatif_tip_mjs__WEBPACK_IMPORTED_MODULE_51__ = __webpack_require__(/*! ./whatif/tip.mjs */ "./src/whatif/tip.mjs");
-/* harmony import */ var _patchNote_json__WEBPACK_IMPORTED_MODULE_52__ = __webpack_require__(/*! ../patchNote.json */ "./patchNote.json");
-/* harmony import */ var _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_53__ = __webpack_require__(/*! ../patchNote.i18n.json */ "./patchNote.i18n.json");
+/* harmony import */ var _whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__ = __webpack_require__(/*! ./whatif/runnerLink.mjs */ "./src/whatif/runnerLink.mjs");
+/* harmony import */ var _talismanView_mjs__WEBPACK_IMPORTED_MODULE_50__ = __webpack_require__(/*! ./talismanView.mjs */ "./src/talismanView.mjs");
+/* harmony import */ var _whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_51__ = __webpack_require__(/*! ./whatif/morph.mjs */ "./src/whatif/morph.mjs");
+/* harmony import */ var _whatif_tip_mjs__WEBPACK_IMPORTED_MODULE_52__ = __webpack_require__(/*! ./whatif/tip.mjs */ "./src/whatif/tip.mjs");
+/* harmony import */ var _patchNote_json__WEBPACK_IMPORTED_MODULE_53__ = __webpack_require__(/*! ../patchNote.json */ "./patchNote.json");
+/* harmony import */ var _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_54__ = __webpack_require__(/*! ../patchNote.i18n.json */ "./patchNote.i18n.json");
 // First: the saved "Rules: live / test server" set is swapped in before any other module reads the game maps (dataSet.js).
+
 
 
 
@@ -11624,11 +11696,11 @@ function initErrorHandling() {
     });
 }
 
-// #region What-if window. Shown only when the page is served by the local what-if runner (its /api/version answers);
+// #region What-if window. It talks to the local what-if runner at RUNNER_URL (how it is reached: whatIfCheckRunner; the rules: src/whatif/runnerLink.mjs);
 // the logic is in src/whatif/panel.mjs, the interface in docs/codebase/whatif-window.md. Every figure shown is the
 // runner's or the result's own; the window computes none.
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
-const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, budgets: {} };
+const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
 // text typed in each player's budget box (by player name), kept the same way, also across an untick and a tick again; a box nobody typed in shows
 // whatIfBudgetDefault (that player's kept liquid Coin, else empty).
@@ -11793,11 +11865,14 @@ function whatIfCheckPlayers() {
     else if (whatIf.message?.key === 'noPlayers') whatIfMessage('');
 }
 
+// The one request to the runner. It throws when the runner does not answer (within RUNNER_TIMEOUT_MS, unless `options` brings its own signal); a body that is not JSON reads {}.
 async function whatIfRequest(url, options) {
-    const response = await fetch(url, options);
-    const body = await response.json().catch(() => ({}));
+    const response = await fetch(_whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.RUNNER_URL + url, { signal: AbortSignal.timeout(_whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.RUNNER_TIMEOUT_MS), ...options, targetAddressSpace: 'loopback' });
+    const body = await response.json().catch((err) => { if (err?.name !== 'SyntaxError') throw err; return {}; });
     return { ok: response.ok, body };
 }
+// A poll's request that timed out (the PC is busy with the search) is asked again; only a refused one reads as "the runner is gone".
+const whatIfTimedOut = (err) => err?.name === 'TimeoutError';
 
 // The window's message line: '' (none), a text as it came (the runner's own error) or a window string (whatIfSaid: its key and params),
 // kept so that a language change words it again (whatIfDrawMessage).
@@ -12047,7 +12122,7 @@ function whatIfClearResult() {
 // pressed button is drawn disabled by every redraw, not only by the click; so is Stopping (whatIf.pending), which draws both disabled.
 function whatIfDrawProgress() {
     if (!whatIf.status) return;
-    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_50__.morphInto)(document.getElementById('whatIfProgress'), (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderProgress)(whatIf.status, whatIfT, whatIf.pressed, whatIf.pending === 'stopping', whatIfNames()));
+    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_51__.morphInto)(document.getElementById('whatIfProgress'), (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderProgress)(whatIf.status, whatIfT, whatIf.pressed, whatIf.pending === 'stopping', whatIfNames()));
     alignNumbers();
 }
 
@@ -12076,7 +12151,7 @@ function whatIfShowStatus(status) {
     // last one stays on show when the search stops or is done (the result carries it too).
     if (status.round) { whatIf.round = status.round; whatIf.partialVersion = Math.max(whatIf.partialVersion, status.roundVersion || 0); }
     else if (status.state === 'done' && status.result?.round) whatIf.round = status.result.round;
-    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_50__.morphInto)(document.getElementById('whatIfRounds'), whatIf.round ? (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderRounds)(whatIf.round, whatIfT, whatIfNames()) : ''); // in place, as the progress box (a help mark keeps its hover)
+    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_51__.morphInto)(document.getElementById('whatIfRounds'), whatIf.round ? (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderRounds)(whatIf.round, whatIfT, whatIfNames()) : ''); // in place, as the progress box (a help mark keeps its hover)
     if (whatIf.hotCand) whatIfMarkHot(whatIf.hotCand);
     // The chart's history: every finished round after `since` comes with the status (the runner's `rounds`); a search that is no longer running and brought none (the window
     // opened on it, or the runner restarted) is read from its file. A resumed search keeps what it had: its replayed rounds come again and buildHistory keeps each stage's last run.
@@ -12107,7 +12182,7 @@ function whatIfDrawSearchButton() {
     const action = pending ? null : state === 'running' ? 'stop' : state === 'stopped' && whatIf.sentKey && whatIf.sentKey === whatIfSettingsKeyNow() ? 'resume' : 'start';
     const look = pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     button.textContent = whatIfT(pending || action);
-    button.disabled = !!pending;
+    button.disabled = !!pending || (whatIf.view === 'old' && action !== 'stop'); // a runner too old for this page starts nothing
     button.classList.toggle('btn-primary', look === 'start');
     button.classList.toggle('btn-outline-danger', look === 'stop');
     whatIfDrawState();
@@ -12173,7 +12248,7 @@ async function whatIfPoll(w) {
         if (w !== whatIf.watch) return;
         if (ok) whatIfShowStatus(body); // a state other than running ends the watch
         else { whatIfMessage(body.error || whatIfSaid('runnerError')); whatIfStopWatching(); }
-    } catch (err) { if (w === whatIf.watch) { whatIfMessage(whatIfSaid('runnerGone')); whatIfStopWatching(); } }
+    } catch (err) { if (w === whatIf.watch && !whatIfTimedOut(err)) { whatIfMessage(whatIfSaid('runnerGone')); whatIfStopWatching(); } }
     finally { w.busy = false; }
     if (w !== whatIf.watch) return;
     const delay = w.again ? 0 : (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.pollDelay)(whatIf.status, whatIf.pressed, Date.now(), w.fastUntil);
@@ -12366,7 +12441,7 @@ function whatIfDrawPlacesRun() {
     if (!box) return;
     // The fold over the other places is drawn closed: one the user opened stays open over a redraw of the same run; another run starts closed.
     const id = whatIf.pl.status?.id ?? '', open = box.dataset.run === id && document.getElementById('whatIfPlacesRest')?.hidden === false;
-    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_50__.morphInto)(box, (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.renderPlacesRun)(whatIf.pl.status, whatIfT, whatIfZoneName, !!whatIf.pl.pending));
+    (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_51__.morphInto)(box, (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.renderPlacesRun)(whatIf.pl.status, whatIfT, whatIfZoneName, !!whatIf.pl.pending));
     box.dataset.run = id;
     const rest = document.getElementById('whatIfPlacesRest');
     if (rest) rest.hidden = !open;
@@ -12384,7 +12459,7 @@ function whatIfDrawPlacesButton() {
     const action = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.placesAction)(state, p.pending, p.sentKey, state === 'stopped' && p.sentKey ? whatIfPlacesKeyNow() : null);
     const look = p.pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     b.textContent = p.pending ? whatIfT(p.pending) : whatIfT(action === 'start' ? 'places.start' : action);
-    b.disabled = !!p.pending;
+    b.disabled = !!p.pending || (whatIf.view === 'old' && action !== 'stop');
     b.classList.toggle('btn-primary', look === 'start');
     b.classList.toggle('btn-outline-danger', look === 'stop');
     whatIfDrawState();
@@ -12452,9 +12527,9 @@ async function whatIfPlacesPoll(w) {
         if (w !== whatIf.pl.watch) return;
         if (!ok || !body || typeof body !== 'object') { whatIfMessage(body?.error || whatIfSaid('runnerError')); whatIfPlacesStopWatching(); return; }
         whatIfPlacesShow(body);
-    } catch (err) { if (w === whatIf.pl.watch) { whatIfMessage(whatIfSaid('runnerGone')); whatIfPlacesStopWatching(); } return; }
+    } catch (err) { if (w === whatIf.pl.watch && !whatIfTimedOut(err)) { whatIfMessage(whatIfSaid('runnerGone')); whatIfPlacesStopWatching(); } }
     if (w !== whatIf.pl.watch) return;
-    if (whatIf.pl.status.state !== 'running') { whatIfPlacesStopWatching(); whatIfLoadPlacesList(); return; }
+    if (whatIf.pl.status && whatIf.pl.status.state !== 'running') { whatIfPlacesStopWatching(); whatIfLoadPlacesList(); return; }
     w.timer = setTimeout(() => whatIfPlacesPoll(w), whatIf.pl.pending ? _whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.FAST_POLL_MS : _whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.POLL_MS);
 }
 function whatIfPlacesShow(status) {
@@ -12498,6 +12573,7 @@ function whatIfPlaceApplyClick(key) {
 async function whatIfPlaceAnyway(key) {
     const p = whatIf.pl;
     if (!p.id) return;
+    if (whatIf.view === 'old') { whatIfMessage(whatIfSaid('link.old')); return; }
     try {
         const { ok, body } = await whatIfRequest(_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_46__.PLACES_API.anyway(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ place: key }) });
         if (!ok) { whatIfMessage(whatIfPlacesRefusal(body)); return; }
@@ -12545,13 +12621,90 @@ function whatIfInitPlaces(fold) {
 }
 // #endregion
 
-// No runner answers: the same button opens the same window in its "get the runner" state (the CSS in index.html shows
-// that pane and hides the search). Its strings are data-i18n like the rest of the page; the links are the two constants of runnerDownload.mjs.
-function whatIfShowGetRunner() {
+// How the window finds the runner (docs/codebase/whatif-window.md, "Reaching the runner"). whatIf.view: the view on show (runnerLink.mjs lists them);
+// index.html's data-on-view panes and its CSS follow the modal's data-runner-view. Nothing is asked before the window opens, and nothing that could
+// raise the browser's prompt before a click on Connect.
+const WHATIF_SEARCH_VIEWS = ['search', 'old'];
+function whatIfSetView(view) {
+    whatIf.view = view;
+    const modal = document.getElementById('whatIfModal'), shown = WHATIF_SEARCH_VIEWS.includes(modal.dataset.runnerView);
+    modal.dataset.runnerView = view;
+    for (const part of modal.querySelectorAll('[data-on-view]')) part.hidden = !part.dataset.onView.split(' ').includes(view) || (part.dataset.onBrave !== undefined && (part.dataset.onBrave === 'yes') !== !!navigator.brave);
+    document.getElementById('whatIfEngineNote').hidden = view !== 'search' || !(0,_whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.engineDiffers)(whatIf.version, (0,_whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.engineOf)([...document.scripts].map((s) => s.src)));
+    whatIfDrawSearchButton();
+    whatIfDrawPlacesButton();
+    if (!shown && WHATIF_SEARCH_VIEWS.includes(view)) whatIfDrawCharts(); // a chart is as wide as its box, which had no width until now
+}
+
+// 'prompt', 'granted', 'denied', or null when this browser does not know the permission. The first status object is kept: its change (the prompt
+// answered, or the site settings) is the one sign the page gets.
+async function whatIfPermission() {
+    for (const name of _whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.PERMISSION_NAMES) {
+        try {
+            const status = await navigator.permissions.query({ name });
+            if (!whatIf.permission) { whatIf.permission = status; status.addEventListener('change', whatIfPermissionChanged); }
+            return status.state;
+        } catch (err) { /* a name this browser does not know */ }
+    }
+    return null;
+}
+function whatIfPermissionChanged() {
+    if (whatIf.asking) whatIf.asking.limit(); // the prompt was answered: the request waiting behind it has its time from now
+    else if (whatIf.open) whatIfCheckRunner();
+}
+
+// /api/version's body, {} for an answer that is an error, null when the request failed. While the browser's prompt is open the request waits behind it,
+// so its time limit starts only when the prompt is answered.
+async function whatIfAskVersion(permission) {
+    const abort = new AbortController();
+    let timer = null;
+    const asking = { limit: () => { timer ??= setTimeout(() => abort.abort(), _whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.RUNNER_TIMEOUT_MS); } };
+    if (permission !== 'prompt') asking.limit();
+    whatIf.asking = asking;
+    try { const { ok, body } = await whatIfRequest(_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.API.version, { signal: abort.signal }); return ok ? body ?? {} : {}; }
+    catch (err) { return null; }
+    finally { clearTimeout(timer); if (whatIf.asking === asking) whatIf.asking = null; }
+}
+
+// Asks the runner for its version, when the rules let it, and puts the view it calls for on show. Runs when the window opens, on a click on Connect
+// (connect: the one that may raise the browser's prompt), when the permission changes, and every RUNNER_RETRY_MS while the runner does not answer.
+async function whatIfCheckRunner(connect = false) {
+    const turn = ++whatIf.turn, current = () => turn === whatIf.turn; // a newer check, or the window closed: this one's answer is dropped
+    clearTimeout(whatIf.retry);
+    const framed = window.top !== window;
+    const permission = framed ? null : await whatIfPermission();
+    if (!current()) return;
+    const first = (0,_whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.onOpen)({ framed, permission });
+    if (!first.probe && !(connect && first.view === 'connect')) { whatIfSetView(first.view); return; }
+    // What is on show stays while the answer comes, but for a first look (nothing known yet).
+    if (first.probe && (!whatIf.view || whatIf.view === 'blocked')) whatIfSetView('checking');
+    const buttons = document.querySelectorAll('#whatIfModal [data-runner-connect]');
+    for (const b of buttons) b.disabled = true;
+    const answer = await whatIfAskVersion(permission);
+    for (const b of buttons) b.disabled = false;
+    if (!current()) return;
+    const after = await whatIfPermission();
+    if (!current()) return;
+    const view = (0,_whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.afterProbe)({ permission: after, answer });
+    whatIf.version = WHATIF_SEARCH_VIEWS.includes(view) ? answer : null;
+    whatIfSetView(view);
+    if (WHATIF_SEARCH_VIEWS.includes(view)) {
+        if (whatIf.message?.key === 'runnerGone') whatIfMessage('');
+        whatIfDrawVersion(); whatIfLoadList(); whatIfLoadPlacesList();
+    } else if (view === 'waiting') whatIf.retry = setTimeout(whatIfCheckRunner, _whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.RUNNER_RETRY_MS);
+}
+
+// The panes' links and buttons, once. The download links are the two constants of runnerDownload.mjs.
+function whatIfInitRunnerPanes() {
+    const modal = document.getElementById('whatIfModal');
     document.getElementById('linkWhatIfRunner').href = _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_48__.RUNNER_DOWNLOAD_URL;
     document.getElementById('linkWhatIfRunnerLinux').href = _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_48__.RUNNER_ZIP_URL;
-    document.getElementById('whatIfModal').classList.add('whatif-norunner');
-    whatIfShowButton();
+    for (const a of modal.querySelectorAll('[data-runner-get]')) a.href = /Linux/.test(navigator.userAgent) ? _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_48__.RUNNER_ZIP_URL : _whatif_runnerDownload_mjs__WEBPACK_IMPORTED_MODULE_48__.RUNNER_DOWNLOAD_URL;
+    document.getElementById('linkWhatIfPage').href = document.getElementById('linkWhatIfPage').textContent = _whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.PAGE_URL;
+    document.getElementById('whatIfSiteSettings').textContent = (0,_whatif_runnerLink_mjs__WEBPACK_IMPORTED_MODULE_49__.siteSettingsAddress)(navigator.userAgent);
+    for (const b of modal.querySelectorAll('[data-runner-connect]')) b.addEventListener('click', () => whatIfCheckRunner(true));
+    document.getElementById('buttonWhatIfReload').addEventListener('click', () => location.reload());
+    modal.addEventListener('hide.bs.modal', () => { whatIf.open = false; whatIf.turn++; clearTimeout(whatIf.retry); });
 }
 
 // The window's strings are i18next's common namespace, fetched after the page starts (js/i18n.js): the What-if button shows
@@ -12566,20 +12719,17 @@ function whatIfShowButton() {
 }
 
 // The header's version line in the page's language (drawn when the window opens and again on a language change).
-function whatIfDrawVersion() { if (whatIf.version) document.getElementById('whatIfVersion').textContent = whatIfT('version', { runner: whatIf.version.runner, engine: whatIf.version.engine }); }
+function whatIfDrawVersion() { document.getElementById('whatIfVersion').textContent = whatIf.version ? whatIfT('version', { runner: whatIf.version.runner, engine: whatIf.version.engine }) : ''; }
 
-async function initWhatIf() {
-    try {
-        const { ok, body } = await whatIfRequest(_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.API.version);
-        if (!ok || !body || body.runner === undefined) { whatIfShowGetRunner(); return; }
-        whatIf.version = body;
-    } catch (err) { whatIfShowGetRunner(); return; } // not served by the runner (the public page): the window offers the download
+function initWhatIf() {
+    whatIfInitRunnerPanes();
     whatIfShowButton();
     { const g = document.getElementById('inputWhatIfMinGain'); if (g.value === '') g.value = String(_whatif_minGain_mjs__WEBPACK_IMPORTED_MODULE_43__.MIN_GAIN_PCT); } // the default lives in minGain.mjs only
-    (0,_whatif_tip_mjs__WEBPACK_IMPORTED_MODULE_51__.attachTips)(document.getElementById('whatIfModal')); // every help mark of the window: one tooltip over everything (tip.mjs)
+    (0,_whatif_tip_mjs__WEBPACK_IMPORTED_MODULE_52__.attachTips)(document.getElementById('whatIfModal')); // every help mark of the window: one tooltip over everything (tip.mjs)
     // Strings are read when the window opens (the button shows only once they are loaded: whatIfShowButton).
     document.getElementById('whatIfModal').addEventListener('show.bs.modal', () => {
-        whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfLoadList(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); whatIfDrawPlacesSetup(); whatIfLoadPlacesList(); });
+        whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); whatIfDrawPlacesSetup();
+        whatIf.open = true; whatIfCheckRunner(); }); // the runner's lists are read once it answers
     document.getElementById('buttonWhatIfEditSetup').addEventListener('click', () => { whatIf.setupOpen = !whatIf.setupOpen; whatIfShowSetup(); });
     document.getElementById('whatIfPlayers').addEventListener('change', () => {
         if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value);
@@ -12630,7 +12780,7 @@ async function initWhatIf() {
     // Every part of the window is drawn again in the new language: the state badge and the Start / Stop button, the progress table, the rounds, the result, the charts.
     i18next.on('languageChanged', () => {
         whatIfDrawVersion(); whatIfDrawMessage(); whatIfTips(); whatIfRenderChoices(false); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfDrawList(); whatIfDrawSearchButton(); whatIfDrawProgress();
-        if (whatIf.round) (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_50__.morphInto)(document.getElementById('whatIfRounds'), (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderRounds)(whatIf.round, whatIfT, whatIfNames()));
+        if (whatIf.round) (0,_whatif_morph_mjs__WEBPACK_IMPORTED_MODULE_51__.morphInto)(document.getElementById('whatIfRounds'), (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_44__.renderRounds)(whatIf.round, whatIfT, whatIfNames()));
         if (whatIf.result) whatIfShowResult(whatIf.result, whatIf.resultRunning, whatIf.resultLoaded);
         whatIfDrawCharts();
         whatIfDrawPlacesSetup(); whatIfDrawPlacesList(); whatIfDrawPlacesRun();
@@ -13087,7 +13237,7 @@ function setPlayerTalismans(talismans) {
     else delete player.talismans;
     const box = document.getElementById("talismanView");
     if (!box) return;
-    box.innerHTML = (0,_talismanView_mjs__WEBPACK_IMPORTED_MODULE_49__.talismanViewHtml)(player.talismans, (key) => i18next.t(key));
+    box.innerHTML = (0,_talismanView_mjs__WEBPACK_IMPORTED_MODULE_50__.talismanViewHtml)(player.talismans, (key) => i18next.t(key));
     box.hidden = !box.innerHTML;
 }
 
@@ -13457,15 +13607,15 @@ function renderPatchNotes() {
     patchNotesRows.replaceChildren();
     const shownLanguage = i18next.language || "en";
     const lang = shownLanguage.startsWith("zh") ? "zh" : shownLanguage.startsWith("pt") ? "pt" : "en";
-    for (const pn in _patchNote_json__WEBPACK_IMPORTED_MODULE_52__) {
+    for (const pn in _patchNote_json__WEBPACK_IMPORTED_MODULE_53__) {
         const patchNoteContainer = document.createElement("div");
         patchNotesRows.setAttribute('class', 'col-12 mb-4');
 
         // An entry is either upstream's plain list of notes (all from shykai's fork, checked
         // against git history) or { fork, notes } for an entry from another fork.
-        const entry = Array.isArray(_patchNote_json__WEBPACK_IMPORTED_MODULE_52__[pn]) ? { fork: "shykai", notes: _patchNote_json__WEBPACK_IMPORTED_MODULE_52__[pn] } : _patchNote_json__WEBPACK_IMPORTED_MODULE_52__[pn];
+        const entry = Array.isArray(_patchNote_json__WEBPACK_IMPORTED_MODULE_53__[pn]) ? { fork: "shykai", notes: _patchNote_json__WEBPACK_IMPORTED_MODULE_53__[pn] } : _patchNote_json__WEBPACK_IMPORTED_MODULE_53__[pn];
         // This fork's machine translation (patchNote.i18n.json), when the shown language is not the entry's own.
-        const tr = _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_53__[pn];
+        const tr = _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_54__[pn];
         const shown = tr && tr.from !== lang && tr[lang] ? tr[lang] : null;
         const patchNoteElement = document.createElement("h6");
         patchNoteElement.innerHTML = shown ? shown.title : pn;
@@ -13476,7 +13626,7 @@ function renderPatchNotes() {
         if (shown) {
             const mtLabel = document.createElement("small");
             mtLabel.className = "text-muted fst-italic ms-2 fw-normal";
-            mtLabel.textContent = _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_53__._label[lang];
+            mtLabel.textContent = _patchNote_i18n_json__WEBPACK_IMPORTED_MODULE_54__._label[lang];
             patchNoteElement.appendChild(mtLabel);
         }
         const patchNoteList = document.createElement("ul");
@@ -13874,4 +14024,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.7cac2ea5.js.map
+//# sourceMappingURL=bundle.972d0737.js.map

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome } from '../chrome-launcher.mjs';
+import { linkRunner, TEST_VERSION } from '../page-link.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dist = path.join(root, 'dist');
@@ -21,7 +22,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
 const json = (res, body) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/api/version') return json(res, { runner: 'test-runner', engine: 'test-engine' });
+    if (url.pathname === '/api/version') return json(res, TEST_VERSION);
     if (url.pathname === '/api/results') return json(res, []);
     const file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
     if (url.pathname.startsWith('/api/') || !file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
@@ -37,6 +38,7 @@ const chrome = await launchChrome({ userDataDir: path.join(prof, 'profile'), wid
 try {
     const page = await chrome.newPage();
     await page.send('Page.enable');
+    await linkRunner(page, base);
     await page.send('Runtime.enable');
     let thrown = [];
     page.on('Runtime.exceptionThrown', (p) => thrown.push(p.exceptionDetails?.exception?.description || p.exceptionDetails?.text));

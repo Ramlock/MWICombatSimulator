@@ -50,6 +50,7 @@ import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchB
 import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
+import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress } from "./whatif/runnerLink.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
 import { talismansFromSlotted } from "./combatsimulator/talismans";
 import { morphInto as whatIfMorphInto } from "./whatif/morph.mjs";
@@ -4080,11 +4081,11 @@ function initErrorHandling() {
     });
 }
 
-// #region What-if window. Shown only when the page is served by the local what-if runner (its /api/version answers);
+// #region What-if window. It talks to the local what-if runner at RUNNER_URL (how it is reached: whatIfCheckRunner; the rules: src/whatif/runnerLink.mjs);
 // the logic is in src/whatif/panel.mjs, the interface in docs/codebase/whatif-window.md. Every figure shown is the
 // runner's or the result's own; the window computes none.
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
-const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, budgets: {} };
+const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
 // text typed in each player's budget box (by player name), kept the same way, also across an untick and a tick again; a box nobody typed in shows
 // whatIfBudgetDefault (that player's kept liquid Coin, else empty).
@@ -4249,11 +4250,14 @@ function whatIfCheckPlayers() {
     else if (whatIf.message?.key === 'noPlayers') whatIfMessage('');
 }
 
+// The one request to the runner. It throws when the runner does not answer (within RUNNER_TIMEOUT_MS, unless `options` brings its own signal); a body that is not JSON reads {}.
 async function whatIfRequest(url, options) {
-    const response = await fetch(url, options);
-    const body = await response.json().catch(() => ({}));
+    const response = await fetch(RUNNER_URL + url, { signal: AbortSignal.timeout(RUNNER_TIMEOUT_MS), ...options, targetAddressSpace: 'loopback' });
+    const body = await response.json().catch((err) => { if (err?.name !== 'SyntaxError') throw err; return {}; });
     return { ok: response.ok, body };
 }
+// A poll's request that timed out (the PC is busy with the search) is asked again; only a refused one reads as "the runner is gone".
+const whatIfTimedOut = (err) => err?.name === 'TimeoutError';
 
 // The window's message line: '' (none), a text as it came (the runner's own error) or a window string (whatIfSaid: its key and params),
 // kept so that a language change words it again (whatIfDrawMessage).
@@ -4563,7 +4567,7 @@ function whatIfDrawSearchButton() {
     const action = pending ? null : state === 'running' ? 'stop' : state === 'stopped' && whatIf.sentKey && whatIf.sentKey === whatIfSettingsKeyNow() ? 'resume' : 'start';
     const look = pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     button.textContent = whatIfT(pending || action);
-    button.disabled = !!pending;
+    button.disabled = !!pending || (whatIf.view === 'old' && action !== 'stop'); // a runner too old for this page starts nothing
     button.classList.toggle('btn-primary', look === 'start');
     button.classList.toggle('btn-outline-danger', look === 'stop');
     whatIfDrawState();
@@ -4629,7 +4633,7 @@ async function whatIfPoll(w) {
         if (w !== whatIf.watch) return;
         if (ok) whatIfShowStatus(body); // a state other than running ends the watch
         else { whatIfMessage(body.error || whatIfSaid('runnerError')); whatIfStopWatching(); }
-    } catch (err) { if (w === whatIf.watch) { whatIfMessage(whatIfSaid('runnerGone')); whatIfStopWatching(); } }
+    } catch (err) { if (w === whatIf.watch && !whatIfTimedOut(err)) { whatIfMessage(whatIfSaid('runnerGone')); whatIfStopWatching(); } }
     finally { w.busy = false; }
     if (w !== whatIf.watch) return;
     const delay = w.again ? 0 : whatIfPollDelay(whatIf.status, whatIf.pressed, Date.now(), w.fastUntil);
@@ -4840,7 +4844,7 @@ function whatIfDrawPlacesButton() {
     const action = whatIfPlacesAction(state, p.pending, p.sentKey, state === 'stopped' && p.sentKey ? whatIfPlacesKeyNow() : null);
     const look = p.pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     b.textContent = p.pending ? whatIfT(p.pending) : whatIfT(action === 'start' ? 'places.start' : action);
-    b.disabled = !!p.pending;
+    b.disabled = !!p.pending || (whatIf.view === 'old' && action !== 'stop');
     b.classList.toggle('btn-primary', look === 'start');
     b.classList.toggle('btn-outline-danger', look === 'stop');
     whatIfDrawState();
@@ -4908,9 +4912,9 @@ async function whatIfPlacesPoll(w) {
         if (w !== whatIf.pl.watch) return;
         if (!ok || !body || typeof body !== 'object') { whatIfMessage(body?.error || whatIfSaid('runnerError')); whatIfPlacesStopWatching(); return; }
         whatIfPlacesShow(body);
-    } catch (err) { if (w === whatIf.pl.watch) { whatIfMessage(whatIfSaid('runnerGone')); whatIfPlacesStopWatching(); } return; }
+    } catch (err) { if (w === whatIf.pl.watch && !whatIfTimedOut(err)) { whatIfMessage(whatIfSaid('runnerGone')); whatIfPlacesStopWatching(); } }
     if (w !== whatIf.pl.watch) return;
-    if (whatIf.pl.status.state !== 'running') { whatIfPlacesStopWatching(); whatIfLoadPlacesList(); return; }
+    if (whatIf.pl.status && whatIf.pl.status.state !== 'running') { whatIfPlacesStopWatching(); whatIfLoadPlacesList(); return; }
     w.timer = setTimeout(() => whatIfPlacesPoll(w), whatIf.pl.pending ? WHATIF_FAST_POLL_MS : WHATIF_POLL_MS);
 }
 function whatIfPlacesShow(status) {
@@ -4954,6 +4958,7 @@ function whatIfPlaceApplyClick(key) {
 async function whatIfPlaceAnyway(key) {
     const p = whatIf.pl;
     if (!p.id) return;
+    if (whatIf.view === 'old') { whatIfMessage(whatIfSaid('link.old')); return; }
     try {
         const { ok, body } = await whatIfRequest(PLACES_API.anyway(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ place: key }) });
         if (!ok) { whatIfMessage(whatIfPlacesRefusal(body)); return; }
@@ -5001,13 +5006,90 @@ function whatIfInitPlaces(fold) {
 }
 // #endregion
 
-// No runner answers: the same button opens the same window in its "get the runner" state (the CSS in index.html shows
-// that pane and hides the search). Its strings are data-i18n like the rest of the page; the links are the two constants of runnerDownload.mjs.
-function whatIfShowGetRunner() {
+// How the window finds the runner (docs/codebase/whatif-window.md, "Reaching the runner"). whatIf.view: the view on show (runnerLink.mjs lists them);
+// index.html's data-on-view panes and its CSS follow the modal's data-runner-view. Nothing is asked before the window opens, and nothing that could
+// raise the browser's prompt before a click on Connect.
+const WHATIF_SEARCH_VIEWS = ['search', 'old'];
+function whatIfSetView(view) {
+    whatIf.view = view;
+    const modal = document.getElementById('whatIfModal'), shown = WHATIF_SEARCH_VIEWS.includes(modal.dataset.runnerView);
+    modal.dataset.runnerView = view;
+    for (const part of modal.querySelectorAll('[data-on-view]')) part.hidden = !part.dataset.onView.split(' ').includes(view) || (part.dataset.onBrave !== undefined && (part.dataset.onBrave === 'yes') !== !!navigator.brave);
+    document.getElementById('whatIfEngineNote').hidden = view !== 'search' || !runnerEngineDiffers(whatIf.version, runnerEngineOf([...document.scripts].map((s) => s.src)));
+    whatIfDrawSearchButton();
+    whatIfDrawPlacesButton();
+    if (!shown && WHATIF_SEARCH_VIEWS.includes(view)) whatIfDrawCharts(); // a chart is as wide as its box, which had no width until now
+}
+
+// 'prompt', 'granted', 'denied', or null when this browser does not know the permission. The first status object is kept: its change (the prompt
+// answered, or the site settings) is the one sign the page gets.
+async function whatIfPermission() {
+    for (const name of RUNNER_PERMISSION_NAMES) {
+        try {
+            const status = await navigator.permissions.query({ name });
+            if (!whatIf.permission) { whatIf.permission = status; status.addEventListener('change', whatIfPermissionChanged); }
+            return status.state;
+        } catch (err) { /* a name this browser does not know */ }
+    }
+    return null;
+}
+function whatIfPermissionChanged() {
+    if (whatIf.asking) whatIf.asking.limit(); // the prompt was answered: the request waiting behind it has its time from now
+    else if (whatIf.open) whatIfCheckRunner();
+}
+
+// /api/version's body, {} for an answer that is an error, null when the request failed. While the browser's prompt is open the request waits behind it,
+// so its time limit starts only when the prompt is answered.
+async function whatIfAskVersion(permission) {
+    const abort = new AbortController();
+    let timer = null;
+    const asking = { limit: () => { timer ??= setTimeout(() => abort.abort(), RUNNER_TIMEOUT_MS); } };
+    if (permission !== 'prompt') asking.limit();
+    whatIf.asking = asking;
+    try { const { ok, body } = await whatIfRequest(WHATIF_API.version, { signal: abort.signal }); return ok ? body ?? {} : {}; }
+    catch (err) { return null; }
+    finally { clearTimeout(timer); if (whatIf.asking === asking) whatIf.asking = null; }
+}
+
+// Asks the runner for its version, when the rules let it, and puts the view it calls for on show. Runs when the window opens, on a click on Connect
+// (connect: the one that may raise the browser's prompt), when the permission changes, and every RUNNER_RETRY_MS while the runner does not answer.
+async function whatIfCheckRunner(connect = false) {
+    const turn = ++whatIf.turn, current = () => turn === whatIf.turn; // a newer check, or the window closed: this one's answer is dropped
+    clearTimeout(whatIf.retry);
+    const framed = window.top !== window;
+    const permission = framed ? null : await whatIfPermission();
+    if (!current()) return;
+    const first = runnerOnOpen({ framed, permission });
+    if (!first.probe && !(connect && first.view === 'connect')) { whatIfSetView(first.view); return; }
+    // What is on show stays while the answer comes, but for a first look (nothing known yet).
+    if (first.probe && (!whatIf.view || whatIf.view === 'blocked')) whatIfSetView('checking');
+    const buttons = document.querySelectorAll('#whatIfModal [data-runner-connect]');
+    for (const b of buttons) b.disabled = true;
+    const answer = await whatIfAskVersion(permission);
+    for (const b of buttons) b.disabled = false;
+    if (!current()) return;
+    const after = await whatIfPermission();
+    if (!current()) return;
+    const view = runnerAfterProbe({ permission: after, answer });
+    whatIf.version = WHATIF_SEARCH_VIEWS.includes(view) ? answer : null;
+    whatIfSetView(view);
+    if (WHATIF_SEARCH_VIEWS.includes(view)) {
+        if (whatIf.message?.key === 'runnerGone') whatIfMessage('');
+        whatIfDrawVersion(); whatIfLoadList(); whatIfLoadPlacesList();
+    } else if (view === 'waiting') whatIf.retry = setTimeout(whatIfCheckRunner, RUNNER_RETRY_MS);
+}
+
+// The panes' links and buttons, once. The download links are the two constants of runnerDownload.mjs.
+function whatIfInitRunnerPanes() {
+    const modal = document.getElementById('whatIfModal');
     document.getElementById('linkWhatIfRunner').href = RUNNER_DOWNLOAD_URL;
     document.getElementById('linkWhatIfRunnerLinux').href = RUNNER_ZIP_URL;
-    document.getElementById('whatIfModal').classList.add('whatif-norunner');
-    whatIfShowButton();
+    for (const a of modal.querySelectorAll('[data-runner-get]')) a.href = /Linux/.test(navigator.userAgent) ? RUNNER_ZIP_URL : RUNNER_DOWNLOAD_URL;
+    document.getElementById('linkWhatIfPage').href = document.getElementById('linkWhatIfPage').textContent = PAGE_URL;
+    document.getElementById('whatIfSiteSettings').textContent = runnerSiteSettingsAddress(navigator.userAgent);
+    for (const b of modal.querySelectorAll('[data-runner-connect]')) b.addEventListener('click', () => whatIfCheckRunner(true));
+    document.getElementById('buttonWhatIfReload').addEventListener('click', () => location.reload());
+    modal.addEventListener('hide.bs.modal', () => { whatIf.open = false; whatIf.turn++; clearTimeout(whatIf.retry); });
 }
 
 // The window's strings are i18next's common namespace, fetched after the page starts (js/i18n.js): the What-if button shows
@@ -5022,20 +5104,17 @@ function whatIfShowButton() {
 }
 
 // The header's version line in the page's language (drawn when the window opens and again on a language change).
-function whatIfDrawVersion() { if (whatIf.version) document.getElementById('whatIfVersion').textContent = whatIfT('version', { runner: whatIf.version.runner, engine: whatIf.version.engine }); }
+function whatIfDrawVersion() { document.getElementById('whatIfVersion').textContent = whatIf.version ? whatIfT('version', { runner: whatIf.version.runner, engine: whatIf.version.engine }) : ''; }
 
-async function initWhatIf() {
-    try {
-        const { ok, body } = await whatIfRequest(WHATIF_API.version);
-        if (!ok || !body || body.runner === undefined) { whatIfShowGetRunner(); return; }
-        whatIf.version = body;
-    } catch (err) { whatIfShowGetRunner(); return; } // not served by the runner (the public page): the window offers the download
+function initWhatIf() {
+    whatIfInitRunnerPanes();
     whatIfShowButton();
     { const g = document.getElementById('inputWhatIfMinGain'); if (g.value === '') g.value = String(WHATIF_MIN_GAIN_PCT); } // the default lives in minGain.mjs only
     whatIfAttachTips(document.getElementById('whatIfModal')); // every help mark of the window: one tooltip over everything (tip.mjs)
     // Strings are read when the window opens (the button shows only once they are loaded: whatIfShowButton).
     document.getElementById('whatIfModal').addEventListener('show.bs.modal', () => {
-        whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfLoadList(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); whatIfDrawPlacesSetup(); whatIfLoadPlacesList(); });
+        whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); whatIfDrawPlacesSetup();
+        whatIf.open = true; whatIfCheckRunner(); }); // the runner's lists are read once it answers
     document.getElementById('buttonWhatIfEditSetup').addEventListener('click', () => { whatIf.setupOpen = !whatIf.setupOpen; whatIfShowSetup(); });
     document.getElementById('whatIfPlayers').addEventListener('change', () => {
         if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value);

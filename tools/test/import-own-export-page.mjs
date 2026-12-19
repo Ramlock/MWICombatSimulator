@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome } from '../chrome-launcher.mjs';
+import { linkRunner, TEST_VERSION } from '../page-link.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dist = path.join(root, 'dist');
@@ -23,7 +24,7 @@ const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'appli
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.map': 'application/json' };
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/api/version') return send(res, 200, { runner: 'test-runner', engine: 'test-engine' });
+    if (url.pathname === '/api/version') return send(res, 200, TEST_VERSION);
     if (url.pathname === '/api/search' && req.method === 'POST') {
         let data = '';
         req.on('data', (c) => (data += c));
@@ -52,6 +53,7 @@ const chrome = await launchChrome({ userDataDir: path.join(prof, 'profile'), wid
 try {
     const page = await chrome.newPage();
     await page.send('Page.enable');
+    await linkRunner(page, base);
     const js = async (expression) => {
         const r = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
         if (r.exceptionDetails) throw new Error(expression.slice(0, 80) + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
@@ -72,7 +74,7 @@ try {
     const closeImport = () => js(`(() => { const m = document.getElementById('importExportModal'); document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove()); document.body.classList.remove('modal-open'); document.body.style.overflow = ''; m.classList.remove('show'); m.style.display = 'none'; return true; })()`);
 
     await page.send('Page.navigate', { url: base });
-    check('the What-if button shows when the runner answers', await until(`document.getElementById('buttonWhatIf')?.style.display === ''`));
+    check('the What-if button shows', await until(`document.getElementById('buttonWhatIf')?.style.display === ''`));
 
     // 1. An import from an older userscript (no such fields): as today, nothing kept.
     await importGroup(without);

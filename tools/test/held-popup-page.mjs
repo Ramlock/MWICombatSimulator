@@ -1,27 +1,19 @@
 // Test: the built page (dist/) shows the "Held by trigger: details" button in the results panel and opens the pop-up, in our own headless Chrome,
-// served by a what-if runner this test launches itself. Generic fixture (a mage with a two-condition skill). Needs a built dist/ (npx webpack) and network for the CDN scripts.
+// served from dist/ by this test. Generic fixture (a mage with a two-condition skill). Needs a built dist/ (npx webpack) and network for the CDN scripts.
 // Usage: node tools/test/held-popup-page.mjs [--shots <dir>]   Exit code 0 on pass, 1 on fail. --shots saves two dark pictures (1400x900, cropped to the box).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { launchChrome } from '../chrome-launcher.mjs';
+import { serveDist } from '../page-link.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotsAt = process.argv.indexOf('--shots');
 const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
 
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'held-popup-'));
-const runner = spawn(process.execPath, [path.join(root, 'tools/whatif/runner/server.mjs'), '--port', '0', '--results', path.join(prof, 'results')], { stdio: ['ignore', 'pipe', 'inherit'] });
-const base = await new Promise((resolve, reject) => {
-    let buf = '';
-    runner.stdout.on('data', (d) => { buf += d; const m = buf.match(/https?:\/\/127\.0\.0\.1:\d+\//); if (m) resolve(m[0]); });
-    runner.on('exit', () => reject(new Error('runner exited')));
-    setTimeout(() => reject(new Error('runner did not start')), 20000);
-});
+const { base, close } = await serveDist();
 const P = '/combat_trigger_';
 const term = (dep, cond, value) => ({ dependencyHrid: P + 'dependencies/' + dep, conditionHrid: P + 'conditions/' + cond, comparatorHrid: P + 'comparators/greater_than_equal', value });
 const loc = (type, hrid, level = 5) => ({ itemLocationHrid: '/item_locations/' + type, itemHrid: hrid, enhancementLevel: level });
@@ -99,7 +91,7 @@ try {
     page.close();
 } finally {
     await chrome.close();
-    runner.kill();
+    close();
     try { fs.rmSync(prof, { recursive: true, force: true }); } catch {}
 }
 console.log(failed ? failed + ' FAILED' : 'PASS');

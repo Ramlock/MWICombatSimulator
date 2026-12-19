@@ -1,5 +1,5 @@
 // Test: the What-if window in the built page (dist/), driven in our own headless Chrome against a fake runner that
-// implements the runner's interface (docs/codebase/whatif-window.md): the button shows only when /api/version answers,
+// implements the runner's interface (docs/codebase/whatif-window.md): the window opens on the search when /api/version answers,
 // the window sends the page's party, budgets and levers, shows progress, Stop and Resume, shows the result, and Apply
 // writes into the page's setup (a player the page lacks is named, nothing applied).
 // Needs a built dist/ (npx webpack) and network for the page's CDN scripts.
@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome } from '../chrome-launcher.mjs';
+import { linkRunner, TEST_VERSION } from '../page-link.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dist = path.join(root, 'dist');
@@ -107,7 +108,7 @@ const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'appli
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.map': 'application/json' };
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/api/version') return send(res, 200, { runner: 'test-runner', engine: 'test-engine' });
+    if (url.pathname === '/api/version') return send(res, 200, TEST_VERSION);
     if (url.pathname === '/api/search' && req.method === 'POST') {
         let data = '';
         req.on('data', (c) => (data += c));
@@ -167,6 +168,7 @@ const chrome = await launchChrome({ userDataDir: path.join(prof, 'profile'), wid
 try {
     const page = await chrome.newPage();
     await page.send('Page.enable');
+    await linkRunner(page, base);
     const js = async (expression) => {
         const r = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
         if (r.exceptionDetails) throw new Error(expression.slice(0, 80) + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
@@ -217,7 +219,7 @@ try {
     };
     const tipOk = (r, scroll) => r.shown && r.text && r.inside && r.top && r.noScroll && r.hidesAfter && (scroll !== 'end' || (r.atBottom && r.above));
     await page.send('Page.navigate', { url: base });
-    check('the What-if button shows when the runner answers', await until(`document.getElementById('buttonWhatIf')?.style.display === ''`));
+    check('the What-if button shows', await until(`document.getElementById('buttonWhatIf')?.style.display === ''`));
     check('the page is dark by default', await js(`document.body.classList.contains('dark-mode')`));
     // Player 1 holds a character (a one-player import into its tab, kept by the page); the other tabs are the page's empty player.
     // The page is then reloaded: a reload keeps the imported group but not the page's ticks.
@@ -1075,31 +1077,6 @@ try {
     try { fs.rmSync(prof, { recursive: true, force: true }); } catch {}
 }
 
-// The public page: no runner, no button (a server whose /api/version is 404).
-{
-    const plain = http.createServer((req, res) => {
-        const url = new URL(req.url, 'http://x');
-        const file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
-        if (url.pathname.startsWith('/api/') || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
-        res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
-        fs.createReadStream(file).pipe(res);
-    });
-    await new Promise((r) => plain.listen(0, '127.0.0.1', r));
-    const prof2 = fs.mkdtempSync(path.join(os.tmpdir(), 'whatif-window-'));
-    const chrome2 = await launchChrome({ userDataDir: path.join(prof2, 'profile'), width: 1200, height: 900 });
-    try {
-        const page = await chrome2.newPage();
-        await page.send('Page.enable');
-        await page.send('Page.navigate', { url: `http://127.0.0.1:${plain.address().port}/` });
-        await new Promise((r) => setTimeout(r, 4000));
-        const r = await page.send('Runtime.evaluate', { expression: `[!!document.getElementById('buttonWhatIf'), document.getElementById('buttonWhatIf')?.style.display, !!document.getElementById('selectZone')?.options.length, document.getElementById('whatIfModal')?.classList.contains('whatif-norunner')]`, returnByValue: true });
-        const [exists, display, loaded, getRunner] = r.result.value;
-        // The button shows the "get the runner" state of the window (full test: tools/test/whatif-get-runner-page.mjs).
-        check('without a runner the page loads and the button opens the "get the runner" window', exists && display === '' && loaded && getRunner, JSON.stringify(r.result.value));
-        page.close();
-    } finally { await chrome2.close(); plain.close(); try { fs.rmSync(prof2, { recursive: true, force: true }); } catch {} }
-}
-
 // ---- Search over places: its own fake runner (the runner's /api/places interface, docs/codebase/whatif-places.md), its own page ----
 // The record is built from the page's own planets (the picker's list), synthetic figures only. With --shots: the block mid-run and done, at 1920 and 1366 wide.
 {
@@ -1124,7 +1101,7 @@ try {
     const body = (req) => new Promise((r) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => r(d ? JSON.parse(d) : null)); });
     const fake = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://x'), p = url.pathname;
-        if (p === '/api/version') return send(res, 200, { runner: 'test-runner', engine: 'test-engine' });
+        if (p === '/api/version') return send(res, 200, TEST_VERSION);
         if (p === '/api/search' && req.method === 'POST') { await body(req); searchPosted++; return send(res, 409, { error: 'a run of places is running', places: 'places-1' }); }
         if (p === '/api/places' && req.method === 'POST') { placesPosted = await body(req); if (holdSearch) return send(res, 409, { error: 'a search is running', running: 'search-x' }); rec = buildRec('running'); return send(res, 200, { id: 'places-1' }); }
         if (p === '/api/places') return send(res, 200, rec ? [{ id: rec.id, state: rec.state, goal: rec.goal, home: rec.home, updated: rec.updated }] : []);
@@ -1160,6 +1137,7 @@ try {
         };
         const msg = () => js(`document.getElementById('whatIfMessage').textContent`);
         await size(1920, 1080);
+        await linkRunner(page, `http://127.0.0.1:${fake.address().port}`);
         await page.send('Page.navigate', { url: `http://127.0.0.1:${fake.address().port}/` });
         check('places: the What-if button shows', await until(`document.getElementById('buttonWhatIf')?.style.display === ''`, 20000));
         await js(`(() => { const f = window.fetch; window.fetch = (u, o) => String(u).includes('marketplace.json') ? Promise.resolve(new Response(JSON.stringify({ marketData: {}, timestamp: 1700000000 }), { status: 200 })) : f(u, o); return true; })()`);
