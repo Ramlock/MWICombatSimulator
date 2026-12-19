@@ -25,7 +25,8 @@ const dto = (hrid) => ({ hrid, staminaLevel: 100, intelligenceLevel: 30, attackL
 
 // Two players at the dungeon's second wave; one lethal damage-over-time tick for each unit `doses` names, at its own second after now.
 // Runs until 10 s after the last dose and records every wave that spawns.
-async function run(doses) {
+// `at` is the wave the doses land in: the second, or the dungeon's last.
+async function run(doses, last) {
     const realRandom = Math.random, realLog = console.log;
     Math.random = lcg(7); console.log = () => {};   // the engine prints each wipe
     try {
@@ -38,7 +39,10 @@ async function run(doses) {
         const hit = (unit, seconds) => sim.eventQueue.addEvent(new DamageOverTimeEvent(sim.simulationTime + seconds * SECOND, players[0], unit, LETHAL, 1, 1, '/combat_styles/smash'));
         await step();
         sim.enemies.forEach((e) => hit(e, 0));            // wave 1 is cleared at once
-        while (zone.encountersKilled - 1 < 2) await step();
+        const at = last ? zone.dungeonSpawnInfo.maxWaves : 2;
+        while (sim.enemies) await step();
+        if (last) zone.encountersKilled = at;             // wave 1 is cleared: the next wave to spawn is the last one
+        while (!sim.enemies || zone.encountersKilled - 1 < at) await step();
         const t0 = sim.simulationTime, wiped = t0 + Math.max(doses.player1, doses.player2) * SECOND;
         if (doses.enemies != null) sim.enemies.forEach((e) => hit(e, doses.enemies));
         players.forEach((p) => hit(p, doses[p.hrid]));
@@ -52,21 +56,23 @@ async function run(doses) {
                 wave = sim.enemies;
             }
         } catch (e) { error = e; }
-        return { error, waves, clearedBeforeWipe, failed: zone.dungeonsFailed, completed: zone.dungeonsCompleted, wipes: sim.simResult.wipeEvents.map((w) => w.wave) };
+        return { at, error, waves, clearedBeforeWipe, failed: zone.dungeonsFailed, completed: zone.dungeonsCompleted, wipes: sim.simResult.wipeEvents.map((w) => w.wave) };
     } finally { Math.random = realRandom; console.log = realLog; }
 }
 
-for (const [name, doses, cleared] of [
+for (const [name, doses, cleared, last = false, completed = 0] of [
     ['a wipe with the monsters alive (control)', { player1: 0.1, player2: 0.2 }, false],
     ['a wipe after the wave is cleared', { enemies: 0.1, player1: 0.2, player2: 1.1 }, true],
     ['a wipe just before the next wave spawns', { enemies: 0.1, player1: 0.2, player2: 3.05 }, true],
+    ['a wipe in the last wave, its monsters alive', { player1: 0.1, player2: 0.2 }, false, true],
+    ['a wipe after the last wave is cleared', { enemies: 0.1, player1: 0.2, player2: 1.1 }, true, true, 1],
 ]) {
-    const r = await run(doses);
+    const r = await run(doses, last);
     check(!r.error, `${name}: the run goes on`, String(r.error?.stack ?? ''));
     check(r.clearedBeforeWipe === cleared, `${name}: the case is the one named`, String(r.clearedBeforeWipe));
-    check(JSON.stringify(r.wipes) === '[2]', `${name}: one wipe is recorded, at wave 2`, JSON.stringify(r.wipes));
+    check(JSON.stringify(r.wipes) === `[${r.at}]`, `${name}: one wipe is recorded, at wave ${r.at}`, JSON.stringify(r.wipes));
     check(r.waves.length === 1 && r.waves[0].wave === 1 && Math.abs(r.waves[0].after - 3) < 1e-6 && r.waves[0].alive === 2, `${name}: the only wave that spawns after it is wave 1, 3 s later, with both players alive`, JSON.stringify(r.waves));
-    check(r.failed === 1 && r.completed === 0, `${name}: one failed run, none completed`, `failed ${r.failed}, completed ${r.completed}`);
+    check(r.failed === 1 - completed && r.completed === completed, `${name}: ${completed ? 'one completed run, none failed' : 'one failed run, none completed'}`, `failed ${r.failed}, completed ${r.completed}`);
 }
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');
