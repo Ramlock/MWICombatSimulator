@@ -1,8 +1,8 @@
 // Test: how the real runner process starts (tools/whatif/runner/server.mjs as the launchers run it, with --open).
-// Real child processes and real sockets; the browser is a stub ($BROWSER = node with a preload) that asks the runner's own
+// Real child processes and real sockets; the browser is a stub ($BROWSER = node with a preload) that asks the runner's
 // /api/version at the moment it is called and records the time, so the order "listening, then open" is measured, not assumed.
 // Cases: a free port; our runner already holds it; a stranger holds it (an HTTP server of another kind, and a socket that never answers);
-// another start failure (a bad port); no --open flag (the Linux way: the address is printed, nothing is opened).
+// another start failure (a bad port); no --open flag (the Linux way: the page's address is printed, nothing is opened).
 // Usage: node tools/test/run-tests.mjs whatif-runner-start.mjs   Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import { spawn } from 'node:child_process';
@@ -12,21 +12,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PAGE_URL } from '../../src/whatif/runnerLink.mjs';
+import { createRunner } from '../whatif/runner/server.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const server = path.join(root, 'tools', 'whatif', 'runner', 'server.mjs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-start-'));
 const openedFile = path.join(tmp, 'opened.jsonl');
+const askPort = path.join(tmp, 'port.txt'); // the port of the runner the stub asks
 const stub = path.join(tmp, 'opener.mjs');
 // Runs in every node process that inherits NODE_OPTIONS, but acts only when node was started with an http address as its script (the browser call).
 fs.writeFileSync(stub, `import fs from 'node:fs';
 // node resolves its script argument to a path, so the address is read back out of it.
 const arg = process.argv[1] || '';
-const m = /127\\.0\\.0\\.1:(\\d+)/.exec(arg);
-if (!arg.endsWith('server.mjs') && m) {
-    const url = 'http://127.0.0.1:' + m[1] + '/';
+const m = /https:[\\\\/]+(ramlock\\.github\\.io.*)$/.exec(arg);
+if (m) {
+    const url = 'https://' + m[1].replaceAll('\\\\', '/').replace(/\\/*$/, '/');
     const t = Date.now(); let answers = 'no';
-    try { const r = await fetch(url + 'api/version', { signal: AbortSignal.timeout(10000) }); answers = String(r.status); } catch (e) { answers = 'error ' + e.code; }
+    try { const r = await fetch('http://127.0.0.1:' + fs.readFileSync(${JSON.stringify(askPort)}, 'utf8') + '/api/version', { signal: AbortSignal.timeout(10000) }); answers = String(r.status); } catch (e) { answers = 'error ' + e.code; }
     fs.appendFileSync(${JSON.stringify(openedFile)}, JSON.stringify({ t, url, answers }) + '\\n');
     process.exit(0);
 }
@@ -55,13 +58,14 @@ const noStack = (out) => !/\n\s+at /.test(out) && !out.includes('node:net');
 
 // ---- A free port ----
 const port = await freePort();
+fs.writeFileSync(askPort, String(port));
 const a = start(port);
 check('free port: the runner starts and says where it listens', await a.listening(), a.out);
 await openedAtLeast(1);
 let o = opened();
-check('free port: the browser is opened once', o.length === 1 && o[0].url === `http://127.0.0.1:${port}/`, JSON.stringify(o));
+check('free port: the browser is opened once, on the public page', o.length === 1 && o[0].url === PAGE_URL && PAGE_URL === 'https://ramlock.github.io/MWICombatSimulator/dist/', JSON.stringify(o));
 check('free port: when the browser was opened the runner already answered (listen came first)', o[0]?.answers === '200', JSON.stringify(o));
-check('free port: the log order is "listening" then "Opening the page", and the open call came after the listening line', lineTime(a.out, /What-if runner http:/) <= lineTime(a.out, /Opening the page in your browser/) && o[0]?.t >= lineTime(a.out, /What-if runner http:/), a.out + JSON.stringify(o));
+check('free port: the log order is "listening" then "Opening <the page>", and the open call came after the listening line', lineTime(a.out, /What-if runner http:/) <= lineTime(a.out, /Opening https:.* in your browser/) && o[0]?.t >= lineTime(a.out, /What-if runner http:/), a.out + JSON.stringify(o));
 
 // ---- Our runner already holds the port ----
 const b = start(port);
@@ -70,24 +74,21 @@ check('ours holds the port: the second start exits with the "already running" co
 check('ours holds the port: it says the runner is already running, never "stopped", no EADDRINUSE and no stack trace', /already running/.test(b.out) && !/stopped|EADDRINUSE/i.test(b.out) && noStack(b.out), b.out);
 await openedAtLeast(2);
 o = opened();
-check('ours holds the port: the page is opened on the running one (a second open, same address, it answered)', o.length === 2 && o[1].url === o[0].url && o[1].answers === '200', JSON.stringify(o));
+check('ours holds the port: the public page is opened (a second open, same address, the running one answered)', o.length === 2 && o[1].url === o[0].url && o[1].answers === '200', JSON.stringify(o));
 const b2 = start(port, []);
 check('ours holds the port, no --open: exit 3 and nothing opened', (await b2.done) === 3 && (await sleep(1000), opened().length === 2));
 
-// ---- A runner of another version holds the port (a real runner process serving a dist with another bundle hash) ----
+// ---- A runner of another version holds the port (a real runner, in this process, built with another engine) ----
 {
-    const otherDist = path.join(tmp, 'other-dist'); fs.mkdirSync(otherDist);
-    fs.writeFileSync(path.join(otherDist, 'index.html'), '<script src="bundle.deadbeef.js"></script>');
-    const p3 = await freePort();
-    const holder = start(p3, ['--dist', otherDist]);
-    check('other version: a runner with another engine starts', await holder.listening(), holder.out);
+    const holder = createRunner({ resultsDir: path.join(tmp, 'other-results'), engine: 'deadbeef', lowPriority: false });
+    const p3 = Number(new URL(await holder.listen(0)).port);
     const before = opened().length;
     const f = start(p3);
     const code = await f.done;
     check('other version: exit 4, the text says another version is running, names both versions, tells to close it, never "stopped"', code === 4 && /another version is already running/.test(f.out) && /engine deadbeef/.test(f.out) && /This one is runner [^,]+, engine (?!deadbeef)\w+/.test(f.out) && /Close that one and start this again/.test(f.out) && !/stopped/i.test(f.out) && noStack(f.out), `exit ${code}\n${f.out}`);
     await sleep(800);
     check('other version: no browser opened', opened().length === before, JSON.stringify(opened()));
-    holder.child.kill(); await holder.done;
+    await holder.close();
 }
 
 // ---- A stranger holds the port ----
@@ -121,9 +122,9 @@ for (const [what, handler] of [['an HTTP server of another kind', (rq, rs) => { 
     const p2 = await freePort();
     const before = opened().length;
     const e = start(p2, []);
-    check('no --open: the runner starts and prints its address', await e.listening(), e.out);
+    check('no --open: the runner starts, prints its address and the page to open, and that the page only looks on port 8787', await e.listening() && e.out.includes(PAGE_URL + ', which looks for a runner on port 8787 only'), e.out);
     await sleep(1200);
-    check('no --open: nothing is opened', opened().length === before && !/Opening the page/.test(e.out), e.out);
+    check('no --open: nothing is opened', opened().length === before && !/Opening /.test(e.out), e.out);
     e.child.kill();
     await e.done;
 }

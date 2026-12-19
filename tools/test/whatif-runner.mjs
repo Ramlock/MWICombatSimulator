@@ -1,7 +1,7 @@
 // Test: the what-if runner (tools/whatif/runner/server.mjs) and the optimizer's per-player budget, progress report,
 // stop and resume and result fields (tools/whatif/optimize.mjs, tools/whatif/budgets.mjs). (1) Budgets as pure
-// functions. (2) The request -> optimizer arguments. (3) The interface with a fake search: version, same-origin
-// refusals, one search at a time, progress, stop, resume by the same request, results, static files. (4) A real
+// functions. (2) The request -> optimizer arguments. (3) The interface with a fake search: version, who may
+// ask (the Host and Origin rules, CORS), one search at a time, progress, stop, resume by the same request, results, no page of its own. (4) A real
 // optimizer run through the interface on a generic two-player party: a step is paid only from its own player's coin,
 // progress arrives, a stop leaves the run store intact and the same request resumes and finishes; result.json carries
 // the contract's fields. Generic setups only, no private data. Temporary folders under the OS temp folder, removed.
@@ -18,9 +18,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const mod = (p) => import(pathToFileURL(path.join(root, p)).href);
 const B = await mod('tools/whatif/budgets.mjs');
 const R = await mod('tools/whatif/runner/server.mjs');
+const link = await mod('src/whatif/runnerLink.mjs');
 
 let fails = 0;
-const check = (ok, what) => { if (!ok) { fails++; console.log('FAIL', what); } else console.log('ok  ', what); };
+const check = (ok, what, extra = '') => { if (!ok) { fails++; console.log('FAIL', what, extra); } else console.log('ok  ', what); };
 const throws = (f) => { try { f(); return false; } catch { return true; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'whatif-runner-test-'));
@@ -183,7 +184,7 @@ function call(base, method, p, body, headers = {}) {
         const req = http.request({ host: u.hostname, port: u.port, path: u.pathname + u.search, method, headers: { ...(data ? { 'Content-Type': 'application/json' } : {}), ...headers } }, (res) => {
             const parts = [];
             res.on('data', (b) => parts.push(b));
-            res.on('end', () => { const t = Buffer.concat(parts).toString('utf8'); let j = null; try { j = JSON.parse(t); } catch { /* not JSON */ } resolve({ status: res.statusCode, json: j, text: t, type: res.headers['content-type'] }); });
+            res.on('end', () => { const t = Buffer.concat(parts).toString('utf8'); let j = null; try { j = JSON.parse(t); } catch { /* not JSON */ } resolve({ status: res.statusCode, json: j, text: t, type: res.headers['content-type'], headers: res.headers }); });
         });
         req.on('error', reject);
         if (data) req.write(data);
@@ -192,22 +193,42 @@ function call(base, method, p, body, headers = {}) {
 }
 
 // ---- (3) The interface with a fake search ----
-const dist = path.join(tmp, 'dist');
-mkdirSync(path.join(dist, 'js'), { recursive: true });
-writeFileSync(path.join(dist, 'index.html'), '<script src="bundle.abcd1234.js"></script>');
-writeFileSync(path.join(dist, 'js', 'a.js'), 'var a=1;');
-writeFileSync(path.join(tmp, 'secret.txt'), 'secret');
 const fakes = [];
 const fakeLaunch = (a, dir) => { const h = { args: a, dir, stopped: false, onProgress: null, onExit: null, stop() { h.stopped = true; setTimeout(() => h.onExit(3, ''), 10); } }; fakes.push(h); return h; };
 const resultsDir = path.join(tmp, 'results');
-const fake = R.createRunner({ resultsDir, distDir: dist, launch: fakeLaunch, lowPriority: false });
+const fake = R.createRunner({ resultsDir, engine: 'abcd1234', launch: fakeLaunch, lowPriority: false });
 const base = await fake.listen(0);
 const port = new URL(base).port;
 const v = await call(base, 'GET', '/api/version');
-check(v.status === 200 && v.json.engine === 'abcd1234' && v.json.runner.startsWith(R.RUNNER_VERSION), 'version: runner and engine (the bundle hash)');
-check((await call(base, 'GET', '/api/version', undefined, { Origin: 'https://evil.example' })).status === 403, 'a foreign Origin is refused');
-check((await call(base, 'GET', '/api/version', undefined, { Host: 'evil.example:' + port })).status === 403, 'a foreign Host (DNS rebinding) is refused');
-check((await call(base, 'GET', '/api/version', undefined, { Origin: `http://localhost:${port}` })).status === 200, 'the runner\'s own origin is accepted');
+check(v.status === 200 && v.json.engine === 'abcd1234' && v.json.runner.startsWith(R.RUNNER_VERSION) && v.json.api === link.RUNNER_API && Number.isInteger(v.json.api), 'version: runner, engine (the bundle hash) and api (the request format, an integer)');
+// Who may ask: the Host and the whole Origin, before any routing; what an allowed origin gets (CORS) and what a refused one does not.
+{
+    const PAGE = 'https://ramlock.github.io';
+    const cors = (r) => Object.keys(r.headers).filter((h) => h.startsWith('access-control-'));
+    const ask = (headers, method = 'GET', p = '/api/version', body) => call(base, method, p, body, headers);
+    const none = await ask({});
+    check(none.status === 200 && cors(none).length === 0, 'no Origin: answered, no CORS headers');
+    const page = await ask({ Origin: PAGE });
+    check(page.status === 200 && page.headers['access-control-allow-origin'] === PAGE && page.headers.vary === 'Origin' && !('access-control-allow-credentials' in page.headers), 'the public page is answered, with its own origin and Vary: Origin, no credentials', JSON.stringify(page.headers));
+    const missing = await ask({ Origin: PAGE }, 'GET', '/api/search/zzz'), bad = await ask({ Origin: PAGE }, 'POST', '/api/search', '{bad');
+    check(missing.status === 404 && bad.status === 400 && [missing, bad].every((r) => r.headers['access-control-allow-origin'] === PAGE), 'the public page can read an error too');
+    for (const h of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]) check((await ask({ Origin: 'http://' + h })).status === 200, `the runner's own origin is accepted: http://<${h.replace(/:\d+$/, '')}>`);
+    const before = fakes.length, search = JSON.stringify({ setups: party, goal: 'profit', budgets: { Alpha: 9, Beta: 9 } });
+    const refused = { 'a longer host': PAGE + '.evil.example', 'a look-alike letter': 'https://rarnlock.github.io', 'http': 'http://ramlock.github.io', 'another port': PAGE + ':444',
+        'null': 'null', 'an empty one': '', 'a path after it': PAGE + '/', 'two of them': PAGE + ', ' + PAGE, 'a subdomain': 'https://a.ramlock.github.io', 'another site': 'https://evil.example', 'another local port': 'http://127.0.0.1:' + (Number(port) + 1) };
+    for (const [what, Origin] of Object.entries(refused)) {
+        const got = [await ask({ Origin }), await ask({ Origin }, 'OPTIONS', '/api/search'), await ask({ Origin }, 'POST', '/api/search', search)];
+        check(got.every((r) => r.status === 403 && cors(r).length === 0), `a refused Origin (${what}): 403 to GET, OPTIONS and POST, no CORS headers`, JSON.stringify(got.map((r) => [r.status, cors(r)])));
+    }
+    check(fakes.length === before, 'a refused Origin starts no search');
+    const pre = await ask({ Origin: PAGE, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' }, 'OPTIONS', '/api/search');
+    check(pre.status === 204 && pre.text === '' && pre.headers['access-control-allow-origin'] === PAGE && pre.headers['access-control-allow-methods'] === 'GET, POST' && pre.headers['access-control-allow-headers'] === 'Content-Type' && pre.headers['access-control-max-age'] === '600' && pre.headers.vary === 'Origin', 'OPTIONS from the public page: 204 and the preflight headers', JSON.stringify(pre.headers));
+    check((await ask({ Origin: PAGE, Host: 'evil.example:' + port })).status === 403 && (await ask({ Host: 'evil.example:' + port })).status === 403 && (await ask({ Host: `127.0.0.1:${Number(port) + 1}` })).status === 403, 'a foreign Host (DNS rebinding) is refused, the public page\'s Origin or not');
+    for (const p of ['/', '/index.html', '/dist/index.html', '/js/i18n.js', '/package.json']) { const r = await ask({}, 'GET', p); check(r.status === 404 && r.json?.error === 'no such endpoint', `no page of its own: GET ${p} is 404`, r.text.slice(0, 80)); }
+    // The list is a constant: no argument, variable or file reaches it.
+    const src = readFileSync(path.join(root, 'tools/whatif/runner/server.mjs'), 'utf8'), linkSrc = readFileSync(path.join(root, 'src/whatif/runnerLink.mjs'), 'utf8');
+    check(/const allowedOrigins = \(\) => \[PAGE_ORIGIN, \.\.\.allowedHosts\(\)\.map\(\(h\) => 'http:\/\/' \+ h\)\];/.test(src) && /export const PAGE_ORIGIN = 'https:\/\/ramlock\.github\.io';/.test(linkSrc) && !/process\.env\.(?!BROWSER)/.test(src), 'the allowed origins are constants in the code, no flag or variable adds one');
+}
 check((await call(base, 'POST', '/api/search', 'x=1', { 'Content-Type': 'text/plain' })).status === 415, 'a search request that is not JSON is refused (415)');
 check((await call(base, 'POST', '/api/search', '{bad')).status === 400, 'malformed JSON is refused (400)');
 check((await call(base, 'POST', '/api/search', { setups: party, bogus: 1 })).status === 400, 'an unknown option is refused (400)');
@@ -319,10 +340,6 @@ check((await call(base, 'GET', '/api/results/' + s1.json.id)).json.goal === 'pro
     check((await call(base, 'GET', '/api/results/000000000000/rounds')).status === 404 && (await call(base, 'GET', '/api/results/..%2F..%2Frounds')).status === 404, 'results/<id>/rounds: an unknown or malformed id is 404');
 }
 check((await call(base, 'GET', '/api/search/zzz')).status === 404, 'search/<id>: a malformed id is 404');
-const idx = await call(base, 'GET', '/');
-check(idx.status === 200 && idx.text.includes('bundle.abcd1234.js') && idx.type.startsWith('text/html'), 'static: / serves dist/index.html');
-check((await call(base, 'GET', '/js/a.js')).type.startsWith('text/javascript'), 'static: files under dist/ with their type');
-check((await call(base, 'GET', '/..%2Fsecret.txt')).status === 404 && (await call(base, 'GET', '/../secret.txt')).status === 404, 'static: nothing outside dist/ is served');
 await fake.close();
 
 // ---- (4) A real optimizer run on a generic party ----
@@ -330,7 +347,7 @@ await fake.close();
 // The real optimizer is forked as the runner does it; a wrapper keeps every snapshot it sends (fork number, folder, report), in order.
 const snaps = []; let forks = 0;
 const recLaunch = (a, d) => { const h = R.forkOptimizer(a, d), n = ++forks; let cb = null; Object.defineProperty(h, 'onPartial', { get: () => (r) => { snaps.push({ fork: n, dir: d, r }); cb?.(r); }, set: (f) => { cb = f; } }); return h; };
-const real = R.createRunner({ resultsDir: path.join(tmp, 'real'), distDir: dist, launch: recLaunch, lowPriority: false });
+const real = R.createRunner({ resultsDir: path.join(tmp, 'real'), launch: recLaunch, lowPriority: false });
 // What only the end has: the snapshots do not carry it.
 const endOnly = ['timing', 'confirmation', 'skills', 'incomplete', 'stoppedBy', 'round']; // (`round`: the last search round, which goes out on its own feed)
 const lastSnapIs = (dirName, res) => {
@@ -504,14 +521,14 @@ check(pf.state === 'done' && pf.result.options.pricesSource === 'committed' && p
 }
 await real.close();
 
-// ---- (5) The runner's own page reaches its interface; a page of another origin does not (design section 7 item 1) ----
-// A headless Chrome this test launches itself (tools/chrome-launcher.mjs), on the built simulator (dist/).
+// ---- (5) A page of another origin reaches nothing, also from a real browser (the public page's way in: whatif-public-page.mjs) ----
+// A headless Chrome this test launches itself (tools/chrome-launcher.mjs).
 const { launchChrome } = await mod('tools/chrome-launcher.mjs');
 const chromeExe = process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/usr/bin/google-chrome';
-if (!existsSync(chromeExe) || !existsSync(path.join(root, 'dist', 'index.html'))) console.log('skip browser check: no Chrome or no dist/');
+if (!existsSync(chromeExe)) console.log('skip browser check: no Chrome');
 else {
     const launched = [];
-    const web = R.createRunner({ resultsDir: path.join(tmp, 'web'), distDir: path.join(root, 'dist'), launch: (a, d) => { const h = fakeLaunch(a, d); launched.push(h); return h; }, lowPriority: false });
+    const web = R.createRunner({ resultsDir: path.join(tmp, 'web'), launch: (a, d) => { const h = fakeLaunch(a, d); launched.push(h); return h; }, lowPriority: false });
     const url = await web.listen(0);
     const other = http.createServer((q, s) => { s.writeHead(200, { 'Content-Type': 'text/html' }); s.end('<p>other</p>'); });
     await new Promise((r) => other.listen(0, '127.0.0.1', r));
@@ -520,17 +537,10 @@ else {
         const page = await chrome.newPage();
         const go = async (u) => { await page.send('Page.navigate', { url: u }); for (let i = 0; i < 100; i++) { const r = await page.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }); if (r.result.value === 'complete') return; await sleep(100); } };
         const ev = async (expr) => (await page.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result.value;
-        await go(url);
-        const ver = await ev(`fetch('/api/version').then((r) => r.json()).then((j) => j.engine, (e) => 'failed: ' + e)`);
-        const engine = (await call(url, 'GET', '/api/version')).json.engine;
-        check(ver === engine && engine !== 'unknown', 'browser: the simulator page served by the runner reads /api/version on the same address');
-        check(await ev(`performance.getEntriesByType('resource').some((e) => /\\/bundle\\.[0-9a-f]+\\.js$/.test(e.name) && e.responseStatus === 200)`), 'browser: the built simulator\'s bundle loads from the runner');
-        const posted = await ev(`fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ setups: party, goal: 'profit', budgets: { Alpha: 1, Beta: 1 } })}) }).then((r) => r.json()).then((j) => j.id || j.error, (e) => 'failed: ' + e)`);
-        check(/^[0-9a-f]{12}$/.test(posted) && launched.length === 1, 'browser: the page starts a search with a JSON POST');
         await go(`http://127.0.0.1:${other.address().port}/`);
         const foreign = await ev(`fetch(${JSON.stringify(url + 'api/version')}).then((r) => 'read ' + r.status, () => 'blocked')`);
         await ev(`fetch(${JSON.stringify(url + 'api/search')}, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: '{}' }).then(() => 'sent', () => 'blocked')`);
-        check(foreign === 'blocked' && launched.length === 1, 'browser: a page of another origin can neither read the interface nor start a search');
+        check(foreign === 'blocked' && launched.length === 0, 'browser: a page of another origin can neither read the interface nor start a search');
     } finally { await chrome.close(); other.close(); await web.close(); }
 }
 
@@ -571,6 +581,15 @@ else {
     } finally { rmSync(inRepo, { recursive: true, force: true }); }
     const head = (await import('node:child_process')).execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
     check(R.buildCommit(root) === head, 'a checkout with no stamp names its git HEAD');
+    const stamped = mkdtempSync(path.join(root, '.tmp-stamp-'));
+    try {
+        mkdirSync(path.join(stamped, 'dist')); writeFileSync(path.join(stamped, 'dist', 'index.html'), '<script src="bundle.00000000.js"></script>');
+        writeFileSync(path.join(stamped, 'VERSION.txt'), 'node v24.15.0; engine abcd1234; commit abc1234\n');
+        check(R.buildEngine(stamped) === 'abcd1234' && R.buildCommit(stamped) === 'abc1234', 'a build names its stamp\'s engine and commit, never a dist/ beside it');
+        writeFileSync(path.join(stamped, 'VERSION.txt'), 'node v24.15.0; commit abc1234\n');
+        check(R.buildEngine(stamped) === 'unknown', 'a stamp that names no engine names none');
+    } finally { rmSync(stamped, { recursive: true, force: true }); }
+    check(R.buildEngine(root) === /bundle\.([0-9a-f]+)\.js/.exec(readFileSync(path.join(root, 'dist', 'index.html'), 'utf8'))[1], 'a checkout with no stamp names its committed page\'s bundle hash');
 }
 
 // Chrome lets go of its profile some seconds after it is killed.

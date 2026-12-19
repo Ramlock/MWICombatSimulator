@@ -26,6 +26,6 @@ if %errorlevel%==4 (
 )
 echo.
 echo  The runner stopped. If the message above says EADDRINUSE, something that is not the runner is using port %PORT%:
-echo  close that program (or start this again with another port, for example: start-runner.cmd 8788).
+echo  close that program, then start this again. The page looks for the runner on port 8787 only.
 echo.
 pause

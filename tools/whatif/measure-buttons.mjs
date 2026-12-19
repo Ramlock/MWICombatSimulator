@@ -33,7 +33,7 @@ const req = {
 };
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'whatif-measure-'));
-const runner = R.createRunner({ resultsDir: tmp, distDir: path.join(root, 'dist') });
+const runner = R.createRunner({ resultsDir: tmp });
 const base = (await runner.listen(0)).replace(/\/$/, '');
 const call = async (method, p, body) => { const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return r.json(); };
 let id = null;

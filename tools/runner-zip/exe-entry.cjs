@@ -1,6 +1,6 @@
 // The one entry of WhatIfRunner.exe, a Node single executable application built by build-exe.ps1. Docs: docs/codebase/runner-zip.md.
 // A SEA's main must be CommonJS and can require only built-in modules, so this file unpacks the embedded tree (the zip's
-// files: dist/, src/, tools/, node_modules/heap-js, VERSION.txt) once per build and runs the ES modules from there, unchanged.
+// files: src/, tools/, node_modules/heap-js, VERSION.txt) once per build and runs the ES modules from there, unchanged.
 // Two ways in, told apart by the arguments (inside a SEA, process.argv is [exe, exe, ...args]):
 //   - a child the runner forks (its server, the optimizer, a run worker): child_process.fork starts process.execPath, which is
 //     this exe, with the script as the first argument; that script (a .mjs inside the unpack folder) is imported as Node would run it.
@@ -98,7 +98,7 @@ function launch(port) {
     child.on('exit', (code) => {
         if (code === EXIT_ALREADY_RUNNING) return finish(code, ['Nothing was started: the runner was already running. Use the page that just opened, and close this window.']);
         if (code === EXIT_OTHER_VERSION) return finish(code, [`Nothing was started: a runner of another version is already running on port ${port}.`, "Close the other runner's window (or stop it), then start this again."]);
-        finish(code ?? 1, [`The runner stopped. If the message above says EADDRINUSE, something that is not the runner is using port ${port}:`, `close that program (or start this again with another port, for example: WhatIfRunner.exe 8788).`]);
+        finish(code ?? 1, [`The runner stopped. If the message above says EADDRINUSE, something that is not the runner is using port ${port}:`, 'close that program, then start this again. The page looks for the runner on port 8787 only.']);
     });
 }
 
