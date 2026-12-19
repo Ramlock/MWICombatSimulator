@@ -7401,7 +7401,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"1":"038ee1dc","2":"8afbc2c3","3":"98b0597b","5":"ec02cd15","src_multiWorker_js-_004d1":"57fb0d00","src_multiWorker_js-_004d2":"57fb0d00","src_multiWorker_js-_004d3":"57fb0d00","src_multiWorker_js-_004d0":"57fb0d00","src_multiWorker_js-_004d4":"57fb0d00"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"1":"b5a702f9","2":"c34966d5","3":"97dbda56","5":"b346ca34","src_multiWorker_js-_004d1":"7740cdeb","src_multiWorker_js-_004d2":"7740cdeb","src_multiWorker_js-_004d3":"7740cdeb","src_multiWorker_js-_004d0":"7740cdeb","src_multiWorker_js-_004d4":"7740cdeb"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -13874,4 +13874,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.59ccd230.js.map
+//# sourceMappingURL=bundle.7cac2ea5.js.map

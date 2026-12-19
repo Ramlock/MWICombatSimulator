@@ -271,6 +271,11 @@
             background-color: #444; 
         }
 
+        /* Under 1550 px the 16 columns at 90 px are wider than the dialog: they take the width of their text, so there is never a horizontal bar beside the vertical one. */
+        @media (max-width: 1550px) {
+            #allZonesData th, #allZonesData td, body.dark-mode #allZonesData th, body.dark-mode #allZonesData td { min-width: 0; padding-left: 4px; padding-right: 4px; }
+        }
+
         body.dark-mode .card {
             background-color: #444;
             color: #f0f0f0;

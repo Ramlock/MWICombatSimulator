@@ -55,7 +55,7 @@ A Chart.js scatter above `#allZonesData` in `#allSimsModal` (`index.html`, `#xpC
 - **Dots:** `pointsFor` (`src/xpChart.mjs`) makes one dot per map (zone and tier). Party (default) averages X, Y and deaths over the players that have a row for the map; a player selected in the Player selector gives that player's row.
 - **Frontier:** `frontier` keeps the dots no other dot beats on both axes (at least as high on both, higher on one); they are filled and joined in increasing X, the others hollow and dim.
 - **Hover** shows the translated map name, tier, X, Y and deaths per hour (page number format). **Click** marks the map's table rows (`data-map-key`, `data-player`, written by `updateAllSimsModal`) with `xp-chart-picked` and scrolls to them; the mark clears on the next click, a selector change, a sort or closing the dialog.
-- Tests: `tools/test/xp-chart.mjs` (pure functions), `tools/test/xp-chart-page.mjs` (built page, stubbed Worker with synthetic results).
+- Tests: `tools/test/xp-chart.mjs` (pure functions), `tools/test/xp-chart-page.mjs` (built page, stubbed Worker with synthetic results; also that the dialog has no horizontal bar from 1280 px up in en, pt and zh: under 1550 px the all-zones table drops its 90 px column minimum, `index.html`).
 
 ## Assumptions baked into the numbers
 
