@@ -8,8 +8,20 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-13": [
+        "假设分析：仅因回本太慢而被拒绝的改动，现在始终列在超出回本上限的列表中，并显示其回本天数；在之后选定其他改动后，它可以再次被尝试，若随后被选中则从该列表移除",
+    ],
+    "2026-12-12": [
+        "假设分析：查看详情列出搜索尝试过的每项改动，按玩家和类型（房屋、神龛、装备等）分组，显示其最后的数值、成本和回本时间，以及出局原因（最好情况低于值得显示的最小收益、无法按时回本、被其他改动超过或与之打平）",
+        "假设分析：公会神龛：从 Combat Tracker 导入（Tracker 0.14.0 或更高版本）时自动填入公会各神龛等级；你输入的等级仍然优先",
+        "假设分析：公会神龛：每个神龛各有自己的最高等级（例如节奏 5、其他为 0），不再是所有神龛共用一个等级；搜索只把每个神龛提升到它自己的等级",
+        "假设分析：搜索的范围过窄，部分改动靠运气通过；现已修正，处于边缘的改动可能不再通过",
+        "假设分析：搜索地点：除主地点外，只搜索第二眼中最好的 5 个地点，因此覆盖许多地点的运行会快得多；表格显示这些地点，其余地点收在“显示”之后，保留看一眼的数值和“仍然搜索”按钮",
+    ],
     "2026-12-11": [
         "战斗属性：更改区域、难度或增益后，主修训练和专注训练仍显示名称",
+        "假设分析：搜索地点：先对你勾选的每个星球和难度看第一眼，在最佳地点进行完整搜索，再看第二眼；每个地点显示目标数值、每小时死亡数和花费，应用还会设置页面的区域和难度",
+        "假设分析：搜索地点：仅凭死亡不再舍弃地点，由目标数值决定；死亡可测的地点会先进行生存搜索，可选的死亡上限（留空即无上限）会舍弃死亡次数达到或超过该值的任何地点（如有生存搜索，则为其后），主地点则为低于该值的最佳地点",
     ],
     "2026-12-10": [
         "假设分析：关闭再打开窗口后，玩家勾选和输入的预算都会保留",
@@ -295,7 +307,19 @@ EN = [
 
 PT = [
     [
+        "Análise hipotética: uma mudança recusada só porque demora demais para se pagar agora fica sempre na lista acima do limite de retorno, com os seus dias; ela pode ser testada de novo depois que outra mudança for escolhida, e sai da lista se for escolhida então",
+    ],
+    [
+        "Análise hipotética: Ver detalhes lista todas as mudanças que a busca testou, por jogador e tipo (casas, santuários, equipamento e assim por diante), com o último valor, o custo e o retorno, e por que cada uma saiu (melhor caso abaixo do menor ganho que vale mostrar, não se paga a tempo, superada por outra mudança ou empatada com ela)",
+        "Análise hipotética: Santuários da guilda: os níveis dos santuários da guilda se preenchem sozinhos a partir de uma importação do Combat Tracker (Tracker 0.14.0 ou mais novo); um nível que você digitar continua valendo",
+        "Análise hipotética: Santuários da guilda: um nível máximo por santuário (por exemplo Tempo 5 e os outros 0) em vez de um nível para todos; a busca sobe cada santuário só até o seu próprio nível",
+        "Análise hipotética: as margens da busca eram estreitas demais, então algumas mudanças passavam por sorte; agora estão certas, então uma mudança no limite pode não passar mais",
+        "Análise hipotética: Buscar locais: só os 5 melhores locais pela segunda olhada são buscados, além do local base, então uma execução sobre muitos locais termina bem mais cedo; a tabela mostra esses, e os outros ficam atrás de Mostrar, com os valores da olhada e um botão Buscar mesmo assim",
+    ],
+    [
         "Atributos de Combate: Treino Principal e Treino de Foco mantêm o nome depois de mudar a zona, o nível ou um bônus",
+        "What-if: Buscar locais: uma primeira olhada em cada planeta e nível que você marcar, uma busca completa no melhor deles, depois uma segunda olhada; cada local mostra o valor do objetivo, as mortes por hora e o custo, e Aplicar também define a zona e o nível da página",
+        "What-if: Buscar locais: mortes sozinhas não descartam mais um local, o valor do objetivo decide; um local com mortes mensuráveis recebe primeiro uma busca de sobrevivência, e um Limite de mortes opcional (vazio é sem limite) descarta qualquer local cujas mortes fiquem nele ou acima (após a busca de sobrevivência, se teve uma), e o local base passa a ser o melhor abaixo dele",
     ],
     [
         "What-if: os jogadores marcados e os orçamentos digitados ficam quando a janela é fechada e aberta de novo",

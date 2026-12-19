@@ -51,7 +51,7 @@ const opt = readFileSync(path.join(root, 'tools/whatif/core.mjs'), 'utf8');
 check(!/budget - spent|cost <= budget\b/.test(opt) && (opt.match(/affordable\(c, budgets, spent\)/g) || []).length === 1 && /affordable\(c, budgets, null\)/.test(opt), 'optimizer: the screen, the greedy step and the rebuild all check per payer');
 
 check(/dropChainStates\(list, baseOps, keyOf, chain\)/.test(opt) && /chain\.add\(keyOf\(baseOps\)\)/.test(opt) && /cur = guard\(cur\)/.test(opt) && /new Set\(\[keyOf\(\[\]\), keyOf\(baseOps\)\]\)/.test(opt), 'optimizer: the chain guard holds the original base and the baseline, adds each accepted state and filters the finalists before they are estimated');
-check((opt.match(/reqPair\(/g) || []).length === 3 &&/bsSame = vSeeds\.map/.test(opt) && /mean\(v\) - mean\(bSame\)/.test(opt) && /gain on the same seeds/.test(opt) && !/base on \$\{baseMult\}x/.test(opt), 'optimizer: the variant\'s requests (stages, greedy steps) carry the base on the same seeds; the estimate and the confirmation take the gain against the base on the variant\'s seeds; the report says so');
+check((opt.match(/reqPair\(/g) || []).length === 3 &&/bsSame = vSeeds\.map/.test(opt) && /diffStat\(v, b, bSame\)/.test(opt) && /gain on the same seeds/.test(opt) && !/base on \$\{baseMult\}x/.test(opt), 'optimizer: the variant\'s requests (stages, greedy steps) carry the base on the same seeds; the estimate and the confirmation take the gain against the base on the variant\'s seeds; the report says so');
 
 // ---- (1a) The cut between stages and the per-player choice (tools/whatif/pools.mjs) ----
 {
@@ -95,7 +95,7 @@ check((opt.match(/reqPair\(/g) || []).length === 3 &&/bsSame = vSeeds\.map/.test
         const vs = [10, 12, 14, 16], bsAll = [1, 5, 9, 13, 17, 21, 25, 29, 3, 7, 11, 15, 19, 23, 27, 31], bsSame = [9, 11, 13, 15];
         const d = Bm.diffStat(vs, bsAll, 'unpaired', bsSame), old = Bm.diffStat(vs, bsAll, 'unpaired');
         check(Math.abs(d.gain - (m(vs) - m(bsSame))) < 1e-12 && Math.abs(old.gain - (m(vs) - m(bsAll))) < 1e-12 && Math.abs(d.gain - old.gain) > 1, 'same seeds: the unpaired gain is mean(variant) - mean(base on the variant\'s seeds); with no same-seed list it is the old mean(all base)');
-        check(d.se === old.se && Math.abs(d.se - Math.sqrt(sd(vs) ** 2 / 4 + sd(bsAll) ** 2 / 16)) < 1e-12, 'same seeds: the error is unchanged, the base\'s variance over all its seeds');
+        check(Math.abs(old.se - Math.sqrt(sd(vs) ** 2 / 4 + sd(bsAll) ** 2 / 16)) < 1e-12 && Math.abs(d.se - Math.sqrt(sd(vs) ** 2 / 4 + sd(bsAll) ** 2 / 4)) < 1e-12, 'same seeds: the error is that of the gain, the base\'s sd over all its seeds over the variant\'s 4 seeds (sb^2/kv; with no same-seed list sb^2/kb), TODO row 169');
         check(Math.abs(d.seSame - Math.sqrt(sd(vs) ** 2 / 4 + sd(bsSame) ** 2 / 4)) < 1e-12 && old.seSame === old.se, 'same seeds: seSame is the error with the base\'s variance over the same seeds only (reported, never used)');
         // The toggle case: a variant whose state equals the base's has the same runs, so the same values on the same seeds, and a gain of exactly 0.
         const same = [3, 1, 4, 1, 5, 9, 2, 6].map((x) => 1000 * x + 0.1 * x), tog = Bm.diffStat(same.slice(0, 4), same.concat([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]), 'unpaired', same.slice(0, 4));

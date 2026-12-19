@@ -6936,4 +6936,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /***/ })
 
 }]);
-//# sourceMappingURL=src_worker_js.9fb4533f.js.map
+//# sourceMappingURL=src_worker_js.ba7fe3d0.js.map

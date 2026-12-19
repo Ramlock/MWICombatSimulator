@@ -95,7 +95,7 @@ check('stop and resume across a failed check: the stop came after one, and the r
 const { res: runC } = await quiet(() => runSynthetic(base, {}));
 const ncC = runC.result.notConfirmed.filter((x) => x.step !== null && x.step !== undefined);
 const backIds = new Set(ncC.flatMap((x) => (x.back || []).map((b) => b.id)));
-check('Change stage: a failed winner lists what came back (back), and one that came back is later confirmed as a step', ncC.some((x) => x.back?.length > 0) && runC.result.steps.some((s) => backIds.has(s.id)), JSON.stringify({ back: [...backIds], steps: runC.result.steps.map((s) => s.id) }));
+check('Change stage: a failed winner lists what came back (back), and one that came back is later confirmed as a step, alone or as a member of a set taken together', ncC.some((x) => x.back?.length > 0) && runC.result.steps.some((s) => backIds.has(s.id) || (s.members || []).some((m) => backIds.has(m.id))), JSON.stringify({ back: [...backIds], steps: runC.result.steps.map((s) => s.id) }));
 
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

@@ -15,16 +15,21 @@ export function barsFrom(cps, { players, n, goal, metric, fraction }) {
     return bars;
 }
 
-// The change (variant minus base) and its error, by the search's error rule on one series: paired = the mean of the
-// per-seed differences and sd(differences) / sqrt(n); unpaired = the gain and sqrt(sv^2/kv + sb^2/kb) with `bs` (all the base's
-// seeds) feeding the error. The unpaired gain is mean(variant) - mean(base on the variant's own seeds): `bsSame`, the base's values
-// on exactly the seeds the variant ran (the owner's pick "Compare on the same seeds"); with no `bsSame` it is mean(bs). `seSame` is
-// the error if the base's variance were taken over those seeds only (reported next to `se`, never used).
+// The change (variant minus base), its error and the error's degrees of freedom `df`, by the search's error rule on one series:
+// paired = the mean of the per-seed differences, sd(differences) / sqrt(n), n - 1. Unpaired: the gain is mean(variant) -
+// mean(base on the variant's own seeds): `bsSame`, the base's values on exactly the seeds the variant ran (the owner's pick "Compare
+// on the same seeds"); with no `bsSame` it is mean(bs). The error is that of this gain: the base's mean is over the variant's kv seeds,
+// so its variance is sb^2 / kv, with sb taken over all the base's seeds `bs` (more seeds, a steadier sb): sqrt(sv^2/kv + sb^2/kv);
+// with no `bsSame` it is sqrt(sv^2/kv + sb^2/kb). (Until 2026-12 the same-seed gain kept sb^2/kb, which made the error too narrow:
+// the stored runs show almost no per-seed correlation between a variant and its base, TODO row 169.) `df` is Welch-Satterthwaite
+// with the base's term on kb - 1 (its sd is over kb seeds). `seSame` is the error with the base's sd over the same seeds only
+// (reported next to `se`, never used).
 export function diffStat(vs, bs, rule, bsSame) {
     const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, sd = (a) => { const m = mean(a); return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / (a.length - 1)); };
-    if (rule === 'paired') { const d = vs.map((v, i) => v - bs[i]); return { gain: mean(d), se: sd(d) / Math.sqrt(d.length) }; }
-    const same = bsSame || bs;
-    return { gain: mean(vs) - mean(same), se: Math.sqrt(sd(vs) ** 2 / vs.length + sd(bs) ** 2 / bs.length), seSame: Math.sqrt(sd(vs) ** 2 / vs.length + sd(same) ** 2 / same.length) };
+    if (rule === 'paired') { const d = vs.map((v, i) => v - bs[i]); return { gain: mean(d), se: sd(d) / Math.sqrt(d.length), df: d.length - 1 }; }
+    const same = bsSame || bs, kv = vs.length, a = sd(vs) ** 2 / kv, b = sd(bs) ** 2 / (bsSame ? kv : bs.length);
+    const den = a * a / (kv - 1) + b * b / (bs.length - 1);
+    return { gain: mean(vs) - mean(same), se: Math.sqrt(a + b), df: den > 0 ? (a + b) ** 2 / den : kv + bs.length - 2, seSame: Math.sqrt(a + sd(same) ** 2 / same.length) };
 }
 
 // The buyer's net for a change bought by `player`: per run q = (the party's loot per user, over `n` players) minus the
@@ -34,8 +39,8 @@ export function diffStat(vs, bs, rule, bsSame) {
 // `player` may be a list (a budget group of the accept-together rule, bought by several): q is then the sum of each buyer's own q.
 export function buyerNet(vcp, bcp, player, n, rule, z, bcpSame) {
     const ps = Array.isArray(player) ? player : [player], q = (cp) => ps.reduce((a, p) => a + lootOf(cp) / n - suppliesOf(cp, p), 0);
-    const { gain: net, se, seSame } = diffStat(vcp.map(q), bcp.map(q), rule, bcpSame && bcpSame.map(q));
-    return { net, se, seSame, accepted: net > 0 && net >= z * se };
+    const { gain: net, se, df, seSame } = diffStat(vcp.map(q), bcp.map(q), rule, bcpSame && bcpSame.map(q));
+    return { net, se, df, seSame, accepted: net > 0 && net >= z * se };
 }
 
 // The score: the net over the price, which is 1 / the buyer's payback (a free change with a net above 0 is Infinity). A

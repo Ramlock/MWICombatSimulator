@@ -1,0 +1,346 @@
+// Node test for the live damage panel of userscript/mwics-exporter.user.js: what it counts (createDamageModel, fed by the recorder's watcher) and how the
+// browser side wires it (switch, several tabs, an error inside it). How it looks and behaves on a page: damage-panel-page.test.mjs.
+// Run: node userscript/test/damage-panel.test.cjs
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+
+const SRC = fs.readFileSync(path.join(__dirname, '..', 'mwics-exporter.user.js'), 'utf8');
+const mod = { exports: {} };
+vm.runInNewContext(SRC, { module: mod, console });
+const { createRecorder, createDamageModel, sortDamageRows, panelLabels, PANEL_LABELS, PANEL, REC, createHitLog, compactNumber, niceStep, timeStep, plainName, helpTable } = mod.exports;
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+const BIG = 1e12;
+const unit = (o) => ({ currentHitpoints: 1000, maxHitpoints: 1000, currentManapoints: 10, maxManapoints: 10, attackAttemptCounter: 0, damageSplatCounter: 0, criticalDamageSplatCounter: 0, preparingAbilityHrid: '', isPreparingAutoAttack: true, combatDetails: { combatStats: {} }, combatAbilities: [], combatConsumables: [], combatBuffMap: {}, totalLootMap: {}, totalSkillExperienceMap: {}, totalAbilityExperienceMap: {}, deathCount: 0, ...o });
+const battle = (id, ids, hp, extra) => ({ type: 'new_battle', battleId: id, combatStartTime: 'run', players: ids.map((c) => unit({ character: { id: c, name: 'P' + c } })), monsters: [{ ...unit({ currentHitpoints: hp || BIG, maxHitpoints: hp || BIG }), hrid: '/monsters/m' }], ...extra });
+
+// A recorder with a model watching it, driven by game messages. hit(slot, dmg) is one action of that player that takes dmg from the monster (0 = a miss).
+function rig(o) {
+    o = o || {};
+    const store = o.store || {}, r = createRecorder({});
+    const place = { v: o.place === undefined ? 'zone-a' : o.place };
+    const m = createDamageModel({ place: () => place.v, load: (id) => store[id], save: (id, s) => { store[id] = s === null ? null : plain(s); } });
+    if (o.watch !== false) r.watch(m.watch);
+    const s = { t: o.t || 1700000000000, id: 0, hp: 0, atk: [], dmg: 0 };
+    const x = {
+        r, m, store, place, s,
+        init: (id) => r.handle({ type: 'init_character_data', character: { id } }, s.t),
+        wait: (ms) => { s.t += ms; },
+        fight: (ids, hp, extra) => { s.id++; s.hp = hp || BIG; s.atk = ids.map(() => 0); s.dmg = 0; r.handle(battle(s.id, ids, s.hp, extra), s.t); },
+        hit: (slot, dmg, also) => { s.atk[slot] = (s.atk[slot] || 0) + 1; x.raw({ [slot]: { atkCounter: s.atk[slot], isAutoAtk: true } }, dmg, also); },
+        raw: (pMap, dmg, also) => { s.hp -= dmg; r.handle({ type: 'battle_updated', battleId: s.id, pMap, mMap: { 0: { cHP: s.hp, dmgCounter: ++s.dmg, ...also } } }, s.t); },
+        idle: () => r.handle({ type: 'battle_updated', battleId: s.id, pMap: {}, mMap: {} }, s.t),
+        view: (span, id) => { const v = m.view(span, s.t, id); return v && addsUp(plain(v), span); },
+    };
+    if (o.self !== null) x.init(o.self || 1);
+    return x;
+}
+// Whatever is shown, the line's points and the details add up to the bars, and the points to the time.
+const sum = (l, of) => l.reduce((a, x) => a + of(x), 0);
+function addsUp(v, span) {
+    const p = v.line.points, same = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6 * Math.max(1, b), what + ': ' + a + ' is not ' + b);
+    v.rows.forEach((r, i) => same(sum(p, (x) => x.dealt[i]), r.dealt, 'the line of ' + r.name));
+    same(sum(p, (x) => x.ms), v.ms, 'the time of the line'); same(p[p.length - 1].at, v.ms, 'its end');
+    assert.ok(p.length === 1 || p.every((x) => x.ms >= v.line.step), 'no point shorter than the step');
+    if (span === 'session') v.rows.forEach((r, i) => assert.ok(Math.abs(p[p.length - 1].rates[i] - r.rate) < 1e-9 * Math.max(1, r.rate), 'a session line ends at its bar: ' + r.name));
+    if (v.detail) { const d = v.detail, r = v.rows[d.slot]; same(sum(d.by, (x) => x.dealt), r.dealt, 'by ability'); same(sum(d.foes, (x) => x.dealt), r.dealt, 'by enemy'); same(sum(d.mates, (x) => x.dealt), r.dealt - r.own, "teammates' buffs"); }
+    return v;
+}
+const dealt = (v) => Object.fromEntries(v.rows.map((r) => [r.name, r.dealt]));
+
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-3, a + ' is not ' + b);
+let n = 0;
+async function test(name, fn) { await fn(); n++; console.log('ok - ' + name); }
+
+(async () => {
+await test('the rows and "Not attributed" add up to all the damage dealt, and match the recorder', () => {
+    const x = rig();
+    x.fight([1, 2, 3]);
+    let sum = 0;
+    for (let i = 0; i < 300; i++) { const d = (i * 37) % 11 === 0 ? 0 : 50 + (i * 7919) % 900; sum += d; x.wait(200); x.hit(i % 3, d); }
+    x.raw({}, 777); sum += 777;                                                                         // nobody acted in that update
+    x.raw({ 0: { atkCounter: 999, isAutoAtk: true }, 1: { atkCounter: 999, isAutoAtk: true } }, 333); sum += 333; // two did
+    const v = x.view('fight'), enc = x.r.state.cur;
+    assert.equal(v.other, 1110);
+    assert.equal(v.rows.reduce((a, r) => a + r.dealt, 0) + v.other, sum);
+    assert.equal(v.total, sum);
+    assert.deepEqual(v.rows.map((r) => r.dealt), enc.players.map((p) => p.dealt.total));
+    assert.ok(Math.abs(v.rows.reduce((a, r) => a + r.share, 0) + v.otherShare - 1) < 1e-12, 'the shares add up to 1');
+});
+
+await test('damage a second is over the fight for "this fight" and over the fights one after the other for the session', () => {
+    const x = rig();
+    x.fight([1, 2]);
+    x.wait(10000); x.hit(0, 5000); x.hit(1, 2000);
+    let v = x.view('fight');
+    assert.equal(v.ms, 10000); assert.deepEqual(v.rows.map((r) => r.rate), [500, 200]); assert.equal(v.rate, 700);
+    x.wait(3000); x.fight([1, 2]); // 13 s from one start to the next
+    x.wait(7000); x.hit(0, 1000);
+    v = x.view('session');
+    assert.equal(v.ms, 20000); assert.equal(v.fights, 2);
+    assert.deepEqual(dealt(v), { P1: 6000, P2: 2000 }); assert.deepEqual(v.rows.map((r) => r.rate), [300, 100]);
+});
+
+await test('a miss is no damage and makes no row go missing', () => {
+    const x = rig();
+    x.fight([1, 2]); x.wait(1000); x.hit(1, 0);
+    assert.deepEqual(dealt(x.view('fight')), { P1: 0, P2: 0 });
+    assert.equal(x.view('fight').other, 0);
+});
+
+await test('damage taken by the players is not counted', () => {
+    const x = rig();
+    x.fight([1]); x.wait(1000);
+    x.r.handle({ type: 'battle_updated', battleId: 1, pMap: { 0: { cHP: 400, dmgCounter: 1 } }, mMap: { 0: { atkCounter: 1, isAutoAtk: true } } }, x.s.t);
+    assert.equal(x.view('fight').total, 0);
+});
+
+await test('hits past the ' + REC.MAX_HITS + ' a fight stores are counted in full', () => {
+    const x = rig();
+    x.fight([1, 2]);
+    const N = REC.MAX_HITS + 500;
+    for (let i = 0; i < N; i++) { if (i % 10 === 0) x.wait(1); x.hit(i % 2, 3); }
+    assert.equal(x.view('fight').total, 3 * N);
+    x.wait(3000); x.fight([1, 2]);
+    assert.equal(x.r.state.encounters[0].hits.n, REC.MAX_HITS, 'the stored list did stop');
+    assert.equal(x.view('session').total, 3 * N);
+});
+
+await test('a page reload mid-fight: waiting, the broken fight is not counted, the session goes on', () => {
+    const a = rig();
+    a.fight([1, 2]); a.wait(8000); a.hit(0, 800); a.wait(2000);
+    a.fight([1, 2]); a.wait(5000); a.hit(1, 5555);               // cut off by the reload
+    const b = rig({ store: a.store, t: a.s.t + 4000 });          // a new page: same storage
+    b.r.handle({ type: 'battle_updated', battleId: 2, pMap: { 1: { atkCounter: 9, isAutoAtk: true } }, mMap: { 0: { cHP: 5, dmgCounter: 9 } } }, b.s.t);
+    assert.equal(b.view('fight'), null); assert.equal(b.view('session'), null);
+    b.wait(3000); b.fight([1, 2]); b.wait(4000); b.hit(1, 400);
+    assert.deepEqual(dealt(b.view('fight')), { P1: 0, P2: 400 });
+    const v = b.view('session');
+    assert.deepEqual(dealt(v), { P1: 800, P2: 400 }); assert.equal(v.ms, 14000); assert.equal(v.fights, 2);
+});
+
+await test('a player joining mid-fight: no row and no credit until the next fight, then over their own time only', () => {
+    const x = rig();
+    x.fight([1]); x.wait(10000); x.hit(0, 1000);
+    x.raw({ 1: { atkCounter: 1, isAutoAtk: true } }, 250);       // slot 1 is not in the fight the game announced
+    let v = x.view('fight');
+    assert.deepEqual(dealt(v), { P1: 1000 }); assert.equal(v.other, 250);
+    x.wait(2000); x.fight([1, 2]); x.wait(5000); x.hit(1, 500);
+    v = x.view('session');
+    assert.deepEqual(dealt(v), { P1: 0, P2: 500 }); assert.equal(v.rows[1].rate, 100, '500 over the 5 s they were there'); assert.equal(v.fights, 1);
+});
+
+await test('"this fight" keeps the finished fight until the next one has run 3 s', () => {
+    const x = rig();
+    x.fight([1]); x.wait(9000); x.hit(0, 900); x.wait(3000);
+    x.fight([1]); x.wait(1000); x.hit(0, 10); x.wait(1999);
+    assert.equal(x.view('fight').total, 900); assert.equal(x.view('fight').ms, 12000);
+    x.wait(1);
+    assert.equal(x.view('fight').total, 10); assert.equal(x.view('fight').ms, 3000);
+});
+
+await test('the wait for the next fight counts, a pause does not', () => {
+    const x = rig();
+    x.fight([1]); x.wait(10000); x.hit(0, 100); x.wait(4500);
+    assert.equal(x.view('fight').ms, 14500, 'the clock runs on while the next fight is due');
+    x.wait(3600000);
+    assert.equal(x.view('fight').ms, 10000 + PANEL.IDLE_MS); assert.equal(x.m.ticking(x.s.t), false);
+    x.fight([1]);
+    assert.equal(x.view('session').ms, 10000 + PANEL.IDLE_MS);
+    assert.equal(x.m.ticking(x.s.t), true);
+});
+
+await test('the session starts over at a zone or party change and at the button, not at a level-up or a new run of the same zone', () => {
+    const x = rig(), go = (ids, extra) => { x.wait(3000); x.fight(ids, 0, extra); x.wait(1000); x.hit(0, 100); return x.view('session'); };
+    assert.equal(go([1, 2]).total, 100);
+    assert.equal(go([1, 2]).total, 200);
+    const up = battle(0, [1, 2]).players.map((p) => ({ ...p, combatDetails: { attackLevel: 90, combatStats: {} } }));
+    assert.equal(go([1, 2], { players: up }).total, 300, 'a level-up goes on');
+    assert.equal(go([1, 2], { combatStartTime: 'run 2' }).total, 400, 'stopping and starting the same zone goes on');
+    assert.equal(go([2, 1]).total, 500, 'the same party in another order goes on');
+    x.place.v = 'zone-b';
+    assert.equal(go([2, 1]).total, 100, 'another zone');
+    x.place.v = null;
+    assert.equal(go([2, 1]).total, 200, 'the zone is not known: no reason to start over');
+    x.place.v = 'zone-b';
+    assert.equal(go([2, 1]).total, 300);
+    assert.equal(go([2, 1, 3]).total, 100, 'another party');
+    x.m.newSession();
+    assert.equal(x.view('session'), null, 'the fight under way is not part of the new session');
+    assert.equal(x.view('fight').total, 100, 'and still shows as this fight');
+    const v = go([2, 1, 3]);
+    assert.equal(v.total, 100); assert.equal(v.fights, 1);
+});
+
+await test('a player who changes place in the party keeps their own damage', () => {
+    const x = rig();
+    x.fight([1, 2]); x.wait(1000); x.hit(1, 70); x.wait(3000);
+    x.fight([2, 1]); x.wait(1000); x.hit(1, 5);
+    const v = x.view('session');
+    assert.deepEqual(dealt(v), { P2: 70, P1: 5 }); assert.deepEqual(v.rows.map((r) => r.slot), [0, 1]);
+});
+
+await test('a damaged or foreign saved session is dropped, not shown', () => {
+    const good = { v: 1, party: '1', place: 'zone-a', ms: 1000, fights: 1, other: 0, dealt: { 1: 5 }, by: { 1: { auto: [5, 1, 1, 0] } }, foe: { 1: { '/monsters/m': [5] } }, got: {}, line: { step: 15000, pts: [[1000, 5]] } };
+    const play = (saved) => { const x = rig({ store: { 1: saved } }); x.fight([1]); x.wait(2000); x.hit(0, 40); return x.view('session'); };
+    assert.equal(play(good).total, 45, 'the same one undamaged goes on'); assert.equal(play(good).ms, 3000);
+    { const x = rig({ store: { 1: good } }); x.fight([1]); x.wait(2000); x.hit(0, 40); const c = x.m.view('session', x.s.t, null, 'credited'), p = c.line.points;
+      assert.equal(c.total, 45, 'a session saved by 0.15.x loads in the credited view'); assert.deepEqual(p.map((q) => q.dealt), [[45]], 'its points: credited = dealt'); assert.equal(p[0].rates[0], c.rows[0].rate); }
+    const { got, ...noPieces } = good;
+    for (const bad of [undefined, null, 5, 'x', {}, { v: 1 }, { ...good, v: 9 }, { ...good, ms: 'a' }, { ...good, dealt: { 1: 'b' } }, noPieces, { ...good, got: 5 }, { ...good, got: { 1: null } }, { ...good, got: { 1: { 2: 7 } } }, { ...good, got: { 1: { 2: [7, 7] } } }, { ...good, got: { 1: { 2: { a: [7] } } } }, { ...good, got: { 1: { 2: { a: [7, 'x'] } } } },
+        { ...good, by: undefined }, { ...good, by: { 1: { auto: [5, 1] } } }, { ...good, foe: undefined }, { ...good, foe: { 1: [5] } }, { ...good, foe: { 1: { m: [-5] } } }, { ...good, line: undefined }, { ...good, line: { step: 0, pts: [] } }, { ...good, line: { step: 15000, pts: [[1000, 5, 6, 7]] } }, { ...good, line: { step: 15000, pts: [[1000, null]] } }, { ...good, line: { step: 15000, pts: Array(61).fill([15000, 0]) } }]) {
+        const v = play(bad);
+        assert.equal(v.total, 40, JSON.stringify(bad)); assert.equal(v.ms, 2000, JSON.stringify(bad));
+    }
+});
+
+await test('the lines of a fight: a point each 3 s, a short last one joined to the one before', () => {
+    const x = rig();
+    x.fight([1, 2]); x.wait(1000); x.hit(0, 300);
+    assert.deepEqual(x.view('fight').line, { step: 3000, points: [{ at: 1000, ms: 1000, dealt: [300, 0], rates: [300, 0] }] });
+    x.wait(3000); x.hit(1, 900); x.wait(2000); x.hit(0, 600);
+    assert.deepEqual(x.view('fight').line.points, [{ at: 3000, ms: 3000, dealt: [300, 0], rates: [100, 0] }, { at: 6000, ms: 3000, dealt: [600, 900], rates: [200, 300] }]);
+    x.wait(4000);
+    assert.deepEqual(x.view('fight').line.points[2], { at: 10000, ms: 4000, dealt: [600, 0], rates: [150, 0] }, 'the hit at 6 s is in the point that starts there; the wait for the next fight counts, as in "a second"');
+});
+
+await test('a long fight keeps at most 60 points: they are joined two by two', () => {
+    const x = rig();
+    x.fight([1, 2]);
+    for (let s = 1; s <= 179; s++) { x.wait(1000); x.hit(0, 10); }
+    let v = x.view('fight'); assert.equal(v.line.step, 3000); assert.equal(v.line.points.length, 59, '60 with the last, 2 s short one, joined');
+    for (let s = 180; s <= 200; s++) { x.wait(1000); x.hit(0, 10); }
+    v = x.view('fight'); assert.equal(v.line.step, 6000); assert.equal(v.line.points.length, 33);
+    assert.deepEqual(v.line.points[4], { at: 30000, ms: 6000, dealt: [60, 0], rates: [10, 0] });
+    for (let s = 201; s <= 4000; s++) { x.wait(1000); x.hit(0, 10); }
+    v = x.view('fight'); assert.equal(v.line.step, 96000); assert.ok(v.line.points.length <= PANEL.POINTS);
+});
+
+await test('the lines of the session: whole fights, 15 s a point or more, at most 60 points, the same after a reload and for players who change places', () => {
+    const x = rig(), go = (ids, d) => { x.fight(ids); x.wait(5000); x.hit(0, d); x.wait(1000); x.hit(1, 2 * d); x.wait(4000); };
+    go([1, 2], 100); go([2, 1], 100); x.fight([1, 2]);           // 10 s each: the second one fills the first point
+    let v = x.view('session'); assert.deepEqual(v.line, { step: 15000, points: [{ at: 20000, ms: 20000, dealt: [300, 300], rates: [15, 15] }] });
+    x.wait(3000);
+    for (let i = 0; i < 300; i++) go([1, 2], 10 + i);
+    x.fight([1, 2]); v = x.view('session'); assert.equal(v.line.step, 60000); assert.ok(v.line.points.length > 30 && v.line.points.length <= PANEL.POINTS, v.line.points.length + ' points');
+    const y = rig({ store: x.store, t: x.s.t }); y.fight([1, 2]);
+    assert.deepEqual(y.view('session', '2'), x.view('session', '2'), 'a reload changes nothing');
+});
+
+await test('a full session: each list stops at ' + PANEL.NAMES + ' names, the rest goes to "Others"; the saved text stays under 128 KB', () => {
+    const ids = [1000001, 1000002, 1000003, 1000004, 1000005], names = (kind) => [...Array.from({ length: PANEL.NAMES }, (_, i) => '/' + kind + '/a_rather_long_name_of_it_' + (10 + i)), ''], v = 1234567.1234567;
+    const all = (of) => Object.fromEntries(ids.map((id) => [id, of(id)])), list = (kind, x) => Object.fromEntries(names(kind).map((k) => [k, x]));
+    const full = { v: 1, party: ids.join(), place: 'zone-a', ms: 9e8, fights: 50000, other: v, dealt: all(() => 25 * v), by: all(() => list('abilities', [v, 1234567, 1234567, 1234567])), foe: all(() => list('monsters', [v])),
+        got: all((id) => Object.fromEntries([...ids.filter((x) => x !== id), ''].map((g) => [g, list('abilities', [v / 1000, v / 1000])]))), line: { step: 15000, pts: Array.from({ length: PANEL.POINTS }, () => [15e6, ...ids.map(() => 25 * v / PANEL.POINTS), ...ids.map(() => 25 * v / PANEL.POINTS)]) } }; // dealt and credited per point
+    const size = (s) => JSON.stringify(s).length, x = rig({ store: { 1: plain(full) } });
+    x.fight(ids); x.wait(20000); x.hit(0, 700);
+    const d = x.view('session', '1000001').detail;
+    assert.equal(x.view('session').total, 125 * v + v + 700, 'the full one is read'); assert.equal(d.by.length, PANEL.NAMES + 1); assert.equal(d.foes.length, PANEL.NAMES + 1);
+    near(d.by.find((b) => b.key === '').dealt, v + 700); near(d.foes.find((b) => b.key === '').dealt, v + 700);
+    const t0 = performance.now(); x.wait(3000); x.fight(ids); const took = performance.now() - t0;
+    const s = x.store[1]; assert.equal(s.fights, 50001); assert.equal(s.line.pts.length, 31, '61 points joined'); assert.equal(s.line.step, 30000);
+    for (const k of ['by', 'foe']) assert.equal(Object.keys(s[k][1000001]).length, PANEL.NAMES + 1);
+    assert.ok(size(full) < 128 * 1024 && size(s) < 128 * 1024, size(full) + ' characters');
+    console.log('     a full session: ' + size(full) + ' characters; the end of a fight with it took ' + took.toFixed(1) + ' ms');
+});
+
+await test('the marks of a scale, and names the game data does not give', () => {
+    assert.deepEqual([niceStep(12400, 3), niceStep(9, 3), niceStep(1, 3), niceStep(60000, 3), niceStep(60001, 3)], [5000, 5, 1, 20000, 50000]);
+    assert.deepEqual([timeStep(18, 5), timeStep(42 * 60, 5), timeStep(9 * 3600, 5), timeStep(30 * 86400, 5)], [5, 600, 7200, 6 * 86400]);
+    assert.equal(plainName('/abilities/rain_of_arrows'), 'Rain Of Arrows'); assert.equal(plainName('?'), '?');
+});
+
+await test('rows sort by damage first, and by each column title', () => {
+    const rows = [{ slot: 0, name: 'b', dealt: 10, rate: 5, share: .1 }, { slot: 1, name: 'C', dealt: 60, rate: 30, share: .6 }, { slot: 2, name: 'a', dealt: 10, rate: 5, share: .1 }];
+    assert.deepEqual(plain(sortDamageRows(rows, 'dealt').map((r) => r.slot)), [1, 0, 2], 'equal damage: party order');
+    assert.deepEqual(plain(sortDamageRows(rows, 'name').map((r) => r.slot)), [2, 0, 1]);
+    assert.deepEqual(plain(sortDamageRows(rows, 'rate').map((r) => r.slot)), [1, 0, 2]);
+    assert.deepEqual(rows.map((r) => r.slot), [0, 1, 2], 'the list given is not changed');
+});
+
+await test('an error in the watcher drops the watcher and leaves the recording exactly as without it', () => {
+    const play = (x) => { x.fight([1, 2]); for (let i = 0; i < 40; i++) { x.wait(300); x.hit(i % 2, 10 + i); } x.raw({}, 9); x.wait(3000); x.fight([1, 2]); return JSON.stringify([x.r.state.encounters, x.r.state.windows, x.r.state.stats, x.r.state.cur.players]); };
+    const alone = play(rig({ watch: false }));
+    assert.equal(play(rig()), alone, 'a working watcher changes nothing');
+    for (const kind of ['start', 'hit', 'update']) {
+        const x = rig({ watch: false }), seen = [];
+        x.r.watch({ start() {}, hit() {}, update() {}, [kind]() { throw new Error('boom ' + kind); }, failed: (e) => { seen.push(e.message); throw new Error('again'); } });
+        assert.equal(play(x), alone, kind);
+        assert.deepEqual(seen, ['boom ' + kind], 'told once, then dropped');
+    }
+});
+
+await test('numbers', () => {
+    assert.equal(compactNumber(0), '0'); assert.equal(compactNumber(999.4), '999'); assert.equal(compactNumber(999.6), '1.0 k');
+    assert.equal(compactNumber(12345), '12.3 k'); assert.equal(compactNumber(999960), '1.00 M'); assert.equal(compactNumber(2.12e9), '2.12 G');
+});
+
+await test('the panel speaks the language of the game page: en, pt and zh, each complete, anything else English', () => {
+    const keys = Object.keys(PANEL_LABELS.en).sort();
+    for (const l of ['pt', 'zh']) { assert.deepEqual(plain(Object.keys(PANEL_LABELS[l]).sort()), plain(keys)); for (const k of keys) assert.ok(PANEL_LABELS[l][k], l + ' ' + k); }
+    assert.equal(panelLabels('pt-BR'), PANEL_LABELS.pt); assert.equal(panelLabels('zh'), PANEL_LABELS.zh); assert.equal(panelLabels('fr'), PANEL_LABELS.en); assert.equal(panelLabels(null), PANEL_LABELS.en); assert.equal(panelLabels('constructor'), PANEL_LABELS.en);
+});
+
+// ---- the browser side, on stand-in page objects ----
+const clock = { t: 1700000000000 };
+class FakeDate extends Date { static now() { return clock.t; } }
+// dom: 'none' (no shadow DOM: the panel stays off), 'broken' (every draw throws). One store shared by the tabs given it.
+function boot(store, dom) {
+    class ME { constructor(d, url) { this._d = d; this.currentTarget = { url }; } get data() { return this._d; } }
+    const commands = {}, clip = [], timers = [], errors = [], boxes = [];
+    const el = (tag) => { const e = { tag, style: {}, kids: [], remove() {}, appendChild(c) { this.kids.push(c); if (c.text) this.label = c.text; }, addEventListener(ev, fn) { this.on = fn; }, click() {} }; if (dom === 'broken') e.attachShadow = () => { throw new Error('no panel today'); }; if (tag === 'input' || tag === 'label') boxes.push(e); return e; };
+    const sandbox = {
+        console: { ...console, error: (...a) => errors.push(a.map(String).join(' ')) }, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {}, JSON, Date: FakeDate, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class {},
+        unsafeWindow: { MessageEvent: ME, addEventListener() {}, removeEventListener() {}, prompt: () => null },
+        document: { documentElement: { lang: 'en' }, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener() {}, removeEventListener() {}, getElementById: () => null, visibilityState: 'visible' },
+        GM_registerMenuCommand: (k, f) => { commands[k] = f; }, GM_setClipboard: (t) => clip.push(t),
+        GM_getValue: (k, d) => (k in store ? store[k] : d), GM_setValue: (k, v) => { store[k] = v; },
+        GM_xmlhttpRequest: (o) => Promise.resolve().then(() => o.onload({ status: 403, responseText: '' })),
+        ...(dom === 'none' ? {} : { Element: class { attachShadow() {} } }),
+    };
+    vm.runInNewContext(SRC, sandbox);
+    const tab = { commands, timers, errors, send: (msg) => new ME(JSON.stringify(msg), 'wss://api.milkywayidle.com/ws').data };
+    tab.recorded = () => { clip.length = 0; commands['Copy combat recording (clipboard)'](); return JSON.parse(clip[0]); };
+    tab.runTimers = () => { for (const t of timers.splice(0)) t.fn(); };
+    tab.set = (text, on) => { boxes.length = 0; commands['Settings'](); const row = boxes.find((b) => b.tag === 'label' && String(b.label).includes(text)); assert.ok(row, 'no switch: ' + text); const was = row.kids[0].checked; if (on !== undefined) { row.kids[0].checked = on; row.kids[0].on(); } return was; };
+    return tab;
+}
+const fightIn = (tab, id, chars, dmg) => {
+    clock.t += 3000; tab.send(battle(id, chars));
+    clock.t += 5000; tab.send({ type: 'battle_updated', battleId: id, pMap: { 0: { atkCounter: 1, isAutoAtk: true } }, mMap: { 0: { cHP: BIG - dmg, dmgCounter: 1 } } });
+};
+const sessions = (store) => Object.fromEntries(Object.entries(store).filter(([k, v]) => k.startsWith('mwicsDamageSession') && v).map(([k, v]) => [k, JSON.parse(v)]));
+const firstTwo = (tab) => JSON.stringify(tab.recorded().encounters.map((e) => ({ ...e, startedAt: 0, endedAt: 0 })));
+
+await test('on at first; an error inside the panel turns it off, and the recording is the same with the panel on, broken, off or impossible', () => {
+    const play = (dom, off) => {
+        const store = {}, tab = boot(store, dom); clock.t = 1700000000000;
+        assert.equal(tab.set('Damage panel'), true, 'on at first');
+        if (off) tab.set('Damage panel', false);
+        tab.send({ type: 'init_character_data', character: { id: 1 } });
+        for (let i = 1; i <= 4; i++) { fightIn(tab, i, [1, 2], 100 * i); tab.runTimers(); }
+        return { file: firstTwo(tab), errors: tab.errors, store, tab };
+    };
+    const none = play('none'), broken = play('broken'), off = play('broken', true);
+    assert.equal(JSON.parse(none.file).length, 3);
+    assert.equal(broken.file, none.file); assert.equal(off.file, none.file);
+    assert.deepEqual(none.errors, []); assert.deepEqual(off.errors, []);
+    assert.equal(broken.errors.length, 1, 'one line in the console, then silence: ' + broken.errors); assert.match(broken.errors[0], /damage panel/i);
+    assert.deepEqual(sessions(off.store), {}, 'switched off: the panel keeps nothing');
+});
+
+await test('several tabs: each works on its own character, and neither touches the session of the other', () => {
+    const store = {}, a = boot(store), b = boot(store);
+    a.send({ type: 'init_character_data', character: { id: 1 } }); b.send({ type: 'init_character_data', character: { id: 2 } });
+    for (let i = 1; i <= 3; i++) { fightIn(a, i, [1], 10); fightIn(b, 100 + i, [2], 7); }
+    const s = sessions(store);
+    assert.deepEqual(Object.keys(s).sort(), ['mwicsDamageSession.1', 'mwicsDamageSession.2']);
+    assert.deepEqual(s['mwicsDamageSession.1'].dealt, { 1: 20 }); assert.deepEqual(s['mwicsDamageSession.1'].foe, { 1: { '/monsters/m': [20] } }); assert.deepEqual(s['mwicsDamageSession.2'].dealt, { 2: 14 });
+    a.commands['Clear recorded combat data']();
+    assert.deepEqual(Object.keys(sessions(store)), ['mwicsDamageSession.2'], 'Clear empties the session of its own character');
+});
+
+console.log(n + ' tests passed');
+})().catch((e) => { console.error(e); process.exit(1); });

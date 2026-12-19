@@ -2,8 +2,9 @@
 // optimizer's shape ({ id, kind, groups, player, monotone, desc, ops, cost: { cost, known, path, note, split } }), like houses.mjs.
 //
 // - Levels: guildBuffDetailMap.json, the combat buffs (isCombat). The level now is the setup's, read as the import reads it
-//   (guildLevels, src/guildLevels.mjs). The guild's shrine level caps every buff: `cap` (--shrine-cap, empty = the game's
-//   maximum), never above the buff's own top level.
+//   (guildLevels, src/guildLevels.mjs). Each shrine's level in the guild caps its own buff: `cap` (--shrine-cap), either one number
+//   for every shrine (the older form) or one level per shrine keyed by its slug ("tempo=5,force=0"; a shrine left out = the game's
+//   maximum); empty = the game's maximum for all. Never above the buff's own top level.
 // - Jumps: `steps` (--shrine-steps, a list, default 1,2,3,cap): each entry is a number of levels or `cap` (straight to the cap); a jump
 //   past the cap is not offered, and two entries reaching the same level give one candidate. The rows of one buff are alternatives
 //   (one group).
@@ -85,13 +86,24 @@ export function parseSteps(v, def = DEFAULT_STEPS) {
     if (!list.length || list.some((x) => x !== 'cap' && !(Number.isInteger(x) && x >= 1))) throw new Error('--shrine-steps: whole numbers of 1 or more, or cap (e.g. 1,2,cap)');
     return list;
 }
-// The guild's shrine level: empty (null) = the game's maximum; else a whole number of 0 or more.
+// The guild's shrine levels: null (empty) = the game's maximum for every shrine; a number = that level for every shrine (the older form);
+// else { <shrine slug>: level } from "tempo=5,force=0" or such an object (a shrine left out = the game's maximum). Levels: whole numbers of 0 or more.
+export const SHRINE_SLUGS = COMBAT_BUFFS.map((b) => short(guildBuffDetailMap[b].shrineHrid));
 export function parseCap(v) {
     if (v === null || v === undefined || v === true || v === '') return null;
-    const n = Number(v);
-    if (!(Number.isInteger(n) && n >= 0)) throw new Error('--shrine-cap: the guild shrine level, a whole number of 0 or more (empty = the game\'s maximum)');
-    return n;
+    const bad = () => new Error(`--shrine-cap: the guild's shrine level, a whole number of 0 or more for every shrine, or one per shrine as ${SHRINE_SLUGS[0]}=5,${SHRINE_SLUGS[1]}=0 (shrines: ${SHRINE_SLUGS.join(', ')}; empty or left out = the game's maximum)`);
+    const level = (x) => { const n = Number(x); if (String(x).trim() === '' || !(Number.isInteger(n) && n >= 0)) throw bad(); return n; };
+    if (typeof v === 'object') {
+        if (Array.isArray(v)) throw bad();
+        const out = {};
+        for (const [k, x] of Object.entries(v)) { if (!SHRINE_SLUGS.includes(k)) throw bad(); if (x !== null && x !== '') out[k] = level(x); }
+        return Object.keys(out).length ? out : null;
+    }
+    if (!String(v).includes('=')) return level(v);
+    return parseCap(Object.fromEntries(String(v).split(',').map((x) => x.trim()).filter(Boolean).map((x) => { const [k, n, ...rest] = x.split('='); if (rest.length || n === undefined || n.trim() === "") throw bad(); return [k.trim(), n.trim()]; })));
 }
+// The cap of one shrine under a parsed cap: Infinity = none.
+export const capOf = (cap, slug) => (cap === null || cap === undefined ? Infinity : typeof cap === 'number' ? cap : cap[slug] ?? Infinity);
 
 // The sum of several costs (the all-five rows): one Coin figure and one split, unknown when any part is.
 function sumCosts(parts) {
@@ -107,7 +119,7 @@ export function shrineCands(setup, p, { pricer, cap = null, steps = DEFAULT_STEP
     const { routes, token } = routeMemo.get(pricer);
     const out = [], info = [];
     for (const buff of COMBAT_BUFFS) {
-        const from = buffLevel(setup, buff), top = Math.min(buffMaxLevel(buff), cap ?? Infinity), slug = short(guildBuffDetailMap[buff].shrineHrid);
+        const slug = short(guildBuffDetailMap[buff].shrineHrid), from = buffLevel(setup, buff), top = Math.min(buffMaxLevel(buff), capOf(cap, slug));
         info.push({ buff, from, top, slug });
         const tos = [...new Set(steps.map((d) => (d === 'cap' ? top : from + d)))].filter((to) => to > from && to <= top).sort((a, b) => a - b);
         for (const to of tos) {

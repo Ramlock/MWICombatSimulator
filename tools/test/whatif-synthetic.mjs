@@ -102,7 +102,7 @@ const hasOp = (s, player, slot, delta) => JSON.stringify(s).includes(`"player":"
     const { renderResult } = await imp('src/whatif/panel.mjs');
     const html = renderResult(res, (k) => k);
     const bs = Object.entries(s0?.buyers || {}), longest = bs.reduce((a, e) => (!a || (e[1].payback ?? -1) > (a[1].payback ?? -1) ? e : a), null);
-    check('together: a set of two buyers shows the payback and net of a real buyer and net, the longest payback (each on his own cost), and one tooltip line per buyer', bs.length === 2 && bs.every(([, b]) => b.cost > 0 && Number.isFinite(b.payback)) && s0.payer === longest[0] && s0.payback === longest[1].payback && s0.buyerNet === longest[1].buyerNet && (html.match(/result\.setBuyer/g) || []).length === 2, JSON.stringify({ payer: s0?.payer, payback: s0?.payback, buyers: s0?.buyers }));
+    check('together: a set of two buyers shows the payback and net of a real buyer and net, the longest payback (each on his own cost), and one tooltip line per buyer (of every set step with two or more buyers)', bs.length === 2 && bs.every(([, b]) => b.cost > 0 && Number.isFinite(b.payback)) && s0.payer === longest[0] && s0.payback === longest[1].payback && s0.buyerNet === longest[1].buyerNet && (html.match(/result\.setBuyer/g) || []).length === res.steps.reduce((a, s) => a + (s.buyers && Object.keys(s.buyers).length > 1 ? Object.keys(s.buyers).length : 0), 0), JSON.stringify({ payer: s0?.payer, payback: s0?.payback, buyers: s0?.buyers }));
     check('together: the window row joins the members, names both players, and carries their own gains in its tooltip', /data-set="2"/.test(html) && /title="result\.setMarginals/.test(html) && /<td>Alice, Bob<\/td>/.test(html) && !/title="[^"]*&lt;/.test(html), (/title="result\.setMarginals[^"]*"/.exec(html) || [''])[0].slice(0, 300));
 }
 console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length} rounds, ${((Date.now() - t0) / 1000).toFixed(1)} s)`);
@@ -143,7 +143,7 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
     check('one row per setting: each setting (free or paid) has exactly one shown row, it is the first in rankAcceptedFirst order of its group, and a hidden row carries hiddenAlt: true', rows.length > 0 && oneEach(rows) && rows.every((s) => s.hiddenAlt === undefined || s.hiddenAlt === true), JSON.stringify([...byKey].map(([k, g]) => [k, g.length, g.filter((s) => s.hiddenAlt).length])));
     // With --reading-min 2 the screen's early drops have rows too: Bob's head has +5 and +6 (two paid rows of one setting). The one first in the search's own order shows, the other is hidden and kept in the file; the steps are the same as without.
     const low = await runSynthetic(scenario, { 'reading-min': 2 }), lowRows = low.result.singles.filter((s) => !s.hiddenFood), head = lowRows.filter((s) => s.player === 'Bob' && /Helmet|helmet/.test(s.desc));
-    check('one row per setting (paid): two rows of Bob\'s head (+5 and +6): one shown (the first in the search\'s order), the other hiddenAlt and still in the file; one shown row per setting overall', head.length === 2 && head.filter((s) => s.hiddenAlt).length === 1 && oneEach(lowRows), head.map((s) => `${s.desc}${s.hiddenAlt ? ' [hidden]' : ''}`).join(' | '));
+    check('one row per setting (paid): two or more rows of Bob\'s head (+5, +6 and, as the margins of the race allow, +7): one shown (the first in the search\'s order), the others hiddenAlt and still in the file; one shown row per setting overall', head.length >= 2 && head.filter((s) => !s.hiddenAlt).length === 1 && oneEach(lowRows), head.map((s) => `${s.desc}${s.hiddenAlt ? ' [hidden]' : ''}`).join(' | '));
     check('one row per setting: the chosen changes (steps) are the same with the hidden rows as without (they are not in singles)', JSON.stringify(low.result.steps.map((s) => s.ops)) === JSON.stringify(res.steps.map((s) => s.ops)) && low.result.steps.length > 0);
 }
 // The round limit (--max-rounds): a stage that ends on it with candidates still in the running is in result.endedByCap (the window's "Chosen changes" line says why nothing was picked);
@@ -212,8 +212,38 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
 
 // ---- The payback list: scenario-payback.json (make-scenario.mjs --slow): every paid change loses except Cara legs +3, which pays back in 400 days ----
 {
-    const slow = await runSynthetic(loadScenario(path.join(root, 'tools/test/synthetic/scenario-payback.json')));
-    check('payback list: the one paid change left standing that pays back in 400 days (Cara legs +3) is refused by the pick check for the 365-day limit, listed under overPayback with its days, and no step is taken', slow.result.steps.length === 0 && slow.result.overPayback.length === 1 && slow.result.overPayback[0].id === 'Cara:legs+3' && slow.result.overPayback[0].paybackDays > 365, JSON.stringify(slow.result.overPayback.map((x) => [x.desc, x.paybackDays])));
+    const payScenario = loadScenario(path.join(root, 'tools/test/synthetic/scenario-payback.json')), LATE = 'Cara:legs+3';
+    // Runs a search and follows one pick: `log` has, in order, each round it leads with its stage and status, and each time a check refuses it as late (afterRace: its race had ended, so it was locked first).
+    // A pick that leads a race again after it was refused in it (the same stage, so the same base) ends the search: the test fails instead of hanging on a loop.
+    const follow = async (sc, id, extra = {}) => {
+        const log = [], desc = new Map(); let refused = null;
+        const r = await runSynthetic(sc, extra, {
+            onRound: (rec, stop) => { for (const l of rec.pools.flatMap((p) => p.leaders)) { desc.set(l.id, l.desc); if (l.id === id && !rec.provisional) { if (log.some((x) => x.late && x.afterRace && x.stage === rec.stage)) stop.requested = true; log.push({ stage: rec.stage, status: l.status }); } } },
+            onProgress: (p) => { const f = p.checkFailed, key = f && f.ending === 'slow' && f.desc === desc.get(id) ? `${f.stage}|${f.buyerNet}` : null; if (key && key !== refused) { log.push({ stage: f.stage, late: true, afterRace: p.stageEnded === f.stage }); } if (f) refused = key; },
+        });
+        return { ...r, log, late: log.filter((x) => x.late), afterRace: log.find((x) => x.late)?.afterRace };
+    };
+    const lists = (r) => JSON.stringify({ over: r.result.overPayback.map((x) => [x.id, x.paybackDays]), nc: r.result.notConfirmed.filter((x) => x.ending === 'slow').map((x) => [x.id, x.step]), steps: r.result.steps.map((s) => s.id), log: r.log.slice(-6) });
+    const noSlowNc = (r) => !r.result.notConfirmed.some((x) => x.ending === 'slow');
+    const slow = await follow(payScenario, LATE);
+    check('payback list: the scenario refuses Cara legs +3 after the race that locked it', slow.afterRace === true, lists(slow));
+    check('payback list: the one paid change left standing that pays back in 400 days (Cara legs +3) is refused for the 365-day limit and listed once, in overPayback with its days and never in notConfirmed, and no step is taken', slow.result.steps.length === 0 && slow.result.overPayback.length === 1 && slow.result.overPayback[0].id === LATE && slow.result.overPayback[0].paybackDays > 365 && noSlowNc(slow), lists(slow));
+    check('payback list: what came back in the race when it was refused is on its entry (back)', Array.isArray(slow.result.overPayback[0]?.back), lists(slow));
+    check('payback list: refused after the race with no step after it, it is not raced again on the same base: one refusal, then no round it leads, and the search ends by itself', slow.late.length === 1 && slow.log.at(-1).late === true && slow.outcome.stopped === false, lists(slow));
+    // The same scenario with a good change behind the late one: Cara legs +3 looks best on the search seeds (searchBonus), is refused as late at step 1, Bob head +1 is
+    // taken, and the race of step 2 has Cara legs +3 again on the new base. Its true payback is near the limit, so the noise (`salt`) says how each check reads it.
+    const near = (salt, loot) => { const sc = structuredClone(payScenario); sc.model.noiseSalt = salt; for (const e of sc.effects) { if (e.note === LATE) Object.assign(e, { loot, noiseSd: 60000, searchBonus: 300000 }); if (e.note === 'Bob:head+1') e.loot = 40000; } return sc; };
+    const ONLY = { levers: 'equip', 'max-steps': 2 };
+    const again = await follow(near('t99', 22500), LATE, ONLY), firstStep = (r) => r.result.steps[0]?.id === 'Bob:head+1';
+    check('payback list: refused as late after the race at step 1, it is tried again after the step taken, and refused twice it is still listed once', again.afterRace === true && again.late[0].stage === 'screen' && firstStep(again) && again.late.length === 2 && again.late[1].stage === 'greedy step 1' && again.result.overPayback.filter((x) => x.id === LATE).length === 1 && noSlowNc(again), lists(again));
+    const gone = await follow(near('t9', 16000), LATE, ONLY), goneNc = gone.result.notConfirmed.filter((x) => x.id === LATE);
+    check('payback list: refused as late at step 1 and for another reason at step 2, it is in notConfirmed only, with what came back', gone.late.length === 1 && gone.late[0].stage === 'screen' && firstStep(gone) && goneNc.length === 1 && goneNc[0].step === 2 && goneNc[0].ending !== 'slow' && Array.isArray(goneNc[0].back) && !gone.result.overPayback.some((x) => x.id === LATE), lists(gone) + JSON.stringify(goneNc.map((x) => [x.step, x.ending])));
+    for (const [salt, loot, after] of [['t76', 22500, true], ['t106', 23500, false]]) {
+        const r = await follow(near(salt, loot), LATE, ONLY);
+        check(`payback list: refused as late at step 1 (${after ? 'after the race' : 'in the race'}) and taken at step 2, it is a step and in no left-out list`, r.late.length === 1 && r.late[0].stage === 'screen' && r.afterRace === after && firstStep(r) && r.result.steps[1]?.id === LATE && !r.result.overPayback.some((x) => x.id === LATE) && !r.result.notConfirmed.some((x) => x.id === LATE), lists(r));
+    }
+    { const ch = slow.result.changes || [], ids = new Set(ch.map((e) => e.id)), outs = ch.filter((e) => e.state === 'out'), legs = ch.find((e) => e.id === 'Cara:legs+3');
+      check('result.changes: one saved entry per change the search built, each out one with its reason, round and stage, and the paid one with its figure and payback', ch.length > 0 && (slow.result.candidateList || []).every((c) => ids.has(c.id)) && ids.size === ch.length && outs.every((e) => ['bar', 'payback', 'beaten', 'tied'].includes(e.why?.out) && e.why.round >= 1 && e.why.stage) && !!legs?.buyer && Number.isFinite(legs.buyer.v) && legs.buyer.pm > 0 && legs.payback?.v > 0, JSON.stringify({ n: ch.length, outs: outs.length, legs })); }
 }
 
 // ---- The two buttons ----

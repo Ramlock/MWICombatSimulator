@@ -131,7 +131,8 @@ export function buildArgs(body, outDir, demo = {}) {
         if (!PASS.includes(name)) throw new Error(`unknown option ${k}`);
         if (v === false) { args.push('--no-' + name); continue; }
         if (v === true) { args.push('--' + name); continue; }
-        const text = Array.isArray(v) ? v.join(',') : String(v);
+        // An object (shrineCap's per-shrine levels, { tempo: 5 }) goes as key=value pairs.
+        const text = Array.isArray(v) ? v.join(',') : typeof v === 'object' ? Object.entries(v).map(([a, b]) => `${a}=${b}`).join(',') : String(v);
         if (text.startsWith('--') || /[\r\n]/.test(text)) throw new Error(`option ${k}: bad value`);
         args.push('--' + name, text);
     }
