@@ -5086,6 +5086,7 @@ async function initWhatIf() {
     // Every part of the window is drawn again in the new language: the state badge and the Start / Stop button, the progress table, the rounds, the result, the charts.
     i18next.on('languageChanged', () => {
         whatIfDrawVersion(); whatIfDrawMessage(); whatIfTips(); whatIfRenderChoices(false); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfDrawList(); whatIfDrawSearchButton(); whatIfDrawProgress();
+        whatIfShowSetup(); // not only through whatIfShowResult: a search with no report yet has none to draw
         if (whatIf.round) whatIfMorphInto(document.getElementById('whatIfRounds'), whatIfRenderRounds(whatIf.round, whatIfT, whatIfNames()));
         if (whatIf.result) whatIfShowResult(whatIf.result, whatIf.resultRunning, whatIf.resultLoaded);
         whatIfDrawCharts();
