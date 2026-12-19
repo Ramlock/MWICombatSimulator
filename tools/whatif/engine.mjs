@@ -253,7 +253,10 @@ export async function runParty(opts) {
     const out = [];
     for (const h of checkpoints) {
         const limit = h * ONE_HOUR;
-        while (sim.simulationTime < limit) await sim.processEvent(sim.eventQueue.getNextEvent());
+        for (let i = 1; sim.simulationTime < limit; i++) {
+            await sim.processEvent(sim.eventQueue.getNextEvent());
+            if (opts.breathe && i % 500 === 0) await opts.breathe(); // a run inside the search's own process lets its messages in (core.mjs breathe)
+        }
         out.push(metrics(snapshot(sim), names, prices, typed));
     }
     return { wallSeconds: (Date.now() - t0) / 1000, checkpoints: out };

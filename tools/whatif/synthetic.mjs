@@ -110,14 +110,15 @@ export function flagsFromRequest(req, extra = {}) {
 // The whole search on a scenario, in this process, without a page: the real core on the real seams except the pool and measureNeed (above) and an in-memory store
 // and sink. `extra` flags win over the scenario's request; `onRound(record, stop)` can press the stage buttons (stop.press('accept' | 'skip'), the core's own press) or stop.requested = true.
 // `records` primes the store with earlier runs (a run that reaches the pool is a store miss, counted in `runs`). `aux` primes the small files (need.json, probe.json, progress.json) with an earlier run's. Resolves { outcome, result, markdown, rounds, partials, lastProgress, runs, records, aux, stop, seen }.
-export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, records: prior = [], aux: priorAux = null, poolWrap = (p) => p } = {}) {
+export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, records: prior = [], aux: priorAux = null, poolWrap = (p) => p, onStart, breathe } = {}) {
     const E = await import('./engine.mjs'); // registers the loader hooks: the core is imported after it
     const { default: Trigger } = await import(new URL('../../src/combatsimulator/trigger.js', import.meta.url));
     const { main } = await import('./core.mjs');
     const flags = flagsFromRequest(scenario.request, { budgets: Object.entries(scenario.budgets).map(([p, v]) => `${p}=${v}`).join(','), jobs: 8, players: scenario.players.map((p) => p.name), ...extra });
     const records = [...prior], aux = new Map(priorAux ?? []), rounds = [], partials = [];
     const seen = { separate: new Set(), checkingWho: new Set(), checking: new Set(), flightRuns: new Set(), flightIds: new Set(), flightShapes: new Set() }; // what the progress records showed (the stage rows read them)
-    const stop = { requested: false, done: false };
+    const stop = { requested: false, done: false, breathe };
+    onStart?.(stop);
     let result = null, markdown = null, lastProgress = null, runs = 0;
     const pool = createSyntheticPool({ ...scenario, model: { ...scenario.model, msPerRun: 0 } }, { confirmOffset: Number(flags['confirm-seed-offset'] ?? 10000) });
     const counted = poolWrap({ run: async (t) => { runs++; return pool.run(t); }, drop: pool.drop, kill: pool.kill });
