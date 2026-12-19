@@ -453,6 +453,12 @@ await test('an unreachable helper, a 404 from an older helper and a 200 with no 
     }
 });
 
+await test('a fetched token may hold any letter, "s" too; one with white space in it is refused', async () => {
+    const given = async (token) => { const store = { ...ON }; boot(store, { tokenRespond: ok(token) }); await tick(); await tick(); return store.mwicsHelperToken; };
+    for (const good of ['s', 'has-letters-Ss', 'a1b2']) assert.equal(await given(good), good);
+    for (const bad of ['a b', ' ab', 'ab\n', 'a\tb']) assert.equal(await given(bad), undefined, JSON.stringify(bad));
+});
+
 await test('turning the recorder on in Settings asks the helper when no token is held', async () => {
     const store = { mwicsRecorderToggles: JSON.stringify({ recorder: false, sendToHelper: true }) };
     const b = boot(store, { tokenRespond: ok(TOK) });

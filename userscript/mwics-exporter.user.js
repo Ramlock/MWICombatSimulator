@@ -2025,7 +2025,7 @@
         let got = '';
         try {
             const r = await tokenRequest();
-            if (r.ok) { try { const t = JSON.parse(r.text).token; if (typeof t === 'string' && t.length > 0 && t.length <= 256 && !/s/.test(t)) got = t; } catch { /* not a token */ } }
+            if (r.ok) { try { const t = JSON.parse(r.text).token; if (typeof t === 'string' && t.length > 0 && t.length <= 256 && !/\s/.test(t)) got = t; } catch { /* not a token */ } }
         } catch { /* stays empty */ }
         tokenAsking = false;
         if (got !== '' && helperToken() === '') {
