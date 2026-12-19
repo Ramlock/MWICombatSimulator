@@ -72,9 +72,7 @@ const carried = [], seenStages = new Set();
 // just before the pick check showed its stage running, buttons and all, until the search ended, 25 s on a real search).
 let endedStage = null, afterEnd = 0;
 const reran = [], doneRowRuns = [];
-const readingPhases = new Set(); // stage#round of every round that showed a reading phase
 const run = await runSynthetic(scenario, {}, { onProgress: (p) => {
-    if (p.phase === 'reading') readingPhases.add(`${p.stage}#${p.round}`);
     if (p.stageEnded) endedStage = p.stageEnded;
     else if (endedStage && p.stage === endedStage) reran.push(`${p.stage}: the end mark went`);
     // A batch started under an ended stage's own name (ensure's first message: none done, some planned) is work drawn on a Done row; a Change's work after its
@@ -107,7 +105,7 @@ const hasOp = (s, player, slot, delta) => JSON.stringify(s).includes(`"player":"
 }
 console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length} rounds, ${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 // No leader check that can change nothing (core.mjs needsReading): a leader whose pick check has its verdict (shown 'confirmed') takes no more reading runs in
-// that race, so its reading seeds stay where the verdict fell, never past SURE_MAX; a round in which no leader needs one has no reading phase at all.
+// that race, so its reading seeds stay where the verdict fell, never past SURE_MAX; a round in which no leader needs one makes no reading run (read on a search with no rounds ahead).
 {
     const { SURE_MAX } = await imp('tools/whatif/sure.mjs');
     const real = run.rounds.filter((r) => !r.provisional), at = new Map(), grew = [];
@@ -118,8 +116,10 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
     }
     const maxRead = Math.max(...real.flatMap((r) => r.pools.flatMap((p) => p.leaders.map((l) => l.readingSeeds))));
     check(`reading: a leader with its verdict takes no more reading seeds in its race (${at.size} such leaders), and none passes ${SURE_MAX}`, at.size > 0 && grew.length === 0 && maxRead <= SURE_MAX, grew.slice(0, 3).join(' | ') + ` max ${maxRead}`);
-    const quiet = real.filter((r) => r.pools.some((p) => p.leaders.length) && !readingPhases.has(`${r.stage}#${r.round}`));
-    check(`reading: a race whose leaders all have their verdict runs rounds of search runs only, with no reading phase (${quiet.length} such rounds)`, quiet.length > 0 && quiet.every((r) => r.pools.every((p) => p.leaders.every((l) => l.status !== 'few' && l.readingSeeds >= 16))));
+    const readRounds = new Set(); let at0 = null; // stage#round of every round that made a reading run
+    const solo = await runSynthetic(scenario, { ahead: 0, levers: 'equip', 'max-steps': 2 }, { onProgress: (p) => { if (p.round !== undefined) at0 = `${p.stage}#${p.round}`; }, poolWrap: (p) => ({ ...p, run: (t) => { if (t.tag === 'read') readRounds.add(at0); return p.run(t); } }) });
+    const quiet = solo.rounds.filter((r) => r.pools.some((p) => p.leaders.length) && !readRounds.has(`${r.stage}#${r.round}`));
+    check(`reading: a race whose leaders all have their verdict runs rounds of search runs only, with no reading run (${quiet.length} such rounds)`, quiet.length > 0 && quiet.every((r) => r.pools.every((p) => p.leaders.every((l) => l.status !== 'few' && l.readingSeeds >= 16))));
 }
 // The rows' order in every round record of the whole search: a pool with no row at 4 seeds (src/whatif/figure.mjs) stays in build order with sortedBy null (and its
 // column in sortPending); otherwise the rows with a figure sort by the column, best first, and the rows without follow in build order. Display order only.
@@ -304,8 +304,8 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
     check('button: Skip ends the stage without waiting for the runs in flight (they are dropped, not finished): ended after round 1, a Skip, the search goes on', hs.hung > 0 && hs.dropped === 1 && skip3.result.endedByUser.foods === 1 && skip3.result.endedBySkip.foods === true && skip3.rounds.filter((r) => r.stage === 'foods').length === 1 && skip3.rounds.some((x) => x.stage === 'drinks') && !skip3.result.incomplete, `${hs.hung} ${hs.dropped} ${JSON.stringify(skip3.result.endedByUser)}`);
     // `runs` counts the runs that reached the synthetic pool; a hung run never did (the wrap holds it), so the store holds exactly `runs` records.
     check('button: a run that Skip dropped is not stored (the store holds every run but the dropped ones)', hs.hung > 0 && skip3.records.length === skip3.runs, `${skip3.records.length} ${skip3.runs} ${hs.hung}`);
-    const ha = hangAfter('drinks', 8, 'accept');
-    const accept2 = await runSynthetic(scenario, { 'max-steps': 0 }, ha.opts);
+    const ha = hangAfter('drinks', 8, 'accept'); // no rounds ahead: theirs would finish rounds 9 and later before a run hangs (a press with rounds ahead: whatif-nonstop.mjs)
+    const accept2 = await runSynthetic(scenario, { 'max-steps': 0, ahead: 0 }, ha.opts);
     check('button: Accept ends the stage without waiting for the runs in flight: ended after round 8, not a Skip, and it takes what round 8 offered (the same picks as an Accept at the end of round 8), marked accepted as is', ha.hung > 0 && ha.dropped === 1 && accept2.result.endedByUser.drinks === 8 && !accept2.result.endedBySkip.drinks && accept2.rounds.filter((r) => r.stage === 'drinks').length === 8 && JSON.stringify(accept2.result.best.drinks) === JSON.stringify(accept.result.best.drinks) && Object.values(accept2.result.best.drinks).some((e) => e.acceptedAsIs), `${ha.hung} ${ha.dropped} ${JSON.stringify(accept2.result.endedByUser)}`);
     check('button: a run that Accept dropped is not stored', ha.hung > 0 && accept2.records.length === accept2.runs, `${accept2.records.length} ${accept2.runs} ${ha.hung}`);
 }

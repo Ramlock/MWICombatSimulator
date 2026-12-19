@@ -51,6 +51,7 @@
 //   --slots ring,neck            restrict the open slots
 //   --only-candidates a,b        restrict to these candidate ids (a pilot)
 //   --max-steps 20  --jobs <n>  --max-minutes <n> (stop issuing runs after n minutes; rerun resumes)
+//   --ahead 4                    rounds a race runs ahead of the round it decides, on threads that round leaves free (queue.mjs; 0 = none); decisions are the same at any value
 //   --confirm-seed-offset 10000  --setups <dir>  --prices <marketplace.json>
 //   --synthetic <scenario.json>  test tooling: runs come from the scenario (tools/whatif/synthetic.mjs), not the engine; give it the scenario's setups and prices
 //   --cache-from <runs.jsonl,...> earlier searches' run caches, read only (runs are keyed by setup, so any match counts)

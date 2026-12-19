@@ -54,22 +54,23 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     return { simHours: h, players, party: { profitAfterTaxPerDay: loot - consumables, consumablesPerDay: consumables, expPerHour: m.expPerHour, deathsPerHour: m.deathsPerHour }, encountersPerHour: m.encountersPerHour };
 }
 
-// The pool seam: run(task) resolves with the run's result (after msPerRun, so a page can watch the search); null when drop() was called while it
-// ran (the runs in flight end) or once kill() was called (every run ends).
-export function createSyntheticPool(scenario, { confirmOffset = 10000 } = {}) {
+// The pool seam: run(task) resolves with the run's result (after msPerRun, so a page can watch the search); null when drop(test) was called while it
+// ran and its task passes `test` (no test: every run in flight ends) or once kill() was called (every run ends). `msOf(task)` (tests): that run's own pause, in ms.
+export function createSyntheticPool(scenario, { confirmOffset = 10000, msOf = null } = {}) {
     let killed = false;
     const ms = scenario.model.msPerRun ?? 0;
-    const inFlight = new Set(); // each run's pause, as a function that ends it now (the run then answers null)
-    const end = () => { for (const f of inFlight) f(); inFlight.clear(); };
-    const pause = () => new Promise((res) => { const f = () => { clearTimeout(timer); res(false); }; const timer = setTimeout(() => { inFlight.delete(f); res(true); }, ms); inFlight.add(f); });
+    const inFlight = new Map(); // each run's pause, as a function that ends it now (the run then answers null) -> its task
+    const end = (test = () => true) => { for (const [f, t] of [...inFlight]) if (test(t)) { inFlight.delete(f); f(); } };
+    const pause = (task, wait) => new Promise((res) => { const f = () => { clearTimeout(timer); res(false); }; const timer = setTimeout(() => { inFlight.delete(f); res(true); }, wait); inFlight.set(f, task); });
     return {
         async run(task) {
             if (killed) return null;
-            if (ms > 0 && !(await pause())) return null;
+            const wait = msOf ? msOf(task) : ms;
+            if (wait > 0 && !(await pause(task, wait))) return null;
             if (killed) return null;
-            return { variant: task.variant, seed: task.seed, wallSeconds: Math.max(ms, 1) / 1000, checkpoints: task.checkpoints.map((h) => checkpointFor(scenario, task, h, confirmOffset)) };
+            return { variant: task.variant, seed: task.seed, wallSeconds: Math.max(wait, 1) / 1000, checkpoints: task.checkpoints.map((h) => checkpointFor(scenario, task, h, confirmOffset)) };
         },
-        drop() { end(); },
+        drop(test) { end(test); },
         kill() { killed = true; end(); },
     };
 }
@@ -110,7 +111,7 @@ export function flagsFromRequest(req, extra = {}) {
 // The whole search on a scenario, in this process, without a page: the real core on the real seams except the pool and measureNeed (above) and an in-memory store
 // and sink. `extra` flags win over the scenario's request; `onRound(record, stop)` can press the stage buttons (stop.press('accept' | 'skip'), the core's own press) or stop.requested = true.
 // `records` primes the store with earlier runs (a run that reaches the pool is a store miss, counted in `runs`). `aux` primes the small files (need.json, probe.json, progress.json) with an earlier run's. Resolves { outcome, result, markdown, rounds, partials, lastProgress, runs, records, aux, stop, seen }.
-export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, records: prior = [], aux: priorAux = null, poolWrap = (p) => p, onStart, breathe } = {}) {
+export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, records: prior = [], aux: priorAux = null, poolWrap = (p) => p, onStart, breathe, msOf = null } = {}) {
     const E = await import('./engine.mjs'); // registers the loader hooks: the core is imported after it
     const { default: Trigger } = await import(new URL('../../src/combatsimulator/trigger.js', import.meta.url));
     const { main } = await import('./core.mjs');
@@ -120,7 +121,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
     const stop = { requested: false, done: false, breathe };
     onStart?.(stop);
     let result = null, markdown = null, lastProgress = null, runs = 0;
-    const pool = createSyntheticPool({ ...scenario, model: { ...scenario.model, msPerRun: 0 } }, { confirmOffset: Number(flags['confirm-seed-offset'] ?? 10000) });
+    const pool = createSyntheticPool({ ...scenario, model: { ...scenario.model, msPerRun: 0 } }, { confirmOffset: Number(flags['confirm-seed-offset'] ?? 10000), msOf });
     const counted = poolWrap({ run: async (t) => { runs++; return pool.run(t); }, drop: pool.drop, kill: pool.kill });
     const seams = {
         data: { setups: structuredClone(scenario.players), market: scenario.market.marketData, pricesTimestamp: scenario.market.timestamp, exportData: null, userTrig: {} },

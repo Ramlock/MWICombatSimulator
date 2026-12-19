@@ -157,7 +157,7 @@ let raceProgress = false; // true: the progress message of a race stage in a lat
 let raceAcceptable = 1; // the race part's acceptable count (0: no leader to accept, so no Accept button)
 let raceDone = false; // true: the finished Screen race row of the real run (round 1 finished, 473 in the running, the pick checks still going)
 const progress0 = () => ({ stage: progressStage, ...(progressEnded ? { stageEnded: progressEnded } : {}), candidatesLeft: 40, runsDone: 12, runsPlanned: 48, secondsPerRun: 2.5, etaSeconds: 90, ...(inFlightNow ? { inFlight: inFlightNow } : {}), ...(raceProgress ? { round: 12, phase: 'reading', stageContending: 40, stagePaused: 63, stageDropped: 10, stageRuns: 735, stageSimHours: 37000, parts: [{ kind: 'foods', index: 0, state: 'running', runsPlanned: 48, runsDone: 12, candidatesLeft: 40, etaSeconds: 90, round: 12, phase: 'reading', contending: 40, paused: 63, dropped: 10, acceptable: raceAcceptable, runs: 735, simHours: 37000 }, { kind: 'steps', index: 0, state: 'waiting', maxSteps: 20 }, { kind: 'confirmation', index: 0, state: 'waiting' }] } : {}) });
-const progress = () => { const p = progress0(); if (raceDone) p.parts = [{ kind: 'screen', index: 0, state: 'done', runsPlanned: 986, runsDone: 986, candidatesLeft: 473, etaSeconds: 0, round: 1, phase: 'reading', contending: 473, paused: 0, dropped: 0, runs: 986, simHours: 49000 }, { kind: 'picks', index: 0, state: 'running', runsPlanned: 40, runsDone: 12, fill: 0.3, etaSeconds: 60 }, { kind: 'steps', index: 0, state: 'waiting', maxSteps: 20 }]; return p; };
+const progress = () => { const p = progress0(); if (raceDone) p.parts = [{ kind: 'screen', index: 0, state: 'done', runsPlanned: 986, runsDone: 986, candidatesLeft: 473, etaSeconds: 0, round: 1, phase: 'search', contending: 473, paused: 0, dropped: 0, runs: 986, simHours: 49000 }, { kind: 'picks', index: 0, state: 'running', runsPlanned: 40, runsDone: 12, fill: 0.3, etaSeconds: 60 }, { kind: 'steps', index: 0, state: 'waiting', maxSteps: 20 }]; return p; };
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
@@ -548,7 +548,7 @@ try {
         const fitRow = await js(`(() => { const body = document.querySelector('#whatIfModal .modal-body'), row = document.querySelector('#whatIfProgress .whatif-part-race'); if (!row) return null; const l = row.querySelector('.whatif-part-label'), x = row.querySelector('.whatif-part-text'), btns = [...row.querySelectorAll('[data-whatif-done]')], cells = [...row.children], edge = body.getBoundingClientRect().right; return { noOverflow: body.scrollWidth <= body.clientWidth, labelWraps: getComputedStyle(l).whiteSpace === 'normal' && l.scrollWidth <= l.clientWidth + 1, textWraps: !x && cells[6]?.textContent === '40' && cells[7]?.textContent === '63' && cells[8]?.textContent === '10' && btns.length === 2 && l.getBoundingClientRect().right <= edge + 0.5 && cells.every((c) => c.getBoundingClientRect().right <= edge + 0.5) && btns.every((b) => b.getBoundingClientRect().right <= edge + 0.5), ellipsis: getComputedStyle(l).textOverflow === 'ellipsis' && getComputedStyle(l).overflow !== 'visible', text: l.textContent }; })()`);
         check(`at ${w}x${h} a race stage row (counters after the status text, on the stage's own line, then the done button) is not cut, wraps, and the window has no horizontal scroll`, !!fitRow && fitRow.noOverflow && fitRow.labelWraps && fitRow.textWraps && !fitRow.ellipsis, JSON.stringify(fitRow));
     }
-    // Columns that stay put (TODO row 117): one row drawn in every state it can show (waiting, searching, checking leaders, the winner under check with a long
+    // Columns that stay put (TODO row 117): one row drawn in every state it can show (waiting, searching, the winner under check with a long
     // name, a winner left out, done, halted, skipped), in en, pt and zh, in the page's own window at 1920 and 1366 wide: every header's left edge and width is the
     // same in all of them. The rows are drawn by the panel's renderParts into a table beside the live one (the poll redraws that one).
     {
@@ -560,7 +560,7 @@ try {
         const states = [
             ['waiting', { kind: 'step', index: 3, state: 'waiting', runsUpTo: 99999 }, 'running'],
             ['searching', { ...race, state: 'running', phase: 'search' }, 'running'],
-            ['checking leaders', { ...race, state: 'running', phase: 'reading', kept: { kept: 98765, total: 123456 } }, 'running'],
+            ['searching, runs kept', { ...race, state: 'running', phase: 'search', kept: { kept: 98765, total: 123456 } }, 'running'],
             ['checking the winner', { ...race, state: 'done', checking: true, checkWhat: longWhat, checkWho: { index: 3, of: 5 }, checkDone: 12345, checkPlanned: 23456 }, 'running'],
             ['left out, goes on', { ...race, state: 'running', phase: 'search', failed: [{ stage: 'greedy step 3', ...longWhat, seeds: 16, gainPerUser: -1234567, sePerUser: 234567 }] }, 'running'],
             ['done, left out', { ...race, state: 'done', failed: [{ stage: 'greedy step 3', ...longWhat, seeds: 16, gainPerUser: -1234567, sePerUser: 234567 }] }, 'done'],

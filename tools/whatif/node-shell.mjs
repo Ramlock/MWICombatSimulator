@@ -45,13 +45,13 @@ export function createBreather(everyMs = 50) {
 
 export const sha1 = (text) => createHash('sha1').update(text).digest('hex');
 
-// The store seam. load() yields every saved run record: --cache-from files first (read only), then <out>/runs.jsonl. put(record)
+// The store seam. load() yields every saved run record: --cache-from files first (read only, each record marked `shared`), then <out>/runs.jsonl. put(record)
 // appends to <out>/runs.jsonl. readAux / writeAux keep the small cache files next to it (need.json, probe.json).
 export function createNodeStore(out, cacheFrom) {
     const file = path.join(out, 'runs.jsonl');
     return {
         *load() {
-            for (const f of [...(list(cacheFrom) || []), file]) if (existsSync(f)) for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) yield JSON.parse(l);
+            for (const f of [...(list(cacheFrom) || []), file]) if (existsSync(f)) for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) yield f === file ? JSON.parse(l) : { ...JSON.parse(l), shared: true };
         },
         put(record) { appendFileSync(file, JSON.stringify(record) + '\n'); },
         readAux(name) { const f = path.join(out, name); return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null; },
@@ -61,16 +61,16 @@ export function createNodeStore(out, cacheFrom) {
 
 // The pool seam. run(task) sends the task to an idle run process (forked on demand, at this process's priority) and resolves with its
 // result message { variant, seed, wallSeconds, checkpoints }; resolves null when its process was ended by drop() or kill(). A run process that
-// exits by itself rejects. drop() ends the runs in flight (their processes are killed; the pool forks new ones for later runs); kill() ends the
+// exits by itself rejects. drop(test) ends the runs in flight whose task passes `test` (all of them with none; their processes are killed, the pool forks new ones for later runs); kill() ends the
 // pool: every process, and every later run() resolves null. Both go through end(), the one way a run is ended. A run ended this way resolves
 // null at once, not when its process has exited: on a full CPU at the lowest priority a killed process takes seconds to be reaped, and a stage
 // button or a stop must not wait for that (the window's Skip, Accept and Stop act in about a second).
 // `script`: the run process's module (batch.mjs; a test passes its own).
 export function createNodePool(script = fileURLToPath(new URL('./batch.mjs', import.meta.url))) {
     const self = script;
-    const idle = [], all = new Set(), ended = new WeakSet(), pending = new Map(); // pending: child -> its run's settle(null)
+    const idle = [], all = new Set(), ended = new WeakSet(), pending = new Map(); // pending: child -> { task, end: its run's settle(null) }
     let killed = false;
-    const end = (children) => { for (const c of children) { ended.add(c); all.delete(c); c.kill(); pending.get(c)?.(); } };
+    const end = (children) => { for (const c of children) { ended.add(c); all.delete(c); c.kill(); pending.get(c)?.end(); } };
     function spawn() {
         const c = fork(self, ['--child'], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
         try { os.setPriority(c.pid, os.getPriority()); } catch { /* the child exited already */ }
@@ -86,13 +86,13 @@ export function createNodePool(script = fileURLToPath(new URL('./batch.mjs', imp
                 const settle = (f) => { pending.delete(c); c.off('message', onMessage); c.off('exit', onExit); f(); };
                 const onMessage = (res) => settle(() => { idle.push(c); resolve(res); });
                 const onExit = (code) => settle(() => (ended.has(c) ? resolve(null) : reject(new Error('child exited ' + code))));
-                pending.set(c, () => settle(() => resolve(null)));
+                pending.set(c, { task, end: () => settle(() => resolve(null)) });
                 c.once('message', onMessage);
                 c.once('exit', onExit);
                 c.send(task);
             });
         },
-        drop() { end([...all].filter((c) => !idle.includes(c))); },
+        drop(test = () => true) { end([...pending].filter(([, p]) => test(p.task)).map(([c]) => c)); },
         kill() { killed = true; end(all); },
     };
 }
@@ -112,7 +112,7 @@ export function createCountingPool(pool, log = (line) => console.log(line), ever
             if (total % every === 0) log(`${stamp()} replay counter: ${total} real simulations so far (the rest of the runs came from recorded runs)`);
             return pool.run(task);
         },
-        drop() { return pool.drop(); },
+        drop(test) { return pool.drop(test); },
         kill() { return pool.kill(); },
         count() { return total; },
         byTag() { return Object.fromEntries(tags); },

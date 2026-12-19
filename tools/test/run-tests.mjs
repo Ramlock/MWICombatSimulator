@@ -19,7 +19,7 @@ export const DEFAULT_MINUTES = 1;
 export const START_MINUTES = 2;
 // The long files (minutes each may take): about twice the time measured through this loop on 2026-11-15 (synthetic 409 s, presses 338 s,
 // window 95 s, foods-drinks 65 s); whatif-runner-exe.mjs is not measured (needs a built exe). Every other file took under 40 s. On 2026-12-12, with the same-seed error (TODO row 169) and the cuts at t over df, synthetic took 1,734 s, presses 947 s, fallback 338 s, foods-drinks 312 s and window 207 s, on a loaded machine.
-export const LONG_MINUTES = { 'whatif-runner-exe.mjs': 15, 'whatif-synthetic.mjs': 58, 'whatif-presses.mjs': 32, 'whatif-window.mjs': 7, 'whatif-foods-drinks.mjs': 11, 'whatif-cut-redraw.mjs': 3, 'whatif-stage-counts.mjs': 8, 'whatif-places.mjs': 10, 'whatif-margins.mjs': 2, 'whatif-fallback.mjs': 12 };
+export const LONG_MINUTES = { 'whatif-runner-exe.mjs': 15, 'whatif-synthetic.mjs': 58, 'whatif-presses.mjs': 32, 'whatif-nonstop.mjs': 5, 'whatif-window.mjs': 7, 'whatif-foods-drinks.mjs': 11, 'whatif-cut-redraw.mjs': 3, 'whatif-stage-counts.mjs': 8, 'whatif-places.mjs': 10, 'whatif-margins.mjs': 2, 'whatif-fallback.mjs': 12 };
 const stamp = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
 
 // The counts of a log's text: lines starting ok / PASS / pass / ✔, and FAIL / fail / not ok / ✖ (after the line's own timestamp, if any).
