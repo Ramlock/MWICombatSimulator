@@ -604,7 +604,8 @@ export async function main(settings, seams) {
         return out;
     }
     function allCandidates(setups, p) {
-        if (!exportFor(p)) for (const l of ['owned', 'abilities', 'books']) if (levers.has(l)) skipNoExport(l, p);
+        // An export may carry only the items or only the learned abilities: each lever skips a player whose export lacks the list it reads.
+        for (const [l, list] of [['owned', 'inventory'], ['abilities', 'learnedAbilities'], ['books', 'learnedAbilities']]) if (levers.has(l) && !Array.isArray(exportFor(p)?.[list])) skipNoExport(l, p);
         return [
             ...(levers.has('equip') ? candidatesFor(setups, p, openSlots) : []),
             ...(levers.has('owned') ? ownedCands(setups, p, openSlots) : []),

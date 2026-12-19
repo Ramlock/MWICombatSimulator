@@ -72,9 +72,9 @@
         #whatIfGetRunner { max-width: 52rem; }
         #whatIfGetRunner ol { padding-left: 1.25rem; }
         #whatIfGetRunner li { margin-bottom: 0.5rem; }
-        #whatIfPlayers { display: grid; grid-template-columns: repeat(var(--whatif-n, 5), minmax(0, 1fr)); gap: .25rem .75rem; }
-        #whatIfPlayers .form-check { min-width: 0; margin: 0; }
-        #whatIfPlayers .form-check-label { font-size: .875rem; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #whatIfPlayers, #whatIfSearched { display: grid; grid-template-columns: repeat(var(--whatif-n, 5), minmax(0, 1fr)); gap: .25rem .75rem; }
+        #whatIfPlayers .form-check, #whatIfSearched .form-check { min-width: 0; margin: 0; }
+        #whatIfPlayers .form-check-label, #whatIfSearched .form-check-label { font-size: .875rem; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         #whatIfModal { --whatif-gap: .75rem; }
         #whatIfModal .modal-body { display: flex; flex-direction: column; gap: var(--whatif-gap); }
         #whatIfModal .modal-body > * { flex-shrink: 0; }
@@ -2033,6 +2033,7 @@
                             <div class="whatif-sec">
                                 <div class="whatif-h"><span data-i18n="common:whatIf.players">Players</span><span class="whatif-help" tabindex="0" data-whatif-tip="choicesNote">?</span></div>
                                 <div id="whatIfPlayers"></div>
+                                <div id="whatIfSearched"></div>
                             </div>
                             <div class="row gx-2">
                                 <div class="col-6"><div class="input-group input-group-sm"><label for="selectWhatIfZone" class="input-group-text" data-i18n="common:whatIf.zone">Zone</label><select id="selectWhatIfZone" class="form-select form-select-sm"></select><div class="input-group-text" data-i18n-title="party.planetsOnlyHint" title="Hides the fights against one kind of monster. Turn off to list every zone."><input class="form-check-input mt-0 me-1" type="checkbox" id="whatIfPlanetsOnlyToggle" checked><label class="form-check-label text-nowrap" for="whatIfPlanetsOnlyToggle" data-i18n="party.planetsOnly">Planets only</label></div></div></div>
@@ -2061,6 +2062,7 @@
                             </div>
                         </div>
                     </div>
+                    <div id="whatIfNoAbilities" class="whatif-callout mb-0" role="status" hidden></div>
                             <div class="flex-wrap gap-2 align-items-center whatif-toolbar" id="whatIfStartRow">
                                 <!-- One Start / Stop button: its label, look and state are drawn by whatIfDrawSearchButton (src/main.js) -->
                                 <button type="button" class="btn btn-primary btn-sm" id="buttonWhatIfSearch">Start</button>

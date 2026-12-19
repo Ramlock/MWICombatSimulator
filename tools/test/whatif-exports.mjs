@@ -84,6 +84,9 @@ if (mapRun.res) {
     check('map: the levers ran for Alpha (an owned candidate) and none for Beta', r.candidateList.some((c) => c.id.startsWith('Alpha:') && c.id.includes('=own:')) && !r.candidateList.some((c) => c.id.startsWith('Beta:') && c.id.includes('=own:')), JSON.stringify(r.candidateList.map((c) => c.id)));
     check('map: the budgets come from --budgets', JSON.stringify(r.budgets) === JSON.stringify({ Alpha: 1, Beta: 1 }) && /per player/.test(r.budgetSource), r.budgetSource);
 }
+// An export with the items only (no learned-ability list): its player is searched for owned items and skipped, by name, by the two levers that read the list.
+const itemsRun = run('opt-items-only', { export: { Alpha: { name: 'Alpha', inventory: exA.inventory } } });
+check('items only: Alpha is skipped by abilities and books, not by owned; Beta by all three', !itemsRun.error && group(itemsRun.res, 'owned') === 'Beta' && group(itemsRun.res, 'abilities') === 'Alpha,Beta' && group(itemsRun.res, 'books') === 'Alpha,Beta' && itemsRun.res.candidateList.some((c) => c.id.startsWith('Alpha:') && c.id.includes('=own:')), itemsRun.error ?? JSON.stringify(itemsRun.res.skippedNoExport));
 const noneRun = run('opt-none', {});
 check('optimizer, no export at all: no throw', !noneRun.error, noneRun.error);
 if (noneRun.res) {

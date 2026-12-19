@@ -148,9 +148,30 @@ export function openTicks(hasData, kept) {
     return { ticked: ids.filter((id) => (left.has(id) && (has(id) || !had.has(id))) || (has(id) && !had.has(id))), hadData: withData };
 }
 
+// ---- The Search ticks: which players in the simulation the search tries changes on ----
+// Every player is searched unless the user took the player's Search tick off. The names taken off are kept in the browser (one key, a JSON list), by
+// character name whatever the party: the same key a budget and an export go by.
+export const SEARCH_OFF_KEY = 'whatIfNotSearched';
+// A tab with no character name ("Player 2"): whoever sits in it next is someone else, so it is never kept.
+const isTabName = (name) => /^Player \d+$/.test(name);
+export function parseSearchOff(text) {
+    try { const l = JSON.parse(text); return Array.isArray(l) ? l.filter((n) => typeof n === 'string' && n && !isTabName(n)) : []; } catch (e) { return []; }
+}
+export const searchOffText = (names) => JSON.stringify([...new Set(names)].filter((n) => !isTabName(n)).sort());
+
+// The searched players the notice above Start names: those with no learned-ability list in their kept export (none kept, or one without the list), for
+// whom the search tries no other ability. searched: [{ name, kept }]. tick: the Abilities box ({ disabled, checked }); a box the user unticked asks for
+// no such changes, so nobody is named, while a box that is off for want of a list still names them.
+export function noAbilityList(searched, tick) {
+    if (!tick || (!tick.disabled && !tick.checked)) return [];
+    return searched.filter((p) => !exportHolds(p.kept, 'abilities')).map((p) => p.name);
+}
+
 // The request body of POST /api/search (delivery design, section 10). budgets: { "<player>": coin }.
 // marketplace: the market snapshot fetched when the search starts ({ marketData, timestamp }), sent as it came.
-export function searchBody({ slots, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules }) {
+// players: the names of the players searched (the window's Search ticks), every slot when not given; the others are in the simulation as they stand.
+// The search refuses a budget of a player it does not search, so budgets and exports are those of the searched ones only.
+export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
@@ -159,9 +180,12 @@ export function searchBody({ slots, goal, budgets, levers, zone, tier, marketpla
     // "Rules: live / test server": a page on Test server searches on the test rules (the runner passes --rules test); live sends nothing,
     // so a live request is the one it was before the switch.
     if (rules === 'test') options.rules = 'test';
-    const body = { setups, options, goal, budgets, levers, players: setups.map((s) => s.name) };
+    const searched = setups.map((s) => s.name).filter((n) => !players || players.includes(n));
+    const ofSearched = (map) => Object.fromEntries(Object.entries(map || {}).filter(([n]) => searched.includes(n)));
+    const body = { setups, options, goal, budgets: ofSearched(budgets), levers, players: searched };
     // exports: { "<player name>": that player's character export }, only for players that have one.
-    if (exports && Object.keys(exports).length) body.export = exports;
+    const sent = ofSearched(exports);
+    if (Object.keys(sent).length) body.export = sent;
     // The payback limit in days (0 = no limit): the runner passes it to the search as --max-payback.
     if (maxPayback !== undefined && maxPayback !== null && maxPayback !== '') body.maxPayback = Number(maxPayback);
     // The smallest gain worth showing, in % of the buyer's own profit per day (src/whatif/minGain.mjs): sent as --min-gain-pct only when it is not the
@@ -178,10 +202,13 @@ export function searchBody({ slots, goal, budgets, levers, zone, tier, marketpla
 // The levers that skip a player with none (the optimizer's skippedNoExport). Ability levels are not among them: without
 // the export they keep their labelled upper-bound cost.
 export const EXPORT_LEVERS = ['owned', 'abilities'];
+// Whether a kept export (or null) holds what a lever reads: the inventory for owned, the learned-ability list for abilities. An export may carry one only.
+const EXPORT_FIELD = { owned: 'inventory', abilities: 'learnedAbilities' };
+export const exportHolds = (kept, lever) => Array.isArray(kept?.[EXPORT_FIELD[lever]]);
 export const exportKey = (name) => 'whatIfExport:' + name;
 // The boxes of the levers that need a character export ("Items you own", "Abilities"): off, unticked and not interactable (with a tooltip
-// saying why) while no ticked player has a kept export, and on, ticked, the moment one has. `hasExport`: some ticked player has a kept
-// export; `wasDisabled`: the box was off before (true on the first draw); `wasChecked`: its tick before. Returns the box's state.
+// saying why) while no searched player's kept export holds what the lever reads (exportHolds), and on, ticked, the moment one does. `hasExport`:
+// some searched player's does; `wasDisabled`: the box was off before (true on the first draw); `wasChecked`: its tick before. Returns the box's state.
 export function exportLeverView({ hasExport, wasDisabled, wasChecked }, t) {
     if (!hasExport) return { disabled: true, checked: false, title: t('exportLeverOff') };
     return { disabled: false, checked: wasDisabled ? true : !!wasChecked, title: '' };
@@ -206,7 +233,8 @@ export const noCoinHeld = (kept) => keptCoin(kept) === 0;
 
 // The mark under a player's budget: where that player's owned items and abilities come from. kept: the stored export or null.
 export function exportStatus(kept, t) {
-    return t(kept ? 'exportFromTracker' : 'exportFromNone');
+    const items = exportHolds(kept, 'owned'), abilities = exportHolds(kept, 'abilities');
+    return t(items && abilities ? 'exportFromTracker' : items ? 'exportItemsOnly' : abilities ? 'exportAbilitiesOnly' : 'exportFromNone');
 }
 
 // The request with the market snapshot fetched now (delivery design section 3). Returns { body }, or { error } when
