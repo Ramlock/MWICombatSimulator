@@ -5722,7 +5722,7 @@ function renderParts(status, t, pressed = null, stopping = false, names = null) 
         }
         if (race && r.separate) text = r.separate.rounds === null ? t('progress.separateFar') : plural(t, 'progress.separateRounds', r.separate.rounds, { n: num(r.separate.rounds) });
         const mark = { done: '✓', running: '▶︎', waiting: '○', halted: '■︎', skipped: '–' }[cls];
-        const stKey = cls !== 'running' ? (r.state === 'done' && r.skipped ? 'ended' : cls) : r.state === 'done' ? 'checkingWinner' : rounded ? (r.phase === 'reading' ? 'checking' : 'searching') : 'running';
+        const stKey = cls !== 'running' ? (r.state === 'done' && r.skipped ? 'ended' : cls) : r.state === 'done' ? 'checkingWinner' : rounded ? 'searching' : 'running';
         const st = `<span class="whatif-chip whatif-st-${cls}"${text ? ` title="${esc(plainOf(text))}"` : ''}>${esc(t('progress.st.' + stKey))}</span>`;
         const pct = (r.state === 'running' || r.state === 'halted') && r.runsPlanned > 0 ? Math.min(100, Math.max(0, Number.isFinite(r.fill) ? r.fill * 100 : (r.runsDone / r.runsPlanned) * 100)) : 0;
         // Runs: a race stage's count; another part's "done / planned", with a thin bar while it runs (a waiting part has none; a waiting
@@ -7401,7 +7401,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"1":"b5a702f9","2":"c34966d5","3":"97dbda56","5":"b346ca34","src_multiWorker_js-_004d1":"7740cdeb","src_multiWorker_js-_004d2":"7740cdeb","src_multiWorker_js-_004d3":"7740cdeb","src_multiWorker_js-_004d0":"7740cdeb","src_multiWorker_js-_004d4":"7740cdeb"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"1":"038ee1dc","2":"8afbc2c3","3":"98b0597b","5":"ec02cd15","src_multiWorker_js-_004d1":"57fb0d00","src_multiWorker_js-_004d2":"57fb0d00","src_multiWorker_js-_004d3":"57fb0d00","src_multiWorker_js-_004d0":"57fb0d00","src_multiWorker_js-_004d4":"57fb0d00"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -13874,4 +13874,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.7cac2ea5.js.map
+//# sourceMappingURL=bundle.f2a4df89.js.map
