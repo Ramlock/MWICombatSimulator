@@ -4,6 +4,12 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.16.2 (2026-12-19)
+
+- Recorder: your own character is known even when the script starts after the game has sent the character data (the game's own connection names it). Before, such a session marked no player as you until the game reconnected or the page was reloaded, so its fights carried no talisman list.
+- Recorder: in such a session your talismans and belt are the ones last seen for that character, with the time they were seen (`savedAt`). When none were ever seen, the talisman list is null, not empty.
+- Damage panel: a fight the game sends again after a reconnect counts once in the session, with the damage and the time of both parts. The time away counts for 6 s at most, as any pause does. The recording is unchanged: it still has a row for each part.
+
 ### 0.16.1 (2026-12-15)
 
 - Damage panel, Credited: the lines now follow the switch also for a session begun before 0.16.0 (its earlier points get their credited part from the session's own sums), so each line ends at its bar.

@@ -125,9 +125,9 @@ function boot(store, host, opts) {
     };
     vm.runInNewContext(SRC, sandbox);
     const url = host.startsWith('test.') ? 'wss://api-test.milkywayidle.com/ws' : 'wss://api.milkywayidle.com/ws';
-    const send = (msg) => new ME(JSON.stringify(msg), url).data;
+    const send = (msg, at) => new ME(JSON.stringify(msg), at || url).data;
     const tab = { commands, reqs, toasts, send, hide: () => { sandbox.document.visibilityState = 'hidden'; visibility.forEach((f) => f()); } };
-    send({ type: 'init_character_data', character: { id: opts.charId || 8 } });
+    if (!opts.missedInit) send({ type: 'init_character_data', character: { id: opts.charId || 8 } });
     commands['Set helper token']();
     return tab;
 }
@@ -179,16 +179,16 @@ test('the test tab keeps its party state and snapshot under suffixed keys; the l
     assert.ok('mwicsGroupState' in store && 'mwicsGroupState.test' in store);
 });
 
-test('the status toast names the test server; the version is 0.16.1 in the header and the constant', () => {
+test('the status toast names the test server; the version is 0.16.2 in the header and the constant', () => {
     const store = {};
     const test = boot(store, 'test.milkywayidle.com', { charId: 9 });
     test.commands.Status();
-    assert.ok(test.toasts.some((x) => /v0.16.1 \(test server\)/.test(x)));
+    assert.ok(test.toasts.some((x) => /v0.16.2 \(test server\)/.test(x)));
     const live = boot(store, 'www.milkywayidle.com');
     live.commands.Status();
-    assert.ok(live.toasts.some((x) => /v0.16.1:/.test(x) && !/test server/.test(x)));
-    assert.match(SRC, /@version\s+0.16.1/);
-    assert.ok(SRC.includes("const VERSION = '0.16.1'"));
+    assert.ok(live.toasts.some((x) => /v0.16.2:/.test(x) && !/test server/.test(x)));
+    assert.match(SRC, /@version\s+0.16.2/);
+    assert.ok(SRC.includes("const VERSION = '0.16.2'"));
 });
 
 // ---------- talismans ----------
@@ -302,6 +302,71 @@ test('through the game socket hook: the talisman messages reach the recorder, th
     assert.equal(e.trace.rows.length, 2);
     assert.equal(e.server, 'test');
     assert.deepEqual(stored(store, '').enc, []);
+});
+
+// The page can get the game's character data before the script is there (a late start); the game does not send it again until its socket reconnects.
+// The game's own socket address names the character: wss://.../ws?hash=...&characterId=8&gameVersion=...
+const GAME_URL = 'wss://api-test.milkywayidle.com/ws?hash=1&characterId=8&gameVersion=2';
+const OTHER = () => unit({ character: { id: 7, name: 'Other' }, combatDetails: { combatStats: { talismanPower: 0.3, talismanSlots: 2 } } });
+const fightIn = (store, url) => { // a page that missed init_character_data: one fight of two players, then hidden (saved)
+    const tab = boot(store, 'test.milkywayidle.com', { missedInit: true });
+    tab.send(NB(1, [OTHER(), unit({ ...SELF, combatDetails: { combatStats: { talismanPower: 0.2, talismanSlots: 3 } } })], [mon('/monsters/m')]), url);
+    tab.send(NB(2, [OTHER(), unit(SELF)], [mon('/monsters/m')]), url);
+    tab.hide();
+    return stored(store, '.test');
+};
+test('a page that missed init_character_data: the own player is known from the socket address, in the encounter and in the window', () => {
+    const d = fightIn({}, GAME_URL);
+    assert.deepEqual(d.enc[0].players.map((p) => p.self), [false, true]);
+    assert.deepEqual(d.win.windows[0].players.map((p) => p.self), [false, true]);
+    assert.deepEqual(d.enc[0].players[1].talisman, { power: 0.2, slots: 3, belt: null, talismans: null }, 'the list was never seen: null, not an empty list');
+    assert.deepEqual(d.enc[0].players[0].talisman, { power: 0.3, slots: 2 });
+    assert.deepEqual(fightIn({}).enc[0].players.map((p) => p.self), [false, false], 'an address that names nobody: nobody is guessed');
+});
+
+test('a page that missed init_character_data: the talismans and belt last seen for this character are recorded, with the time they were seen; another character gets none', () => {
+    const store = {};
+    const a = boot(store, 'test.milkywayidle.com', { charId: 8 });
+    const before = Date.now();
+    a.send(INIT(TALS, 0.2, 3, [{ itemLocationHrid: '/item_locations/belt', itemHrid: '/items/large_talisman_belt' }]), GAME_URL);
+    a.send({ type: 'talismans_updated', endCharacterTalismans: [tal(3233, 3, [mod1('echo', 6)])], deletedTalismanIds: [3203] }, GAME_URL);
+    const t = fightIn(store, GAME_URL).enc[0].players[1].talisman;
+    assert.deepEqual(t.talismans.map((x) => [x.id, x.slotIndex, x.lines[0].hrid]), [[3197, 1, '/talisman_modifiers/magic_damage'], [3233, 3, '/talisman_modifiers/echo']]);
+    assert.equal(t.belt, '/items/large_talisman_belt');
+    assert.ok(t.savedAt >= before && t.savedAt <= Date.now(), 'says when the list was last seen');
+    const other = {};
+    for (const k of Object.keys(store)) if (!/^mwicsRecorder/.test(k)) other[k] = store[k];
+    const e = fightIn(other, GAME_URL.replace('characterId=8', 'characterId=7')).enc[0];
+    assert.deepEqual(e.players.map((p) => p.self), [true, false]);
+    assert.equal(e.players[0].talisman.talismans, null);
+});
+
+test("a page that missed init_character_data: a change is laid over the list last seen; the game's own list replaces it when it comes (a reconnect)", () => {
+    const store = {};
+    boot(store, 'test.milkywayidle.com', { charId: 8 }).send(INIT(TALS, 0.2, 3), GAME_URL);
+    const tab = boot(store, 'test.milkywayidle.com', { missedInit: true });
+    const fight = (id) => tab.send(NB(id, [unit(SELF)], [mon('/monsters/m')]), GAME_URL);
+    tab.send({ type: 'talismans_updated', endCharacterTalismans: [tal(3197, 0, [])], deletedTalismanIds: null }, GAME_URL);
+    fight(1);
+    tab.send(INIT([tal(5, 1, [mod1('armor', 1)])], 0.1, 1), GAME_URL);
+    fight(2); fight(3);
+    tab.hide();
+    const enc = stored(store, '.test').enc.map((e) => e.players[0].talisman);
+    assert.deepEqual(enc[0].talismans.map((x) => x.id), [3203]);
+    assert.ok(enc[0].savedAt > 0);
+    assert.deepEqual(enc[1].talismans.map((x) => x.id), [5]);
+    assert.ok(!('savedAt' in enc[1]), "the game's own list carries no such time");
+});
+
+test('a damaged saved talisman list is dropped, not recorded', () => {
+    for (const bad of ['{', 'null', '5', '{"list":{}}', '{"t":1}']) {
+        const store = {};
+        boot(store, 'test.milkywayidle.com', { charId: 8 }).send(INIT(TALS, 0.2, 3), GAME_URL);
+        const keys = Object.keys(store).filter((k) => /talisman/i.test(k));
+        assert.deepEqual(keys, ['mwicsTalismans.test.8']);
+        store[keys[0]] = bad;
+        assert.equal(fightIn(store, GAME_URL).enc[0].players[1].talisman.talismans, null, bad);
+    }
 });
 
 // ---------- trace ----------

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.16.1
+// @version      0.16.2
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server: the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -713,8 +713,11 @@
         const getClient = opts.clientData || (() => null);
         const server = opts.server === 'test' ? 'test' : 'live';
         const trace = opts.trace !== undefined ? !!opts.trace : server === 'test'; // the raw per-update rows: on for the test server only (they make the stored rows larger)
+        // from: where the talisman list comes from: 'game' (init_character_data seen on this page), 'saved' (the list last seen for this character, kept by
+        // opts.saveTalismans; savedAt says when), null (not known).
+        const noTalismans = () => ({ list: [], power: null, slots: null, belt: null, from: null, savedAt: null });
         const S = {
-            server, tal: { list: [], power: null, slots: null, belt: null }, selfId: null, zone: null, cur: null, prev: null, win: null, windows: [], encounters: [], quests: [], lastT: 0,
+            server, tal: noTalismans(), selfId: null, zone: null, cur: null, prev: null, win: null, windows: [], encounters: [], quests: [], lastT: 0,
             dot: [], series: [], carry: [], idx: 0, stats: { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 },
             groups: new Map(), lastGroup: null,
         };
@@ -746,9 +749,9 @@
         function handle(msg, t) {
             if (!msg || typeof msg !== 'object') return;
             switch (msg.type) {
-                case 'init_character_data': if (msg.character && msg.character.id != null) S.selfId = msg.character.id; setTalismans(msg); setQuests(msg.characterQuests, t); break;
+                case 'init_character_data': setSelf(msg.character && msg.character.id); setTalismans(msg, t); setQuests(msg.characterQuests, t); break;
                 // The talisman messages only update what is known about the equipped talismans; they do not move the encounter gap clock.
-                case 'talismans_updated': updateTalismans(msg); return;
+                case 'talismans_updated': updateTalismans(msg, t); return;
                 case 'character_stats_updated': setTalismanStats(msg.combatUnit && msg.combatUnit.combatDetails && msg.combatUnit.combatDetails.combatStats); return;
                 case 'quests_updated': setQuests(msg.endCharacterQuests, t); break;
                 case 'action_completed': onAction(msg.endCharacterAction); break;
@@ -759,30 +762,48 @@
             S.lastT = t;
         }
 
+        // ---- whose page this is ----
+        // Told by init_character_data, and by the game's own socket address (the browser part gives it before each message): a page whose script started
+        // late never sees init_character_data until the socket reconnects. The talismans last seen for the character then stand in for the game's list.
+        function setSelf(id) {
+            if (id == null || String(id) === String(S.selfId)) return;
+            S.selfId = id;
+            S.tal = noTalismans();
+            const k = opts.loadTalismans ? opts.loadTalismans(id) : null;
+            if (k && Array.isArray(k.list)) Object.assign(S.tal, { list: k.list.filter((x) => x && x.id != null), belt: k.belt || null, from: 'saved', savedAt: nz(k.t, null) });
+        }
+        const isSelf = (p) => S.selfId != null && !!p.character && p.character.id != null && String(p.character.id) === String(S.selfId);
+
         // ---- the self character's talismans, kept from init_character_data (characterTalismans), talismans_updated and character_stats_updated ----
         function setTalismanStats(cs) {
             if (!cs || typeof cs !== 'object') return;
             if (typeof cs.talismanPower === 'number') S.tal.power = cs.talismanPower;
             if (typeof cs.talismanSlots === 'number') S.tal.slots = cs.talismanSlots;
         }
-        function setTalismans(msg) {
+        function setTalismans(msg, t) {
+            if (S.tal.from === 'saved') S.tal.list = [];
+            S.tal.from = 'game'; S.tal.savedAt = null;
             if (Array.isArray(msg.characterTalismans)) { S.tal.list = msg.characterTalismans.filter((x) => x && x.id != null); S.tal.seen = true; }
             setTalismanStats(msg.combatUnit && msg.combatUnit.combatDetails && msg.combatUnit.combatDetails.combatStats);
             const belt = (msg.characterItems || []).find((i) => i && /\/belt$/.test(String(i.itemLocationHrid || '')));
             S.tal.belt = belt ? belt.itemHrid || null : null;
+            if (S.tal.seen) keepTalismans(t);
         }
-        function updateTalismans(msg) {
+        // The list is kept for a later page that misses init_character_data; a change laid over a saved list keeps that list's time.
+        function keepTalismans(t) { if (opts.saveTalismans && S.selfId != null) opts.saveTalismans(S.selfId, { t: S.tal.from === 'saved' ? S.tal.savedAt : t, list: S.tal.list, belt: S.tal.belt }); }
+        function updateTalismans(msg, t) {
             const m = new Map(S.tal.list.map((x) => [x.id, x]));
             for (const x of Array.isArray(msg.endCharacterTalismans) ? msg.endCharacterTalismans : []) if (x && x.id != null) m.set(x.id, x);
             for (const id of Array.isArray(msg.deletedTalismanIds) ? msg.deletedTalismanIds : []) m.delete(id);
             S.tal.list = [...m.values()];
+            if (S.tal.seen || S.tal.from === 'saved') keepTalismans(t);
         }
         // What an encounter records per player: the talisman power and slot count the game shows in the unit's combat stats (null when it shows none),
-        // and for the self player the equipped talismans' lines and the belt.
-        function talismanOf(p, isSelf) {
+        // and for the self player the equipped talismans' lines (null when the list is not known) and the belt, with savedAt when both are the saved ones.
+        function talismanOf(p, own) {
             const cs = (p.combatDetails && p.combatDetails.combatStats) || {};
-            const t = { power: nz(cs.talismanPower, isSelf ? S.tal.power : null), slots: nz(cs.talismanSlots, isSelf ? S.tal.slots : null) };
-            if (isSelf) { t.belt = S.tal.belt; t.talismans = talismanLines(S.tal.list, getClient()); }
+            const t = { power: nz(cs.talismanPower, own ? S.tal.power : null), slots: nz(cs.talismanSlots, own ? S.tal.slots : null) };
+            if (own) { t.belt = S.tal.belt; t.talismans = S.tal.from ? talismanLines(S.tal.list, getClient()) : null; if (S.tal.from === 'saved') t.savedAt = S.tal.savedAt; }
             return t;
         }
 
@@ -809,7 +830,7 @@
             const enc = {
                 server, index: ++S.idx, battleId: msg.battleId, combatStartTime: msg.combatStartTime, startedAt: t, endedAt: null,
                 monsters: monsters.map((m) => ({ hrid: m.hrid, isBoss: !!m.isBoss, tier: m.difficultyTier, maxHP: nz(m.maxHitpoints, 0), killMs: null })),
-                players: players.map((p, i) => { const self = S.selfId != null && p.character && p.character.id === S.selfId; const pr = newPlayerRec(i, self); pr.talisman = talismanOf(p, self); return pr; }),
+                players: players.map((p, i) => { const self = isSelf(p); const pr = newPlayerRec(i, self); pr.talisman = talismanOf(p, self); return pr; }),
                 pU: {}, mU: {}, pending: [], ambiguous: [], casts: [], unattributed: { dealt: 0, taken: 0 }, hl: createHitLog(t), ...(trace ? { tr: { src: [], idx: new Map(), rows: [], dropped: 0, n: 0 } } : {}),
             };
             players.forEach((p, i) => { enc.pU[i] = unitFrom(p, gd); });
@@ -840,7 +861,7 @@
             const nw = {
                 open: true, server, key, zone: S.zone, difficultyTier: (monsters[0] && monsters[0].difficultyTier) || 0, combatStartTime: msg.combatStartTime,
                 numberOfPlayers: players.length, startedAt: t, endedAt: t, battles: 0, kills: {}, fragments: [{ startedAt: t, endedAt: t, encounters: 0 }],
-                players: players.map((p, i) => ({ slot: i, self: S.selfId != null && p.character && p.character.id === S.selfId, stats: { combatDetails: p.combatDetails || null, abilities: p.combatAbilities || [], buffs: snap[i].buffs }, totals: {} })),
+                players: players.map((p, i) => ({ slot: i, self: isSelf(p), stats: { combatDetails: p.combatDetails || null, abilities: p.combatAbilities || [], buffs: snap[i].buffs }, totals: {} })),
                 buffEvents: [], monsterStats: {}, tasksAtStart: S.quests.length ? S.quests[S.quests.length - 1].tasks : null,
             };
             monstersSeen(nw, monsters);
@@ -1124,7 +1145,7 @@
         }
         function clear() { S.windows = []; S.encounters = []; S.quests = []; S.win = null; S.cur = null; S.prev = null; S.dot = []; S.series = []; S.carry = []; S.stats = { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 }; S.groups = new Map(); }
 
-        return { handle, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
+        return { handle, setSelf, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
     }
 
     // ================= Live damage panel: whose buffs were in a hit (pure; no DOM) =================
@@ -1329,6 +1350,8 @@
     // - A fight lasts from its start to the start of the next one, so the wait between two fights counts, for at most IDLE_MS after its last
     //   message: a pause does not count. (In 2606 recorded fights the next one started 3.4 s after the last hit in the median and 4.5 s at most,
     //   and no two hits of a fight were more than 2.7 s apart.)
+    // - A battle the game sends again (a reconnect: the same battleId and combatStartTime) is the same fight, which goes on. The time away counts like
+    //   the wait between two fights, for at most IDLE_MS.
     // - A session is the fights since the zone or the party changed, or since the button. It is saved per character at the end of each fight,
     //   so it goes on after a page reload; the fight a reload breaks off is not in it.
     const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, POINTS: 60, FIGHT_STEP: 3000, SESSION_STEP: 15000, NAMES: 24, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
@@ -1409,14 +1432,22 @@
         }
         const watch = {
             start(msg, t, self) {
-                if (cur) close(t);
                 const players = (msg.players || []).map((p, i) => ({ id: p.character && p.character.id != null ? String(p.character.id) : 'slot' + i, name: (p.character && p.character.name) || '?' }));
                 const party = players.map((p) => p.id).sort().join(), place = deps.place(), each = () => players.map(() => ({}));
+                const battle = msg.battleId != null && msg.combatStartTime ? msg.battleId + '|' + msg.combatStartTime : null;
+                // Sent again: cur goes on, and its start moves by the part of the time away that does not count. Not after "New session" (session is null):
+                // what was dealt before it stays out of the new one.
+                if (cur && session && self === selfId && battle !== null && battle === cur.battle && players.every((p, i) => p.id === idOf(cur, i)) && players.length === cur.players.length) {
+                    cur.t0 += Math.max(0, t - cur.last - PANEL.IDLE_MS); cur.last = t;
+                    if (credit) credit.start(msg, t);
+                    return;
+                }
+                if (cur) close(t);
                 if (!session || self !== selfId) { const s = self != null ? deps.load(self) : null; session = readable(s) ? widen(s) : null; }
                 selfId = self;
                 if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, line: { step: PANEL.SESSION_STEP, pts: [] } };
                 if (!session.place) session.place = place;
-                cur = { t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), line: { step: PANEL.FIGHT_STEP, pts: [] }, other: 0 };
+                cur = { battle, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), line: { step: PANEL.FIGHT_STEP, pts: [] }, other: 0 };
                 if (!credit && players.length > 1) { const map = deps.abilities ? deps.abilities() : null; if (map) credit = createBuffCredit(map); }
                 cur.credit = !!credit && players.length > 1;
                 if (credit) credit.start(msg, t);
@@ -1922,12 +1953,19 @@
     const SERVER = serverOf(typeof location !== 'undefined' ? location.hostname : '');
     const RECORDER_KEY = 'mwicsRecorderToggles', REC_WIN_KEY = serverKey('mwicsRecorderWindows', SERVER), REC_ENC_KEY = serverKey('mwicsRecorderEncounters', SERVER);
     const TYPE_RE = /"type"\s*:\s*"([a-z_]+)"/;
+    const SOCKET_CHARACTER_RE = /[?&]characterId=(\d+)/; // the game's socket address names the character the page plays
     function loadRecToggles() {
         try { return { recorder: true, selfOnly: false, damagePanel: true, ...(JSON.parse(GM_getValue(RECORDER_KEY, '{}')) || {}) }; } catch { return { recorder: true, selfOnly: false, damagePanel: true }; }
     }
     let recToggles = loadRecToggles();
-    const recorder = createRecorder({ clientData: () => clientData(), server: SERVER });
-    const VERSION = '0.16.1'; // keep equal to @version (a test checks it)
+    // The talismans last seen, a key per character: { t, list (the game's own entries), belt }.
+    const TALISMAN_PREFIX = serverKey('mwicsTalismans', SERVER) + '.';
+    const recorder = createRecorder({
+        clientData: () => clientData(), server: SERVER,
+        loadTalismans: (id) => { try { return JSON.parse(GM_getValue(TALISMAN_PREFIX + id, 'null')); } catch { return null; } },
+        saveTalismans: (id, v) => { try { GM_setValue(TALISMAN_PREFIX + id, JSON.stringify(v)); } catch (err) { console.error('[MWI Combat Tracker] could not save the talismans', err); } },
+    });
+    const VERSION = '0.16.2'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
@@ -2133,6 +2171,8 @@
                         if (type === 'new_battle') noteBattle(obj);
                         if (type === 'action_completed') noteAction(obj);
                         if (recToggles.recorder) {
+                            const who = SOCKET_CHARACTER_RE.exec(String(socket.url));
+                            if (who) recorder.setSelf(Number(who[1]));
                             recorder.handle(obj, Date.now());
                             if (type === 'new_battle') recordGroup(); // after the recorder picked the window this battle belongs to
                             if (recorder.state.dirty >= 20) saveRecorded();
