@@ -25,7 +25,10 @@ export function sendDist(req, res) {
 // Runs in the page. The runner's address becomes `address`, and the loopback permission a stand-in that behaves as Chrome's was measured to:
 // 'prompt' holds a request until the state changes, then lets it go ('granted') or fails it ('denied'); 'denied' fails it at once; 'unknown' is a
 // browser without the permission (the query throws). window.__runnerPermission.set(state) changes it, with the change event.
+// null: only the address is swapped, and the permission is the browser's own.
 function inPage(address, runnerUrl, start) {
+    const real = window.fetch.bind(window), mine = (u) => typeof u === 'string' && u.startsWith(runnerUrl), there = (u) => address + u.slice(runnerUrl.length);
+    if (start === null) { window.fetch = (u, o) => real(mine(u) ? there(u) : u, o); return; }
     const p = window.__runnerPermission = new EventTarget();
     p.state = start;
     p.set = (state) => { p.state = state; p.dispatchEvent(new Event('change')); };
@@ -35,12 +38,11 @@ function inPage(address, runnerUrl, start) {
         if (p.state === 'unknown') throw new TypeError('not a valid enum value of type PermissionName');
         return p;
     };
-    const real = window.fetch.bind(window);
     window.fetch = async (u, o) => {
-        if (typeof u !== 'string' || !u.startsWith(runnerUrl)) return real(u, o);
+        if (!mine(u)) return real(u, o);
         if (p.state === 'prompt') await new Promise((go, no) => { p.addEventListener('change', go, { once: true }); o?.signal?.addEventListener('abort', () => no(o.signal.reason)); });
         if (p.state === 'denied' || p.state === 'prompt') throw new TypeError('Failed to fetch');
-        return real(address + u.slice(runnerUrl.length), o);
+        return real(there(u), o);
     };
 }
 

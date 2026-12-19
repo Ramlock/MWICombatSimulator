@@ -1,8 +1,8 @@
 # What-if runner
 
-`tools/whatif/runner/server.mjs`: a local web server that serves the built simulator and runs the what-if optimizer (`tools/whatif/optimize.mjs`) for it on every core. Only the runner's own HTTP server process goes to below normal priority; the optimizer and every simulation stay at the lowest. Test: `tools/test/whatif-runner.mjs`.
+`tools/whatif/runner/server.mjs`: a local web server on the user's own PC that runs the what-if optimizer (`tools/whatif/optimize.mjs`) on every core for the public page, `https://ramlock.github.io/MWICombatSimulator/dist/`. It serves no page of its own: only the interface under `/api/`. How the page finds it and what the page shows on the way: `whatif-window.md`, "Reaching the runner". Only the runner's own HTTP server process goes to below normal priority; the optimizer and every simulation stay at the lowest. Test: `tools/test/whatif-runner.mjs`.
 
-**Version:** `/api/version` answers `{ runner: '<RUNNER_VERSION>+<commit>', engine }`; the commit is `buildCommit()` (`server.mjs`): the build's own stamp, `VERSION.txt` at the root of an unpacked build or zip (`commit <short sha>`), and git's HEAD only when there is no stamp (a checkout), so an unpacked exe inside some other repository never names that repository's commit. A stamp without a commit names none. Tests: `tools/test/whatif-runner.mjs` (block "runner version"), `tools/test/whatif-runner-exe.mjs` (the exe's answer names its `VERSION.txt` commit).
+**Version:** `/api/version` answers `{ runner: '<RUNNER_VERSION>+<commit>', engine, api }`. `api` is the request and answer format (`RUNNER_API` in `src/whatif/runnerLink.mjs`, the one constant page and runner share): raise it whenever a request or an answer changes shape, a new search option included; the page then refuses to start a search on an older runner. `engine` (`buildEngine()`) names the simulator the runner was built with, by the `bundle.<hash>.js` hash of the same commit's page: from the build's stamp, or, in a checkout (no stamp), from its committed `dist/index.html`; `unknown` when neither names one. The hash is the whole bundle's, so any change of the page changes it, not only one of the simulator. The commit is `buildCommit()` (`server.mjs`): the build's own stamp, `VERSION.txt` at the root of an unpacked build or zip (`node v<version>; engine <hash>; commit <short sha>`), and git's HEAD only when there is no stamp (a checkout), so an unpacked exe inside some other repository never names that repository's commit. A stamp without a commit names none. Tests: `tools/test/whatif-runner.mjs` (block "runner version"), `tools/test/whatif-runner-exe.mjs` (the exe's answer names its `VERSION.txt` commit).
 
 **Places:** a run of places (one party over many zones and tiers, `/api/places`) is the runner's job `tools/whatif/runner/places-job.mjs`, which drives ordinary searches and looks: `whatif-places.md`. The run key the search and the look share is `tools/whatif/runkey.mjs` (the core's `keyOf` calls it).
 
@@ -52,23 +52,22 @@ A fix round on the what-if rules should take minutes, not an hour of real simula
 
 ## Starting it
 
-`node tools/whatif/runner/server.mjs [--port 8787] [--results <dir>] [--dist <dir>] [--demo-runs <runs.jsonl>] [--demo-prices <marketplace.json>]`
+`node tools/whatif/runner/server.mjs [--port 8787] [--results <dir>] [--demo-runs <runs.jsonl>] [--demo-prices <marketplace.json>]`
 
-- Listens on `127.0.0.1` only. `--port 0` picks a free port; the address is printed on start. `--open` opens the page in the default browser (or `$BROWSER`) once it listens; a port held by a runner of the same version opens the page on it and exits 3, by one of another version exits 4, by anything else exits 1 (details in `runner-zip.md`). Whether the holder is ours is asked of its `/api/version` (`holderVersion`), which waits up to `HOLDER_WAIT_MS` (10 s) for an answer, so a runner of ours busy with a search is still recognized; a holder that answers anything else, or refuses or drops the connection, is a stranger as soon as it does (milliseconds), and only a holder that takes the connection and stays silent costs the whole 10 s. Test: `tools/test/whatif-runner.mjs`, block "The port holder probe".
+- Listens on `127.0.0.1` only. `--port 0` picks a free port; the address is printed on start. The page looks for a runner on port 8787 only, so a runner on another port is for tests and tools; its start line says so. `--open` opens the public page (`PAGE_URL`) in the default browser (or `$BROWSER`) once it listens; a port held by a runner of the same version opens the page and exits 3, by one of another version exits 4, by anything else exits 1 (details in `runner-zip.md`). Whether the holder is ours is asked of its `/api/version` (`holderVersion`), which waits up to `HOLDER_WAIT_MS` (10 s) for an answer, so a runner of ours busy with a search is still recognized; a holder that answers anything else, or refuses or drops the connection, is a stranger as soon as it does (milliseconds), and only a holder that takes the connection and stays silent costs the whole 10 s. Test: `tools/test/whatif-runner.mjs`, block "The port holder probe".
 - Users start it from a download, not a checkout: `WhatIfRunner.exe` on Windows (one file; it unpacks into `<home>/MWI-WhatIf/runner-<build id>/` and runs this same `server.mjs`), the zip with the system's Node on Linux. How they are built, started and released (the two release assets, the version info, the checks a publishing session runs): `runner-zip.md`, "Release".
 - `--results`: where each search keeps its folder; default `<home>/MWI-WhatIf/results`, never inside the repo.
-- `--dist`: the built simulator to serve at `/`; default the repo's `dist/`.
 - `--demo-runs` / `--demo-prices` (off by default; generic, for a demonstration on saved material): every search the runner starts gets `--cache-from <runs.jsonl>` (a saved run store, read-only, hits count as cached), and the price file named is used in place, instead of the request's snapshot (`--prices <file>`). The run keys hold the price path relative to the checkout, so a saved run hits only when that path reads the same from the checkout the runner runs in.
 - A search's folder, with its `runs.jsonl` and result, is named by its id (`searchId` in `server.mjs`: a hash of the canonical request body). A request that ticks both foods and drinks hashes as the old one-lever request did (`foods` and `drinks` become `consumables`, in `searchId` only), so a rerun with both ticked finds the old search's folder, runs and result; Foods alone and Drinks alone are their own searches. The run keys themselves (`keyOf` in `core.mjs`) never held the levers.
 - The runner sets its own HTTP server process to Node's `PRIORITY_BELOW_NORMAL` at start (`createRunner`), one step above the searches, so the window's requests are answered while every core is busy; it sets the optimizer process to `PRIORITY_LOW` (Windows: the idle class) right after the fork (`forkOptimizer`). The optimizer gives each run process its own priority (`optimize.mjs`, `ensure`; `batch.mjs` does the same), and `--low-priority` sets the optimizer itself low when it runs from the command line.
 
 ## Interface
 
-JSON over HTTP, under `/api/`. Everything else is a static file from `dist/` (`/` is `index.html`); nothing outside `dist/` is served.
+JSON over HTTP, under `/api/`. Anything else is a `404`.
 
 | Request | Answer |
 |---|---|
-| `GET /api/version` | `{ runner, engine }`: the runner's version (with the commit when run from a checkout) and the `bundle.<hash>.js` hash named in `dist/index.html` |
+| `GET /api/version` | `{ runner, engine, api }` ("Version", above) |
 | `POST /api/search` (body JSON, `Content-Type: application/json`, up to 50 MB; a full `marketplace.json` is about 250 KB) | `{ id }`; `409 { error, id, running }` (both the running search's id) while another search runs; `400 { error }` for a malformed request |
 | `GET /api/search/<id>[?since=<n>]` | `{ state, progress, error?, result?, partial?, partialVersion?, round?, roundVersion? }`, `state` one of `running`, `stopped`, `done`, `error`; `result` is the search's `result.json`; a running search carries its report so far (`partial`) and its version (`partialVersion`), and the latest round record (`round`, `roundVersion`), each only when its version is above `since` (default 0; one counter serves both); `rounds` is every finished round record of this run (never a provisional first look) whose version is above `since`, in order, so a poll that came late gets the rounds it missed (the chart's history; the runner keeps them in memory per run, a resumed run starts its list again and the history reader keeps each stage's last run), see "Live report" and "The rounds search" |
 | `POST /api/search/<id>/stop` | `{ id, stopping: true }`; on a stopped search it resumes it from its `request.json`: `{ id, resumed: true }` (the window's Resume); `409` otherwise |
@@ -83,7 +82,18 @@ The search body: `setups` (the page's setups, each with its `name`), `options` (
 
 The id is a hash of the request (key order ignored), so a new snapshot is a new search, and the search's folder is `<results>/<id>/`: `request.json`, `setups/` (one file per player and `party.txt`), `marketplace.json` (the request's `options.marketplace`, written once and passed as `--prices`; a resume finds it and keeps it, because the run cache's key holds the price file), `runs.jsonl` (the run store), `progress.json`, `presses.json` (the stage-button presses, only once one was pressed), `log.txt` (the optimizer's output, each line timestamped), then `partial.json` or `result.json`. The same request again runs in the same folder, so a stopped search resumes from its run store; a finished one is not run again.
 
-Same origin only: a request whose `Host` is not this loopback address and port (DNS rebinding) or whose `Origin` is another site's is refused with `403`. A page of another origin can neither read the interface (no CORS headers) nor start a search (a cross-origin form post cannot send `application/json`, and its `Origin` is refused).
+### Who may ask
+
+Every request passes two checks first, and a request that fails one is answered `403`, with no CORS header, before anything is read or started:
+
+- **`Host`** must be this loopback address and port (`127.0.0.1`, `localhost` or `[::1]`): a name an attacker points at 127.0.0.1 (DNS rebinding) is refused.
+- **`Origin`**, when the browser sends one, must be one of these whole strings: `https://ramlock.github.io` (`PAGE_ORIGIN`) or the runner's own loopback origins. The comparison is of the whole string, never a prefix, a suffix or a pattern, so `https://ramlock.github.io.example.com`, `http://ramlock.github.io` and `null` are refused. The list is fixed in the code: no flag, setting or environment variable adds to it. A request with no `Origin` (a command-line tool on the same PC) is answered.
+
+An allowed `Origin` gets `Access-Control-Allow-Origin` with that origin and `Vary: Origin` on every answer, an error too, so the page can read it; `OPTIONS` gets the preflight answer (`GET, POST`, `Content-Type`, kept 10 minutes). A cross-origin form post cannot send `application/json` and its `Origin` is refused.
+
+An origin has no path: every page published under `https://ramlock.github.io` passes, so only pages that may start a search belong there. A copy of the page at any other address (a local server, another fork's site) cannot use a runner.
+
+Tests: `tools/test/whatif-runner.mjs` (look-alike origins, `null`, no `Origin`, `OPTIONS`, the headers, the `Host` check, no page served), `tools/test/whatif-public-page.mjs` (the page at its real address in Chrome).
 
 ## The optimizer's side
 
