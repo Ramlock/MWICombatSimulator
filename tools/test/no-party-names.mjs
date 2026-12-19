@@ -22,9 +22,10 @@ if (!names.length) {
     console.log('SKIPPED the scan: no setups in docs/ground-truth/setups');
 } else {
     const files = execFileSync('git', ['ls-files', '-z', '--', 'tools', 'src', 'docs'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
-    // The allowed public uses, each by its exact text: the owner's release addresses, the site address, the repo slug and the patch note's translation credit.
-    const ALLOWED = (n) => [`https://github.com/${n}/MWICombatSimulator/releases/latest/download/`, `https://${n.toLowerCase()}.github.io/MWICombatSimulator/`, `${n}/MWICombatSimulator`, `Machine translation by ${n}"`, `机器翻译（${n} 提供）`, `Tradução automática por ${n}"`];
-    const allowed = (line, n) => ALLOWED(n).reduce((l, a) => l.split(a).join(''), line);
+    // The allowed public uses, each by its exact text: the owner's release addresses, the site's host (its address, and the origin the what-if runner answers), the repo slug and the patch note's translation credit.
+    const ALLOWED = (n) => [`https://github.com/${n}/MWICombatSimulator/releases/latest/download/`, `${n.toLowerCase()}.github.io`, `${n}/MWICombatSimulator`, `Machine translation by ${n}"`, `机器翻译（${n} 提供）`, `Tradução automática por ${n}"`];
+    // An escaped dot counts as a dot: a test's pattern writes the site's host that way.
+    const allowed = (line, n) => ALLOWED(n).reduce((l, a) => l.split(a).join(''), line.replace(/\\+\./g, '.'));
     const hits = [];
     for (const f of files) {
         let text; try { text = readFileSync(path.join(root, f), 'utf8'); } catch { continue; }

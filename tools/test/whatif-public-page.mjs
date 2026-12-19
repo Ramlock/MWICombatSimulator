@@ -39,7 +39,11 @@ await new Promise((r) => site.listen(0, '127.0.0.1', r));
 const sitePort = site.address().port;
 
 // ---- The real runner ----
-const runner = createRunner({ resultsDir: path.join(tmp, 'results'), synthetic: path.join(root, 'tools/test/synthetic/scenario.json') });
+// The scenario without its pause per run (300 ms, there for a person to watch): with it the search outlasts this test.
+const scenario = JSON.parse(fs.readFileSync(path.join(root, 'tools/test/synthetic/scenario.json'), 'utf8')), scenarioFile = path.join(tmp, 'scenario.json');
+scenario.model.msPerRun = 0;
+fs.writeFileSync(scenarioFile, JSON.stringify(scenario));
+const runner = createRunner({ resultsDir: path.join(tmp, 'results'), synthetic: scenarioFile });
 const asked = []; // every request that reached it: method, path, origin
 runner.server.on('request', (req) => asked.push(`${req.method} ${req.url} ${req.headers.origin}`));
 const runnerBase = await runner.listen(0);
@@ -108,7 +112,7 @@ try {
         check('its progress is drawn while it runs', await t.until(`document.getElementById('whatIfProgress').textContent.trim().length > 0`, 60000));
         await t.shot('13-public-search-running.png');
         const t0 = Date.now();
-        const done = await t.until(`document.getElementById('whatIfState').textContent.trim() !== '' && document.getElementById('buttonWhatIfSearch').textContent === 'Start' && document.getElementById('whatIfResult').textContent.trim().length > 0`, 20 * 60000);
+        const done = await t.until(`document.getElementById('whatIfState').textContent.trim() !== '' && document.getElementById('buttonWhatIfSearch').textContent === 'Start' && document.getElementById('whatIfResult').textContent.trim().length > 0`, 10 * 60000);
         console.log(`     (the search took ${Math.round((Date.now() - t0) / 1000)} s from its first progress; state: ${await t.text('whatIfState')})`);
         check('the search ends and its result is drawn', done, await t.text('whatIfMessage'));
         await t.shot('14-public-result.png');
