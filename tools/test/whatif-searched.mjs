@@ -32,7 +32,7 @@ const own = { inventory: [{ itemHrid: '/items/x', count: 1 }], learnedAbilities:
     // ---- The runner ----
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whatif-searched-'));
     const args = R.buildArgs(one, dir), at = (k) => args[args.indexOf('--' + k) + 1];
-    check('runner: the search gets the whole party\'s setups, and the searched player with their budget', fs.readdirSync(path.join(dir, 'setups')).length === 3 && at('players') === 'Bram' && at('budgets') === 'Bram=6', args.join(' '));
+    check('runner: the search gets the whole party\'s setups, and the searched player with their budget', fs.readdirSync(path.join(dir, 'setups')).filter((f) => f.endsWith('.json')).length === 3 && at('players') === 'Bram' && at('budgets') === 'Bram=6', args.join(' '));
     fs.rmSync(dir, { recursive: true, force: true });
     check('runner: the request summary names the players who are simulated only', same(R.requestShown(one).simulatedOnly, ['Ayla', 'Cora']) && same(R.requestShown(one).players, ['Bram']));
     check('runner: no such field when every player is searched, or the request names none', !('simulatedOnly' in R.requestShown(all)) && !('simulatedOnly' in R.requestShown({ ...all, players: undefined })));
