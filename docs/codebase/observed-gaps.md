@@ -37,14 +37,14 @@ Commit documented: `95db2f6`. Facts only, each with `path:line`. No opinion on w
 | Curse/fury/weaken duration 15 s, max stacks 5; enrage max 10 stacks, +10% damage/accuracy per stack | src/combatsimulator/combatSimulator.js:498, 523-524, 572, 998, 1011, 1021 |
 | `battlesPerBoss = 10` (overwrites the data object) | src/combatsimulator/zone.js:13 |
 | Labyrinth timeout 120 s; base room level 100; room levels 40-220 step 20 | src/combatsimulator/labyrinth.js:29; src/combatsimulator/monster.js:10; `src/main.js:3296` |
-| Monster scaling: level `×(1+0.25t)`, defense `×(1+0.15t)`, `+20t`; XP `×(1+0.5t)`, `+5t` | src/combatsimulator/monster.js:53-55, 67-68 |
+| Monster scaling: level `×(1+0.25t)`, stamina `×(1+0.5t)`, defense `×(1+0.15t)`, `+20t`; XP `×(1+0.45t+0.15t²)`, `+5t` | src/combatsimulator/monster.js:53-55, 67-68 |
 | Hit chance exponent 1.4; ranged crit `0.3 × hitChance`; thorns/retaliation caps (-99, `5 × defensiveMaxDamage`) | src/combatsimulator/combatUtilities.js:152-158, 207, 257 |
 | Attack/cast speed per attack level `1/2000`; armor/resistance `0.2 × defense`; base regen 0.01 per 10 s; base HP/MP `10×(10+level)`; rating `(10+level)` | src/combatsimulator/combatUnit.js:285, 353, 295-331, 164-173, 188-195, 207-217 |
 | Default weapon-less attack: smash/physical, 3 s | src/combatsimulator/player.js:93-98 |
 | Ripple: +10 mana, −2 s cooldowns; blaze 0.3 fire AoE, bloom 10 + 0.15 heal | src/combatsimulator/combatSimulator.js:1254-1260; src/combatsimulator/ability.js:6-103 |
 | Promote targets `/monsters/enchanted_rook|knight|bishop` | src/combatsimulator/combatSimulator.js:1696 |
 | XP split 0.3 primary / 0.7 focus-or-style | src/combatsimulator/simResult.js:133-143 |
-| Drop-rate tier multiplier `1 + 0.1 × tier`; rare-find rate uncapped | `src/main.js:2004, 2015` |
+| Drop-rate tier multiplier `1 + 0.2 × tier`; rare-find rate uncapped | `src/main.js:2004, 2015` |
 | Level-gap debuff: ratio > 1.2, `3 × (ratio − 1.2)`, cap 0.9 | `src/main.js:3201-3206` |
 | Moo Pass wisdom 0.05; community buff `0.2 + 0.005 × (L−1)`; seal values | `src/worker.js:10-121` |
 | Default simulation time 24 h; default empty player tabs | `src/main.js:3092, 50-56` |

@@ -321,11 +321,12 @@
                 <option value="test" data-i18n="common:rulesSwitch.test">Test server</option>
             </select>
         </div>
+        <span id="rulesSameNote" class="small text-secondary" data-i18n="common:rulesSwitch.same" hidden>Both servers have the same rules now.</span>
     </div>
     <div class="container-fluid">
-        <div id="unverifiedRulesBlock" class="card my-2" hidden>
+        <div id="unverifiedRulesBlock" class="card mb-2" style="margin-top: 2rem;"><!-- starts below #topRightControls -->
             <div class="card-body py-2">
-                <div class="fw-bold" data-i18n="common:rulesSwitch.unverifiedTitle">Test server rules not verified</div>
+                <div class="fw-bold" data-i18n="common:rulesSwitch.unverifiedTitle">Rules not verified</div>
                 <div class="small text-secondary mb-1" data-i18n="common:rulesSwitch.unverifiedHint">No source settles these; each starts at upstream's reading.</div>
                 <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedCHARGE_USES_CAST_SPEED" data-unverified-rule="CHARGE_USES_CAST_SPEED"><label class="form-check-label" for="unverifiedCHARGE_USES_CAST_SPEED" data-i18n="common:rulesSwitch.toggles.CHARGE_USES_CAST_SPEED">CHARGE_USES_CAST_SPEED</label></div>
                 <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedINTERRUPTED_CHARGE_SPENDS_COOLDOWN" data-unverified-rule="INTERRUPTED_CHARGE_SPENDS_COOLDOWN"><label class="form-check-label" for="unverifiedINTERRUPTED_CHARGE_SPENDS_COOLDOWN" data-i18n="common:rulesSwitch.toggles.INTERRUPTED_CHARGE_SPENDS_COOLDOWN">INTERRUPTED_CHARGE_SPENDS_COOLDOWN</label></div>

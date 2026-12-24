@@ -1,5 +1,7 @@
-// Test: the top-right controls (Dark Mode, ISO numbers, language) never sit on the page's content at 1920x1080, scrolled or not: they scroll
+// Test: the top-right controls (Dark Mode, ISO numbers, Rules, language) never sit on the page's content at 1920x1080, scrolled or not: they scroll
 // with the page (index.html #topRightControls, position absolute), so at the top they are in their own row and scrolled they leave the screen.
+// Also: the Rules switch says on one line, in the page's language, that both choices are the same while no test patch is out (dataSet.js
+// rulesDiffer), and the unverified rules show under both choices, their title naming no server.
 // Needs a built dist/ (npx webpack). Usage: node tools/test/top-bar-page.mjs [--shots <dir>]   Exit code 0 on pass, 1 on fail.
 // --shots saves dark Full HD pictures, scrolled, in en, pt and zh (page3-top-bar-<lang>.png).
 import http from 'node:http';
@@ -8,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome } from '../chrome-launcher.mjs';
+import { RULES_STORAGE_KEY } from '../../src/combatsimulator/rulesSetting.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dist = path.join(root, 'dist');
@@ -50,6 +53,16 @@ try {
     for (const lang of ['en', 'pt', 'zh']) {
         await page.send('Page.navigate', { url: base + '?lng=' + lang });
         check(`${lang}: the page loads`, await until(`document.getElementById('selectZone')?.options.length > 3`)); await sleep(800);
+        const words = JSON.parse(fs.readFileSync(path.join(root, 'locales', lang, 'common.json'), 'utf8')).rulesSwitch;
+        for (const rules of ['test', 'live']) {
+            await js(`(localStorage.setItem('${RULES_STORAGE_KEY}', '${rules}'), true)`);
+            await page.send('Page.navigate', { url: base + '?lng=' + lang + '&r=' + rules });
+            await until(`document.getElementById('selectZone')?.options.length > 3 && document.getElementById('rulesSetSelect').value === '${rules}'`); await sleep(800);
+            const note = await js(`(() => { const e = document.getElementById('rulesSameNote'), r = e.getBoundingClientRect(); return { text: e.textContent.trim(), shown: r.width > 0, lines: e.getClientRects().length }; })()`);
+            check(`${lang}, ${rules}: the Rules switch says on one line that both servers have the same rules`, note.text === words.same && note.shown && note.lines === 1, JSON.stringify(note));
+            const block = await js(`(() => { const b = document.getElementById('unverifiedRulesBlock'); return { shown: b.getBoundingClientRect().height > 0, title: b.querySelector('.fw-bold').textContent.trim(), boxes: b.querySelectorAll('input').length }; })()`);
+            check(`${lang}, ${rules}: the unverified rules are shown`, block.shown && block.title === words.unverifiedTitle && block.boxes === 4, JSON.stringify(block));
+        }
         check(`${lang}: the bar scrolls with the page (not fixed)`, await js(`getComputedStyle(document.getElementById('topRightControls')).position`) !== 'fixed');
         let o = await overlaps();
         check(`${lang}: nothing under the bar at the top`, o.length === 0, JSON.stringify(o));

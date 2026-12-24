@@ -1,5 +1,6 @@
-// Test: a tab that is not on screen holds items only the test server has, with Rules on Live server. The built page (dist/), in our own
-// headless Chrome against a fake runner: the what-if search gets that tab with those slots empty, as it gets the tab on screen; the search's
+// Test: a tab that is not on screen holds items the page's game data lacks (invented ones: what the next test patch's items are to a page on
+// Live server). The built page (dist/), in our own headless Chrome against a fake runner: the what-if search gets that tab with those slots
+// empty, as it gets the tab on screen; the search's
 // setup loader (tools/calibration/setupDto.mjs) takes every setup sent; the kept slot still holds the items. Invented setups.
 // Needs a built dist/ (npx webpack) and network for the page's CDN scripts.
 // Usage: node tools/test/new-items-live-page.mjs   Exit code 0 on pass, 1 on fail.
@@ -26,7 +27,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const COMBAT = '/action_types/combat';
 const loc = (type, hrid) => ({ itemLocationHrid: '/item_locations/' + type, itemHrid: hrid, enhancementLevel: 3 });
 const SWORD = '/items/cheese_sword', BOOTS = '/items/cotton_boots';
-const NEW = ['/items/orions_shield', '/items/gemini_gloves', '/items/orions_belt', '/items/dragon_scale_coffee', '/abilities/meteor_shower'];
+const NEW = ['/items/invented_shield', '/items/invented_gloves', '/items/invented_belt', '/items/invented_coffee', '/abilities/invented_shower'];
 const slot = (name, gear = [], drinks = [], abil = []) => ({
     name, player: { staminaLevel: 80, intelligenceLevel: 80, attackLevel: 80, meleeLevel: 80, defenseLevel: 80, rangedLevel: 80, magicLevel: 80, equipment: [loc('main_hand', SWORD), ...gear] },
     food: { [COMBAT]: [{ itemHrid: '/items/donut' }] }, drinks: { [COMBAT]: drinks.map((itemHrid) => ({ itemHrid })) },
@@ -38,7 +39,7 @@ const group = {
         ['/abilities/mystic_aura', NEW[4], '/abilities/poke', '/abilities/arcane_reflection', '/abilities/cleave']),
     selected: [1, 2],
 };
-check('Live server lacks the new items and the new ability of this test, and has its others', NEW.every((h) => !items[h] && !abilities[h]) && !!items[BOOTS] && !!items['/items/wisdom_coffee']);
+check('the game data lacks the invented items and ability of this test, and has its others', NEW.every((h) => !items[h] && !abilities[h]) && !!items[BOOTS] && !!items['/items/wisdom_coffee']);
 
 let received = null;
 const send = (res, body) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -94,7 +95,7 @@ try {
     const two = off?.setups?.find((s) => s.name === 'Bbb');
     check('the search is sent with both players', off?.setups?.length === 2 && !!two, JSON.stringify(off)?.slice(0, 200));
     const sent = two && holds(two);
-    check('the tab off screen is sent without the gear Live server lacks, its other gear kept', same(sent?.gear, [SWORD, BOOTS]), JSON.stringify(sent?.gear));
+    check('the tab off screen is sent without the gear the data lacks, its other gear kept', same(sent?.gear, [SWORD, BOOTS]), JSON.stringify(sent?.gear));
     check('its new drink and ability are empty slots, the others kept', same([sent?.drinks, sent?.abilities], [['/items/wisdom_coffee'], ['/abilities/mystic_aura', '/abilities/poke', '/abilities/retribution', '/abilities/cleave']]), JSON.stringify([sent?.drinks, sent?.abilities]));
     check("the search's setup loader takes every setup sent", !!off && off.setups.every((s) => loads(s) === ''), off?.setups.map(loads).join(' | '));
     const kept = await js(`localStorage.getItem('importedGroup') ?? ''`);

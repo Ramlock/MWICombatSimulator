@@ -1,5 +1,5 @@
 // First: the saved "Rules: live / test server" set is swapped in before any other module reads the game maps (dataSet.js).
-import { currentRules, RULES_STORAGE_KEY } from "./combatsimulator/dataSet.js";
+import { currentRules, rulesDiffer, RULES_STORAGE_KEY } from "./combatsimulator/dataSet.js";
 import { UNVERIFIED_RULES, UNVERIFIED_NOTES } from "./combatsimulator/patchRules.js";
 import { UNIQUE_SETTINGS } from "./combatsimulator/talismans.js";
 import Equipment from "./combatsimulator/equipment.js";
@@ -6258,8 +6258,10 @@ setNumberFormatSettings({ iso: isoNumbersToggle.checked });
 // Rules: live / test server (dataSet.js): the page loads with the saved set; a change saves it and reloads the page.
 const rulesSetSelect = document.getElementById('rulesSetSelect');
 rulesSetSelect.value = currentRules();
+// While no test patch is out, both choices give the same results: the switch says so.
+document.getElementById('rulesSameNote').hidden = rulesDiffer();
 rulesSetSelect.addEventListener('change', () => { localStorage.setItem(RULES_STORAGE_KEY, rulesSetSelect.value); location.reload(); });
-// The test server's unverified rules: toggles (upstream's reading as default, kept in the browser) and notes, shown under the test set.
+// The unverified rules: toggles (upstream's reading as default, kept in the browser) and notes. They apply under both sets, so they always show.
 const UNVERIFIED_STORAGE_KEY = 'unverifiedRules';
 const UNVERIFIED_DEFAULTS = { ...UNVERIFIED_RULES, SPECIAL_ONCE_AT_BEST_GRADE: UNIQUE_SETTINGS.SPECIAL_ONCE_AT_BEST_GRADE };
 function getUnverifiedSelection() {
@@ -6277,7 +6279,6 @@ function getUnverifiedSelection() {
     });
     const notes = document.getElementById('unverifiedRulesNotes');
     notes.innerHTML = UNVERIFIED_NOTES.map((key) => `<li data-i18n="common:rulesSwitch.notes.${key}"></li>`).join('');
-    document.getElementById('unverifiedRulesBlock').hidden = currentRules() !== 'test';
 })();
 
 isoNumbersToggle.addEventListener('change', () => {

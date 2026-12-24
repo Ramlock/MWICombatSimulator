@@ -23,7 +23,7 @@ export const UNIQUE_SETTINGS = {
     // Shatter on an ability's crit as well as an auto attack's.
     SHATTER_ON_ABILITIES: true,
     // Fortify ("When hit, gain X% armor and resistances for 5s"; up to 3 stacks since the 2026-12-23 patch): true = a new stack restarts the
-    // timer of all stacks (as the engine's Fury does); false = each stack runs its own 5 s (a fifth hit renews the oldest).
+    // timer of all stacks (as the engine's Fury does); false = each stack runs its own 5 s (a fourth hit renews the oldest).
     FORTIFY_NEW_STACK_RESTARTS_ALL: true,
     // Overkill ("On a killing blow, stores X% of the excess damage and adds it as true damage to the first target of your next
     // successful direct attack."): the store carries across encounters, waves and deaths (the text names no expiry);

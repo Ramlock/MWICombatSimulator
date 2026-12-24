@@ -8,7 +8,7 @@ import { talismanStats, UNIQUE_SETTINGS } from "./combatsimulator/talismans";
 import { useRules } from "./combatsimulator/dataSet";
 import { UNVERIFIED_RULES } from "./combatsimulator/patchRules";
 
-// The page's rule settings for one run, before its setup: extra.rules (live or test: the data set and PATCH_RULES, dataSet.js)
+// The page's rule settings for one run, before its setup: extra.rules (live or test: the data set and PATCH_RULES, dataSet.js; the same now)
 // and extra.unverified ({ <UNVERIFIED_RULES key or SPECIAL_ONCE_AT_BEST_GRADE>: boolean }). A web worker calls it on each start.
 export function applyRuleSettings(extra) {
     useRules(extra?.rules ?? 'live');

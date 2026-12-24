@@ -31,4 +31,4 @@ export const UNVERIFIED_RULES = {
 
 // The unverified rules the page lists with no toggle: only upstream's reading is modeled (no second reading in any source).
 // Keys of locales/<lng>/common.json rulesSwitch.notes.
-export const UNVERIFIED_NOTES = ['dragonbreathHit', 'thornsCritSource', 'smiteCurve', 'smiteGrades'];
+export const UNVERIFIED_NOTES = ['dragonbreathHit', 'thornsCritSource', 'smiteCurve'];

@@ -13,8 +13,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 register(pathToFileURL(path.join(root, 'tools/calibration/hooks.mjs')).href);
 const src = (p) => pathToFileURL(path.join(root, 'src', p)).href;
 const T = await import(src('combatsimulator/talismans.js'));
-// This file runs under the live rules (dataSet.js default); the Attack Speed line and the belts are test-server parts, set up where used.
-const { PATCH_RULES } = await import(src('combatsimulator/patchRules.js'));
 const { default: CombatSimulator } = await import(src('combatsimulator/combatSimulator.js'));
 const { default: Player } = await import(src('combatsimulator/player.js'));
 const { default: Zone } = await import(src('combatsimulator/zone.js'));
@@ -62,8 +60,8 @@ check(!('threat_reduction' in T.TALISMAN_MODIFIERS) && throws(() => T.talismanEf
 check(T.TALISMAN_MODIFIERS.consistency?.unique === true && same(grades('consistency'), [0.03, 0.045, 0.06, 0.075, 0.09, 0.12]) && same(T.TALISMAN_MODIFIERS.consistency.effects, [{ stat: 'consistency' }]), 'patch: Consistency is a unique modifier, 3 % to 12 %, one effect under its own id');
 // The skilling modifiers (upstream's table, /talisman_types/skilling): known, no effect in combat, so a slotted skilling line does not stop a run.
 const SK = T.SKILLING_MODIFIER_IDS ?? [];
-check(SK.length === 59 && ['abundance', 'prosperity', 'invigoration', 'conservation', 'epiphany', 'cooking_efficiency', 'skilling_speed', 'essence_find'].every((i) => SK.includes(i)) && SK.every((i) => !(i in T.TALISMAN_MODIFIERS)), 'patch: the 59 skilling modifiers are listed apart from the combat table', String(SK.length));
-check(!throws(() => T.talismanEffects({ lines: [{ modifier: 'abundance', grade: 3 }] })) && same(T.talismanStats({ lines: [{ modifier: 'abundance', grade: 3 }, { modifier: 'armor', grade: 1 }] }), { armor: 2 }), 'patch: a skilling line gives nothing in combat and does not throw');
+check(SK.length === 70 && ['abundance', 'prosperity', 'invigoration', 'conservation', 'epiphany', 'cooking_efficiency', 'skilling_speed', 'essence_find'].every((i) => SK.includes(i)) && SK.every((i) => !(i in T.TALISMAN_MODIFIERS)), 'patch: the 70 skilling modifiers are listed apart from the combat table', String(SK.length));
+check(!throws(() => T.talismanEffects({ lines: [{ modifier: 'abundance', grade: 3 }] })) && same(T.talismanStats({ lines: [{ modifier: 'abundance', grade: 3 }, { modifier: 'armor', grade: 1 }] }), { armor: 3 }), 'patch: a skilling line gives nothing in combat and does not throw');
 check(throws(() => T.talismanEffects({ lines: [{ modifier: 'abundance', grade: 9 }] })), 'patch: a skilling line\'s grade is still checked');
 
 // ---- The functions on a mocked talisman ----
@@ -71,16 +69,16 @@ check(same(T.talismanEffects(undefined), []) && same(T.talismanEffects({}), []) 
 const mock = { power: 0, lines: [{ modifier: 'armor', grade: 3 }, { modifier: 'elemental_amplify', grade: 1 }, { modifier: 'auto_attack_damage', grade: 2 }, { modifier: 'echo', grade: 1 }] };
 const eff = T.talismanEffects(mock);
 check(eff.length === 6 && same(eff[5], { modifier: 'echo', stat: 'echo', value: 0.03 }), 'effects: armor 1, elemental amplify 3, auto attack 1, echo 1 (G1 0.03 under its id)', String(eff.length));
-check(same(eff[0], { modifier: 'armor', stat: 'armor', value: 4 }), 'effects: Armor G3 is +4 armor');
+check(same(eff[0], { modifier: 'armor', stat: 'armor', value: 6 }), 'effects: Armor G3 is +6 armor');
 check(same(eff.slice(1, 4).map((e) => e.stat), ['waterAmplify', 'natureAmplify', 'fireAmplify']) && eff.slice(1, 4).every((e) => e.value === 0.02), 'effects: Elemental Amplify G1 is +0.02 on all three elements');
 check(eff[4].stat === 'autoAttackDamage' && eff[4].value === 0.0225, 'effects: Auto Attack Damage G2 is +0.0225');
 check(same(T.talismanEffects({ lines: mock.lines }), eff) && same(T.talismanEffects({ power: 0, lines: mock.lines }), eff), 'effects: power defaults to 0, the raw grade value');
-check(Math.abs(T.talismanEffects({ power: 0.4, lines: [{ modifier: 'armor', grade: 3 }] })[0].value - 5.6) < 1e-9, 'effects: talisman power scales the grade value by (1 + power)');
+check(Math.abs(T.talismanEffects({ power: 0.4, lines: [{ modifier: 'armor', grade: 3 }] })[0].value - 8.4) < 1e-9, 'effects: talisman power scales the grade value by (1 + power)');
 check(throws(() => T.talismanEffects({ lines: [{ modifier: 'nope', grade: 1 }] })), 'effects: an unknown modifier throws');
 for (const bad of [0, 7, 1.5, '3', null, undefined]) check(throws(() => T.talismanEffects({ lines: [{ modifier: 'armor', grade: bad }] })), `effects: grade ${JSON.stringify(bad)} throws`);
-check(same(T.talismanEffects({ lines: [{ modifier: 'fortify', grade: 4 }, { modifier: 'smite', grade: 1 }, { modifier: 'echo', grade: 2 }] }), [{ modifier: 'fortify', stat: 'fortify', value: 0.025 }, { modifier: 'smite', stat: 'smite', value: 0.03 }, { modifier: 'echo', stat: 'echo', value: 0.045 }]), 'effects: Fortify G4 is 0.025, Smite G1 0.03 and Echo G2 0.045 under their ids');
+check(same(T.talismanEffects({ lines: [{ modifier: 'fortify', grade: 4 }, { modifier: 'smite', grade: 1 }, { modifier: 'echo', grade: 2 }] }), [{ modifier: 'fortify', stat: 'fortify', value: 0.025 }, { modifier: 'smite', stat: 'smite', value: 0.02 }, { modifier: 'echo', stat: 'echo', value: 0.045 }]), 'effects: Fortify G4 is 0.025, Smite G1 0.02 and Echo G2 0.045 under their ids');
 check(Math.abs(T.talismanStats({ power: 0.5, lines: [{ modifier: 'overkill', grade: 2 }] }).overkill - 0.225) < 1e-12, 'effects: talisman power scales a unique line like the others');
-check(same(T.talismanStats(mock), { armor: 4, waterAmplify: 0.02, natureAmplify: 0.02, fireAmplify: 0.02, autoAttackDamage: 0.0225, echo: 0.03 }), 'stats: the mocked talisman as five gear stats and its Echo value');
+check(same(T.talismanStats(mock), { armor: 6, waterAmplify: 0.02, natureAmplify: 0.02, fireAmplify: 0.02, autoAttackDamage: 0.0225, echo: 0.03 }), 'stats: the mocked talisman as five gear stats and its Echo value');
 const sum = T.talismanStats({ lines: [{ modifier: 'ranged_damage', grade: 2 }, { modifier: 'ranged_damage', grade: 1 }] });
 check(Math.abs(sum.rangedDamage - 0.075) < 1e-12, 'stats: lines of the same stat add up');
 check(same(T.talismanStats(undefined), {}) && same(T.talismanStats({ lines: [] }), {}), 'stats: nothing in, nothing out');
@@ -113,22 +111,20 @@ const base = atZero(mkDto());
 check(same(base.combatDetails, oldWay.combatDetails), 'setup: no talismans field, the stats equal the setup before the module');
 check(applyTalismans(plain, undefined) === plain && plain.talismanStats === undefined, 'setup: applyTalismans with no talismans leaves the player as it is');
 
-// With talismans: Armor G3 is +4 armor, and the shared extra buffs are not touched.
+// With talismans: Armor G3 is +6 armor, and the shared extra buffs are not touched.
 const withT = atZero(withTal([{ modifier: 'armor', grade: 3 }, { modifier: 'combat_experience', grade: 6 }], 0));
-check(Math.abs(withT.combatDetails.totalArmor - (base.combatDetails.totalArmor + 4)) < 1e-9, 'setup: Armor G3 adds 4 to total armor', `${base.combatDetails.totalArmor} -> ${withT.combatDetails.totalArmor}`);
+check(Math.abs(withT.combatDetails.totalArmor - (base.combatDetails.totalArmor + 6)) < 1e-9, 'setup: Armor G3 adds 6 to total armor', `${base.combatDetails.totalArmor} -> ${withT.combatDetails.totalArmor}`);
 check(Math.abs(withT.combatDetails.combatStats.combatExperience - (base.combatDetails.combatStats.combatExperience + 0.04)) < 1e-9, 'setup: Combat Experience G6 adds 0.04 on top of the Moo Pass buff');
 check(extra.length === 1 && extra[0].typeHrid === '/buff_types/wisdom' && withT.extraBuffs === extra, 'setup: the extra buffs are untouched');
 check(same(atZero(mkDto()).combatDetails, base.combatDetails), 'setup: another player built after it has no talisman stats');
 check(same(atZero(withTal([{ modifier: 'echo', grade: 6 }, { modifier: 'fortify', grade: 1 }])).combatDetails, base.combatDetails), 'setup: unique modifiers change no combat stat');
 check(same(atZero(withTal([], 0.2)).combatDetails, base.combatDetails), 'setup: a power with no lines, nothing changes');
-check(createSimPlayer(withTal([{ modifier: 'armor', grade: 1 }]), zone, labyrinth, undefined).talismanStats.armor === 2, 'setup: talismans work when no extra buffs are given');
+check(createSimPlayer(withTal([{ modifier: 'armor', grade: 1 }]), zone, labyrinth, undefined).talismanStats.armor === 3, 'setup: talismans work when no extra buffs are given');
 // A talisman stat adds to the gear's own: same stat from a worn item and a talisman.
 const gearAndTal = atZero(withTal([{ modifier: 'magic_damage', grade: 1 }]));
 check(Math.abs(gearAndTal.combatDetails.combatStats.magicDamage - (base.combatDetails.combatStats.magicDamage + 0.03)) < 1e-9, 'setup: a talisman stat adds to the gear stat of the same name');
 
 // ---- Every modifier moves the engine ----
-check(same(atZero(withTal([{ modifier: 'attack_speed', grade: 6 }])).combatDetails, base.combatDetails), 'live rules: the Attack Speed line changes nothing (patch note: it works only from the patch)');
-PATCH_RULES.TALISMAN_ATTACK_SPEED = true; // the test server's rule, for the per-modifier checks below
 const movers = [], idle = [];
 for (const id of ids) {
     const p = atZero(withTal([{ modifier: id, grade: 6 }]));
@@ -162,7 +158,6 @@ for (const [id, [types, field = 'flatBoost']] of Object.entries(BUFF_OF)) {
         check(same(derived(viaStat.combatDetails), derived(viaBuff.combatDetails)) && !same(derived(viaStat.combatDetails), derived(bareBase.combatDetails)), `engine: ${id} G${grade} as a gear stat equals the buff`);
     }
 }
-PATCH_RULES.TALISMAN_ATTACK_SPEED = false;
 
 // Damage Taken: the gear part adds to the buffs' part, and a rebuild after the crowd-control reset restores both.
 const dtPlayer = createSimPlayer(withTal([{ modifier: 'damage_taken', grade: 6 }]), zone, labyrinth, extra);
@@ -208,7 +203,7 @@ check(eBase === eEmpty && eBase.length > 200, 'engine: no talismans and an empty
 check(eBase !== eTal, 'engine: talismans on the setup change the what-if run');
 let seen = null;
 await E.runParty({ setups: [gen({ talismans: TAL })], seed: 7, checkpoints: [0.01], tier: 0, zone: '/actions/combat/fly', onPlayers: (pls) => { seen = pls[0].talismanStats; } });
-check(same(seen, { armor: 8, criticalRate: 0.024, damageTaken: -0.02 }), 'engine: the player carries the summed talisman stats', JSON.stringify(seen));
+check(same(seen, { armor: 12, criticalRate: 0.024, damageTaken: -0.02 }), 'engine: the player carries the summed talisman stats', JSON.stringify(seen));
 
 // A page-shaped setup: the slot JSON the page keeps (its import carried `talismans`), made into the search's setup by the page's own pageSetups.
 const { pageSetups } = await import(pathToFileURL(path.join(root, 'src/whatif/panel.mjs')).href);
@@ -230,25 +225,16 @@ const pl = (lines) => atZero(withTal([{ modifier: 'critical_rate', grade: 6 }, .
 const hit = (p, m, r = 0.01, ae = null, attack = null) => withRandom(r, () => CombatUtilities.processAttack(p, m, ae, attack));
 
 // Defaults are the plainest reading of the text.
-check(same(DEFAULTS, { SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES: true, SMITE_ON_REFLECT: true, SHATTER_ADDS_TO_PENETRATION: true, SHATTER_ON_ABILITIES: true, FORTIFY_NEW_STACK_RESTARTS_ALL: true, FORTIFY_ON_MISS: false, OVERKILL_CARRIES_ACROSS_FIGHTS: true, OVERKILL_KILLS_ADD_UP: true, OVERKILL_AREA_KILLS: true, OVERKILL_DOT_KILLS: false, OVERKILL_REFLECT_KILLS: false, OVERKILL_EXCESS_AFTER_MITIGATION: true, OVERKILL_PARRY_IS_DIRECT: true, ECHO_STRENGTH: 0.5, ECHO_OWN_DAMAGE_ROLL: true, ECHO_ON_MISSED_TARGETS: true, ECHO_REPEATS_ABILITY_EFFECTS: false, ECHO_REPEAT_STARTS_DOT: false, ECHO_TRIGGERS_ON_HIT_EFFECTS: true, ECHO_CAN_REPEAT_ITSELF: false, ECHO_REPEATS_BLAZE: false, ECHO_HEAL_SAME_TARGETS: true, ECHO_SAME_ATTACK_FOR_OVERKILL: true, CONSISTENCY_ON_ABILITIES: false, SPECIAL_ONCE_AT_BEST_GRADE: true }), 'unique: the open-question settings and their defaults');
-check(T.FORTIFY_MAX_STACKS === 4 && T.FORTIFY_DURATION === 5e9, 'unique: Fortify stacks up to 4 for 5 s');
+check(same(DEFAULTS, { SHATTER_ADDS_TO_PENETRATION: true, SHATTER_ON_ABILITIES: true, FORTIFY_NEW_STACK_RESTARTS_ALL: true, OVERKILL_CARRIES_ACROSS_FIGHTS: true, OVERKILL_KILLS_ADD_UP: true, OVERKILL_AREA_KILLS: true, OVERKILL_DOT_KILLS: false, OVERKILL_REFLECT_KILLS: false, OVERKILL_EXCESS_AFTER_MITIGATION: true, OVERKILL_PARRY_IS_DIRECT: true, ECHO_STRENGTH: 0.5, ECHO_OWN_DAMAGE_ROLL: true, ECHO_ON_MISSED_TARGETS: true, ECHO_REPEATS_ABILITY_EFFECTS: false, ECHO_REPEAT_STARTS_DOT: false, ECHO_CAN_REPEAT_ITSELF: false, ECHO_REPEATS_BLAZE: false, ECHO_HEAL_SAME_TARGETS: true, SPECIAL_ONCE_AT_BEST_GRADE: true }), 'unique: the open-question settings and their defaults', JSON.stringify(DEFAULTS));
+check(T.FORTIFY_MAX_STACKS === 3 && T.FORTIFY_DURATION === 5e9, 'unique: Fortify stacks up to 3 for 5 s');
 
-// The zone marks its boss encounter, and a dungeon's fixed waves.
-const bz = new Zone(bossZone, 0); bz.encountersKilled = bz.monsterSpawnInfo.battlesPerBoss;
-const bossWave = bz.getRandomEncounter(), plainWave = bz.getRandomEncounter();
-check(bossWave.length > 0 && bossWave.every((m) => m.spawnedAsBoss === true && T.isBoss(m)) && plainWave.every((m) => !m.spawnedAsBoss && !T.isBoss(m)), 'smite: the zone boss encounter is a boss, a plain encounter is not');
-const dz = new Zone('/actions/combat/chimerical_den', 0); dz.encountersKilled = 5;
-const fixed = dz.getNextWave();
-check(fixed.length > 0 && fixed.every((m) => m.spawnedInFixedWave === true && T.isBoss(m)), 'smite: a dungeon fixed wave counts as bosses (SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES)');
-S.SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES = false; check(!T.isBoss(fixed[0]), 'smite: with the setting off a fixed wave is no boss'); S.SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES = true;
-
-// Smite: more damage to a boss, none to another monster.
+// Smite: more damage to any foe, in full from 10,000 max HP, in proportion below.
 {
     const sm = pl([{ modifier: 'smite', grade: 6 }]), none = pl([]);
-    const a = hit(sm, mkMonster({ spawnedAsBoss: true })), b = hit(none, mkMonster({ spawnedAsBoss: true }));
-    const c = hit(sm, mkMonster()), d = hit(none, mkMonster());
-    check(a.didHit && b.didHit && a.damageDone > b.damageDone && Math.abs(a.damageDone / b.damageDone - 1.12) < 0.02, 'smite: G6 deals about 12 % more to a boss', `${b.damageDone} -> ${a.damageDone}`);
-    check(c.damageDone === d.damageDone && c.damageDone > 0, 'smite: no change on a monster that is not a boss');
+    const foe = (max) => { const m = mkMonster(); m.combatDetails.maxHitpoints = max; m.combatDetails.currentHitpoints = 1e9; return m; };
+    const more = (max) => { const a = hit(sm, foe(max)), b = hit(none, foe(max)); return a.didHit && b.didHit && b.damageDone > 100 ? a.damageDone / b.damageDone : NaN; };
+    check(Math.abs(more(10000) - 1.08) < 0.01 && Math.abs(more(40000) - 1.08) < 0.01, 'smite: G6 deals 8 % more to a foe of 10,000 max HP or more', `${more(10000)} ${more(40000)}`);
+    check(Math.abs(more(5000) - 1.04) < 0.01, 'smite: half of that to a foe of 5,000 max HP', String(more(5000)));
 }
 
 // Shatter: a crit gains penetration, a plain hit does not.
@@ -264,23 +250,21 @@ S.SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES = false; check(!T.isBoss(fixed[0]), 'smit
     check(Math.abs(T.shatterPenetration(sh, 0.1, true, true) - 0.26) < 1e-12, 'shatter: an ability\'s crit too (SHATTER_ON_ABILITIES)');
 }
 
-// Fortify: a stack per landed hit, at most 4, gone 5 s after the last (all stacks restart together).
+// Fortify: a stack per attack, a miss included, at most 3, gone 5 s after the last (all stacks restart together).
 {
     const { default: CombatSimulator } = await import(src('combatsimulator/combatSimulator.js'));
     const fo = pl([{ modifier: 'fortify', grade: 4 }]);
     const baseArmor = fo.combatDetails.totalArmor, baseFire = fo.combatDetails.totalFireResistance;
     const events = [];
     const sim = { simulationTime: 0, eventQueue: { addEvent: (e) => events.push(e) } };
-    const applyAt = (t, didHit = true) => { sim.simulationTime = t; CombatSimulator.prototype.applyFortify.call(sim, fo, { didHit }); };
+    const applyAt = (t) => { sim.simulationTime = t; CombatSimulator.prototype.applyFortify.call(sim, fo); };
     applyAt(1e9);
     check(T.fortifyStacks(fo, 1e9) === 1 && Math.abs(fo.combatDetails.totalArmor - baseArmor * 1.025) < 1e-9 && Math.abs(fo.combatDetails.totalFireResistance - baseFire * 1.025) < 1e-9, 'fortify: one hit gives 2.5 % armor and resistances', `${baseArmor} -> ${fo.combatDetails.totalArmor}`);
     for (let i = 2; i <= 6; i++) applyAt(i * 1e9);
-    check(T.fortifyStacks(fo, 6e9) === 4 && Math.abs(fo.combatDetails.totalArmor - baseArmor * 1.1) < 1e-9, 'fortify: six hits reach 4 stacks, never 5 (+10 %)');
-    applyAt(7e9, false);
-    check(T.fortifyStacks(fo, 7e9) === 4 && events.length === 6, 'fortify: a missed attack adds nothing and schedules nothing (FORTIFY_ON_MISS)');
-    check(events.every((e, i) => e.time === (i + 1) * 1e9 + 5e9), 'fortify: each stack schedules its run-out check 5 s later', events.map((e) => e.time).join(','));
+    check(T.fortifyStacks(fo, 6e9) === 3 && Math.abs(fo.combatDetails.totalArmor - baseArmor * 1.075) < 1e-9, 'fortify: six hits reach 3 stacks, never 4 (+7.5 %)');
+    check(events.length === 6 && events.every((e, i) => e.time === (i + 1) * 1e9 + 5e9), 'fortify: each stack schedules its run-out check 5 s later', events.map((e) => e.time).join(','));
     fo.removeExpiredBuffs(10.9e9);
-    check(T.fortifyStacks(fo, 10.9e9) === 4, 'fortify: still on 4.9 s after the last hit (a new stack restarted all)');
+    check(T.fortifyStacks(fo, 10.9e9) === 3, 'fortify: still on 4.9 s after the last hit (a new stack restarted all)');
     fo.removeExpiredBuffs(11e9);
     check(T.fortifyStacks(fo, 11e9) === 0 && fo.combatDetails.totalArmor === baseArmor && fo.combatDetails.totalFireResistance === baseFire, 'fortify: gone 5 s after the last hit');
     // Each stack its own timer (the other setting): the first stack runs out alone.
@@ -290,7 +274,7 @@ S.SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES = false; check(!T.isBoss(fixed[0]), 'smit
     const own = T.fortifyStacks(fo, 25e9);
     S.FORTIFY_NEW_STACK_RESTARTS_ALL = true;
     check(own === 1, 'fortify: with own timers, the first stack runs out 5 s after its own hit', String(own));
-    const plain = pl([]); sim.simulationTime = 0; CombatSimulator.prototype.applyFortify.call(sim, plain, { didHit: true });
+    const plain = pl([]); sim.simulationTime = 0; CombatSimulator.prototype.applyFortify.call(sim, plain);
     check(T.fortifyStacks(plain, 0) === 0 && Object.keys(plain.combatBuffs).every((k) => !k.includes('fortify')), 'fortify: nothing for a player without it');
 }
 
@@ -328,14 +312,14 @@ S.SMITE_DUNGEON_FIXED_WAVES_ARE_BOSSES = false; check(!T.isBoss(fixed[0]), 'smit
     check(ok.overkillStore?.amount > 0, 'overkill: a parry\'s kill fills the store');
     // The true damage ignores armor, crit and Smite; no store for a player without it.
     ok.overkillStore = { amount: 50.7, attack: null };
-    const boss = hit(ok, mkMonster({ spawnedAsBoss: true }), 0.01, null, {});
-    check(boss.damageDone - boss.hitDamageDone === 50, 'overkill: the stored amount lands as is (floored), with no armor or multiplier');
+    const spend = hit(ok, mkMonster(), 0.01, null, {});
+    check(spend.damageDone - spend.hitDamageDone === 50, 'overkill: the stored amount lands as is (floored), with no armor or multiplier');
     hit(none, mkMonster({}, 10), 0.01, null, {});
     check(!none.overkillStore, 'overkill: nothing stored for a player without it');
 }
 for (const [k, v] of Object.entries(DEFAULTS)) S[k] = v;
 
-// Consistency ("Auto attacks roll at least X of their maximum damage."; formula from upstream, NOT checked against fights): the
+// Consistency ("Auto attacks roll at least X of their maximum damage."; upstream's formula: at least that share of the maximum): the
 // lowest roll (Math.random 0, no crit) of a hit rises from the plain minimum (about 1) to about X x the maximum.
 try {
     const co = atZero(withTal([{ modifier: 'consistency', grade: 6 }], 0)), none = atZero(withTal([], 0));
@@ -344,11 +328,10 @@ try {
     check(a.didHit && b.didHit && !a.isCrit && !b.isCrit && autoMax > 100 && a.damageDone > 5 * b.damageDone && a.damageDone > 0.05 * autoMax, 'consistency: G6 raises an auto attack\'s lowest roll to about 12 % of its maximum', `${b.damageDone} -> ${a.damageDone}, max ${autoMax}`);
     const hi = hit(co, mkMonster(), 0.999999), hiNone = hit(none, mkMonster(), 0.999999);
     check(hi.damageDone === hiNone.damageDone, 'consistency: the top roll is unchanged', `${hiNone.damageDone} vs ${hi.damageDone}`);
-    // Its scope is one switch: ability hits too (upstream) or auto attacks only (the in-game text).
+    // Auto attacks only (the in-game text): an ability hit's lowest roll stays.
     const ae = new Ability('/abilities/entangle', 30).abilityEffects[0];
-    const abilityLow = (on) => { const keep = S.CONSISTENCY_ON_ABILITIES; S.CONSISTENCY_ON_ABILITIES = on; try { return [hit(co, mkMonster(), 0, ae).damageDone, hit(none, mkMonster(), 0, ae).damageDone]; } finally { S.CONSISTENCY_ON_ABILITIES = keep; } };
-    const [onCo, onNone] = abilityLow(true), [offCo, offNone] = abilityLow(false);
-    check(typeof S.CONSISTENCY_ON_ABILITIES === 'boolean' && onCo > onNone && offCo === offNone, 'consistency: CONSISTENCY_ON_ABILITIES on raises an ability hit\'s lowest roll, off leaves it', `on ${onNone} -> ${onCo}, off ${offNone} -> ${offCo}`);
+    const abCo = hit(co, mkMonster(), 0, ae).damageDone, abNone = hit(none, mkMonster(), 0, ae).damageDone;
+    check(abCo === abNone && abNone > 0, 'consistency: an ability hit\'s lowest roll is unchanged', `${abNone} -> ${abCo}`);
 } catch (e) { check(false, 'consistency: G6 raises an auto attack\'s lowest roll', String(e?.message ?? e)); }
 
 // The page's simulation and the what-if engine get the four by the same path: a run with them differs from one without.
@@ -393,7 +376,7 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
         check(failed.randoms === none.randoms + 1, 'echo: one roll per cast (one random call more than without Echo)', `${none.randoms} -> ${failed.randoms}`);
         const won = cast(ep(), '/abilities/flame_blast', 0.001);
         check(won.originals.length === 3 && won.repeats.length === 3 && won.repeats.every((a, i) => a[1] === won.originals[i][1] && a[5].strength === 0.5 && a[5].roll === null), 'echo: a won roll repeats on every target the cast struck, at half, with its own rolls');
-        check(won.repeats.every((a) => a[3] === won.originals[0][3]) && won.repeats.every((a) => a[2] === won.originals[0][2]), 'echo: the repeat is the same ability effect and, for Overkill, the cast\'s attack (ECHO_SAME_ATTACK_FOR_OVERKILL)');
+        check(won.repeats.every((a) => a[3] === won.originals[0][3]) && won.repeats.every((a) => a[2] === won.originals[0][2]), 'echo: the repeat is the same ability effect and, for Overkill, the cast\'s attack');
         const killed = cast(ep(), '/abilities/flame_blast', 0.001, 3, 1), killedNone = cast(pl([]), '/abilities/flame_blast', 0.001, 3, 1);
         check(killed.originals.length === 3 && killed.repeats.length === 0 && killed.randoms === killedNone.randoms, 'echo: a cast that killed every target repeats on nothing and rolls nothing');
         const one = cast(ep(), '/abilities/life_drain', 0.001);
@@ -438,7 +421,8 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
         const got = sim.simResult.hitpointsGained[p.hrid]['/abilities/quick_aid'];
         check(same(heals, [1, 0.5]), 'echo: a heal ability\'s healing is repeated once, at half', JSON.stringify(heals));
         const one = CombatUtilities.processHeal; const healRoll = withRandom(0.001, () => { const q = ep(); q.combatDetails.currentHitpoints = 1; return one.call(CombatUtilities, q, effectOf('/abilities/quick_aid'), q); });
-        check(got === healRoll + Math.floor(healRoll * 0.5), 'echo: the repeat heals half the roll, floored', `${got} vs ${healRoll}`);
+        const halved = { min: (1 + p.combatDetails.combatStats.healingAmplify) * (1 + qa.abilityEffects[0].damageFlat / 2), max: (1 + p.combatDetails.combatStats.healingAmplify) * (qa.abilityEffects[0].damageRatio * p.combatDetails.magicMaxDamage + qa.abilityEffects[0].damageFlat) / 2 };
+        check(got - healRoll >= Math.floor(halved.min) && got - healRoll <= Math.ceil(halved.max) && halved.max < healRoll, 'echo: the repeat heals its own roll on halved ratios', `${got} - ${healRoll} in ${halved.min}..${halved.max}`);
         const b = ep(); b.combatDetails.currentHitpoints = 1;
         const bsim = mkSim(b); b.combatDetails.combatStats.bloom = 1;
         const bl = spy(bsim, 'processAbilityHealEffect', () => cast(b, '/abilities/life_drain', 0.001, 3, undefined, bsim));
@@ -486,10 +470,9 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
         const dots = (echo) => { const sim = mkSim(p); return spy(sim.eventQueue, 'addEvent', () => withRandom(0.001, () => sim.processAbilityHit(p, ab('/abilities/flame_blast'), dotEffect, sim.enemies[0], {}, echo))).log.filter((a) => a[0] instanceof DamageOverTimeEvent).length; };
         const dOrig = dots(null), dRep = dots(ECHO); S.ECHO_REPEAT_STARTS_DOT = true; const dRepOn = dots(ECHO); S.ECHO_REPEAT_STARTS_DOT = false;
         check(dOrig === 1 && dRep === 0 && dRepOn === 1, 'echo: ECHO_REPEAT_STARTS_DOT off, the repeat starts no damage over time; on, it does');
-        // ECHO_TRIGGERS_ON_HIT_EFFECTS: the target's Fortify (and Curse, Fury, Weaken) on the repeat.
+        // The repeat is a bare hit: it sets off no on-hit effect (the target's Fortify; Curse, Fury and Weaken go the same way).
         const fort = (echo) => { const sim = mkSim(p); return spy(sim, 'applyFortify', () => withRandom(0.001, () => sim.processAbilityHit(p, ab('/abilities/life_drain'), ld, sim.enemies[0], {}, echo))).log.length; };
-        const fOn = fort(ECHO); S.ECHO_TRIGGERS_ON_HIT_EFFECTS = false; const fOff = fort(ECHO); S.ECHO_TRIGGERS_ON_HIT_EFFECTS = true;
-        check(fOn === 1 && fOff === 0, 'echo: ECHO_TRIGGERS_ON_HIT_EFFECTS on, the repeat sets off on-hit effects; off, not');
+        check(fort(null) === 1 && fort(ECHO) === 0, 'echo: a hit sets off on-hit effects, its repeat does not');
         // ECHO_REPEATS_BLAZE: a Blaze that came with the cast.
         const blazeRepeats = () => { const b = ep(); const sim = mkSim(b); b.combatDetails.combatStats.blaze = 1; const c = cast(b, '/abilities/entangle', 0.001, 3, undefined, sim); return c.repeats.length - 1; };
         const blOff = blazeRepeats(); S.ECHO_REPEATS_BLAZE = true; const blOn = blazeRepeats(); S.ECHO_REPEATS_BLAZE = false;
@@ -498,9 +481,6 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
         const healArgs = () => { const h = ep(); h.combatDetails.currentHitpoints = 1; const sim = mkSim(h); return spy(sim, 'processAbilityHealEffect', () => withRandom(0.001, () => sim.tryUseAbility(h, ab('/abilities/quick_aid')))).log.filter((a) => a[1].hrid === '/abilities/quick_aid'); };
         const same1 = healArgs(); S.ECHO_HEAL_SAME_TARGETS = false; const pick = healArgs(); S.ECHO_HEAL_SAME_TARGETS = true;
         check(same1.length === 2 && Array.isArray(same1[1][4]) && same1[1][4].length === 1 && pick.length === 2 && pick[1][4] === null, 'echo: ECHO_HEAL_SAME_TARGETS on, the repeat heals the cast\'s target; off, it picks again');
-        // ECHO_SAME_ATTACK_FOR_OVERKILL off: the repeat is an attack of its own.
-        S.ECHO_SAME_ATTACK_FOR_OVERKILL = false; const own = cast(ep(), '/abilities/life_drain', 0.001); S.ECHO_SAME_ATTACK_FOR_OVERKILL = true;
-        check(own.repeats.length === 1 && own.repeats[0][3] !== own.originals[0][3], 'echo: ECHO_SAME_ATTACK_FOR_OVERKILL off, the repeat is an attack of its own');
     }
     for (const [k, v] of Object.entries(DEFAULTS)) S[k] = v;
 
@@ -524,42 +504,40 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
     // Re-pinned at the merge of upstream's Dragon Planet work (fix-belt 8f50d73), which adds four fields to combatDetails (totalOverallResistance,
     // combatStats.talismanSlots, talismanPower, overallResistance): with those four taken out, this run still hashes to the pin before it (ee5bf790...),
     // on the old game data and on the merged one.
-    check(sha === 'ec04f7671b76c616a4aff9f790ee62caff87fa7ba835a109e20a49e2028b316f', 'echo: a 10 minute run with five abilities and no Echo is the same as before Echo was built', sha);
+    // Re-pinned when the live server took over the 2026-12-23 patch. One rule of it moves this run: a player tries its 0-cooldown abilities last (the
+    // flag PLAYER_ZERO_COOLDOWN_LAST until then). Checked at the tag's engine with each flag alone and with the patch's game data alone: every other one
+    // leaves the pin before it (ec04f767...).
+    check(sha === '39f2d7de4cc8678ff52cff764a66d251dda4e2a192fc08513f08bd60c7bcb3c3', 'echo: a 10 minute run with five abilities and no Echo is the same as before Echo was built', sha);
 }
 // ---- Merge of upstream's talisman work (fix-belt 8f50d73): the table read from the game's map, belt slots and power, the special dedupe, upstream's import shape ----
 {
-    // This file runs under the live rules, so the table is the live copy's (data/live/; the test set's is upstream's newer map, febf252).
-    const map = JSON.parse(readFileSync(path.join(root, 'src/combatsimulator/data/live/talismanModifierDetailMap.json'), 'utf8'));
+    const map = JSON.parse(readFileSync(path.join(root, 'src/combatsimulator/data/talismanModifierDetailMap.json'), 'utf8'));
     const combat = Object.values(map).filter((d) => d.talismanTypeHrid === '/talisman_types/combat' && d.targetHrid === '/talisman_modifier_targets/combat_stat');
     check(combat.length === 48 && combat.every((d) => same(T.TALISMAN_MODIFIERS[d.hrid.replace('/talisman_modifiers/', '')]?.grades, d.gradeValues)), 'map: the 48 combat modifiers and their grade values are the game map\'s');
     check(combat.filter((d) => d.groupHrid === '/talisman_modifier_groups/special').map((d) => d.hrid.replace('/talisman_modifiers/', '')).sort().join() === [...UNIQUE].sort().join(), 'map: the special group is the six unique modifiers');
     check(T.SKILLING_MODIFIER_IDS.length + combat.length === Object.keys(map).length, 'map: every other modifier of the map is a known skilling line');
 
     // Belt: its slots limit the lines that name a slot; its power scales the lines when the talismans carry none; the given power wins.
-    // The belts are test-server items: the live item map (this file's set) gets the three from the test map.
-    const { default: liveItems } = await import(src('combatsimulator/data/itemDetailMap.json'));
-    const testItems = JSON.parse(readFileSync(path.join(root, 'src/combatsimulator/data/itemDetailMap.json'), 'utf8'));
-    for (const name of ['talisman', 'dragon', 'orions']) liveItems[`/items/${name}_belt`] = testItems[`/items/${name}_belt`];
     const belt = (hrid) => ({ ...mkDto(), equipment: { ...mkDto().equipment, '/equipment_types/belt': new Equipment(hrid, 0) } });
     const tal = (dto, talismans) => createSimPlayer({ ...dto, talismans }, zone, labyrinth, extra).talismanStats;
     const near = (a, b) => Math.abs(a - b) < 1e-12;
     const slotted = { lines: [{ modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 1, slot: 2 }, { modifier: 'armor', grade: 1, slot: 3 }] };
-    check(near(tal(belt('/items/talisman_belt'), slotted).armor, 2 * 1.1), 'belt: a Talisman Belt (1 slot, power 0.10) counts the slot 1 talisman only, at power 0.10');
-    check(near(tal(belt('/items/dragon_belt'), slotted).armor, 2 * 2 * 1.15), 'belt: a Dragon Belt (2 slots, power 0.15) counts slots 1 and 2');
-    check(near(tal(belt('/items/orions_belt'), slotted).armor, 3 * 2 * 1.2), 'belt: Orion\'s Belt (3 slots, power 0.20) counts all three');
-    check(near(tal(belt('/items/orions_belt'), { ...slotted, power: 0 }).armor, 3 * 2), 'belt: the talismans\' own power (the game\'s figure, from the Tracker) wins over the belt\'s');
-    check(near(tal(mkDto(), slotted).armor, 3 * 2), 'belt: no belt equipped, every line counts at power 0 (as before the merge)');
-    check(near(tal(belt('/items/talisman_belt'), { lines: [{ modifier: 'armor', grade: 1 }, { modifier: 'armor', grade: 1 }] }).armor, 2 * 2 * 1.1), 'belt: a line with no slot (the Tracker\'s shape) always counts');
+    check(near(tal(belt('/items/talisman_belt'), slotted).armor, 3 * 1.1), 'belt: a Talisman Belt (1 slot, power 0.10) counts the slot 1 talisman only, at power 0.10');
+    check(near(tal(belt('/items/dragon_belt'), slotted).armor, 2 * 3 * 1.15), 'belt: a Dragon Belt (2 slots, power 0.15) counts slots 1 and 2');
+    check(near(tal(belt('/items/orions_belt'), slotted).armor, 3 * 3 * 1.2), 'belt: Orion\'s Belt (3 slots, power 0.20) counts all three');
+    check(near(tal(belt('/items/orions_belt'), { ...slotted, power: 0 }).armor, 3 * 3), 'belt: the talismans\' own power (the game\'s figure, from the Tracker) wins over the belt\'s');
+    check(near(tal(mkDto(), slotted).armor, 3 * 3), 'belt: no belt equipped, every line counts at power 0 (as before the merge)');
+    check(near(tal(belt('/items/talisman_belt'), { lines: [{ modifier: 'armor', grade: 1 }, { modifier: 'armor', grade: 1 }] }).armor, 2 * 3 * 1.1), 'belt: a line with no slot (the Tracker\'s shape) always counts');
 
     // The special dedupe (SPECIAL_ONCE_AT_BEST_GRADE, unverified, upstream's reading): on by default; off, every line counts.
     const S = T.UNIQUE_SETTINGS;
     const two = { power: 0, lines: [{ modifier: 'smite', grade: 2, slot: 1 }, { modifier: 'smite', grade: 5, slot: 2 }, { modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 1, slot: 2 }] };
-    check(near(T.talismanStats(two).smite, g('smite', 5)) && near(T.talismanStats(two).armor, 4), 'dedupe: a special modifier on two talismans counts once, at its best grade; a common one counts on each');
+    check(near(T.talismanStats(two).smite, g('smite', 5)) && near(T.talismanStats(two).armor, 6), 'dedupe: a special modifier on two talismans counts once, at its best grade; a common one counts on each');
     check(T.talismanEffects(two).map((e) => e.modifier).join() === 'smite,armor,armor', 'dedupe: the lines kept stay in line order');
     check(near(T.talismanStats({ power: 0, lines: [{ modifier: 'smite', grade: 3 }, { modifier: 'smite', grade: 3 }] }).smite, g('smite', 3)), 'dedupe: two equal special lines count once');
-    check(near(T.talismanStats({ power: 0, lines: [{ modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 3, slot: 1 }] }).armor, 2), 'dedupe: one talisman carrying a modifier twice counts its first line');
+    check(near(T.talismanStats({ power: 0, lines: [{ modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 3, slot: 1 }] }).armor, 3), 'dedupe: one talisman carrying a modifier twice counts its first line');
     S.SPECIAL_ONCE_AT_BEST_GRADE = false;
-    check(near(T.talismanStats(two).smite, g('smite', 2) + g('smite', 5)) && near(T.talismanStats({ power: 0, lines: [{ modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 3, slot: 1 }] }).armor, 6), 'dedupe: with the setting off every line counts');
+    check(near(T.talismanStats(two).smite, g('smite', 2) + g('smite', 5)) && near(T.talismanStats({ power: 0, lines: [{ modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 3, slot: 1 }] }).armor, 9), 'dedupe: with the setting off every line counts');
     S.SPECIAL_ONCE_AT_BEST_GRADE = true;
     let threw = false; try { T.talismanStats({ lines: [{ modifier: 'smite', grade: 2 }, { modifier: 'nope', grade: 1 }] }); } catch { threw = true; }
     check(threw, 'dedupe: an unknown modifier still throws, wherever it sits');

@@ -14,6 +14,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const mod = (p) => import(pathToFileURL(path.join(root, p)).href);
 const P = await mod('tools/whatif/places.mjs');
 const K = await mod('tools/whatif/runkey.mjs');
+const { RULES_VERSION } = await mod('src/combatsimulator/rulesSetting.mjs');
 const { gameMapFor } = await mod('tools/whatif/gameData.mjs');
 const { applyOps } = await mod('src/whatif/applyOps.mjs');
 let fails = 0;
@@ -24,8 +25,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---- (1) The pure module ----
 {
     const live = P.placeList(gameMapFor('actionDetailMap', 'live')), test = P.placeList(gameMapFor('actionDetailMap', 'test'));
-    check(live.length === 66 && test.length === 72, 'place list: 11 planets x T0-T5 on live rules, 12 x T0-T5 on test rules (Dragon Planet)', `${live.length} ${test.length}`);
-    check(test.some((p) => p.zone === '/actions/combat/dragon_planet') && !live.some((p) => p.zone === '/actions/combat/dragon_planet'), 'place list: Dragon Planet only on test rules');
+    check(live.length === 72 && test.length === 72, 'place list: 12 planets x T0-T5, under live and under test rules', `${live.length} ${test.length}`);
+    check(test.some((p) => p.zone === '/actions/combat/dragon_planet') && live.some((p) => p.zone === '/actions/combat/dragon_planet'), 'place list: the Dragon Planet under both');
     check(live.slice(0, 6).every((p, i) => p.zone === live[0].zone && p.tier === i), 'place list: one planet at every tier, T0 first');
     check(P.placeKey(P.placeOf('/actions/combat/x#3')) === '/actions/combat/x#3' && P.placeOf('/actions/combat/x#3').tier === 3, 'place key: zone#tier both ways');
 }
@@ -261,7 +262,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const ko = K.keyOptionsOf(o, 'rel/f.json', 'live'), op = [{ op: 'enhance', player: 'a', slot: 'head', delta: 1 }];
     check(K.runKey(hash, setups, op, ko) === K.runKey(hash, applyOps(setups, op), [], ko), 'run key: a party with a change applied keys as the change on the party (the closing look finds the search\'s runs)');
     check(K.runKey(hash, setups, [], ko) !== K.runKey(hash, setups, [], K.keyOptionsOf(o, 'rel/f.json', 'test')), 'run key: a test-rules run never matches a live one');
-    check(K.runKey(hash, setups, [], ko) === hash(JSON.stringify({ s: setups, o: { comdrop: 20, comexp: 20, tier: 2, zone: 'z', prices: 'rel/f.json' } })).slice(0, 16), 'run key: the key the search had before the move (same text, same hash)');
+    const keyOf = (o) => hash(JSON.stringify({ s: setups, o })).slice(0, 16), text = { comdrop: 20, comexp: 20, tier: 2, zone: 'z', prices: 'rel/f.json' };
+    check(/^\d{4}-\d\d-\d\d$/.test(RULES_VERSION) && K.runKey(hash, setups, [], ko) === keyOf({ ...text, rulesVersion: RULES_VERSION }), 'run key: the setups, the options and the version of the combat rules');
+    const old = [keyOf(text), keyOf({ ...text, rules: 'test' }), keyOf({ ...text, rulesVersion: '2026-01-01' })], now = ['live', 'test'].map((r) => K.runKey(hash, setups, [], K.keyOptionsOf(o, 'rel/f.json', r)));
+    check(now.every((k) => !old.includes(k)), 'run key: no run from before the patch (a key with no rules version, live or test, or an older version) is ever reused');
 }
 
 // ---- (3) A whole run of places through the runner, synthetic ----
