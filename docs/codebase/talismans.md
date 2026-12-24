@@ -32,7 +32,7 @@ The names shown: a modifier the game's bundle in `js/i18n.js` has (`TALISMAN_NAM
 Call sites (nothing else computes a talisman stat):
 
 1. `src/simSetup.js` `createSimPlayer`: the page's worker (`src/worker.js`) and every caller of `createSimPlayer`.
-2. `tools/whatif/engine.mjs` `runParty`: the what-if search and batch runs; `buildDtos` copies `setup.talismans` onto the DTO.
+2. `tools/whatif/engine.mjs` `runParty`: the what-if search and batch runs; `buildDtos` puts the setup's talismans onto the DTO, in this fork's shape or upstream's (`importedTalismans`); the worn belt comes with the rest of the gear (`tools/calibration/setupDto.mjs` `buildDto`). Test: `tools/test/setup-dto.mjs`.
 
 The calibration and attribution tools build players from setups that carry no talisman field, so they do not call it.
 

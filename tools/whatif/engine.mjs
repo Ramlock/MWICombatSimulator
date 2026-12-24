@@ -19,6 +19,7 @@ const { default: CombatStartEvent } = await import(src('combatsimulator/events/c
 const { default: Player } = await import(src('combatsimulator/player.js'));
 const { default: Zone } = await import(src('combatsimulator/zone.js'));
 const { applyTalismans } = await import(src('simSetup.js'));
+const { importedTalismans } = await import(src('combatsimulator/talismans.js'));
 const { default: itemDetailMap } = await import(src('combatsimulator/data/itemDetailMap.json'));
 const { expectedDrops } = await import(src('combatsimulator/lootPricing.js')); // expected ("No RNG") drops, as the page
 const { priceDrops } = await import(src('typedDropPrices.mjs')); // typed prices for drops with no market price, as the page
@@ -189,7 +190,8 @@ export function metrics(snap, names, prices, typed = {}) {
 // The DTOs the UI builds from the setups, with the level-gap debuff (tools/calibration/run.mjs:62-68).
 export function buildDtos(setups, { legacyImport = false } = {}) {
     const dtos = setups.map((s, i) => buildDto(s, i + 1, { legacyImport }));
-    dtos.forEach((d, i) => { if (setups[i].talismans) d.talismans = structuredClone(setups[i].talismans); }); // the optional talismans field (src/combatsimulator/talismans.js)
+    // The setup's talismans, in this fork's shape or upstream's (src/combatsimulator/talismans.js importedTalismans); absent when it has none.
+    dtos.forEach((d, i) => { const t = importedTalismans(setups[i]); if (t) d.talismans = structuredClone(t); });
     let maxCL = 1;
     for (const d of dtos) { d.combatLevel = calcCombatLevel(d.staminaLevel, d.intelligenceLevel, d.defenseLevel, d.attackLevel, d.meleeLevel, d.rangedLevel, d.magicLevel); maxCL = Math.max(maxCL, d.combatLevel); }
     for (const d of dtos) d.debuffOnLevelGap = maxCL / d.combatLevel > 1.2 ? -Math.min(0.9, 3 * (maxCL / d.combatLevel - 1.2)) : 0;
