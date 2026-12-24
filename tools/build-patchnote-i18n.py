@@ -8,6 +8,14 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-24": [
+        "2026年12月23日游戏更新：正式服现在使用该更新的战斗规则和数据，包括巨龙星球、星座神殿地下城、新装备和腰带，以及新的符石数值",
+        "规则：两个服务器现在规则相同，页面会注明；正式服 / 测试服切换保留给下一次测试服更新",
+        "规则：少数没有来源确认的规则现在在两种选择下都会列出，其中可选的规则作为可关闭的设置",
+        "假设分析：佩戴的符石腰带现在计入每次运行；所选规则中不存在的导入物品不再使搜索中断",
+        "地下城：队伍在清完一波后立即全灭时，模拟不再中断",
+        "尚未加入：本次更新新增的七个成就",
+    ],
     "2026-12-13": [
         "假设分析：仅因回本太慢而被拒绝的改动，现在始终列在超出回本上限的列表中，并显示其回本天数；在之后选定其他改动后，它可以再次被尝试，若随后被选中则从该列表移除",
     ],
@@ -306,6 +314,14 @@ EN = [
 ]
 
 PT = [
+    [
+        "Atualização do jogo de 23/12/2026: o Servidor oficial agora usa as regras de combate e os dados dela, com o Planeta Dragão, a masmorra Templo das Constelações, os equipamentos e cintos novos e os novos valores dos talismãs",
+        "Regras: os dois servidores têm as mesmas regras agora, e a página avisa; a escolha entre Servidor oficial e servidor de teste fica para a próxima atualização de teste",
+        "Regras: as poucas regras que nenhuma fonte confirma agora aparecem nas duas escolhas, as que estão em aberto como opções que você pode desligar",
+        "Análise hipotética: um cinto de talismãs equipado agora conta em todas as simulações, e um item importado que as regras escolhidas não conhecem não interrompe mais a busca",
+        "Masmorras: um grupo derrotado logo depois de limpar uma onda não interrompe mais a simulação",
+        "Ainda não incluídas: as sete conquistas que a atualização trouxe",
+    ],
     [
         "Análise hipotética: uma mudança recusada só porque demora demais para se pagar agora fica sempre na lista acima do limite de retorno, com os seus dias; ela pode ser testada de novo depois que outra mudança for escolhida, e sai da lista se for escolhida então",
     ],

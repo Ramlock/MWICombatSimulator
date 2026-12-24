@@ -1,4 +1,17 @@
 {
+    "2026-12-24":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Game patch of 2026-12-23: Live server now runs its combat rules and data, with Dragon Planet, the Constellation Temple dungeon, the new gear and belts, and the new talisman values",
+            "Rules: both servers have the same rules now, and the page says so; the Live server / Test server switch stays for the next test patch",
+            "Rules: the few rules no source confirms are now listed under both choices, the open ones as settings you can turn off",
+            "What-if: a worn talisman belt now counts in every run, and an imported item the chosen rules do not know no longer stops the search",
+            "Dungeons: a party wiped just after a wave is cleared no longer stops the simulation",
+            "Not in yet: the seven achievements the patch added"
+        ]
+    },
     "2026-12-13":
     {
         "fork": "Ramlock",
