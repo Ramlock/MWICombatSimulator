@@ -7,6 +7,8 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 ### 0.16.3 (2026-12-24)
 
 - The belt is in the exported gear, yours and that of a teammate whose profile you opened. Before, it was left out, so the simulator showed no belt. Open a teammate's profile once more to get their belt.
+- Damage panel: the talismans Overkill, Shatter and Smite are known. The damage Overkill stores from a kill and adds to the next hit is its wearer's own; before, a part of it went to the teammates whose buffs were on. After a killing hit that was no crit the stored amount is an estimate, so that next hit's teammate parts are marked ≈.
+- Damage panel: Mayhem's and Pierce's new bonus against the last enemy is its owner's own.
 
 ### 0.16.2 (2026-12-19)
 

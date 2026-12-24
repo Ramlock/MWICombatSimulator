@@ -941,7 +941,7 @@
             }
             if (enc.hl && enc.hl.n) enc.hits = enc.hl.finish();
             if (enc.tr && enc.tr.rows.length) enc.trace = { fields: TRACE_FIELDS, src: enc.tr.src, rows: enc.tr.rows, ...(enc.tr.dropped ? { dropped: enc.tr.dropped } : {}) };
-            delete enc.tr; delete enc.hl; delete enc.pU; delete enc.mU; delete enc.pending; delete enc.index;
+            delete enc.tr; delete enc.hl; delete enc.pU; delete enc.mU; delete enc.lastUp; delete enc.pending; delete enc.index;
             S.encounters.push(enc);
             if (S.encounters.length > REC.MAX_ENCOUNTERS) S.encounters.shift();
             S.stats.closed++;
@@ -992,6 +992,7 @@
             if (msg.battleId !== enc.battleId) { S.stats.lateUpdates++; return; }
             const pe = [], me = [];
             const msgN = enc.tr ? enc.tr.n++ : 0;
+            enc.lastUp = Object.keys(enc.mU).reduce((a, k) => (enc.mU[k].hp > 0 ? Math.max(a, +k) : a), -1); // the last enemy up before this message
             for (const [k, e] of Object.entries(msg.pMap || {})) if (enc.pU[k]) { const x = step(enc.pU[k], e); x.side = 'p'; x.idx = +k; pe.push(x); }
             for (const [k, e] of Object.entries(msg.mMap || {})) if (enc.mU[k]) { const x = step(enc.mU[k], e); x.side = 'm'; x.idx = +k; me.push(x); }
             const pa = pe.filter((x) => x.dAtk > 0), ma = me.filter((x) => x.dAtk > 0);
@@ -1046,7 +1047,7 @@
         function ambiguous(enc, t, x, side, actors, reason) {
             if (enc.ambiguous.length < REC.MAX_AMBIGUOUS) enc.ambiguous.push({ kind: side === 'm' ? 'dealt' : 'taken', reason, battleId: enc.battleId, t, target: { side, idx: x.idx, hrid: side === 'm' ? (enc.monsters[x.idx] || {}).hrid : null }, dmgDelta: x.dDmg, hpChange: x.drop, crit: x.crit, actors: actors.map((a) => actorOf(enc, a)) });
             enc.unattributed[side === 'm' ? 'dealt' : 'taken'] += x.drop;
-            if (side === 'm') tell('hit', { t, slot: -1, source: null, monster: x.idx, amount: x.drop, hit: x.drop > 0, crit: x.crit });
+            if (side === 'm') tell('hit', { t, slot: -1, source: null, monster: x.idx, amount: x.drop, hit: x.drop > 0, crit: x.crit, left: x.u.hp, last: x.idx === enc.lastUp, acted: actors.map((a) => a.idx) });
         }
 
         function damageEvent(enc, t, x, actors, side) {
@@ -1068,7 +1069,7 @@
                 const hrid = (enc.monsters[x.idx] || {}).hrid || '?';
                 pr.dealt.total += dmg; bump(pr.dealt.byMonster, hrid, dmg);
                 enc.hl.add(t, src.idx, ab, x.idx, dmg, hit, x.crit);
-                tell('hit', { t, slot: src.idx, source: ab, monster: x.idx, amount: dmg, hit, crit: x.crit, from });
+                tell('hit', { t, slot: src.idx, source: ab, monster: x.idx, amount: dmg, hit, crit: x.crit, from, left: x.u.hp, last: x.idx === enc.lastUp });
                 const b = pr.dealt.bySource[ab] || (pr.dealt.bySource[ab] = { amount: 0, events: 0, hits: 0, misses: 0, crits: 0, critsOnMiss: 0 });
                 b.amount += dmg; tally(b); tally(pr.events.dealt);
             } else {
@@ -1163,6 +1164,8 @@
     // - Curse (a weapon's stat, no ability): each landed hit of its wearer adds one to that enemy, CURSE.MAX at most, all renewed for CURSE.MS. The
     //   enemy then takes that much more damage from everyone. With two wearers the last one to hit has them all (as in the simulator; not seen in a recording).
     // - Whose it is: who cast it, else the one party member with that ability equipped (or that stat), else nobody (slot -1).
+    // - The talismans that change damage are their wearer's: Shatter is in a crit's penetration, Smite a factor of the whole hit, and the true damage
+    //   Overkill adds is taken out of a hit before it is split.
     // Effects on chance or speed (CREDIT.AVERAGE) say how many more crits, hits or attacks there are over time, not which: marked as an average.
     const CREDIT = { EXACT_MAX: 10, SAMPLES: 200, CLOCK_CASTS: 31, CLOCK_OFF_MS: 3000, TICKS_MS: 20000, AVERAGE: ['critical_rate', 'accuracy', 'evasion', 'attack_speed', 'cast_speed'] };
     // Per damage type: the amplify stat and buff, the resistance stat and buff, the penetration stat.
@@ -1171,6 +1174,9 @@
         nature: ['natureAmplify', 'nature_amplify', 'totalNatureResistance', 'nature_resistance', 'naturePenetration'], fire: ['fireAmplify', 'fire_amplify', 'totalFireResistance', 'fire_resistance', 'firePenetration'],
     };
     const CURSE = { ID: '/buff_uniques/curse', MAX: 5, MS: 15000 };
+    // What a hit's size needs beside the stats: Smite is worth its whole share on an enemy of SMITE_HP max HP or more and less in proportion below;
+    // Finisher counts on an enemy at half its HP or less; an auto attack on the last enemy up (the last in the fight's order, also when the attack reached others first) deals MAYHEM more (a Mayhem weapon) or has PIERCE more armor penetration (a Pierce weapon).
+    const HIT_SIZE = { SMITE_HP: 10000, MAYHEM: 0.05, PIERCE: 0.1 };
     function createBuffCredit(abilityMap) {
         const tail = (h) => String(h || '').split('/').pop();
         // Per ability: its damage effect, times in seconds, the buffs it puts on its own side and on the enemies it hits; per buff id: its definition.
@@ -1189,12 +1195,12 @@
             const v = atLevel(d, level), m = 1 + Number(by.d[tail(d.b.multiplierForSkillHrid) + 'Level']) * nz(d.b.multiplierPerSkillLevel, 0);
             return isFinite(m) ? { r: v.r * m, f: v.f * m } : null;
         };
-        const caster = new Map(), strength = new Map(), written = new Map(), seenAt = new Map(), casts = new Map(), clock = [], ticks = new Map();
+        const caster = new Map(), strength = new Map(), written = new Map(), seenAt = new Map(), casts = new Map(), clock = [], ticks = new Map(), stores = new Map(), lastAct = new Map();
         let P = [], M = [], gap = 0;
 
         // A player or a monster as the battle start gives it. sent: per buff type, the sum inside the stats; fixed: the part of it that does not run out here.
         function unitOf(e, id) {
-            const d = e.combatDetails || {}, u = { id, d, cs: d.combatStats || {}, dead: e.currentHitpoints === 0, levels: new Map((e.combatAbilities || []).filter(Boolean).map((a) => [a.abilityHrid, a.level])), sent: {}, fixed: {}, on: new Map(), list: [] };
+            const d = e.combatDetails || {}, u = { id, d, cs: d.combatStats || {}, dead: e.currentHitpoints === 0, maxHp: nz(e.maxHitpoints, 0), levels: new Map((e.combatAbilities || []).filter(Boolean).map((a) => [a.abilityHrid, a.level])), sent: {}, fixed: {}, on: new Map(), list: [] };
             for (const [k, b] of Object.entries(e.combatBuffMap || {})) {
                 const def = defs[b.uniqueHrid || k], type = tail(b.typeHrid), v = { r: nz(b.ratioBoost, 0), f: nz(b.flatBoost, 0) };
                 for (const to of def ? [u.sent] : [u.sent, u.fixed]) { const x = to[type] || (to[type] = { r: 0, f: 0 }); x.r += v.r; x.f += v.f; }
@@ -1288,12 +1294,13 @@
             };
             const up = e ? nz(p.levels.get(h.source), 1) - 1 : 0, per = (k) => (e ? nz(e[k], 0) + up * nz(e[k + 'LevelBonus'], 0) : 0);
             const flat = per('baseDamageFlat'), top = (e ? per('baseDamageRatio') : 1) * p.d[style + 'MaxDamage'], armorPart = per('armorDamageRatio'), allPart = per('overallResistanceDamageRatio');
-            const amp = stat(p, kind[1], 1 + nz(p.cs[kind[0]], 0)), taken = stat(m, 'damage_taken', 1 + nz(m.cs.damageTaken, 0)), res = stat(m, kind[3], m.d[kind[2]]), pen = nz(p.cs[kind[4]], 0);
+            const amp = stat(p, kind[1], 1 + nz(p.cs[kind[0]], 0)), taken = stat(m, 'damage_taken', 1 + nz(m.cs.damageTaken, 0)), res = stat(m, kind[3], m.d[kind[2]]), onLast = !e && !!h.last, pen = nz(p.cs[kind[4]], 0) + (onLast && kind[4] === 'armorPenetration' && p.cs.pierce > 0 ? HIT_SIZE.PIERCE : 0), critPen = pen + nz(p.cs.shatter, 0);
             const acc = stat(p, 'accuracy', p.d[style + 'AccuracyRating'] * (1 + per('bonusAccuracyRatio'))), ev = stat(m, 'evasion', m.d[style + 'EvasionRating']);
             const chance = h.crit ? stat(p, 'critical_rate', nz(p.cs.criticalRate, 0)) : -1, power = h.crit ? stat(p, 'critical_damage', 1 + nz(p.cs.criticalDamage, 0)) : -1;
             const speedNow = p.sent.attack_speed || { r: 0 }, speed = e ? stat(p, 'cast_speed', 1 + nz(p.d.totalCastSpeed, nz(p.cs.castSpeed, 0))) : stat(p, 'attack_speed', 1 + speedNow.r);
             const own = armorPart || allPart ? Object.values(DAMAGE_KINDS).map((k) => stat(p, k[3], p.d[k[2]])) : null;
             const wait = act ? act.cooldown * 100 / (100 + nz(p.cs.abilityHaste, 0)) : 0, post = 1 + nz(e ? p.cs.abilityDamage : p.cs.autoAttackDamage, 0);
+            const mult = (1 + nz(p.cs.smite, 0) * Math.min(1, m.maxHp / HIT_SIZE.SMITE_HP)) * (h.left + h.amount <= m.maxHp / 2 ? 1 + nz(p.cs.finisher, 0) : 1) * (onLast && p.cs.mayhem > 0 ? 1 + HIT_SIZE.MAYHEM : 1);
             const list = [...effects.values()], R = new Float64Array(stats.length), F = new Float64Array(stats.length), x = (i) => stats[i].base * (1 + R[i]) + F[i];
             const odds = () => { const a = Math.pow(x(acc), 1.4), land = a / (a + Math.pow(x(ev), 1.4)); return { land, crit: h.crit ? Math.min(1, x(chance) + (style === 'ranged' ? 0.3 * land : 0)) : 0 }; };
             const set = (on) => { stats.forEach((s, i) => { R[i] = s.r; F[i] = s.f; }); list.forEach((u, k) => { if (!on || on[k]) for (const [i, r, f] of u.adds) { R[i] += r; F[i] += f; } }); };
@@ -1301,28 +1308,60 @@
             const all = odds().crit;
             const f = (on, critOnly) => {
                 set(on);
-                const left = x(res), worn = pen > 0 && left > 0 ? left / (1 + pen) : left, more = flat + (own ? armorPart * x(own[0]) + allPart * (x(own[0]) + (x(own[1]) + x(own[2]) + x(own[3])) / 3) / 2 : 0);
-                const size = x(amp) * x(taken) * post * (worn < 0 ? (100 - worn) / 100 : 100 / (100 + worn)), high = top + more, mean = (1 + more + high) / 2;
-                if (critOnly) return size * high * x(power);
+                const left = x(res), worn = (by) => { const w = by > 0 && left > 0 ? left / (1 + by) : left; return w < 0 ? (100 - w) / 100 : 100 / (100 + w); }, more = flat + (own ? armorPart * x(own[0]) + allPart * (x(own[0]) + (x(own[1]) + x(own[2]) + x(own[3])) / 3) / 2 : 0);
+                const size = x(amp) * x(taken) * post, plain = size * worn(pen), sharp = size * worn(critPen), high = top + more, mean = (1 + more + high) / 2;
+                if (critOnly) return [h.crit ? sharp * high * x(power) : 0, plain * high, plain * Math.max(1 + more, e ? 0 : nz(p.cs.consistency, 0) * high)].map((v) => v * mult);
                 const o = odds(), stays = all > 0 ? o.crit / all : 1;
-                const roll = h.crit ? stays * high * x(power) + (1 - stays) * mean : mean;
-                return size * roll * o.land * (act ? (wait > 0 ? 1 / (wait + act.cast / x(speed)) : x(speed)) : x(speed));
+                const roll = h.crit ? stays * sharp * high * x(power) + (1 - stays) * plain * mean : plain * mean;
+                return roll * o.land * (act ? (wait > 0 ? 1 / (wait + act.cast / x(speed)) : x(speed)) : x(speed));
             };
             return isFinite(f(null)) ? { f, list, odds: () => { set(null); return odds(); } } : null;
+        }
+        // Overkill (a talisman): a kill stores a share of the damage beyond the enemy's last HP, and the wearer's next hit on the first target of an attack
+        // adds the store as true damage (a miss keeps it, and so does the end of a fight). Returns the store's part of the hit: { v, avg, stored: what a known store held }. A crit has no
+        // roll, so what a crit kill stored and what a crit carries are known; any other hit is somewhere between its lowest and highest roll: an average.
+        // s.max is the most the store can hold. Two kills before the next hit add up (not seen in a recording). A tick neither stores nor adds.
+        function overkill(h, m) {
+            const p = P[h.slot], act = h.t + '|' + h.source, s = stores.get(p.id), rate = nz(p.cs.overkill, 0), first = lastAct.get(p.id) !== act, none = { v: 0, avg: false, stored: 0 };
+            lastAct.set(p.id, act);
+            if (!h.hit || (!s && !rate)) return none;
+            const [crit, high, low] = m ? m.f(null, true) : [0, 0, 0], sure = Math.ceil(crit - 1e-9), kill = h.left <= 0, spent = first && s && s.act !== act ? s : null;
+            let out = none, lowest = low;
+            if (spent) {
+                stores.delete(p.id);
+                const v = Math.floor(spent.v + 1e-9), over = h.amount - sure;
+                if (!m || (h.crit && over > spent.max + 2)) out = { v: Math.min(v, h.amount), avg: true };
+                else if (h.crit) out = { v: over > 1 ? over : 0, avg: false };
+                else if (!kill) out = { v: Math.max(0, Math.min(Math.max(v, h.amount - high), h.amount - low)), avg: spent.avg };
+                else {
+                    lowest = Math.min(high, Math.max(low, h.amount - v));
+                    out = { v: h.amount >= high ? h.amount - (lowest + high) / 2 : high > lowest ? (h.amount - lowest) ** 2 / 2 / (high - lowest) : 0, avg: true };
+                }
+            }
+            if (kill && rate && m) {
+                const v = spent ? spent.v : 0, roll = h.crit ? sure : (Math.min(high, Math.max(lowest, h.amount - v)) + high) / 2, old = stores.get(p.id) || { v: 0, max: 0, avg: false };
+                const most = (h.crit ? sure : high) + (spent ? spent.max : 0) - h.amount;
+                stores.set(p.id, { act, v: old.v + rate * Math.max(0, roll + v - h.amount), max: old.max + rate * Math.max(0, most), avg: old.avg || !h.crit || !!(spent && spent.avg) });
+            }
+            return spent && !spent.avg ? { ...out, stored: Math.floor(spent.v + 1e-9) } : out;
         }
         // The teammates' parts of a hit, in damage: { parts: [{ slot, ability, v, avg }], effects, method }. The rest of the hit is the player's own.
         function split(h) {
             let out = { parts: [], effects: 0, method: 'exact' };
-            if (!h.hit || h.slot < 0) return out;
+            // A hit nobody can be named for may have used the store of any player who acted then.
+            if (h.slot < 0) { if (h.hit) for (const i of h.acted || []) if (P[i]) stores.delete(P[i].id); return out; }
+            if (!h.hit && !/:dot$/.test(h.source) && P[h.slot]) overkill(h, null);
+            if (!h.hit) return out;
             const key = (source, t) => h.slot + '|' + h.monster + '|' + source + '|' + t;
             if (/:dot$/.test(h.source)) {
                 const x = ticks.get(key(h.source.slice(0, -4), h.from));
                 return x ? { ...x.out, parts: x.out.parts.map((p) => ({ ...p, v: p.v / x.amount * h.amount })) } : out;
             }
-            const m = P.length > 1 ? formulaOf(h) : null;
+            const m = P.length > 1 ? formulaOf(h) : null, extra = P[h.slot] ? overkill(h, m || (P[h.slot].cs.overkill > 0 ? formulaOf(h) : null)) : { v: 0, avg: false, stored: 0 };
+            out.stored = extra.stored;
             if (m && m.list.length) {
                 const a = attributeBonuses(m.f, m.list, { exactMax: CREDIT.EXACT_MAX, samples: CREDIT.SAMPLES });
-                out = { effects: m.list.length, method: a.method, parts: m.list.map((u, i) => ({ slot: u.slot, ability: u.ability, v: h.amount * a.shapley[i] / a.full, avg: u.avg || a.method !== 'exact' })) };
+                out = { ...out, effects: m.list.length, method: a.method, parts: m.list.map((u, i) => ({ slot: u.slot, ability: u.ability, v: (h.amount - extra.v) * a.shapley[i] / a.full, avg: u.avg || extra.avg || a.method !== 'exact' })) };
             }
             const act = acts[h.source];
             if (act) {
@@ -1339,7 +1378,9 @@
         // What the same inputs say about a hit before it is split, to compare with recorded fights: a crit's damage (it has no roll), the chances.
         function predict(h) {
             const m = formulaOf({ ...h, crit: true });
-            return m && { crit: m.f(null, true), odds: m.odds() };
+            if (!m) return null;
+            const [crit, high, low] = m.f(null, true);
+            return { crit, high, low, odds: m.odds() };
         }
         return { start, cast, life, split, predict, clock: () => ({ gap, casts: clock.length }) };
     }
