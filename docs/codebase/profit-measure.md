@@ -31,7 +31,7 @@ Every private input comes in by argument (recording folder, export folder, helpe
 ## Output
 
 - **Gap:** recorded minus predicted, margins added in quadrature, also in % of predicted; for the party and per player (slots matched to setups by ability set, `matchSlots` in `tools/attribution/attribution-core.mjs`).
-- **Drift flags:** a recorded ability level or ability that differs from the setup, or a food or drink used that the setup lacks.
+- **Drift flags:** a recorded ability level or ability that differs from the setup, or a food or drink used that the setup lacks. Abilities are compared only with the day's last window that started after the export was taken (`abilitiesAfterExport`), since a window holds the levels at its start; with no such window they are not compared, and foods and drinks still are.
 - **Files:** `<out>/days/<day>.json` (detail: pre-tax, after tax, without rare-table drops, per player, recorded and predicted fights per hour, export, prices, flags) and one line in the trend file.
 
 ## The recording check

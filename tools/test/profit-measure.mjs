@@ -68,6 +68,16 @@ const drift = R.setupDrift(A, [{ abilityHrid: '/abilities/x', level: 11 }, { abi
 check('drift names a changed ability level and a food not in the setup', drift.length === 2 && drift[0] === 'x 10 -> 11' && drift[1] === 'uses tea, not in setup');
 check('no drift when the recording matches the setup', R.setupDrift(A, A.abilities, ['/items/cake']).length === 0);
 
+// An export taken after a window started: a level gained in between is no drift; a window started after the export is compared.
+const lv = (start, end, level) => ({ ...win(start, end, 'zoneA', 2), players: [{ slot: 0, abilities: [{ abilityHrid: '/abilities/x', level }, { abilityHrid: '/abilities/y', level: 5 }] }, { slot: 1, abilities: B.abilities }] });
+const dayDrift = (wins, exportT) => {
+    const rl = { windows: new Map(wins.map((w) => [w.id, w])), encounters: new Map(), snapshots: [] };
+    const day = R.recordedDay(rl, '2026-12-10', value, cost);
+    return R.setupDrift(A, R.abilitiesAfterExport(day.windows, 0, exportT), ['/items/tea']).join();
+};
+check('no ability drift when the only window started before the export; the consumables check stays', dayDrift([lv(s + 1 * H, s + 3 * H, 9)], s + 2 * H) === 'uses tea, not in setup');
+check('ability drift is found in a window started after the export', dayDrift([lv(s + 1 * H, s + 3 * H, 9), lv(s + 4 * H, s + 5 * H, 11)], s + 2 * H) === 'x 10 -> 11,uses tea, not in setup');
+
 // Community drop buff level from the snapshots' flat boost.
 const rc = { snapshots: [{ t: s + H, comFlat: 0.295 }, { t: s + 2 * H, comFlat: 0.285 }, { t: s - H, comFlat: 0.5 }] };
 check('community drop level is the day\'s mean level', near(R.communityDropLevel(rc, '2026-12-10'), 19));

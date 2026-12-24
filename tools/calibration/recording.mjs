@@ -176,7 +176,7 @@ export function recordedDay(rec, day, value, cost) {
     return {
         day, zone, tier: Number(tier), n: Number(n), hours, encounters, unmatched, otherEncounters: other,
         excludedHours: ranked.slice(1).reduce((a, [, h]) => a + h, 0), excluded: ranked.slice(1).map(([k, h]) => ({ fight: k, hours: h })),
-        blocks, consumed: Object.fromEntries(Object.entries(consumed).map(([k, s]) => [k, [...s].sort()])), lastWindow: lastWin,
+        blocks, consumed: Object.fromEntries(Object.entries(consumed).map(([k, s]) => [k, [...s].sort()])), lastWindow: lastWin, windows: main,
     };
 }
 
@@ -215,8 +215,16 @@ export function communityDropLevel(rec, day) {
     return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
 }
 
-// Differences between a player's setup and what the recording shows for that slot: abilities (by level) in the day's
-// last window, and foods or drinks used that day that the setup does not hold.
+// The recorded abilities of a slot a setup export taken at exportT can be compared with: those of the last of the day's windows
+// that started once the export was taken, or null when there is none. A window holds the levels at its start, so one started
+// before the export differs by any level gained in between, with nothing drifted.
+export function abilitiesAfterExport(windows, slot, exportT) {
+    const w = windows.reduce((a, x) => (x.startedAt >= exportT && (!a || x.endedAt > a.endedAt) ? x : a), null);
+    return w?.players.find((p) => p.slot === slot)?.abilities ?? null;
+}
+
+// Differences between a player's setup and what the recording shows for that slot: abilities (by level; none compared when
+// recordedAbilities is null), and foods or drinks used that day that the setup does not hold.
 export function setupDrift(setup, recordedAbilities, consumedItems) {
     const out = [];
     const own = new Map((setup.abilities || []).filter(Boolean).map((a) => [a.abilityHrid, a.level]));

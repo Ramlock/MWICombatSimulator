@@ -184,7 +184,7 @@ async function main() {
             const i = slotTo[p.slot];
             if (i === undefined) { flags.push(`slot ${p.slot} matches no setup`); continue; }
             const name = names[i];
-            const drift = R.setupDrift(exp.party.setups[i], p.abilities, rd.consumed[p.slot]);
+            const drift = R.setupDrift(exp.party.setups[i], R.abilitiesAfterExport(rd.windows, p.slot, exp.t), rd.consumed[p.slot]);
             if (drift.length) flags.push(`${name}: ${drift.join(', ')}`);
             const r = R.ratePerDay(sumSlots('post', [p.slot]), xs), q = R.meanMargin(seeds.map((m) => m.players[name].profitAfterTaxPerDay));
             perPlayer[name] = { recorded: r, predicted: q, gap: R.gap(r, q), drift };
