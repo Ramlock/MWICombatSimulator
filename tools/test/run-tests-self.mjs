@@ -1,5 +1,8 @@
 // Test of the test loop's pure parts (tools/test/run-tests.mjs): the count line's parsing, the relaunch decision, the minutes, the file names.
-import { countLines, shouldRelaunch, minutesFor, resolveFiles, exitCode, memoryArgs, splitArgs, fileEnv, NOT_TESTS, DEFAULT_MINUTES, START_MINUTES, MEMORY_FLOOR_GB, WHATIF_FLOOR_GB } from './run-tests.mjs';
+import { countLines, shouldRelaunch, minutesFor, resolveFiles, exitCode, memoryArgs, splitArgs, fileEnv, partsFor, partTotal, exeArgs, MAX_MINUTES, NOT_TESTS, DEFAULT_MINUTES, START_MINUTES, MEMORY_FLOOR_GB, WHATIF_FLOOR_GB } from './run-tests.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
 const c = countLines('ok   a\nFAIL b\nPASS: all\n2026-11-15 18:00:00 ok   stamped\n✔ node test\n✖ node fail\nnot ok 3\nlooks ok\n');
@@ -31,4 +34,17 @@ check('args: no -- means no file arguments', s1.strict && JSON.stringify(s1.name
 check('args: after -- they go to the files, untouched', !s2.strict && JSON.stringify(s2.names) === '["whatif-runner-exe"]' && JSON.stringify(s2.fileArgs) === '["--exe","x.exe","--strict"]', JSON.stringify(s2));
 const e = fileEnv({ PATH: 'p' });
 check('each file gets the guard marker and a no-op BROWSER', e.MWI_UNDER_HEAVYRUN === '1' && e.BROWSER === 'true' && e.PATH === 'p', JSON.stringify(e));
+const all = resolveFiles([]), parts = partsFor(all), isWhatIf = (f) => path.basename(f).startsWith('whatif-');
+check('parts: every file once', JSON.stringify(parts.flat().sort()) === JSON.stringify([...all].sort()));
+check('parts: each fits the HeavyRun limit', MAX_MINUTES === 60 && parts.length > 1 && parts.every((p) => minutesFor(p) <= MAX_MINUTES), JSON.stringify(parts.map(minutesFor)));
+check('parts: what-if files apart from the rest', parts.every((p) => p.every(isWhatIf) || !p.some(isWhatIf)));
+check('parts: files that fit together are one part', partsFor(['tools/test/a.mjs', 'tools/test/b.mjs']).length === 1);
+const pt = partTotal('2026-12-20 10:00:00 a.mjs exit=0 ok=3\n2026-12-20 10:00:01 28/29 files passed skipped=2\n');
+check('the total of a part is read from its last line; none when it did not finish', pt.passed === 28 && pt.files === 29 && pt.skipped === 2 && partTotal('killed') === null, JSON.stringify(pt));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-self-')), rel = path.join(tmp, 'mwi-release-abc1234');
+fs.mkdirSync(rel);
+const none = exeArgs('abc1234', tmp); fs.writeFileSync(path.join(rel, 'WhatIfRunner.exe'), 'x');
+const unmarked = exeArgs('abc1234', tmp); fs.writeFileSync(path.join(rel, '.built'), 'x');
+check('the exe test gets the built exe of this commit; none when missing, unmarked or of another commit', none === null && unmarked === null && exeArgs('fffffff', tmp) === null && exeArgs('abc1234', tmp)?.join() === ['--exe', path.join(rel, 'WhatIfRunner.exe'), '--commit', 'abc1234'].join());
+fs.rmSync(tmp, { recursive: true });
 process.exit(failed ? 1 : 0);
