@@ -81,9 +81,9 @@ try {
     check('all players: every tab shows its name', same(await tabs(), ['Aaa', 'Bbb', 'Ccc', 'Player 4', 'Player 5']), JSON.stringify(await tabs()));
     check('all players: the labels follow', same(await labels(), ['Aaa', 'Bbb', 'Ccc', 'Player 4', 'Player 5']), JSON.stringify(await labels()));
     await all({ 1: set('Same', 31), 2: set('Same', 32) }); await click();
-    check('all players: a name two slots share leaves those tabs as they were', same((await tabs()).slice(0, 3), ['Aaa', 'Bbb', 'Ccc']), JSON.stringify(await tabs()));
-    await all({ 1: set('Aaa', 41) }); await click();
-    check('all players: once only one slot holds the shared name, its tab shows it; the other keeps its name', same(await tabs(), ['Aaa', 'Same', 'Ccc', 'Player 4', 'Player 5']), JSON.stringify(await tabs()));
+    check('all players: a name two slots share leaves those tabs as they were; a slot the import does not carry is emptied', same(await tabs(), ['Aaa', 'Bbb', 'Player 3', 'Player 4', 'Player 5']), JSON.stringify(await tabs()));
+    await all({ 1: set('Aaa', 41), 2: set('Same', 42) }); await click();
+    check('all players: once only one slot holds the shared name, its tab shows it', same(await tabs(), ['Aaa', 'Same', 'Player 3', 'Player 4', 'Player 5']), JSON.stringify(await tabs()));
     await all({ 4: JSON.stringify(set('Ddd', 24)) }); await click();
     check('all players: a slot given as a string carries its name too', (await tabs())[3] === 'Ddd', JSON.stringify(await tabs()));
 
