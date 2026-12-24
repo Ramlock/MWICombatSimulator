@@ -15,6 +15,7 @@
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
 //             searchBonus = extra loot per day on the search seeds only (1..confirmOffset): a change that looks better in the search than on fresh seeds;
 //             noiseSd = extra sd (50 h) in quadrature. A task's ops add up (the chain stacks).
+import { RULES_VERSION } from '../../src/combatsimulator/rulesSetting.mjs';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
@@ -124,7 +125,9 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
     const seams = {
         data: { setups: structuredClone(scenario.players), market: scenario.market.marketData, pricesTimestamp: scenario.market.timestamp, exportData: null, userTrig: {} },
         store: { *load() { yield* records; }, put(r) { records.push(r); }, readAux: (n) => aux.get(n) ?? null, writeAux: (n, v) => { aux.set(n, JSON.parse(JSON.stringify(v))); } },
-        pool: counted, stop, hash: (t) => createHash('sha1').update(t).digest('hex'),
+        // The run key without the rules version (runkey.mjs keyOptionsOf): a run's noise is seeded by its key, and its figures come from the scenario,
+        // not from the engine, so a new version of the game's rules leaves every draw as it was.
+        pool: counted, stop, hash: (t) => createHash('sha1').update(t.replace(`,"rulesVersion":"${RULES_VERSION}"`, '')).digest('hex'),
         sink: {
             progress(p) {
                 lastProgress = JSON.parse(JSON.stringify(p)); aux.set('progress.json', lastProgress); // the node shell writes progress.json into the folder readAux reads
