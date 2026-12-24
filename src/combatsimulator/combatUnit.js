@@ -157,6 +157,7 @@ class CombatUnit {
             blaze: 0,
             weaken: 0,
             fury: 0,
+            finisher: 0,
             foodHaste: 0,
             drinkConcentration: 0,
             damageTaken: 0,

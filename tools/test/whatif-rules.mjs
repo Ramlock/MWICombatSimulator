@@ -16,7 +16,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const self = fileURLToPath(import.meta.url);
 const imp = (f) => import(pathToFileURL(path.join(root, f)).href);
 const DATA = path.join(root, 'src/combatsimulator/data');
-const DRAGON_PLANET = '/actions/combat/dragon_planet', DRAGONBREATH = '/abilities/dragonbreath', BELT = '/items/small_talisman_belt';
+const DRAGON_PLANET = '/actions/combat/dragon_planet', DRAGONBREATH = '/abilities/dragonbreath', BELT = '/items/talisman_belt';
 
 // ---- Child: what this process's what-if modules see ----
 const childAt = process.argv.indexOf('--child');

@@ -1,6 +1,6 @@
 // "Rules: live / test server": the game data set and the patch rules, one setting. data/*.json hold the test server's maps
-// (upstream fix-belt 8f50d73; actionDetailMap, combatMonsterDetailMap and talismanModifierDetailMap from fix-belt febf252); data/live/*.json
-// the live server's copy of the maps the patch changed (the fork's main at 18e92f2; talismanModifierDetailMap at eaacebf).
+// (upstream fix-belt 00be8b7, merged 2026-12-23); data/live/*.json the live server's copy of the maps the patch changed (the fork's main at
+// 18e92f2; talismanModifierDetailMap at eaacebf; openableLootDropMap at 6d54549).
 // Every module keeps importing data/*.json; useRules swaps those map objects' contents in place, and sets PATCH_RULES with them.
 // A module that builds anything from a map when it loads must import this module, so the swap comes first, and rebuild it on a later
 // swap through onRulesSwap (a web worker swaps when its start message comes, after its modules loaded). A module importing a map
@@ -18,6 +18,7 @@ import combatStyleDetailMap from './data/combatStyleDetailMap.json';
 import combatTriggerConditionDetailMap from './data/combatTriggerConditionDetailMap.json';
 import damageTypeDetailMap from './data/damageTypeDetailMap.json';
 import itemDetailMap from './data/itemDetailMap.json';
+import openableLootDropMap from './data/openableLootDropMap.json';
 import personalBuffTypeDetailMap from './data/personalBuffTypeDetailMap.json';
 import talismanModifierDetailMap from './data/talismanModifierDetailMap.json';
 import liveAbilityDetailMap from './data/live/abilityDetailMap.json';
@@ -27,6 +28,7 @@ import liveCombatStyleDetailMap from './data/live/combatStyleDetailMap.json';
 import liveCombatTriggerConditionDetailMap from './data/live/combatTriggerConditionDetailMap.json';
 import liveDamageTypeDetailMap from './data/live/damageTypeDetailMap.json';
 import liveItemDetailMap from './data/live/itemDetailMap.json';
+import liveOpenableLootDropMap from './data/live/openableLootDropMap.json';
 import livePersonalBuffTypeDetailMap from './data/live/personalBuffTypeDetailMap.json';
 import liveTalismanModifierDetailMap from './data/live/talismanModifierDetailMap.json';
 
@@ -39,6 +41,7 @@ const PAIRS = [
     [combatTriggerConditionDetailMap, liveCombatTriggerConditionDetailMap],
     [damageTypeDetailMap, liveDamageTypeDetailMap],
     [itemDetailMap, liveItemDetailMap],
+    [openableLootDropMap, liveOpenableLootDropMap],
     [personalBuffTypeDetailMap, livePersonalBuffTypeDetailMap],
     [talismanModifierDetailMap, liveTalismanModifierDetailMap],
 ];

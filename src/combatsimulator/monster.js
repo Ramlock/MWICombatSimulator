@@ -147,6 +147,7 @@ class Monster extends CombatUnit {
             "ripple",
             "bloom",
             "blaze",
+            "finisher",
             "attackSpeed",
             "foodHaste",
             "drinkConcentration",

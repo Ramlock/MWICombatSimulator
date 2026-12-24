@@ -35,7 +35,7 @@ if (childAt >= 0) {
         try { D.useRules('live'); out.sameAfterLock = true; } catch (e) { out.sameAfterLock = false; }
         try { D.useRules('test'); out.swapAfterLock = 'allowed'; } catch (e) { out.swapAfterLock = 'refused'; }
     }
-    Object.assign(out, { rules: D.currentRules(), dragonPlanet: !!actions['/actions/combat/dragon_planet'], belt: !!items['/items/small_talisman_belt'], flags: Object.values(PATCH_RULES), armorG1: T.TALISMAN_MODIFIERS.armor?.grades[0], skilling: T.SKILLING_MODIFIER_IDS.length });
+    Object.assign(out, { rules: D.currentRules(), dragonPlanet: !!actions['/actions/combat/dragon_planet'], belt: !!items['/items/talisman_belt'], flags: Object.values(PATCH_RULES), armorG1: T.TALISMAN_MODIFIERS.armor?.grades[0], skilling: T.SKILLING_MODIFIER_IDS.length });
     console.log(JSON.stringify(out));
     process.exit(0);
 }

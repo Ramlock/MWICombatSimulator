@@ -27,6 +27,8 @@ import { fortifyBuffs, overkillStore, uniqueValue, echoProcs, UNIQUE_SETTINGS, F
 import { lockRules } from "./dataSet";
 import { PATCH_RULES, UNVERIFIED_RULES } from "./patchRules";
 
+const PARRY_HEAL = 100; // HP, the game client's figure (healOnParry)
+
 // Fury's two buff types: their own types live, plain accuracy and damage on the test server (PATCH_RULES.FURY_PLAIN_BUFF_TYPES).
 const furyType = (kind) => (PATCH_RULES.FURY_PLAIN_BUFF_TYPES ? "/buff_types/" + kind : "/buff_types/fury_" + kind);
 // A buff as `caster` gives it: on the test server it carries its caster, so two casters' buffs of one kind both stay (combatUnit.js
@@ -452,6 +454,19 @@ class CombatSimulator extends EventTarget {
         }
     }
 
+    // The living unit with the lowest share of its maximum HP (the first one on a tie), or undefined.
+    lowestHpUnit(units) {
+        const share = (unit) => unit.combatDetails.currentHitpoints / unit.combatDetails.maxHitpoints;
+        return units.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0).reduce((lowest, unit) => (!lowest || share(unit) < share(lowest) ? unit : lowest), undefined);
+    }
+
+    // Test server: a parry heals the lowest HP% unit of the parrying side (PATCH_RULES.PARRY_HEALS_LOWEST_ALLY).
+    healOnParry(side) {
+        if (!PATCH_RULES.PARRY_HEALS_LOWEST_ALLY) return;
+        const ally = this.lowestHpUnit(side);
+        if (ally) this.simResult.addHitpointsGained(ally, "parry", ally.addHitpoints(PARRY_HEAL));
+    }
+
     checkParry(targets) {
         let parryUnits = targets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0 && unit.combatDetails.combatStats.parry > 0);
         if (parryUnits.length <= 0) {
@@ -509,7 +524,9 @@ class CombatSimulator extends EventTarget {
             if (parryTarget) {
                 target = source;
                 source = parryTarget;
+                this.healOnParry(targets);
             }
+            attack.lastEnemy = i == aliveTargets.length - 1; // Mayhem and Pierce on the test server (combatUtilities.js processAttack)
 
             // Test server: a parry's counterattack sets off no Fortify, Curse, Fury, Weaken or Expose (PATCH_RULES.PARRY_COUNTER_NO_ON_HIT).
             const bareCounter = !!parryTarget && PATCH_RULES.PARRY_COUNTER_NO_ON_HIT;
@@ -1450,6 +1467,7 @@ class CombatSimulator extends EventTarget {
             if (parryTarget) {
                 let tempTarget = source;
                 let tempSource = parryTarget;
+                this.healOnParry(targets);
 
                 let attackResult = CombatUtilities.processAttack(tempSource, tempTarget, null, null, true);
                 if (!PATCH_RULES.PARRY_COUNTER_NO_ON_HIT) this.applyFortify(tempTarget, attackResult);
@@ -1820,20 +1838,7 @@ class CombatSimulator extends EventTarget {
 
         if (abilityEffect.targetType == "lowestHpAlly") {
             let targets = source.isPlayer ? this.players : this.enemies;
-            let healTarget;
-            for (const target of targets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0)) {
-                if (!healTarget) {
-                    healTarget = target;
-                    continue;
-                }
-                // 按HP百分比比较，选择百分比最低的目标
-                const targetHpPercent = target.combatDetails.currentHitpoints / target.combatDetails.maxHitpoints;
-                const healTargetHpPercent = healTarget.combatDetails.currentHitpoints / healTarget.combatDetails.maxHitpoints;
-                if (targetHpPercent < healTargetHpPercent) {
-                    healTarget = target;
-                }
-            }
-
+            const healTarget = this.lowestHpUnit(targets);
             return healTarget ? [healOne(healTarget)] : [];
         }
 

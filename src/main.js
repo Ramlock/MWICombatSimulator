@@ -43,6 +43,7 @@ import { createXpChartView } from "./xpChartView.js";
 import { splitGroupImport, applyGroupSelection } from "./groupSelection.mjs";
 import { withSlotName, shownNames, uniqueSlotNames } from "./slotNames.mjs";
 import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
+import { renameOldItems } from "./renamedItems.mjs";
 import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minGain.mjs';
 import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
@@ -51,7 +52,7 @@ import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as wha
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
-import { talismansFromSlotted } from "./combatsimulator/talismans";
+import { importedTalismans } from "./combatsimulator/talismans";
 import { morphInto as whatIfMorphInto } from "./whatif/morph.mjs";
 import { attachTips as whatIfAttachTips } from "./whatif/tip.mjs";
 import patchNote from "../patchNote.json";
@@ -2543,6 +2544,10 @@ function showHitpointsGained(simResult, playerToDisplay) {
                 sourceText = "Bloom";
                 sourceFullHrid = "combatStats.bloom";
                 break;
+            case "parry":
+                sourceText = "Parry";
+                sourceFullHrid = "combatStats.parry";
+                break;
             default:
                 if (itemDetailMap[source]) {
                     sourceText = itemDetailMap[source].name;
@@ -3865,7 +3870,7 @@ function deleteEquipmentSetHandler(name) {
 }
 
 function loadEquipmentSets() {
-    return JSON.parse(localStorage.getItem("equipmentSets")) ?? {};
+    return JSON.parse(renameOldItems(localStorage.getItem("equipmentSets"))) ?? {};
 }
 
 function saveEquipmentSets(equipmentSets) {
@@ -5243,6 +5248,13 @@ function mergePlayerImport(priorJson, incomingJson) {
         delete merged.guildShrineLevels;
     }
 
+    // Talismans have three places (talismans.js importedTalismans); whichever the import carries replaces them all.
+    if (importedTalismans(incoming) !== undefined) {
+        delete merged.talismans;
+        delete merged.slottedTalismans;
+        if (!incoming.player?.slottedTalismans) delete merged.player.slottedTalismans;
+    }
+
     // Every other key present in the import replaces the slot's: food, drinks, abilities, house rooms, achievements, guild buffs,
     // and zone, simulation time, labyrinth, name.
     for (const key of Object.keys(incoming)) {
@@ -5258,7 +5270,7 @@ function mergePlayerImport(priorJson, incomingJson) {
 function importGroupSlots(importMap) {
     savePreviousPlayer(currentPlayerTabId);
     for (const id of Object.keys(importMap)) {
-        const slotJson = typeof importMap[id] === "string" ? importMap[id] : JSON.stringify(importMap[id]);
+        const slotJson = renameOldItems(typeof importMap[id] === "string" ? importMap[id] : JSON.stringify(importMap[id]));
         playerDataMap[id] = mergePlayerImport(playerDataMap[id], slotJson);
     }
     if (currentPlayerTabId in importMap) {
@@ -5402,7 +5414,7 @@ function applyAbilitySlots(abilities) {
 
 function doSoloImport() {
     let importSet = document.getElementById("inputSetSolo").value;
-    importSet = JSON.parse(importSet);
+    importSet = JSON.parse(renameOldItems(importSet));
     // The character's name goes with the slot (the what-if window and search show it instead of "Player N").
     playerDataMap[currentPlayerTabId] = withSlotName(playerDataMap[currentPlayerTabId], importSet.name);
     // A kind missing from the import is unknown, never empty: it leaves what the sim already holds for it
@@ -5508,9 +5520,9 @@ function doSoloImport() {
     if (importSet.guildCombatBuffLevels || importSet.guildBuffs || importSet.guildShrineLevels) setPlayerShrineLevels(importSet.guildShrineLevels);
 
     // Talismans: a kind missing from the import is unknown, so the slot keeps its own (the Tracker leaves the field out with no talisman data).
-    // Talismans in this fork's shape ({ power, lines }), or upstream's (player.slottedTalismans), converted by talismans.js.
-    if ("talismans" in importSet) setPlayerTalismans(importSet.talismans);
-    else if (importSet.player?.slottedTalismans) setPlayerTalismans(talismansFromSlotted(importSet.player.slottedTalismans));
+    // Talismans in this fork's shape ({ power, lines }) or upstream's (slottedTalismans, at the top level or under player): talismans.js.
+    const talismans = importedTalismans(importSet);
+    if (talismans !== undefined) setPlayerTalismans(talismans);
     if (importSet.achievements) {
         for (const achievement in importSet.achievements) {
             const field = document.querySelector('[data-achievement-hrid="' + achievement + '"]');
@@ -5622,7 +5634,7 @@ function savePreviousPlayer(playerId) {
 function updateNextPlayer(currentPlayerNumber) {
     let playerImportData = playerDataMap[currentPlayerNumber];
     let importSet = JSON.parse(playerImportData);
-    setPlayerTalismans("talismans" in importSet || !importSet.player?.slottedTalismans ? importSet.talismans : talismansFromSlotted(importSet.player.slottedTalismans));
+    setPlayerTalismans(importedTalismans(importSet));
     setPlayerShrineLevels(importSet.guildShrineLevels);
     ["stamina", "intelligence", "attack", "melee", "defense", "ranged", "magic"].forEach((skill) => {
         let levelInput = document.getElementById("inputLevel_" + skill);

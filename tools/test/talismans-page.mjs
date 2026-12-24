@@ -126,6 +126,19 @@ try {
     check('after a reload the restored group shows Player 1\'s block', reloaded && await until(`document.getElementById('talismanView')?.hidden === false && /Magic Damage G3/.test(document.getElementById('talismanView').textContent)`, 60000));
     const k2 = await kept();
     check('after a reload the kept slot still carries the field', JSON.stringify(k2['1']?.talismans) === JSON.stringify(TALISMANS));
+
+    // Upstream's exports carry the talismans as slottedTalismans, at the top level since its 43ef8bb and under player before it. Either one,
+    // pasted over a slot that holds talismans already, replaces them; a belt saved under its old name comes back under the game's new one.
+    const slotted = (hrid, grade) => [{ talismanTypeHrid: '/talisman_types/combat', modifiers: [{ hrid: '/talisman_modifiers/' + hrid, grade }], slotIndex: 1 }];
+    const { talismans: own, ...bare } = typeof group['1'] === 'string' ? JSON.parse(group['1']) : group['1'];
+    const paste = async (slot) => { await js(`(() => { document.getElementById('buttonImportExport').click(); document.getElementById('group-combat-tab').click(); document.getElementById('inputSetGroupCombatAll').value = ${JSON.stringify(JSON.stringify({ 1: JSON.stringify(slot) }))}; document.getElementById('buttonImportSet').click(); return true; })()`); await tab(1); return view(); };
+    await lang('en');
+    let u = await paste({ ...bare, slottedTalismans: slotted('critical_rate', 6) });
+    check("import: upstream's top-level slottedTalismans replace the slot's own talismans", u && !u.hidden && /Critical Rate G6/.test(u.text) && !/Magic Damage/.test(u.text), u?.text);
+    const equipment = [...(bare.player.equipment ?? []).filter((e) => e.itemLocationHrid !== '/item_locations/belt'), { itemLocationHrid: '/item_locations/belt', itemHrid: '/items/small_talisman_belt', enhancementLevel: 0 }];
+    u = await paste({ ...bare, player: { ...bare.player, equipment, slottedTalismans: slotted('armor', 5) } });
+    check("import: upstream's older place (under player) replaces them too", u && !u.hidden && /Armor G5/.test(u.text) && !/Critical Rate/.test(u.text), u?.text);
+    check('import: the old belt name is not kept', !JSON.stringify(await kept()).includes('small_talisman_belt'));
     page.close();
 } finally {
     await chrome.close();

@@ -624,7 +624,6 @@
         },
         "notes": {
             "dragonbreathHit": "Acerto do Sopro do Dragão: a chance de acerto de sempre, com 10 + nível de Ataque contra 10 + nível de Defesa.",
-            "provokePerLevel": "Exposição da Provocação: igual em todo nível da técnica.",
             "thornsCritSource": "Espinhos e retaliação usam a taxa e o dano crítico do dono.",
             "smiteCurve": "Castigo cresce em linha reta com o PV máximo do alvo, completo em 10.000.",
             "smiteGrades": "Os valores do Castigo vêm dos dados do jogo (3-12 %); as notas da atualização dizem 2-8 %."

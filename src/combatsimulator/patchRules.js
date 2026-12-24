@@ -84,6 +84,15 @@ export const PATCH_RULES = {
     // roll, so the "+1" of the minimum stays whole; a healing repeat halves its heal ratios the same way. Live: the whole roll at half
     // (combatUtilities.js processAttack, processHeal). A repeat that reuses the cast's roll (ECHO_OWN_DAMAGE_ROLL off) halves that roll.
     ECHO_HALVES_RATIOS: false,
+
+    // ---- The final patch notes (2026-12-23), not in upstream's build (fix-belt 00be8b7) ----
+    // Mayhem and Pierce on the test server: an auto attack against the last enemy (one enemy is the last) deals 5 % more damage (a weapon
+    // with Mayhem) or gains 10 % armor penetration (one with Pierce); live neither (combatSimulator.js processAutoAttackEvent,
+    // combatUtilities.js processAttack). The 5 % is read as its own multiplier, after Auto Attack Damage: the notes do not say.
+    LAST_ENEMY_AUTO_ATTACK: false,
+    // A parry on the test server also heals the parrying unit's ally with the lowest HP share (itself included) for 100 HP, before its
+    // counterattack; live it heals nobody. The heal is flat, not raised by Healing Amplify: the notes do not say (combatSimulator.js healOnParry).
+    PARRY_HEALS_LOWEST_ALLY: false,
 };
 
 // Every flag at once: true = the test server's rules, false = the live server's. Called by dataSet.js useRules (with the data set).
@@ -100,10 +109,11 @@ export const UNVERIFIED_RULES = {
     // from the charge's start. Off: upstream's reading: its cooldown starts when the cast ends (tryUseAbility), and an interrupted charge
     // never gets there, so it is ready again.
     INTERRUPTED_CHARGE_SPENDS_COOLDOWN: true,
-    // Labyrinth monsters take the new first-cast window too (upstream: one window for every monster); off: they keep 50-100 %.
+    // Labyrinth monsters take the new first-cast window too (upstream: one window for every monster; the final patch notes agree: before the
+    // patch the Labyrinth had a fixed 50 %); off: they keep 50-100 %.
     LABYRINTH_NEW_FIRST_CAST_WINDOW: true,
 };
 
 // The unverified rules the page lists with no toggle: only upstream's reading is modeled (no second reading in any source).
 // Keys of locales/<lng>/common.json rulesSwitch.notes.
-export const UNVERIFIED_NOTES = ['dragonbreathHit', 'provokePerLevel', 'thornsCritSource', 'smiteCurve', 'smiteGrades'];
+export const UNVERIFIED_NOTES = ['dragonbreathHit', 'thornsCritSource', 'smiteCurve', 'smiteGrades'];

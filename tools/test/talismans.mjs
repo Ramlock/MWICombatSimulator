@@ -520,7 +520,7 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
     check(withStep === withoutStep, 'echo: without the line, a run is byte-equal with Echo\'s step taken out (no random call added)');
     // Pinned on commit 3634182, the engine before Echo; an engine change that moves this run re-pins it here. Re-pinned at the merge with loot at
     // each kill, which adds the result's killMultipliers: with that field taken out, this run still hashes to the 3634182 pin (380a7240...).
-    const sha = createHash('sha256').update(withStep).digest('hex');
+    const sha = createHash('sha256').update(withStep.replace(/"finisher":0,/g, '')).digest('hex'); // finisher: a stat field added with fix-belt 00be8b7, 0 here
     // Re-pinned at the merge of upstream's Dragon Planet work (fix-belt 8f50d73), which adds four fields to combatDetails (totalOverallResistance,
     // combatStats.talismanSlots, talismanPower, overallResistance): with those four taken out, this run still hashes to the pin before it (ee5bf790...),
     // on the old game data and on the merged one.
@@ -539,17 +539,17 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
     // The belts are test-server items: the live item map (this file's set) gets the three from the test map.
     const { default: liveItems } = await import(src('combatsimulator/data/itemDetailMap.json'));
     const testItems = JSON.parse(readFileSync(path.join(root, 'src/combatsimulator/data/itemDetailMap.json'), 'utf8'));
-    for (const size of ['small', 'medium', 'large']) liveItems[`/items/${size}_talisman_belt`] = testItems[`/items/${size}_talisman_belt`];
+    for (const name of ['talisman', 'dragon', 'orions']) liveItems[`/items/${name}_belt`] = testItems[`/items/${name}_belt`];
     const belt = (hrid) => ({ ...mkDto(), equipment: { ...mkDto().equipment, '/equipment_types/belt': new Equipment(hrid, 0) } });
     const tal = (dto, talismans) => createSimPlayer({ ...dto, talismans }, zone, labyrinth, extra).talismanStats;
     const near = (a, b) => Math.abs(a - b) < 1e-12;
     const slotted = { lines: [{ modifier: 'armor', grade: 1, slot: 1 }, { modifier: 'armor', grade: 1, slot: 2 }, { modifier: 'armor', grade: 1, slot: 3 }] };
-    check(near(tal(belt('/items/small_talisman_belt'), slotted).armor, 2 * 1.1), 'belt: a small belt (1 slot, power 0.10) counts the slot 1 talisman only, at power 0.10');
-    check(near(tal(belt('/items/medium_talisman_belt'), slotted).armor, 2 * 2 * 1.15), 'belt: a medium belt (2 slots, power 0.15) counts slots 1 and 2');
-    check(near(tal(belt('/items/large_talisman_belt'), slotted).armor, 3 * 2 * 1.2), 'belt: a large belt (3 slots, power 0.20) counts all three');
-    check(near(tal(belt('/items/large_talisman_belt'), { ...slotted, power: 0 }).armor, 3 * 2), 'belt: the talismans\' own power (the game\'s figure, from the Tracker) wins over the belt\'s');
+    check(near(tal(belt('/items/talisman_belt'), slotted).armor, 2 * 1.1), 'belt: a Talisman Belt (1 slot, power 0.10) counts the slot 1 talisman only, at power 0.10');
+    check(near(tal(belt('/items/dragon_belt'), slotted).armor, 2 * 2 * 1.15), 'belt: a Dragon Belt (2 slots, power 0.15) counts slots 1 and 2');
+    check(near(tal(belt('/items/orions_belt'), slotted).armor, 3 * 2 * 1.2), 'belt: Orion\'s Belt (3 slots, power 0.20) counts all three');
+    check(near(tal(belt('/items/orions_belt'), { ...slotted, power: 0 }).armor, 3 * 2), 'belt: the talismans\' own power (the game\'s figure, from the Tracker) wins over the belt\'s');
     check(near(tal(mkDto(), slotted).armor, 3 * 2), 'belt: no belt equipped, every line counts at power 0 (as before the merge)');
-    check(near(tal(belt('/items/small_talisman_belt'), { lines: [{ modifier: 'armor', grade: 1 }, { modifier: 'armor', grade: 1 }] }).armor, 2 * 2 * 1.1), 'belt: a line with no slot (the Tracker\'s shape) always counts');
+    check(near(tal(belt('/items/talisman_belt'), { lines: [{ modifier: 'armor', grade: 1 }, { modifier: 'armor', grade: 1 }] }).armor, 2 * 2 * 1.1), 'belt: a line with no slot (the Tracker\'s shape) always counts');
 
     // The special dedupe (SPECIAL_ONCE_AT_BEST_GRADE, unverified, upstream's reading): on by default; off, every line counts.
     const S = T.UNIQUE_SETTINGS;
@@ -569,9 +569,9 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
         { talismanTypeHrid: '/talisman_types/combat', modifiers: [{ hrid: '/talisman_modifiers/critical_rate', grade: 6 }], slotIndex: 3 }];
     check(same(T.talismansFromSlotted(up), { lines: [{ modifier: 'armor', grade: 2, slot: 1 }, { modifier: 'smite', grade: 4, slot: 1 }, { modifier: 'critical_rate', grade: 6, slot: 3 }] }), 'import: upstream\'s slottedTalismans become lines with their slot');
     check(T.talismansFromSlotted([]) === null && T.talismansFromSlotted(undefined) === null, 'import: none in upstream\'s shape is no talismans');
-    check(near(tal(belt('/items/medium_talisman_belt'), T.talismansFromSlotted(up)).armor, g('armor', 2) * 1.15) && tal(belt('/items/medium_talisman_belt'), T.talismansFromSlotted(up)).criticalRate === undefined, 'import: an upstream export on a medium belt counts slots 1 and 2 at the belt\'s power');
+    check(near(tal(belt('/items/dragon_belt'), T.talismansFromSlotted(up)).armor, g('armor', 2) * 1.15) && tal(belt('/items/dragon_belt'), T.talismansFromSlotted(up)).criticalRate === undefined, 'import: an upstream export on a Dragon Belt counts slots 1 and 2 at the belt\'s power');
     const mainSrc = readFileSync(path.join(root, 'src/main.js'), 'utf8');
-    check(!/"slottedTalismans"\s*:/.test(mainSrc) && mainSrc.includes('talismansFromSlotted(importSet.player.slottedTalismans)'), 'import: the page reads upstream\'s shape and exports only its own');
+    check(!/"slottedTalismans"\s*:/.test(mainSrc) && mainSrc.split('importedTalismans(importSet)').length === 3, 'import: the page reads upstream\'s shape (both of its import paths) and exports only its own');
 }
 
 // ---- Personal buffs per player (upstream's selection shape) ----

@@ -115,6 +115,8 @@ const start = mainSrc.indexOf('function applyAbilitySlots');
 const end = mainSrc.indexOf('\nfunction savePreviousPlayer');
 assert.ok(start > 0 && mainSrc.indexOf('function doSoloImport()') > start && end > start, 'applyAbilitySlots / doSoloImport not found in src/main.js');
 const slotNamesSrc = fs.readFileSync(path.join(ROOT, 'src', 'slotNames.mjs'), 'utf8').replace(/^export /gm, '');
+// The belts' old names (src/renamedItems.mjs) are replaced as on the page; the talismans' places are covered by tools/test/talismans.mjs.
+const renamedSrc = fs.readFileSync(path.join(ROOT, 'src', 'renamedItems.mjs'), 'utf8').replace(/^export /gm, '');
 const PRIOR = 'PRIOR';
 function runImport(exportObj) {
     const els = {};
@@ -125,14 +127,14 @@ function runImport(exportObj) {
         player: { houseRooms: priorHouseRooms, achievements: {} },
         houseRoomDetailMap: {}, achievementDetailMap: {},
         triggerMap: { '/abilities/prior_ability': ['prior'], '/items/prior_item': ['prior'] },
-        fixTriggerMap: () => {}, applyLabyrinthUpgradesToState: () => {}, refreshAchievementStatics: () => {},
+        fixTriggerMap: () => {}, importedTalismans: () => undefined, applyLabyrinthUpgradesToState: () => {}, refreshAchievementStatics: () => {},
         guildSeen: undefined, guildApplied: 0,
         playerDataMap: { 1: '{}', 2: '{}', 3: '{}', 4: '{}', 5: '{}' }, currentPlayerTabId: '1', JSON, Object, String,
     };
     ctx.getImportedGuildBuffs = (s) => { ctx.guildSeen = s.guildCombatBuffLevels; return {}; };
     ctx.applyGuildBuffsToState = () => { ctx.guildApplied++; };
     el('inputSetSolo').value = JSON.stringify(exportObj);
-    vm.runInNewContext(slotNamesSrc + '\n' + mainSrc.slice(start, end) + '\ndoSoloImport();', ctx);
+    vm.runInNewContext(slotNamesSrc + renamedSrc + '\n' + mainSrc.slice(start, end) + '\ndoSoloImport();', ctx);
     return { els, ctx, priorHouseRooms };
 }
 // What each kind writes on the page, as [element id, imported value from the fixture]; a kind off must leave PRIOR there.

@@ -177,7 +177,16 @@ export function talismanStats(talismans, belt = null) {
     return stats;
 }
 
-// Upstream's import shape (player.slottedTalismans: [{ talismanTypeHrid, modifiers: [{ hrid, grade }], slotIndex }]) in this
+// The talismans of an imported or saved setup: this fork's `talismans` when the set has the field, else upstream's slottedTalismans, which
+// its exports carry at the top level (since its 43ef8bb) or under `player` (before it), converted. null = none; undefined = the set does not say.
+export function importedTalismans(importSet) {
+    if ("talismans" in importSet) return importSet.talismans;
+    const { slottedTalismans: top } = importSet, inPlayer = importSet.player?.slottedTalismans;
+    if (!top && !inPlayer) return undefined;
+    return talismansFromSlotted(top?.length ? top : inPlayer);
+}
+
+// Upstream's import shape (slottedTalismans: [{ talismanTypeHrid, modifiers: [{ hrid, grade }], slotIndex }]) in this
 // file's shape: { lines: [{ modifier, grade, slot }] }, no power (the belt gives it). Empty or absent: null.
 export function talismansFromSlotted(slottedTalismans) {
     const lines = (slottedTalismans ?? []).flatMap((talisman) => (talisman?.modifiers ?? [])

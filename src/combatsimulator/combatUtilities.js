@@ -1,6 +1,10 @@
 import { smiteMultiplier, shatterPenetration, consistencyMinRaise, consistencyMinDamage, overkillSpend, overkillStore, uniqueValue, UNIQUE_SETTINGS } from "./talismans";
 import { PATCH_RULES } from "./patchRules";
 
+// Mayhem and Pierce against the last enemy (PATCH_RULES.LAST_ENEMY_AUTO_ATTACK), the game client's figures.
+const MAYHEM_LAST_ENEMY_DAMAGE = 0.05;
+const PIERCE_LAST_ENEMY_ARMOR_PENETRATION = 0.1;
+
 // Smite on the test server (PATCH_RULES.SMITE_BY_MAX_HP, upstream's formula): owner's damage on foe x(1 + smite x min(1, foe's max HP / 10,000)),
 // any foe, on hits, thorns and retaliation alike. Live: talismans.js smiteMultiplier (bosses only).
 const smiteByMaxHp = (owner, foe) => 1 + uniqueValue(owner, 'smite') * Math.min(1, foe.combatDetails.maxHitpoints / 10000);
@@ -224,6 +228,9 @@ class CombatUtilities {
         }
         // Shatter (talisman, from the in-game text): a crit's penetration for this hit only.
         sourcePenetration = shatterPenetration(source, sourcePenetration, isCrit, !!abilityEffect);
+        // An auto attack against the last enemy on the test server (combatSimulator.js processAutoAttackEvent marks attack.lastEnemy).
+        const onLastEnemy = PATCH_RULES.LAST_ENEMY_AUTO_ATTACK && !abilityEffect && !!attack?.lastEnemy;
+        if (onLastEnemy && damageType == "/damage_types/physical" && source.combatDetails.combatStats.pierce > 0) sourcePenetration += PIERCE_LAST_ENEMY_ARMOR_PENETRATION;
 
         let damageRoll = echo?.roll ? echo.roll.damageRollRaw : CombatUtilities.randomInt(sourceMinDamage, sourceMaxDamage);
         const damageRollRaw = damageRoll;
@@ -238,11 +245,17 @@ class CombatUtilities {
         }
         if (!abilityEffect) {
             damageRoll += damageRoll * source.combatDetails.combatStats.autoAttackDamage;
+            if (onLastEnemy && source.combatDetails.combatStats.mayhem > 0) damageRoll *= (1 + MAYHEM_LAST_ENEMY_DAMAGE);
         } else if (!abilityEffect.ignoreAbilityDamage) { // Blaze on the test server (combatSimulator.js tryUseAbility, PATCH_RULES.BLAZE_PLAIN_HIT)
             damageRoll *= (1 + source.combatDetails.combatStats.abilityDamage);
         }
         // Echo (talisman): the repeat's roll at its strength (half), before armor; on the test server already on the ratios (above).
         if (echo && !echoOnRatios) damageRoll *= echo.strength;
+
+        // Finisher (a stat only the patch data has): more damage to a target at or below half its maximum HP, as upstream reads it.
+        if (source.combatDetails.combatStats.finisher > 0 && target.combatDetails.currentHitpoints <= target.combatDetails.maxHitpoints * 0.5) {
+            damageRoll *= (1 + source.combatDetails.combatStats.finisher);
+        }
 
         let damageDone = 0;
         let hitDamageDone = 0; // damageDone without Overkill's true damage: what life steal, HP drain and mana leech take
