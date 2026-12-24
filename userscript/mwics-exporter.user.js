@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.16.0
+// @version      0.16.3
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server: the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -48,7 +48,7 @@
         { key: 'coin', label: 'Liquid Coin' },
     ];
     // The slots the sim imports (the skilling tool slots, /item_locations/*_tool, stay out).
-    const COMBAT_SLOTS = ['head', 'body', 'legs', 'feet', 'hands', 'off_hand', 'pouch', 'neck', 'earrings', 'ring', 'back', 'charm', 'trinket', 'main_hand', 'two_hand'].map((s) => '/item_locations/' + s);
+    const COMBAT_SLOTS = ['head', 'body', 'legs', 'feet', 'hands', 'off_hand', 'pouch', 'neck', 'earrings', 'ring', 'back', 'belt', 'charm', 'trinket', 'main_hand', 'two_hand'].map((s) => '/item_locations/' + s);
     const COMBAT_SKILLS = ['stamina', 'intelligence', 'attack', 'melee', 'defense', 'ranged', 'magic'];
     const COMBAT_SHRINES = ['force', 'tempo', 'spirit', 'rarity', 'scholar'];
     // Used only when the game's own ability data (init client data) cannot be read.
@@ -713,8 +713,11 @@
         const getClient = opts.clientData || (() => null);
         const server = opts.server === 'test' ? 'test' : 'live';
         const trace = opts.trace !== undefined ? !!opts.trace : server === 'test'; // the raw per-update rows: on for the test server only (they make the stored rows larger)
+        // from: where the talisman list comes from: 'game' (init_character_data seen on this page), 'saved' (the list last seen for this character, kept by
+        // opts.saveTalismans; savedAt says when), null (not known).
+        const noTalismans = () => ({ list: [], power: null, slots: null, belt: null, from: null, savedAt: null });
         const S = {
-            server, tal: { list: [], power: null, slots: null, belt: null }, selfId: null, zone: null, cur: null, prev: null, win: null, windows: [], encounters: [], quests: [], lastT: 0,
+            server, tal: noTalismans(), selfId: null, zone: null, cur: null, prev: null, win: null, windows: [], encounters: [], quests: [], lastT: 0,
             dot: [], series: [], carry: [], idx: 0, stats: { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 },
             groups: new Map(), lastGroup: null,
         };
@@ -746,9 +749,9 @@
         function handle(msg, t) {
             if (!msg || typeof msg !== 'object') return;
             switch (msg.type) {
-                case 'init_character_data': if (msg.character && msg.character.id != null) S.selfId = msg.character.id; setTalismans(msg); setQuests(msg.characterQuests, t); break;
+                case 'init_character_data': setSelf(msg.character && msg.character.id); setTalismans(msg, t); setQuests(msg.characterQuests, t); break;
                 // The talisman messages only update what is known about the equipped talismans; they do not move the encounter gap clock.
-                case 'talismans_updated': updateTalismans(msg); return;
+                case 'talismans_updated': updateTalismans(msg, t); return;
                 case 'character_stats_updated': setTalismanStats(msg.combatUnit && msg.combatUnit.combatDetails && msg.combatUnit.combatDetails.combatStats); return;
                 case 'quests_updated': setQuests(msg.endCharacterQuests, t); break;
                 case 'action_completed': onAction(msg.endCharacterAction); break;
@@ -759,30 +762,48 @@
             S.lastT = t;
         }
 
+        // ---- whose page this is ----
+        // Told by init_character_data, and by the game's own socket address (the browser part gives it before each message): a page whose script started
+        // late never sees init_character_data until the socket reconnects. The talismans last seen for the character then stand in for the game's list.
+        function setSelf(id) {
+            if (id == null || String(id) === String(S.selfId)) return;
+            S.selfId = id;
+            S.tal = noTalismans();
+            const k = opts.loadTalismans ? opts.loadTalismans(id) : null;
+            if (k && Array.isArray(k.list)) Object.assign(S.tal, { list: k.list.filter((x) => x && x.id != null), belt: k.belt || null, from: 'saved', savedAt: nz(k.t, null) });
+        }
+        const isSelf = (p) => S.selfId != null && !!p.character && p.character.id != null && String(p.character.id) === String(S.selfId);
+
         // ---- the self character's talismans, kept from init_character_data (characterTalismans), talismans_updated and character_stats_updated ----
         function setTalismanStats(cs) {
             if (!cs || typeof cs !== 'object') return;
             if (typeof cs.talismanPower === 'number') S.tal.power = cs.talismanPower;
             if (typeof cs.talismanSlots === 'number') S.tal.slots = cs.talismanSlots;
         }
-        function setTalismans(msg) {
+        function setTalismans(msg, t) {
+            if (S.tal.from === 'saved') S.tal.list = [];
+            S.tal.from = 'game'; S.tal.savedAt = null;
             if (Array.isArray(msg.characterTalismans)) { S.tal.list = msg.characterTalismans.filter((x) => x && x.id != null); S.tal.seen = true; }
             setTalismanStats(msg.combatUnit && msg.combatUnit.combatDetails && msg.combatUnit.combatDetails.combatStats);
             const belt = (msg.characterItems || []).find((i) => i && /\/belt$/.test(String(i.itemLocationHrid || '')));
             S.tal.belt = belt ? belt.itemHrid || null : null;
+            if (S.tal.seen) keepTalismans(t);
         }
-        function updateTalismans(msg) {
+        // The list is kept for a later page that misses init_character_data; a change laid over a saved list keeps that list's time.
+        function keepTalismans(t) { if (opts.saveTalismans && S.selfId != null) opts.saveTalismans(S.selfId, { t: S.tal.from === 'saved' ? S.tal.savedAt : t, list: S.tal.list, belt: S.tal.belt }); }
+        function updateTalismans(msg, t) {
             const m = new Map(S.tal.list.map((x) => [x.id, x]));
             for (const x of Array.isArray(msg.endCharacterTalismans) ? msg.endCharacterTalismans : []) if (x && x.id != null) m.set(x.id, x);
             for (const id of Array.isArray(msg.deletedTalismanIds) ? msg.deletedTalismanIds : []) m.delete(id);
             S.tal.list = [...m.values()];
+            if (S.tal.seen || S.tal.from === 'saved') keepTalismans(t);
         }
         // What an encounter records per player: the talisman power and slot count the game shows in the unit's combat stats (null when it shows none),
-        // and for the self player the equipped talismans' lines and the belt.
-        function talismanOf(p, isSelf) {
+        // and for the self player the equipped talismans' lines (null when the list is not known) and the belt, with savedAt when both are the saved ones.
+        function talismanOf(p, own) {
             const cs = (p.combatDetails && p.combatDetails.combatStats) || {};
-            const t = { power: nz(cs.talismanPower, isSelf ? S.tal.power : null), slots: nz(cs.talismanSlots, isSelf ? S.tal.slots : null) };
-            if (isSelf) { t.belt = S.tal.belt; t.talismans = talismanLines(S.tal.list, getClient()); }
+            const t = { power: nz(cs.talismanPower, own ? S.tal.power : null), slots: nz(cs.talismanSlots, own ? S.tal.slots : null) };
+            if (own) { t.belt = S.tal.belt; t.talismans = S.tal.from ? talismanLines(S.tal.list, getClient()) : null; if (S.tal.from === 'saved') t.savedAt = S.tal.savedAt; }
             return t;
         }
 
@@ -809,7 +830,7 @@
             const enc = {
                 server, index: ++S.idx, battleId: msg.battleId, combatStartTime: msg.combatStartTime, startedAt: t, endedAt: null,
                 monsters: monsters.map((m) => ({ hrid: m.hrid, isBoss: !!m.isBoss, tier: m.difficultyTier, maxHP: nz(m.maxHitpoints, 0), killMs: null })),
-                players: players.map((p, i) => { const self = S.selfId != null && p.character && p.character.id === S.selfId; const pr = newPlayerRec(i, self); pr.talisman = talismanOf(p, self); return pr; }),
+                players: players.map((p, i) => { const self = isSelf(p); const pr = newPlayerRec(i, self); pr.talisman = talismanOf(p, self); return pr; }),
                 pU: {}, mU: {}, pending: [], ambiguous: [], casts: [], unattributed: { dealt: 0, taken: 0 }, hl: createHitLog(t), ...(trace ? { tr: { src: [], idx: new Map(), rows: [], dropped: 0, n: 0 } } : {}),
             };
             players.forEach((p, i) => { enc.pU[i] = unitFrom(p, gd); });
@@ -840,7 +861,7 @@
             const nw = {
                 open: true, server, key, zone: S.zone, difficultyTier: (monsters[0] && monsters[0].difficultyTier) || 0, combatStartTime: msg.combatStartTime,
                 numberOfPlayers: players.length, startedAt: t, endedAt: t, battles: 0, kills: {}, fragments: [{ startedAt: t, endedAt: t, encounters: 0 }],
-                players: players.map((p, i) => ({ slot: i, self: S.selfId != null && p.character && p.character.id === S.selfId, stats: { combatDetails: p.combatDetails || null, abilities: p.combatAbilities || [], buffs: snap[i].buffs }, totals: {} })),
+                players: players.map((p, i) => ({ slot: i, self: isSelf(p), stats: { combatDetails: p.combatDetails || null, abilities: p.combatAbilities || [], buffs: snap[i].buffs }, totals: {} })),
                 buffEvents: [], monsterStats: {}, tasksAtStart: S.quests.length ? S.quests[S.quests.length - 1].tasks : null,
             };
             monstersSeen(nw, monsters);
@@ -920,7 +941,7 @@
             }
             if (enc.hl && enc.hl.n) enc.hits = enc.hl.finish();
             if (enc.tr && enc.tr.rows.length) enc.trace = { fields: TRACE_FIELDS, src: enc.tr.src, rows: enc.tr.rows, ...(enc.tr.dropped ? { dropped: enc.tr.dropped } : {}) };
-            delete enc.tr; delete enc.hl; delete enc.pU; delete enc.mU; delete enc.pending; delete enc.index;
+            delete enc.tr; delete enc.hl; delete enc.pU; delete enc.mU; delete enc.lastUp; delete enc.pending; delete enc.index;
             S.encounters.push(enc);
             if (S.encounters.length > REC.MAX_ENCOUNTERS) S.encounters.shift();
             S.stats.closed++;
@@ -971,6 +992,7 @@
             if (msg.battleId !== enc.battleId) { S.stats.lateUpdates++; return; }
             const pe = [], me = [];
             const msgN = enc.tr ? enc.tr.n++ : 0;
+            enc.lastUp = Object.keys(enc.mU).reduce((a, k) => (enc.mU[k].hp > 0 ? Math.max(a, +k) : a), -1); // the last enemy up before this message
             for (const [k, e] of Object.entries(msg.pMap || {})) if (enc.pU[k]) { const x = step(enc.pU[k], e); x.side = 'p'; x.idx = +k; pe.push(x); }
             for (const [k, e] of Object.entries(msg.mMap || {})) if (enc.mU[k]) { const x = step(enc.mU[k], e); x.side = 'm'; x.idx = +k; me.push(x); }
             const pa = pe.filter((x) => x.dAtk > 0), ma = me.filter((x) => x.dAtk > 0);
@@ -1025,7 +1047,7 @@
         function ambiguous(enc, t, x, side, actors, reason) {
             if (enc.ambiguous.length < REC.MAX_AMBIGUOUS) enc.ambiguous.push({ kind: side === 'm' ? 'dealt' : 'taken', reason, battleId: enc.battleId, t, target: { side, idx: x.idx, hrid: side === 'm' ? (enc.monsters[x.idx] || {}).hrid : null }, dmgDelta: x.dDmg, hpChange: x.drop, crit: x.crit, actors: actors.map((a) => actorOf(enc, a)) });
             enc.unattributed[side === 'm' ? 'dealt' : 'taken'] += x.drop;
-            if (side === 'm') tell('hit', { t, slot: -1, source: null, monster: x.idx, amount: x.drop, hit: x.drop > 0, crit: x.crit });
+            if (side === 'm') tell('hit', { t, slot: -1, source: null, monster: x.idx, amount: x.drop, hit: x.drop > 0, crit: x.crit, left: x.u.hp, last: x.idx === enc.lastUp, acted: actors.map((a) => a.idx) });
         }
 
         function damageEvent(enc, t, x, actors, side) {
@@ -1047,7 +1069,7 @@
                 const hrid = (enc.monsters[x.idx] || {}).hrid || '?';
                 pr.dealt.total += dmg; bump(pr.dealt.byMonster, hrid, dmg);
                 enc.hl.add(t, src.idx, ab, x.idx, dmg, hit, x.crit);
-                tell('hit', { t, slot: src.idx, source: ab, monster: x.idx, amount: dmg, hit, crit: x.crit, from });
+                tell('hit', { t, slot: src.idx, source: ab, monster: x.idx, amount: dmg, hit, crit: x.crit, from, left: x.u.hp, last: x.idx === enc.lastUp });
                 const b = pr.dealt.bySource[ab] || (pr.dealt.bySource[ab] = { amount: 0, events: 0, hits: 0, misses: 0, crits: 0, critsOnMiss: 0 });
                 b.amount += dmg; tally(b); tally(pr.events.dealt);
             } else {
@@ -1124,7 +1146,7 @@
         }
         function clear() { S.windows = []; S.encounters = []; S.quests = []; S.win = null; S.cur = null; S.prev = null; S.dot = []; S.series = []; S.carry = []; S.stats = { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 }; S.groups = new Map(); }
 
-        return { handle, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
+        return { handle, setSelf, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
     }
 
     // ================= Live damage panel: whose buffs were in a hit (pure; no DOM) =================
@@ -1142,6 +1164,8 @@
     // - Curse (a weapon's stat, no ability): each landed hit of its wearer adds one to that enemy, CURSE.MAX at most, all renewed for CURSE.MS. The
     //   enemy then takes that much more damage from everyone. With two wearers the last one to hit has them all (as in the simulator; not seen in a recording).
     // - Whose it is: who cast it, else the one party member with that ability equipped (or that stat), else nobody (slot -1).
+    // - The talismans that change damage are their wearer's: Shatter is in a crit's penetration, Smite a factor of the whole hit, and the true damage
+    //   Overkill adds is taken out of a hit before it is split.
     // Effects on chance or speed (CREDIT.AVERAGE) say how many more crits, hits or attacks there are over time, not which: marked as an average.
     const CREDIT = { EXACT_MAX: 10, SAMPLES: 200, CLOCK_CASTS: 31, CLOCK_OFF_MS: 3000, TICKS_MS: 20000, AVERAGE: ['critical_rate', 'accuracy', 'evasion', 'attack_speed', 'cast_speed'] };
     // Per damage type: the amplify stat and buff, the resistance stat and buff, the penetration stat.
@@ -1150,6 +1174,9 @@
         nature: ['natureAmplify', 'nature_amplify', 'totalNatureResistance', 'nature_resistance', 'naturePenetration'], fire: ['fireAmplify', 'fire_amplify', 'totalFireResistance', 'fire_resistance', 'firePenetration'],
     };
     const CURSE = { ID: '/buff_uniques/curse', MAX: 5, MS: 15000 };
+    // What a hit's size needs beside the stats: Smite is worth its whole share on an enemy of SMITE_HP max HP or more and less in proportion below;
+    // Finisher counts on an enemy at half its HP or less; an auto attack on the last enemy up (the last in the fight's order, also when the attack reached others first) deals MAYHEM more (a Mayhem weapon) or has PIERCE more armor penetration (a Pierce weapon).
+    const HIT_SIZE = { SMITE_HP: 10000, MAYHEM: 0.05, PIERCE: 0.1 };
     function createBuffCredit(abilityMap) {
         const tail = (h) => String(h || '').split('/').pop();
         // Per ability: its damage effect, times in seconds, the buffs it puts on its own side and on the enemies it hits; per buff id: its definition.
@@ -1168,12 +1195,12 @@
             const v = atLevel(d, level), m = 1 + Number(by.d[tail(d.b.multiplierForSkillHrid) + 'Level']) * nz(d.b.multiplierPerSkillLevel, 0);
             return isFinite(m) ? { r: v.r * m, f: v.f * m } : null;
         };
-        const caster = new Map(), strength = new Map(), written = new Map(), seenAt = new Map(), casts = new Map(), clock = [], ticks = new Map();
+        const caster = new Map(), strength = new Map(), written = new Map(), seenAt = new Map(), casts = new Map(), clock = [], ticks = new Map(), stores = new Map(), lastAct = new Map();
         let P = [], M = [], gap = 0;
 
         // A player or a monster as the battle start gives it. sent: per buff type, the sum inside the stats; fixed: the part of it that does not run out here.
         function unitOf(e, id) {
-            const d = e.combatDetails || {}, u = { id, d, cs: d.combatStats || {}, dead: e.currentHitpoints === 0, levels: new Map((e.combatAbilities || []).filter(Boolean).map((a) => [a.abilityHrid, a.level])), sent: {}, fixed: {}, on: new Map(), list: [] };
+            const d = e.combatDetails || {}, u = { id, d, cs: d.combatStats || {}, dead: e.currentHitpoints === 0, maxHp: nz(e.maxHitpoints, 0), levels: new Map((e.combatAbilities || []).filter(Boolean).map((a) => [a.abilityHrid, a.level])), sent: {}, fixed: {}, on: new Map(), list: [] };
             for (const [k, b] of Object.entries(e.combatBuffMap || {})) {
                 const def = defs[b.uniqueHrid || k], type = tail(b.typeHrid), v = { r: nz(b.ratioBoost, 0), f: nz(b.flatBoost, 0) };
                 for (const to of def ? [u.sent] : [u.sent, u.fixed]) { const x = to[type] || (to[type] = { r: 0, f: 0 }); x.r += v.r; x.f += v.f; }
@@ -1267,12 +1294,13 @@
             };
             const up = e ? nz(p.levels.get(h.source), 1) - 1 : 0, per = (k) => (e ? nz(e[k], 0) + up * nz(e[k + 'LevelBonus'], 0) : 0);
             const flat = per('baseDamageFlat'), top = (e ? per('baseDamageRatio') : 1) * p.d[style + 'MaxDamage'], armorPart = per('armorDamageRatio'), allPart = per('overallResistanceDamageRatio');
-            const amp = stat(p, kind[1], 1 + nz(p.cs[kind[0]], 0)), taken = stat(m, 'damage_taken', 1 + nz(m.cs.damageTaken, 0)), res = stat(m, kind[3], m.d[kind[2]]), pen = nz(p.cs[kind[4]], 0);
+            const amp = stat(p, kind[1], 1 + nz(p.cs[kind[0]], 0)), taken = stat(m, 'damage_taken', 1 + nz(m.cs.damageTaken, 0)), res = stat(m, kind[3], m.d[kind[2]]), onLast = !e && !!h.last, pen = nz(p.cs[kind[4]], 0) + (onLast && kind[4] === 'armorPenetration' && p.cs.pierce > 0 ? HIT_SIZE.PIERCE : 0), critPen = pen + nz(p.cs.shatter, 0);
             const acc = stat(p, 'accuracy', p.d[style + 'AccuracyRating'] * (1 + per('bonusAccuracyRatio'))), ev = stat(m, 'evasion', m.d[style + 'EvasionRating']);
             const chance = h.crit ? stat(p, 'critical_rate', nz(p.cs.criticalRate, 0)) : -1, power = h.crit ? stat(p, 'critical_damage', 1 + nz(p.cs.criticalDamage, 0)) : -1;
             const speedNow = p.sent.attack_speed || { r: 0 }, speed = e ? stat(p, 'cast_speed', 1 + nz(p.d.totalCastSpeed, nz(p.cs.castSpeed, 0))) : stat(p, 'attack_speed', 1 + speedNow.r);
             const own = armorPart || allPart ? Object.values(DAMAGE_KINDS).map((k) => stat(p, k[3], p.d[k[2]])) : null;
             const wait = act ? act.cooldown * 100 / (100 + nz(p.cs.abilityHaste, 0)) : 0, post = 1 + nz(e ? p.cs.abilityDamage : p.cs.autoAttackDamage, 0);
+            const mult = (1 + nz(p.cs.smite, 0) * Math.min(1, m.maxHp / HIT_SIZE.SMITE_HP)) * (h.left + h.amount <= m.maxHp / 2 ? 1 + nz(p.cs.finisher, 0) : 1) * (onLast && p.cs.mayhem > 0 ? 1 + HIT_SIZE.MAYHEM : 1);
             const list = [...effects.values()], R = new Float64Array(stats.length), F = new Float64Array(stats.length), x = (i) => stats[i].base * (1 + R[i]) + F[i];
             const odds = () => { const a = Math.pow(x(acc), 1.4), land = a / (a + Math.pow(x(ev), 1.4)); return { land, crit: h.crit ? Math.min(1, x(chance) + (style === 'ranged' ? 0.3 * land : 0)) : 0 }; };
             const set = (on) => { stats.forEach((s, i) => { R[i] = s.r; F[i] = s.f; }); list.forEach((u, k) => { if (!on || on[k]) for (const [i, r, f] of u.adds) { R[i] += r; F[i] += f; } }); };
@@ -1280,28 +1308,60 @@
             const all = odds().crit;
             const f = (on, critOnly) => {
                 set(on);
-                const left = x(res), worn = pen > 0 && left > 0 ? left / (1 + pen) : left, more = flat + (own ? armorPart * x(own[0]) + allPart * (x(own[0]) + (x(own[1]) + x(own[2]) + x(own[3])) / 3) / 2 : 0);
-                const size = x(amp) * x(taken) * post * (worn < 0 ? (100 - worn) / 100 : 100 / (100 + worn)), high = top + more, mean = (1 + more + high) / 2;
-                if (critOnly) return size * high * x(power);
+                const left = x(res), worn = (by) => { const w = by > 0 && left > 0 ? left / (1 + by) : left; return w < 0 ? (100 - w) / 100 : 100 / (100 + w); }, more = flat + (own ? armorPart * x(own[0]) + allPart * (x(own[0]) + (x(own[1]) + x(own[2]) + x(own[3])) / 3) / 2 : 0);
+                const size = x(amp) * x(taken) * post, plain = size * worn(pen), sharp = size * worn(critPen), high = top + more, mean = (1 + more + high) / 2;
+                if (critOnly) return [h.crit ? sharp * high * x(power) : 0, plain * high, plain * Math.max(1 + more, e ? 0 : nz(p.cs.consistency, 0) * high)].map((v) => v * mult);
                 const o = odds(), stays = all > 0 ? o.crit / all : 1;
-                const roll = h.crit ? stays * high * x(power) + (1 - stays) * mean : mean;
-                return size * roll * o.land * (act ? (wait > 0 ? 1 / (wait + act.cast / x(speed)) : x(speed)) : x(speed));
+                const roll = h.crit ? stays * sharp * high * x(power) + (1 - stays) * plain * mean : plain * mean;
+                return roll * o.land * (act ? (wait > 0 ? 1 / (wait + act.cast / x(speed)) : x(speed)) : x(speed));
             };
             return isFinite(f(null)) ? { f, list, odds: () => { set(null); return odds(); } } : null;
+        }
+        // Overkill (a talisman): a kill stores a share of the damage beyond the enemy's last HP, and the wearer's next hit on the first target of an attack
+        // adds the store as true damage (a miss keeps it, and so does the end of a fight). Returns the store's part of the hit: { v, avg, stored: what a known store held }. A crit has no
+        // roll, so what a crit kill stored and what a crit carries are known; any other hit is somewhere between its lowest and highest roll: an average.
+        // s.max is the most the store can hold. Two kills before the next hit add up (not seen in a recording). A tick neither stores nor adds.
+        function overkill(h, m) {
+            const p = P[h.slot], act = h.t + '|' + h.source, s = stores.get(p.id), rate = nz(p.cs.overkill, 0), first = lastAct.get(p.id) !== act, none = { v: 0, avg: false, stored: 0 };
+            lastAct.set(p.id, act);
+            if (!h.hit || (!s && !rate)) return none;
+            const [crit, high, low] = m ? m.f(null, true) : [0, 0, 0], sure = Math.ceil(crit - 1e-9), kill = h.left <= 0, spent = first && s && s.act !== act ? s : null;
+            let out = none, lowest = low;
+            if (spent) {
+                stores.delete(p.id);
+                const v = Math.floor(spent.v + 1e-9), over = h.amount - sure;
+                if (!m || (h.crit && over > spent.max + 2)) out = { v: Math.min(v, h.amount), avg: true };
+                else if (h.crit) out = { v: over > 1 ? over : 0, avg: false };
+                else if (!kill) out = { v: Math.max(0, Math.min(Math.max(v, h.amount - high), h.amount - low)), avg: spent.avg };
+                else {
+                    lowest = Math.min(high, Math.max(low, h.amount - v));
+                    out = { v: h.amount >= high ? h.amount - (lowest + high) / 2 : high > lowest ? (h.amount - lowest) ** 2 / 2 / (high - lowest) : 0, avg: true };
+                }
+            }
+            if (kill && rate && m) {
+                const v = spent ? spent.v : 0, roll = h.crit ? sure : (Math.min(high, Math.max(lowest, h.amount - v)) + high) / 2, old = stores.get(p.id) || { v: 0, max: 0, avg: false };
+                const most = (h.crit ? sure : high) + (spent ? spent.max : 0) - h.amount;
+                stores.set(p.id, { act, v: old.v + rate * Math.max(0, roll + v - h.amount), max: old.max + rate * Math.max(0, most), avg: old.avg || !h.crit || !!(spent && spent.avg) });
+            }
+            return spent && !spent.avg ? { ...out, stored: Math.floor(spent.v + 1e-9) } : out;
         }
         // The teammates' parts of a hit, in damage: { parts: [{ slot, ability, v, avg }], effects, method }. The rest of the hit is the player's own.
         function split(h) {
             let out = { parts: [], effects: 0, method: 'exact' };
-            if (!h.hit || h.slot < 0) return out;
+            // A hit nobody can be named for may have used the store of any player who acted then.
+            if (h.slot < 0) { if (h.hit) for (const i of h.acted || []) if (P[i]) stores.delete(P[i].id); return out; }
+            if (!h.hit && !/:dot$/.test(h.source) && P[h.slot]) overkill(h, null);
+            if (!h.hit) return out;
             const key = (source, t) => h.slot + '|' + h.monster + '|' + source + '|' + t;
             if (/:dot$/.test(h.source)) {
                 const x = ticks.get(key(h.source.slice(0, -4), h.from));
                 return x ? { ...x.out, parts: x.out.parts.map((p) => ({ ...p, v: p.v / x.amount * h.amount })) } : out;
             }
-            const m = P.length > 1 ? formulaOf(h) : null;
+            const m = P.length > 1 ? formulaOf(h) : null, extra = P[h.slot] ? overkill(h, m || (P[h.slot].cs.overkill > 0 ? formulaOf(h) : null)) : { v: 0, avg: false, stored: 0 };
+            out.stored = extra.stored;
             if (m && m.list.length) {
                 const a = attributeBonuses(m.f, m.list, { exactMax: CREDIT.EXACT_MAX, samples: CREDIT.SAMPLES });
-                out = { effects: m.list.length, method: a.method, parts: m.list.map((u, i) => ({ slot: u.slot, ability: u.ability, v: h.amount * a.shapley[i] / a.full, avg: u.avg || a.method !== 'exact' })) };
+                out = { ...out, effects: m.list.length, method: a.method, parts: m.list.map((u, i) => ({ slot: u.slot, ability: u.ability, v: (h.amount - extra.v) * a.shapley[i] / a.full, avg: u.avg || extra.avg || a.method !== 'exact' })) };
             }
             const act = acts[h.source];
             if (act) {
@@ -1318,7 +1378,9 @@
         // What the same inputs say about a hit before it is split, to compare with recorded fights: a crit's damage (it has no roll), the chances.
         function predict(h) {
             const m = formulaOf({ ...h, crit: true });
-            return m && { crit: m.f(null, true), odds: m.odds() };
+            if (!m) return null;
+            const [crit, high, low] = m.f(null, true);
+            return { crit, high, low, odds: m.odds() };
         }
         return { start, cast, life, split, predict, clock: () => ({ gap, casts: clock.length }) };
     }
@@ -1329,6 +1391,8 @@
     // - A fight lasts from its start to the start of the next one, so the wait between two fights counts, for at most IDLE_MS after its last
     //   message: a pause does not count. (In 2606 recorded fights the next one started 3.4 s after the last hit in the median and 4.5 s at most,
     //   and no two hits of a fight were more than 2.7 s apart.)
+    // - A battle the game sends again (a reconnect: the same battleId and combatStartTime) is the same fight, which goes on. The time away counts like
+    //   the wait between two fights, for at most IDLE_MS.
     // - A session is the fights since the zone or the party changed, or since the button. It is saved per character at the end of each fight,
     //   so it goes on after a page reload; the fight a reload breaks off is not in it.
     const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, POINTS: 60, FIGHT_STEP: 3000, SESSION_STEP: 15000, NAMES: 24, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
@@ -1349,10 +1413,23 @@
         // An object nested deep times whose innermost values are lists of n numbers.
         const tree = (o, deep, n, ok) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every((v) => (deep ? tree(v, deep - 1, n, ok) : Array.isArray(v) && v.length === n && v.every(ok)));
         const readable = (s) => !!s && s.v === 1 && typeof s.party === 'string' && num(s.ms) && num(s.fights) && num(s.other) && !!s.dealt && typeof s.dealt === 'object' && Object.values(s.dealt).every(num)
-            && tree(s.got, 2, 2, Number.isFinite) && tree(s.by, 1, 4, num) && tree(s.foe, 1, 1, num)
+            && tree(s.got, 2, 2, Number.isFinite) && tree(s.by, 1, 4, num) && tree(s.foe, 1, 1, num) && (s.mine === undefined || tree(s.mine, 1, 3, Number.isFinite))
             && !!s.line && s.line.step >= PANEL.SESSION_STEP && Array.isArray(s.line.pts) && s.line.pts.length <= PANEL.POINTS && s.line.pts.every((p) => Array.isArray(p) && [1, 2].some((k) => p.length === k * s.party.split(',').length + 1) && p.every(num));
-        // A 0.15.x session's points have no credited part: credited = dealt.
-        const widen = (s) => { const n = s.party.split(',').length; s.line.pts = s.line.pts.map((p) => (p.length === n + 1 ? [...p, ...p.slice(1)] : p)); return s; };
+        // A 0.15.x session's points have no credited part. It is spread from the session's own sums: a player who dealt damage gets their credited
+        // total in proportion to their damage in each point, one who dealt none in proportion to the party's; the points still add up to the sums.
+        // A session saved before 0.16.1 has no own part by ability (mine): it starts empty.
+        const widen = (s) => {
+            const ids = s.party.split(','), n = ids.length, got = (r, g) => Object.values((s.got[r] || {})[g] || {}).reduce((a, v) => a + v[0] + v[1], 0);
+            const dealt = ids.map((id) => s.dealt[id] || 0), party = dealt.reduce((a, d) => a + d, 0);
+            const cred = ids.map((id, i) => dealt[i] - ids.reduce((a, g) => a + (g === id ? 0 : got(id, g)), 0) + ids.reduce((a, r) => a + (r === id ? 0 : got(r, id)), 0));
+            s.line.pts = s.line.pts.map((p) => {
+                if (p.length !== n + 1) return p;
+                const sum = p.slice(1).reduce((a, d) => a + d, 0);
+                return [...p, ...p.slice(1).map((d, i) => Math.max(0, dealt[i] > 0 ? d * cred[i] / dealt[i] : party > 0 ? cred[i] * sum / party : d))];
+            });
+            if (!s.mine) s.mine = {};
+            return s;
+        };
         const zeros = (f) => [0, ...f.players.flatMap(() => [0, 0])];
         const put = (to, key, v) => {
             const k = Array.isArray(to[key]) || Object.keys(to).length < PANEL.NAMES ? key : '', x = to[k];
@@ -1360,7 +1437,7 @@
         };
         const mix = (to, from) => { for (const [k, v] of Object.entries(from)) { if (Array.isArray(v)) put(to, k, v); else mix(to[k] || (to[k] = {}), v); } return to; };
         const idOf = (f, slot) => (f.players[slot] ? f.players[slot].id : '');
-        const KEPT = ['by', 'foe', 'got'];
+        const KEPT = ['by', 'foe', 'got', 'mine'];
         // Adds a fight to lists kept by player id ({ by, foe, got }); in a fight they are by place in the party.
         const merge = (to, f) => f.players.forEach((p, i) => {
             for (const k of KEPT) mix(to[k][p.id] || (to[k][p.id] = {}), k === 'got' ? Object.fromEntries(Object.entries(f.got[i]).map(([g, v]) => [idOf(f, g), v])) : f[k][i]);
@@ -1396,14 +1473,22 @@
         }
         const watch = {
             start(msg, t, self) {
-                if (cur) close(t);
                 const players = (msg.players || []).map((p, i) => ({ id: p.character && p.character.id != null ? String(p.character.id) : 'slot' + i, name: (p.character && p.character.name) || '?' }));
                 const party = players.map((p) => p.id).sort().join(), place = deps.place(), each = () => players.map(() => ({}));
+                const battle = msg.battleId != null && msg.combatStartTime ? msg.battleId + '|' + msg.combatStartTime : null;
+                // Sent again: cur goes on, and its start moves by the part of the time away that does not count. Not after "New session" (session is null):
+                // what was dealt before it stays out of the new one.
+                if (cur && session && self === selfId && battle !== null && battle === cur.battle && players.every((p, i) => p.id === idOf(cur, i)) && players.length === cur.players.length) {
+                    cur.t0 += Math.max(0, t - cur.last - PANEL.IDLE_MS); cur.last = t;
+                    if (credit) credit.start(msg, t);
+                    return;
+                }
+                if (cur) close(t);
                 if (!session || self !== selfId) { const s = self != null ? deps.load(self) : null; session = readable(s) ? widen(s) : null; }
                 selfId = self;
-                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, line: { step: PANEL.SESSION_STEP, pts: [] } };
+                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, line: { step: PANEL.SESSION_STEP, pts: [] } };
                 if (!session.place) session.place = place;
-                cur = { t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), line: { step: PANEL.FIGHT_STEP, pts: [] }, other: 0 };
+                cur = { battle, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), line: { step: PANEL.FIGHT_STEP, pts: [] }, other: 0 };
                 if (!credit && players.length > 1) { const map = deps.abilities ? deps.abilities() : null; if (map) credit = createBuffCredit(map); }
                 cur.credit = !!credit && players.length > 1;
                 if (credit) credit.start(msg, t);
@@ -1419,6 +1504,9 @@
                 let mine = h.amount;
                 for (const p of parts) if (p.slot >= 0 && p.slot < n) { cur.cred[p.slot] += p.v; pt[n + 1 + p.slot] += p.v; mine -= p.v; }
                 cur.cred[h.slot] += mine; pt[n + 1 + h.slot] += mine;
+                // The hitter's own part of the hit, by ability: the hit less the teammates' parts, shown solid like the own part of a player's bar (the
+                // uncertainty is carried by those parts). [exact, average (none since 0.16.1; kept for the format), damage]
+                put(cur.mine[h.slot], source, [mine, 0, h.amount]);
                 put(cur.by[h.slot], source, [h.amount, +blow, +(blow && h.hit), +(blow && h.hit && !!h.crit)]);
                 if (h.amount) put(cur.foe[h.slot], cur.foes[h.monster] || '?', [h.amount]);
                 for (const p of parts) put(cur.got[h.slot][p.slot] || (cur.got[h.slot][p.slot] = {}), p.ability, p.avg ? [0, p.v] : [p.v, 0]);
@@ -1485,9 +1573,17 @@
         // what this player's buffs added to each teammate. By enemy is the damage dealt in both views.
         function detailOf(slot, dealt, sec, all, c) {
             const most = (o, of, base) => Object.entries(o).map(([key, v]) => { const x = of(v); return { key, ...x, rate: x.dealt / sec, share: base > 0 ? x.dealt / base : 0 }; }).sort((a, b) => b.dealt - a.dealt || (a.key < b.key ? -1 : 1));
-            const base = c ? c.dealt : dealt, keep = c && dealt > 0 ? (dealt - c.took.filter((p) => p.slot >= 0).reduce((a, p) => a + p.exact + p.avg, 0)) / dealt : 1, byAb = {};
-            // That proportional part is an estimate: it is kept as an average (≈, striped) whenever something was taken out.
-            for (const [k, [d, blows, landed, crits]] of Object.entries(all.by[slot])) byAb[k] = keep < 1 ? [0, d * keep, blows, landed, crits] : [d, 0, blows, landed, crits];
+            const base = c ? c.dealt : dealt, byAb = {}, mine = (all.mine && all.mine[slot]) || {}, old = {};
+            // Each ability's own part is kept hit by hit (mine): exact, or an average when a part taken out of the hit was one. Damage from before
+            // 0.16.1 has none: the rest of the own part is spread over it in proportion, as an average unless nothing was taken out of it.
+            let oldDealt = 0, mineSum = 0;
+            for (const [k, [d]] of Object.entries(all.by[slot])) { const m = mine[k] || [0, 0, 0]; old[k] = Math.max(0, d - m[2]); oldDealt += old[k]; mineSum += m[0] + m[1]; }
+            const oldOwn = c ? Math.max(0, dealt - c.took.filter((p) => p.slot >= 0).reduce((a, p) => a + p.exact + p.avg, 0) - mineSum) : oldDealt;
+            const keep = oldDealt > 0 ? oldOwn / oldDealt : 1, sure = Math.abs(keep - 1) < 1e-9;
+            for (const [k, [d, blows, landed, crits]] of Object.entries(all.by[slot])) {
+                const m = mine[k] || [0, 0, 0];
+                byAb[k] = !c ? [d, 0, blows, landed, crits] : sure ? [m[0] + old[k], m[1], blows, landed, crits] : [m[0], m[1] + old[k] * keep, blows, landed, crits];
+            }
             if (c) all.got.forEach((g, t) => { if (t !== slot) for (const [k, [e, a]] of Object.entries(g[slot] || {})) { const x = byAb[k] || (byAb[k] = [0, 0, 0, 0, 0]); x[0] += e; x[1] += a; } });
             const by = most(byAb, ([exact, avg, blows, landed, crits]) => ({ dealt: exact + avg, exact, avg, blows, landed, crits }), base), sum = (k) => by.reduce((a, x) => a + x[k], 0);
             const mates = (c ? all.got.flatMap((g, t) => (t === slot ? [] : most(g[slot] || {}, ([exact, avg]) => ({ slot: t, dealt: exact + avg, exact, avg }), base)))
@@ -1898,12 +1994,19 @@
     const SERVER = serverOf(typeof location !== 'undefined' ? location.hostname : '');
     const RECORDER_KEY = 'mwicsRecorderToggles', REC_WIN_KEY = serverKey('mwicsRecorderWindows', SERVER), REC_ENC_KEY = serverKey('mwicsRecorderEncounters', SERVER);
     const TYPE_RE = /"type"\s*:\s*"([a-z_]+)"/;
+    const SOCKET_CHARACTER_RE = /[?&]characterId=(\d+)/; // the game's socket address names the character the page plays
     function loadRecToggles() {
         try { return { recorder: true, selfOnly: false, damagePanel: true, ...(JSON.parse(GM_getValue(RECORDER_KEY, '{}')) || {}) }; } catch { return { recorder: true, selfOnly: false, damagePanel: true }; }
     }
     let recToggles = loadRecToggles();
-    const recorder = createRecorder({ clientData: () => clientData(), server: SERVER });
-    const VERSION = '0.16.0'; // keep equal to @version (a test checks it)
+    // The talismans last seen, a key per character: { t, list (the game's own entries), belt }.
+    const TALISMAN_PREFIX = serverKey('mwicsTalismans', SERVER) + '.';
+    const recorder = createRecorder({
+        clientData: () => clientData(), server: SERVER,
+        loadTalismans: (id) => { try { return JSON.parse(GM_getValue(TALISMAN_PREFIX + id, 'null')); } catch { return null; } },
+        saveTalismans: (id, v) => { try { GM_setValue(TALISMAN_PREFIX + id, JSON.stringify(v)); } catch (err) { console.error('[MWI Combat Tracker] could not save the talismans', err); } },
+    });
+    const VERSION = '0.16.3'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
@@ -1963,7 +2066,7 @@
         let got = '';
         try {
             const r = await tokenRequest();
-            if (r.ok) { try { const t = JSON.parse(r.text).token; if (typeof t === 'string' && t.length > 0 && t.length <= 256 && !/s/.test(t)) got = t; } catch { /* not a token */ } }
+            if (r.ok) { try { const t = JSON.parse(r.text).token; if (typeof t === 'string' && t.length > 0 && t.length <= 256 && !/\s/.test(t)) got = t; } catch { /* not a token */ } }
         } catch { /* stays empty */ }
         tokenAsking = false;
         if (got !== '' && helperToken() === '') {
@@ -2109,6 +2212,8 @@
                         if (type === 'new_battle') noteBattle(obj);
                         if (type === 'action_completed') noteAction(obj);
                         if (recToggles.recorder) {
+                            const who = SOCKET_CHARACTER_RE.exec(String(socket.url));
+                            if (who) recorder.setSelf(Number(who[1]));
                             recorder.handle(obj, Date.now());
                             if (type === 'new_battle') recordGroup(); // after the recorder picked the window this battle belongs to
                             if (recorder.state.dirty >= 20) saveRecorded();
@@ -2359,9 +2464,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
 .avg{background-image:repeating-linear-gradient(135deg,#0007 0 3px,transparent 3px 7px)}.key{flex-wrap:wrap;gap:2px 14px;font-size:12px;padding:6px 4px 0;color:#98a3b3}.key i{display:inline-block;width:20px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px;background-color:#8b97a8}
 .ft{display:flex;justify-content:space-between;gap:12px;font-size:12px;padding:6px 4px 0;color:#98a3b3}.ft button{text-decoration:underline;text-underline-offset:2px}.wait{padding:10px 4px;color:#98a3b3}
 .pick{cursor:pointer;border-radius:6px}.pick:hover{background:#1c232e}.pick.sel{background:#232c39}.pick:focus-visible{outline:2px solid #5b9df0;outline-offset:-2px}
-.sh{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;font-size:12px;color:#98a3b3;padding:12px 4px 4px}.sh b{flex:1;font-weight:600}.rates{display:flex;gap:14px;flex-basis:100%}.sh button{margin-left:auto;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.sh{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;font-size:12px;color:#98a3b3;padding:12px 4px 4px}.sh b{flex:1;font-weight:600}.rates{display:flex;gap:14px;flex-basis:100%}.sh button{margin-left:auto;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}.sh button.tg{margin-left:0;flex:1;text-align:left;text-decoration:none;color:inherit}.tg::before{content:'▸ '}.tg[aria-expanded=true]::before{content:'▾ '}.shut .dr{display:none}
 .chart{position:relative;height:164px}.chart svg{display:block;width:100%;height:100%}.chart text{fill:#98a3b3;font-size:11px}.chart .nm{position:absolute;right:0;font-size:12px;line-height:14px}
-.dr{display:grid;grid-template-columns:138px minmax(0,1fr) 66px 56px;gap:8px;align-items:center;padding:3px 4px;border-top:1px solid #222a35}.sh+.dr{border-top:0}.dr .bar{height:8px;background:none}.dr>*{min-width:0}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+.dr{display:grid;grid-template-columns:128px minmax(0,1fr) 112px 52px;gap:8px;align-items:center;padding:3px 4px;border-top:1px solid #222a35}.sh+.dr{border-top:0}.dr .bar{height:8px;background:none}.dr>*{min-width:0}.dr>.r{white-space:nowrap}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
 .tb{display:grid;gap:3px;padding:0 4px;align-items:center;font-size:12px}.tb>*{min-width:0}.tb .c{padding:5px 0;text-align:center;border-radius:4px;white-space:nowrap;background:#0f131a}.tb .own{background:none;box-shadow:inset 0 0 0 1px #2a323e;color:#98a3b3}.tb .t{text-align:center}.note{font-size:12px;color:#98a3b3;padding:6px 4px 0}
 @media(max-width:430px){.tb{font-size:10px;gap:1px}}
 [hidden]{display:none!important}`;
@@ -2429,6 +2534,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             const info = el('div', 'info', bd), lists = {};
             for (const k of ['by', 'foes', 'mates']) { const sec = el('div', '', info), sh = el('div', 'sh', sec); lists[k] = { sec, title: el('b', '', sh, { by: '', foes: L.byEnemy, mates: L.byMates }[k]), sh, rows: new Map() }; }
             lists.by.title.className = 'nm';
+            // By enemy folds; closed unless opened, and remembered.
+            lists.foes.title.remove();
+            lists.foes.title = el('b', '', button('tg', lists.foes.sh, '', '', () => { save({ foes: !prefs.foes }); draw(); }));
             button('', lists.by.sh, L.back, '', () => { picked = null; draw(); });
             const rates = el('span', 'rates', lists.by.sh), hits = el('span', '', rates), crits = el('span', '', rates);
             hits.title = L.hitTip; crits.title = L.critTip;
@@ -2501,6 +2609,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             const { L, lists } = ui, mine = colorOf(d.slot), top = Math.max(1, ...[...d.by, ...d.foes].map((x) => x.dealt));
             const rate = (n, of) => (of ? percent(n / of) : '–');
             setText(lists.by.title, name + ': ' + L.byAbility); setText(lists.mates.title, d.credited ? L.toMates : L.byMates);
+            setText(lists.foes.title, L.byEnemy); lists.foes.title.parentNode.setAttribute('aria-expanded', String(!!prefs.foes)); lists.foes.sec.classList.toggle('shut', !prefs.foes);
             setText(ui.hits, L.hitRate + ' ' + rate(d.landed, d.blows)); setText(ui.crits, L.critRate + ' ' + rate(d.crits, d.landed));
             for (const [k, list] of Object.entries(lists)) {
                 list.sec.hidden = !d[k].length && k !== 'by';
@@ -2510,7 +2619,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
                     if (!r) {
                         const row = el('div', 'dr'), first = el('span', 'nm', row), dot = k === 'mates' ? el('i', 'dot', first) : null;
                         r = { row, dot, name: el('span', '', first), mid: el('div', dot ? 'nm' : 'bar', row), rate: el('span', 'r', row), share: el('span', 'r mu', row) };
-                        if (!dot) r.fill = el('i', '', r.mid);
+                        if (!dot) { r.fill = el('i', '', r.mid); r.guess = el('i', 'avg', r.mid); }
                         list.rows.set(key, r);
                     }
                     const what = k === 'foes' ? (x.key === '' ? L.others : nameOf(x.key)) : sourceName(x.key), who = !r.dot ? what : x.slot < 0 ? L.grey : v.rows[x.slot].name;
@@ -2518,7 +2627,11 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
                     // A part both exact and an average (Critical Aura: crit damage exact, crit rate average) shows both, as the bar does.
                     const exact = x.dealt > 0 && x.exact ? x.rate * x.exact / x.dealt : 0;
                     setText(r.rate, x.avg && exact ? compactNumber(exact) + ' + ≈ ' + compactNumber(x.rate - exact) : (x.avg ? '≈ ' : '') + compactNumber(x.rate));
-                    if (r.dot) { r.dot.style.backgroundColor = colorOf(x.slot); setText(r.mid, what); } else { r.fill.classList.toggle('avg', !!x.avg); r.fill.style.backgroundColor = mine; r.fill.style.width = (x.dealt / top * 100).toFixed(2) + '%'; }
+                    if (r.dot) { r.dot.style.backgroundColor = colorOf(x.slot); setText(r.mid, what); } else {
+                        // The exact part solid, the average striped after it.
+                        const ex = x.avg ? x.exact || 0 : x.dealt;
+                        for (const [e, d] of [[r.fill, ex], [r.guess, x.avg || 0]]) { e.style.backgroundColor = mine; e.style.width = (Math.max(0, d) / top * 100).toFixed(2) + '%'; e.hidden = !(d > 0); }
+                    }
                     const amount = x.avg ? [x.exact && grouped(x.exact), '≈ ' + grouped(x.avg)].filter(Boolean).join(' + ') : grouped(x.dealt);
                     setTitle(r.row, (r.dot ? who + ', ' : '') + what + '. ' + L.total + amount + (x.blows ? '\n' + L.hitRate + ' ' + rate(x.landed, x.blows) + ', ' + L.critRate + ' ' + rate(x.crits, x.landed) : ''));
                     return r.row;

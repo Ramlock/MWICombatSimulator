@@ -29,6 +29,7 @@ function rig(o) {
         init: (id) => r.handle({ type: 'init_character_data', character: { id } }, s.t),
         wait: (ms) => { s.t += ms; },
         fight: (ids, hp, extra) => { s.id++; s.hp = hp || BIG; s.atk = ids.map(() => 0); s.dmg = 0; r.handle(battle(s.id, ids, s.hp, extra), s.t); },
+        again: (ids, extra) => { s.atk = ids.map(() => 0); s.dmg = 0; r.handle(battle(s.id, ids, s.hp, extra), s.t); }, // the same battle sent again, as after a reconnect
         hit: (slot, dmg, also) => { s.atk[slot] = (s.atk[slot] || 0) + 1; x.raw({ [slot]: { atkCounter: s.atk[slot], isAutoAtk: true } }, dmg, also); },
         raw: (pMap, dmg, also) => { s.hp -= dmg; r.handle({ type: 'battle_updated', battleId: s.id, pMap, mMap: { 0: { cHP: s.hp, dmgCounter: ++s.dmg, ...also } } }, s.t); },
         idle: () => r.handle({ type: 'battle_updated', battleId: s.id, pMap: {}, mMap: {} }, s.t),
@@ -152,6 +153,36 @@ await test('the wait for the next fight counts, a pause does not', () => {
     assert.equal(x.m.ticking(x.s.t), true);
 });
 
+await test('a battle the game sends again after a reconnect is one fight: damage and time of both parts, the time away only up to the limit', () => {
+    const x = rig();
+    x.fight([1, 2]); x.wait(10000); x.hit(0, 1000); x.hit(1, 300);
+    x.wait(5000); x.again([1, 2]);                                     // 5 s away, under the limit: it counts
+    x.wait(4000); x.hit(0, 500);
+    let v = x.view('session');
+    assert.equal(v.fights, 1); assert.equal(v.ms, 19000); assert.deepEqual(dealt(v), { P1: 1500, P2: 300 });
+    v = x.view('fight');
+    assert.equal(v.ms, 19000); assert.deepEqual(dealt(v), { P1: 1500, P2: 300 });
+    x.wait(60000); x.again([1, 2]);                                    // a minute away: IDLE_MS of it counts, as for any pause
+    x.wait(2000); x.hit(1, 700);
+    v = x.view('session');
+    assert.equal(v.fights, 1); assert.equal(v.ms, 19000 + PANEL.IDLE_MS + 2000); assert.deepEqual(dealt(v), { P1: 1500, P2: 1000 });
+    x.wait(3000); x.fight([1, 2]); x.wait(1000); x.hit(0, 10);
+    v = x.view('session');
+    assert.equal(v.fights, 2, 'the next battle is the second'); assert.equal(v.ms, 19000 + PANEL.IDLE_MS + 2000 + 3000 + 1000);
+    assert.deepEqual(dealt(v), { P1: 1510, P2: 1000 });
+    assert.equal(x.store[1].fights, 1); assert.deepEqual(x.store[1].dealt, { 1: 1500, 2: 1000 });
+});
+
+await test('only the same battle of the same run is joined: the same number in a new run, or no run time, is a new fight; "New session" keeps the part before it out', () => {
+    const two = (extra) => { const x = rig(); x.fight([1, 2], 0, extra && 'combatStartTime' in extra && extra.combatStartTime === undefined ? extra : undefined); x.wait(4000); x.hit(0, 100); x.wait(1000); x.again([1, 2], extra); x.wait(1000); return x.view('session').fights; };
+    assert.equal(two(), 1);
+    assert.equal(two({ combatStartTime: 'another run' }), 2);
+    assert.equal(two({ combatStartTime: undefined }), 2);
+    const x = rig();
+    x.fight([1]); x.wait(4000); x.hit(0, 100); x.m.newSession(); x.wait(1000); x.again([1]); x.wait(1000); x.hit(0, 7);
+    assert.deepEqual(dealt(x.view('session')), { P1: 7 });
+});
+
 await test('the session starts over at a zone or party change and at the button, not at a level-up or a new run of the same zone', () => {
     const x = rig(), go = (ids, extra) => { x.wait(3000); x.fight(ids, 0, extra); x.wait(1000); x.hit(0, 100); return x.view('session'); };
     assert.equal(go([1, 2]).total, 100);
@@ -194,6 +225,18 @@ await test('a damaged or foreign saved session is dropped, not shown', () => {
         const v = play(bad);
         assert.equal(v.total, 40, JSON.stringify(bad)); assert.equal(v.ms, 2000, JSON.stringify(bad));
     }
+});
+
+await test('a session saved by 0.15.x with buff credit: its credited lines follow the switch and end at the credited bars', () => {
+    const old = { v: 1, party: '1,2', place: 'zone-a', ms: 30000, fights: 2, other: 0, dealt: { 1: 100, 2: 20 }, by: { 1: { auto: [100, 2, 2, 0] }, 2: { auto: [20, 1, 1, 0] } }, foe: { 1: { '/monsters/m': [100] }, 2: { '/monsters/m': [20] } },
+        got: { 1: { 2: { '/abilities/x': [30, 0] } } }, line: { step: 15000, pts: [[15000, 60, 0], [15000, 40, 20]] } };
+    const x = rig({ store: { 1: old } }); x.fight([1, 2]); x.wait(2000); x.hit(0, 10); x.hit(1, 10);
+    const d = x.m.view('session', x.s.t, '2', 'dealt'), c = x.m.view('session', x.s.t, '2', 'credited');
+    addsUp(plain(x.m.view('session', x.s.t, null, 'credited')), 'session');
+    assert.deepEqual(c.rows.map((r) => r.dealt), [80, 60], 'the bars: 30 moved to the giver');
+    assert.notDeepEqual(c.line.points.map((p) => p.rates), d.line.points.map((p) => p.rates), 'the lines are not those of Dealt');
+    const b = c.detail.by.find((q) => q.key === 'auto'), a = c.detail.by.find((q) => q.key === '/abilities/x');
+    assert.ok(Math.abs(b.exact - 30) < 1e-9 && b.avg === 0, 'nothing was taken out of the giver: own hits exact'); assert.equal(a.exact, 30);
 });
 
 await test('the lines of a fight: a point each 3 s, a short last one joined to the one before', () => {

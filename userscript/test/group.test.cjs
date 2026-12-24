@@ -84,6 +84,14 @@ test('the character export (and so your own group slot) keeps the trinket slot',
     assert.ok(o.player.equipment.some((e) => e.itemLocationHrid === '/item_locations/trinket' && e.itemHrid === '/items/badge_one' && e.enhancementLevel === 3));
 });
 
+test("the belt (talisman belt) is kept in your own slot and in a teammate's slot from the profile", () => {
+    const belt = { itemLocationHrid: '/item_locations/belt', itemHrid: '/items/talisman_belt', enhancementLevel: 2 };
+    const o = buildExport({ ...self, characterItems: [...self.characterItems, belt] }, client, {});
+    assert.deepEqual(o.player.equipment.filter((e) => e.itemLocationHrid === belt.itemLocationHrid), [belt]);
+    const p = trimProfile({ profile: { sharableCharacter: { id: 2, name: 'Mate' }, wearableItemMap: { x: { ...belt, count: 1 } } } });
+    assert.deepEqual(p.equipment, [belt]);
+});
+
 test('a drink without item data is told by its name; food is the rest', () => {
     const o = buildGroupExport(ctx()).group['3'];
     assert.deepEqual(o.drinks[COMBAT][0], { itemHrid: '/items/zeta_coffee' });

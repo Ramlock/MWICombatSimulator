@@ -30,6 +30,7 @@ const fixture = {
     characterItems: [
         { itemLocationHrid: '/item_locations/head', itemHrid: '/items/acrobatic_hood', enhancementLevel: 7, count: 1, hash: 'a' },
         { itemLocationHrid: '/item_locations/main_hand', itemHrid: '/items/cheese_sword', enhancementLevel: 3, count: 1, hash: 'b' },
+        { itemLocationHrid: '/item_locations/belt', itemHrid: '/items/talisman_belt', enhancementLevel: 2, count: 1, hash: 'h' },
         { itemLocationHrid: '/item_locations/milking_tool', itemHrid: '/items/holy_milking_tool', enhancementLevel: 4, count: 1, hash: 'f' },
         { itemLocationHrid: '/item_locations/foraging_tool', itemHrid: '/items/holy_foraging_tool', enhancementLevel: 2, count: 1, hash: 'g' },
         { itemLocationHrid: '/item_locations/inventory', itemHrid: '/items/coin', enhancementLevel: 0, count: 123456789, hash: 'c' },
@@ -79,13 +80,13 @@ assert.deepEqual(all.guildCombatBuffLevels, { force: 3, tempo: 2, spirit: 0, rar
 assert.deepEqual(all.guildShrineLevels, { force: 4, tempo: 2, spirit: 0, rarity: 0, scholar: 0 }, 'the guild level per shrine, uncapped by the buffs bought');
 assert.equal(all.abilities[0].abilityHrid, '/abilities/mystic_aura');
 assert.equal(all.abilities[1].abilityHrid, '/abilities/entangle');
-assert.equal(all.player.equipment.length, 2);
+assert.equal(all.player.equipment.length, 3);
 assert.equal(all.player.magicLevel, 96);
 let checks = 1;
 
 // 1b. Gear is the combat slots only: a fixture with skilling tool slots exports none of them, and every combat slot stays.
 {
-    const slots = ['head', 'body', 'legs', 'feet', 'hands', 'off_hand', 'pouch', 'neck', 'earrings', 'ring', 'back', 'charm', 'main_hand', 'two_hand'];
+    const slots = ['head', 'body', 'legs', 'feet', 'hands', 'off_hand', 'pouch', 'neck', 'earrings', 'ring', 'back', 'belt', 'charm', 'main_hand', 'two_hand'];
     const tools = ['milking', 'foraging', 'woodcutting', 'cheesesmithing', 'crafting', 'tailoring', 'cooking', 'brewing', 'alchemy', 'enhancing'];
     const items = [
         ...slots.map((s) => ({ itemLocationHrid: '/item_locations/' + s, itemHrid: '/items/' + s + '_item', enhancementLevel: 1, count: 1 })),
@@ -140,7 +141,7 @@ function runImport(exportObj) {
 // What each kind writes on the page, as [element id, imported value from the fixture]; a kind off must leave PRIOR there.
 const WRITES = {
     skillLevels: [['inputLevel_magic', 96], ['inputLevel_stamina', 90]],
-    gear: [['selectEquipment_head', '/items/acrobatic_hood'], ['inputEquipmentEnhancementLevel_head', 7], ['selectEquipment_weapon', '/items/cheese_sword']],
+    gear: [['selectEquipment_head', '/items/acrobatic_hood'], ['inputEquipmentEnhancementLevel_head', 7], ['selectEquipment_weapon', '/items/cheese_sword'], ['selectEquipment_belt', '/items/talisman_belt'], ['inputEquipmentEnhancementLevel_belt', 2]],
     consumables: [['selectFood_0', '/items/spaceberry_cake'], ['selectDrink_0', '/items/lucky_coffee'], ['selectFood_1', '']],
     equippedAbilities: [['selectAbility_0', '/abilities/mystic_aura'], ['inputAbilityLevel_1', '20']],
     houseRooms: [['[data-house-hrid="/house_rooms/dojo"]', 4]],
