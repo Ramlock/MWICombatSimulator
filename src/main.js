@@ -44,6 +44,7 @@ import { splitGroupImport, applyGroupSelection } from "./groupSelection.mjs";
 import { withSlotName, shownNames, uniqueSlotNames } from "./slotNames.mjs";
 import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
 import { renameOldItems } from "./renamedItems.mjs";
+import { setupInRules } from "./setupInRules.mjs";
 import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minGain.mjs';
 import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
@@ -4151,6 +4152,9 @@ function whatIfSlots(onlySelected) {
     }
     return slots;
 }
+// The slots as a search takes them: an item or ability the rules on show lack is an empty slot on every tab, as it is on the one on screen
+// (src/setupInRules.mjs). whatIfSlots itself keeps them: Apply writes its slots back into the page.
+const whatIfSearchSlots = (onlySelected) => whatIfSlots(onlySelected).map((s) => ({ ...s, json: setupInRules(s.json, itemDetailMap, abilityDetailMap) }));
 
 // The name each player tab is shown under in the window and in the search: the character name the slot's import carried
 // (its `name`), else the tab's own text. A name two slots share, or an empty one, falls back to the tab's text.
@@ -4484,7 +4488,7 @@ function whatIfShowDiff() {
     const box = document.getElementById('whatIfDiff');
     if (!result?.setups) { box.innerHTML = ''; return; }
     const names = new Set(result.setups.map((s) => s.name));
-    const page = whatIfPageSetups(whatIfSlots(false).filter((s) => names.has(s.name)));
+    const page = whatIfPageSetups(whatIfSearchSlots(false).filter((s) => names.has(s.name)));
     // The list behind the warning's one line stays open when a redraw replaces it (each running report redraws the warning).
     const open = document.getElementById('whatIfDiffList')?.hidden === false;
     box.innerHTML = whatIfRenderDiff(whatIfDiffSetups(page, result.setups), whatIfT, whatIfNames());
@@ -4654,7 +4658,7 @@ async function whatIfStart() {
 // The window's settings for a start: { params } (searchBody's input, without the prices), or { message } when a start must refuse them.
 // mark: the budget fields are marked valid or not (a start does; the button's draw only reads).
 function whatIfReadSettings(mark) {
-    const slots = whatIfSlots(true);
+    const slots = whatIfSearchSlots(true);
     if (!slots.length) return { message: whatIfSaid('noPlayers') };
     const budgets = {};
     let badBudget = null;
