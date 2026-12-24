@@ -51,6 +51,7 @@ class CombatSimulator extends EventTarget {
         this.eventQueue = new EventQueue();
         this.simResult = new SimResult(zone, labyrinth, players.length);
         this.allPlayersDead = false;
+        this.wipeAfterLastWave = false;
         this.enableHpMpVisualization = options.enableHpMpVisualization || false;
 
         this.wipeLogs = {
@@ -384,9 +385,11 @@ class CombatSimulator extends EventTarget {
     startNewEncounter() {
         if (this.allPlayersDead) {
             this.allPlayersDead = false;
-            if (this.zone) {
+            // A run whose last wave was cleared before the wipe is completed, not failed: getNextWave counts it.
+            if (this.zone && !this.wipeAfterLastWave) {
                 this.zone.failWave();
             }
+            this.wipeAfterLastWave = false;
         }
 
         if (this.zone) {
@@ -765,7 +768,7 @@ class CombatSimulator extends EventTarget {
         ) {
             if (this.zone) {
                 if (this.zone.isDungeon) {
-                    console.log("All Players died at wave #" + (this.zone.encountersKilled - 1) + " with ememies: " + this.enemies.map(enemy => (enemy.hrid+"("+(enemy.combatDetails.currentHitpoints*100/enemy.combatDetails.maxHitpoints).toFixed(2)+"%)")).join(", "));
+                    console.log("All Players died at wave #" + (this.zone.encountersKilled - 1) + " with ememies: " + (this.enemies ?? []).map(enemy => (enemy.hrid+"("+(enemy.combatDetails.currentHitpoints*100/enemy.combatDetails.maxHitpoints).toFixed(2)+"%)")).join(", "));
 
                     this.saveWipeLogsToSimResult(this.zone.encountersKilled - 1);
                     // console.log(this.simResult)
@@ -783,6 +786,9 @@ class CombatSimulator extends EventTarget {
                     this.eventQueue.clearEventsOfType(BlindExpirationEvent.type);
                     this.eventQueue.clearEventsOfType(SilenceExpirationEvent.type);
                     this.eventQueue.clearEventsOfType(AwaitCooldownEvent.type);
+                    // The last player can die after the wave is cleared (damage over time): enemies is null then, and the next wave is already queued.
+                    this.eventQueue.clearEventsOfType(EnemyRespawnEvent.type);
+                    this.wipeAfterLastWave = !this.enemies && this.zone.encountersKilled > this.zone.dungeonSpawnInfo.maxWaves;
                     this.enemies = null;
 
                     let combatStartEvent = new CombatStartEvent(this.simulationTime + RESTART_INTERVAL);
