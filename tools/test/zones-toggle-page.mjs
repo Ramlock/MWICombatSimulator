@@ -1,5 +1,5 @@
 // Test: the "Planets only" toggle of the zone pickers (the built page, dist/, in our own headless Chrome).
-// On by default (11 zones listed), off lists every zone, the state survives a reload, the What-if window's picker and checkbox follow
+// On by default (12 zones listed), off lists every zone, the state survives a reload, the What-if window's picker and checkbox follow
 // the page's (one state), and a selected zone the toggle would hide stays listed until another is picked.
 // Needs a built dist/ (npx webpack) and network for the page's CDN scripts. The What-if window is served by a stand-in runner.
 // Usage: node tools/test/zones-toggle-page.mjs [--shots <dir>]   Exit code 0 on pass, 1 on fail. --shots saves dark Full HD pictures
@@ -59,13 +59,13 @@ try {
     const total = await all('selectZone');
     let list = await shown('selectZone');
     check('default: the toggle is on', await checked('planetsOnlyToggle') === true);
-    check('default: 11 zones listed', list.length === 11, String(list.length));
+    check('default: 12 zones listed', list.length === 12, String(list.length));
     const nonPlanet = await js(`[...document.getElementById('selectZone').options].find((o) => o.hidden)?.value || ''`);
     check('a zone that is not a planet exists', !!nonPlanet);
 
     await toggle('planetsOnlyToggle');
     list = await shown('selectZone');
-    check('off: every zone listed', list.length === total && total > 11, `${list.length} of ${total}`);
+    check('off: every zone listed', list.length === total && total > 12, `${list.length} of ${total}`);
     check('off is kept in the browser', await js(`localStorage.getItem('zonesPlanetsOnly')`) === '0');
     check('reload: off survives', await load() && await checked('planetsOnlyToggle') === false && (await shown('selectZone')).length === total);
 
@@ -73,12 +73,12 @@ try {
     await pick('selectZone', nonPlanet);
     await toggle('planetsOnlyToggle');
     list = await shown('selectZone');
-    check('on with a non-planet selected: it stays listed and selected', list.length === 12 && list.includes(nonPlanet) && await js(`document.getElementById('selectZone').value`) === nonPlanet, String(list.length));
+    check('on with a non-planet selected: it stays listed and selected', list.length === 13 && list.includes(nonPlanet) && await js(`document.getElementById('selectZone').value`) === nonPlanet, String(list.length));
     const planet = list.find((v) => v !== nonPlanet);
     await pick('selectZone', planet);
     list = await shown('selectZone');
-    check('another picked: the non-planet goes', list.length === 11 && !list.includes(nonPlanet), String(list.length));
-    check('reload: on survives', await load() && await checked('planetsOnlyToggle') === true && (await shown('selectZone')).length === 11);
+    check('another picked: the non-planet goes', list.length === 12 && !list.includes(nonPlanet), String(list.length));
+    check('reload: on survives', await load() && await checked('planetsOnlyToggle') === true && (await shown('selectZone')).length === 12);
 
     // A load or an import sets the zone without a change event: it is listed when the picker opens.
     await js(`(document.getElementById('selectZone').value = ${JSON.stringify(nonPlanet)}, true)`);
@@ -89,12 +89,12 @@ try {
     // What-if window: same state, both ways.
     await openWhatIf();
     check('What-if: its checkbox is on', await checked('whatIfPlanetsOnlyToggle') === true);
-    check('What-if: 11 zones listed', (await shown('selectWhatIfZone')).length === 11);
+    check('What-if: 12 zones listed', (await shown('selectWhatIfZone')).length === 12);
     await toggle('whatIfPlanetsOnlyToggle');
     check('What-if off: every zone listed there', (await shown('selectWhatIfZone')).length === total);
     check('What-if off: the page checkbox and picker follow', await checked('planetsOnlyToggle') === false && (await shown('selectZone')).length === total);
     await toggle('whatIfPlanetsOnlyToggle');
-    check('What-if on again: both lists back to 11', (await shown('selectWhatIfZone')).length === 11 && (await shown('selectZone')).length === 11);
+    check('What-if on again: both lists back to 12', (await shown('selectWhatIfZone')).length === 12 && (await shown('selectZone')).length === 12);
     await closeWhatIf();
 
     if (shots) {

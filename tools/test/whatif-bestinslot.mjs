@@ -18,11 +18,11 @@ const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL 
 // ---- (1) The pure function ----
 const I = (n) => items['/items/' + n];
 const best = (n) => bestInSlot(I(n), items).best;
-for (const [n, why] of [['chrono_gloves', 'Magic 80; Holy Gauntlets (Defense 80) do not compare'], ['blazing_trident_refined', 'Magic 110, tied'], ['blooming_trident_refined', 'Magic 110, tied'], ['rippling_trident_refined', 'Magic 110, tied'],
+for (const [n, why] of [['gemini_gloves_refined', 'Magic 110; Dodocamel Gauntlets (Defense) do not compare'], ['blazing_trident_refined', 'Magic 110, tied'], ['blooming_trident_refined', 'Magic 110, tied'], ['rippling_trident_refined', 'Magic 110, tied'],
     ['royal_fire_robe_top_refined', 'tied'], ['royal_nature_robe_top_refined', 'tied'], ['royal_water_robe_top_refined', 'tied'],
     ['magnetic_gloves', 'Combat Drop Rate'], ['dodocamel_gauntlets_refined', 'Defense 110'], ['gluttonous_pouch', 'Total Level 1250, tied'], ['guzzling_pouch', 'Total Level 1250, tied']])
     check(`best in slot: ${n} (${why})`, best(n) === true);
-for (const n of ['holy_gauntlets', 'blazing_trident', 'infernal_battlestaff', 'dodocamel_gauntlets', 'giant_pouch', 'radiant_gloves', 'royal_fire_robe_top'])
+for (const n of ['chrono_gloves', 'gemini_gloves', 'holy_gauntlets', 'blazing_trident', 'infernal_battlestaff', 'dodocamel_gauntlets', 'giant_pouch', 'radiant_gloves', 'royal_fire_robe_top'])
     check(`not best in slot: ${n}`, best(n) === false);
 // One weapon slot: main hand and two hand compare as one slot (off hand stays its own).
 for (const n of ['gobo_boomstick', 'gobo_stabber', 'werewolf_slasher'])
@@ -53,7 +53,7 @@ check('one weapon slot: an off-hand item does not compare with weapons', Object.
     const same = mk('top', 100, { combatDropRate: 0.01 });
     check('an equal drop stat does not', !bestInSlot(drop('combatDropRate'), map(same, drop('combatDropRate'))).best);
     check('another slot or another skill does not compare', bestInSlot(lo, map(lo, mk('a', 100, {}, 'ranged'), mk('b', 100, {}, 'magic', 'head'))).best);
-    check('the reason names the better item', /Trident/.test(enhanceBar(I('infernal_battlestaff'), items) || '') && enhanceBar(I('chrono_gloves'), items) === null);
+    check('the reason names the better item', /Trident/.test(enhanceBar(I('infernal_battlestaff'), items) || '') && enhanceBar(I('gemini_gloves_refined'), items) === null && /Gemini/.test(enhanceBar(I('chrono_gloves'), items) || ''));
     check('the left-out slots are the six', [...RULE_FREE_SLOTS].sort().join() === 'back,charm,earrings,neck,ring,trinket');
 }
 
@@ -81,7 +81,7 @@ async function offered(gear, extra = {}) {
 }
 const steps = (o, slot) => o.out.filter((c) => c.id.startsWith(`Alice:${slot}+`)).length;
 {
-    const worn = { main_hand: 'infernal_battlestaff', hands: 'chrono_gloves', pouch: 'giant_pouch' };
+    const worn = { main_hand: 'infernal_battlestaff', hands: 'gemini_gloves_refined', pouch: 'giant_pouch' };
     for (const allLevels of [false, true]) {
         const o = await offered(worn, { allLevels });
         const how = allLevels ? 'every level sold' : 'max-up 3';
@@ -99,7 +99,7 @@ const steps = (o, slot) => o.out.filter((c) => c.id.startsWith(`Alice:${slot}+`)
     const f = await offered(free);
     for (const slot of Object.keys(free)) check(`filter: a worn ${slot} keeps its enhance steps`, steps(f, slot) === 3 && !f.not.some((x) => x.slot === slot), String(steps(f, slot)));
     const sw = await offered({ main_hand: 'infernal_battlestaff' }, { swaps: true, sells: ['blazing_trident', 'blazing_trident_refined'], allLevels: true });
-    const na = await offered({ main_hand: 'infernal_battlestaff', hands: 'chrono_gloves', pouch: 'giant_pouch' }, { noAsk: ['chrono_gloves', 7] });
+    const na = await offered({ main_hand: 'infernal_battlestaff', hands: 'gemini_gloves_refined', pouch: 'giant_pouch' }, { noAsk: ['gemini_gloves_refined', 7] });
     check('left-out lists: an unknown-cost change (no seller) carries its player and kind', na.result.apart.length > 0 && na.result.apart.every((e) => e.player === 'Alice' && typeof e.kind === 'string' && e.kind !== ''), JSON.stringify([na.result.apart.slice(0, 2), na.out.map((c) => c.id)]));
     const swap = sw.out.filter((c) => /=blazing_trident/.test(c.id)).map((c) => c.id);
     check('filter: a swap to another item is offered at every level sold, as before (base and refined)', swap.length === 8, JSON.stringify(swap));
