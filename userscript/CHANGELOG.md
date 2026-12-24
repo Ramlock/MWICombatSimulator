@@ -4,6 +4,10 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.16.3 (2026-12-24)
+
+- The belt is in the exported gear, yours and that of a teammate whose profile you opened. Before, it was left out, so the simulator showed no belt. Open a teammate's profile once more to get their belt.
+
 ### 0.16.2 (2026-12-19)
 
 - Recorder: your own character is known even when the script starts after the game has sent the character data (the game's own connection names it). Before, such a session marked no player as you until the game reconnected or the page was reloaded, so its fights carried no talisman list.
