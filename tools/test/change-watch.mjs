@@ -2,7 +2,7 @@
 // Reading the bundle (patch note, hrid sets, combat zones only, a brace inside a name, an unreadable bundle); a first run fires with the whole picture
 // and is normal (the live server is new); the same world again is quiet; a new upstream commit alone fires held and names its data files; a new test
 // build fires held with what was added and the gap against the fork; a failed read fires once, is quiet while it lasts and is cleared on recovery;
-// a commit no longer pending leaves the seen list.
+// a commit no longer pending leaves the seen list; live is compared with a map's live copy where there is one, else with data/.
 // Usage: node tools/test/change-watch.mjs        Exit code 0 on pass, 1 on fail.
 import { readBundle, bundleName, check, brt } from '../watch/change-watch.mjs';
 
@@ -56,7 +56,8 @@ function world() {
             if (args[0] === 'for-each-ref') return ['upstream\tupstream/main', ...Object.keys(w.upstream).map((r) => `${r}\t`)].join('\n') + '\n';
             if (args[0] === 'log') { const ref = args.at(-1).split('...')[1]; return w.upstream[ref].map((c) => `${c.sha}\t${c.date}\t${c.subject}`).join('\n') + '\n'; }
             if (args[0] === 'show' && args[1] === '--name-only') return all().find((c) => c.sha === args[3]).files.join('\n') + '\n';
-            if (args[0] === 'show') { const p = args[1].replace('origin/main:', ''); const dir = p.slice(0, p.lastIndexOf('/') + 1), map = p.slice(dir.length, -5); return JSON.stringify(Object.fromEntries(w.fork[dir][map].map((k) => [k, {}]))); }
+            if (args[0] === 'ls-tree') { const p = args.at(-1), dir = p.slice(0, p.lastIndexOf('/') + 1); return w.fork[dir]?.[p.slice(dir.length, -5)] ? p + '\n' : ''; }
+            if (args[0] === 'show') { const p = args[1].replace('origin/main:', ''); const dir = p.slice(0, p.lastIndexOf('/') + 1), map = p.slice(dir.length, -5); if (!w.fork[dir]?.[map]) throw new Error(`path '${p}' does not exist in 'origin/main'`); return JSON.stringify(Object.fromEntries(w.fork[dir][map].map((k) => [k, {}]))); }
             throw new Error('unexpected git ' + args.join(' '));
         },
     };
@@ -117,6 +118,22 @@ s = r.next;
 w.upstream['upstream/testing'] = [];
 r = await check(s, w.deps);
 ok(!r.fire && r.next.upstreamSeen.length === 0, 'commits no longer pending (merged) leave the seen list');
+
+// ---- The live server's maps: the live copy where there is one, else data/ (dataSet.js MAP_PAIRS; tools/whatif/gameData.mjs reads them the same way) ----
+{
+    const LIVE = 'src/combatsimulator/data/live/', DATA = 'src/combatsimulator/data/';
+    const none = world(); delete none.fork[LIVE]; none.fork[DATA].itemDetailMap = ['/items/coin'];
+    let b = (await check({}, none.deps)).body;
+    ok(/Live server[^#]*the same items, monsters, abilities and combat zones/.test(b) && !b.includes('could not be read'), 'no live copy at all: live is compared with data/', b);
+    ok(/Live server[^#]*Against the fork's `src\/combatsimulator\/data\/` on origin\/main/.test(b), 'the message names the folder that was read', b);
+    const one = world(); one.fork[LIVE] = { itemDetailMap: ['/items/coin', '/items/live_only'] };
+    b = (await check({}, one.deps)).body.split('## Test server')[0].split('## Live server')[1];
+    ok(b.includes('items in the fork, not in the game: 1: `/items/live_only`') && !b.includes('/items/old_belt') && !b.includes('could not be read'), 'one live copy: that map from it, the others from data/', b);
+    ok(b.includes('`src/combatsimulator/data/live/` and `src/combatsimulator/data/`'), 'the message names both folders', b);
+    const broken = world(), git = broken.deps.git; broken.deps.git = (args) => { if (args[0] === 'ls-tree') throw new Error('git ls-tree: bad object'); return git(args); };
+    b = (await check({}, broken.deps)).body;
+    ok(b.includes('could not be read (git ls-tree: bad object)'), 'a failed look for the live copy is told, not taken as none', b);
+}
 
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exitCode = fails ? 1 : 0;

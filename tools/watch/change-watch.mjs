@@ -5,7 +5,8 @@
 //   (2) the game, per server (live, test), read without a login: the page names its client bundle static/js/main.<hash>.chunk.js; an unchanged hash
 //       fetches nothing more. A new hash fires: the bundle is downloaded and its newest patch-note timestamp and its English name bundle's hrid sets
 //       (items, monsters, abilities, combat zones) are read and compared with the last run and with the fork's own data on origin/main (live ->
-//       src/combatsimulator/data/live/, test -> src/combatsimulator/data/, as dataSet.js maps them). Stats of an existing entry are not visible:
+//       a map's live copy in src/combatsimulator/data/live/ where there is one, else src/combatsimulator/data/; test -> src/combatsimulator/data/, as
+//       dataSet.js and tools/whatif/gameData.mjs read them). Stats of an existing entry are not visible:
 //       the game sends its data maps only over the logged-in connection.
 // A fire writes one message and sends it with the relay named in the settings; a change on the live server sends it normally, any other change
 // (upstream, test server, a failed read) is sent held (--with-next-turn). State is saved only after the send worked, so a failed send is retried.
@@ -21,9 +22,10 @@ import { fileURLToPath } from 'node:url';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const SERVERS = [
-    { name: 'live', url: 'https://www.milkywayidle.com/', dataDir: 'src/combatsimulator/data/live/' },
-    { name: 'test', url: 'https://test.milkywayidle.com/', dataDir: 'src/combatsimulator/data/' },
+    { name: 'live', url: 'https://www.milkywayidle.com/' },
+    { name: 'test', url: 'https://test.milkywayidle.com/' },
 ];
+const DATA = 'src/combatsimulator/data/';
 // Name-bundle section -> the fork's map it is compared with, and the hrid prefix kept from each (combat zones only: the simulator's actions).
 export const SECTIONS = [
     { section: 'itemNames', map: 'itemDetailMap', prefix: '/items/', label: 'items' },
@@ -95,7 +97,9 @@ export function upstreamPending(git) {
     }
     return out;
 }
-const forkKeys = (git, dataDir, map) => Object.keys(JSON.parse(git(['show', `origin/main:${dataDir}${map}.json`]))).sort();
+// The folder a server's map is in on origin/main: data/live/ for live when the map has a live copy (only a test patch gives it one), else data/.
+const forkDir = (git, server, map) => (server === 'live' && git(['ls-tree', '--name-only', 'origin/main', `${DATA}live/${map}.json`]).trim() ? DATA + 'live/' : DATA);
+const forkKeys = (git, dir, map) => Object.keys(JSON.parse(git(['show', `origin/main:${dir}${map}.json`]))).sort();
 
 // ---- The run ----
 // deps: { git(args) -> stdout, fetchText(url) -> Promise<string>, now() -> ms }. state: the last run's (or {}). Returns { next, fire, held, body, log }.
@@ -153,7 +157,7 @@ export async function check(state, deps) {
             if (read.patchNote == null) lines.push('- Patch notes: not found in the bundle');
             else if (!was || was.patchNote !== read.patchNote) lines.push(`- Newest patch note: ${brt(read.patchNote)}${was?.patchNote ? ` (was ${brt(was.patchNote)})` : ''}`);
             else lines.push(`- Newest patch note unchanged (${brt(read.patchNote)})`);
-            const gaps = [];
+            const gaps = [], dirs = new Set();
             for (const sc of SECTIONS) {
                 const cur = read.sets[sc.section];
                 if (!cur) { lines.push(`- ${sc.label}: the name bundle's \`${sc.section}\` could not be read`); continue; }
@@ -163,13 +167,13 @@ export async function check(state, deps) {
                     if (add.length || rem.length) lines.push(`- ${sc.label} since last run: ${listOf('added', add)}${add.length && rem.length ? '; ' : ''}${listOf('removed', rem)}`);
                 }
                 let fork;
-                try { fork = forkKeys(deps.git, sv.dataDir, sc.map); } catch (e) { gaps.push(`- ${sc.label}: the fork's \`${sv.dataDir}${sc.map}.json\` could not be read (${e.message})`); continue; }
+                try { const dir = forkDir(deps.git, sv.name, sc.map); fork = forkKeys(deps.git, dir, sc.map); dirs.add(dir); } catch (e) { gaps.push(`- ${sc.label}: the fork's \`${sc.map}.json\` could not be read (${e.message})`); continue; }
                 fork = fork.filter((k) => k.startsWith(sc.prefix));
                 const g = minus(cur, fork), f = minus(fork, cur);
                 if (g.length) gaps.push(`- ${sc.label} in the game, not in the fork: ${g.length}: ${cap(g)}`);
                 if (f.length) gaps.push(`- ${sc.label} in the fork, not in the game: ${f.length}: ${cap(f)}`);
             }
-            lines.push('', `Against the fork's \`${sv.dataDir}\` on origin/main:`, '', ...(gaps.length ? gaps : ['- the same items, monsters, abilities and combat zones']));
+            lines.push('', `Against the fork's ${[...dirs].map((d) => `\`${d}\``).join(' and ') || 'maps'} on origin/main:`, '', ...(gaps.length ? gaps : ['- the same items, monsters, abilities and combat zones']));
             parts.push(`## ${sv.name === 'live' ? 'Live' : 'Test'} server: new client build\n\n${lines.join('\n')}`);
             if (sv.name === 'live') liveChanged = true;
             next.servers[sv.name] = { bundle, patchNote: read.patchNote, sets: read.sets, seenAt: now };
