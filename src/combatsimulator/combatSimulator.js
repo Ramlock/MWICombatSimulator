@@ -25,15 +25,12 @@ import Ability from "./ability";
 import { scaleConsumableBuff, scaleAbilityBuff } from "./buffScaling";
 import { fortifyBuffs, overkillStore, uniqueValue, echoProcs, UNIQUE_SETTINGS, FORTIFY_DURATION } from "./talismans";
 import { lockRules } from "./dataSet";
-import { PATCH_RULES, UNVERIFIED_RULES } from "./patchRules";
+import { UNVERIFIED_RULES } from "./patchRules";
 
-const PARRY_HEAL = 100; // HP, the game client's figure (healOnParry)
+const PARRY_HEAL = 100; // HP, the game client's figure, not raised by Healing Amplify (the patch notes do not say) (healOnParry)
 
-// Fury's two buff types: their own types live, plain accuracy and damage on the test server (PATCH_RULES.FURY_PLAIN_BUFF_TYPES).
-const furyType = (kind) => (PATCH_RULES.FURY_PLAIN_BUFF_TYPES ? "/buff_types/" + kind : "/buff_types/fury_" + kind);
-// A buff as `caster` gives it: on the test server it carries its caster, so two casters' buffs of one kind both stay (combatUnit.js
-// buffKey, PATCH_RULES.BUFFS_PER_CASTER); live the buff as it is.
-const byCaster = (buff, caster) => (PATCH_RULES.BUFFS_PER_CASTER ? { ...buff, casterHrid: caster.hrid } : buff);
+// A buff as `caster` gives it: it carries its caster, so two casters' buffs of one kind both stay (combatUnit.js buffKey).
+const byCaster = (buff, caster) => ({ ...buff, casterHrid: caster.hrid });
 
 const ONE_SECOND = 1e9;
 const HOT_TICK_INTERVAL = 5 * ONE_SECOND;
@@ -371,8 +368,7 @@ class CombatSimulator extends EventTarget {
         let respawningPlayer = this.players.find(player => player.hrid === event.hrid);
         respawningPlayer.combatDetails.currentHitpoints = respawningPlayer.combatDetails.maxHitpoints;
         respawningPlayer.combatDetails.currentManapoints = respawningPlayer.combatDetails.maxManapoints;
-        if (!PATCH_RULES.RESPAWN_KEEPS_BUFFS) respawningPlayer.clearBuffs(); // the test server keeps them
-        respawningPlayer.clearCCs();
+        respawningPlayer.clearCCs(); // its buffs stay
         if (this.allPlayersDead) {
             this.allPlayersDead = false;
             this.startAttacks();
@@ -460,9 +456,8 @@ class CombatSimulator extends EventTarget {
         return units.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0).reduce((lowest, unit) => (!lowest || share(unit) < share(lowest) ? unit : lowest), undefined);
     }
 
-    // Test server: a parry heals the lowest HP% unit of the parrying side (PATCH_RULES.PARRY_HEALS_LOWEST_ALLY).
+    // A parry heals the lowest HP% unit of the parrying side.
     healOnParry(side) {
-        if (!PATCH_RULES.PARRY_HEALS_LOWEST_ALLY) return;
         const ally = this.lowestHpUnit(side);
         if (ally) this.simResult.addHitpointsGained(ally, "parry", ally.addHitpoints(PARRY_HEAL));
     }
@@ -472,18 +467,11 @@ class CombatSimulator extends EventTarget {
         if (parryUnits.length <= 0) {
             return undefined;
         }
-        // Test server: each parry-capable unit in order, at most 5, its own roll each (PATCH_RULES.PARRY_TRIES_IN_ORDER).
-        if (PATCH_RULES.PARRY_TRIES_IN_ORDER) {
-            for (let i = 0; i < Math.min(parryUnits.length, 5); i++) {
-                if (parryUnits[i].combatDetails.combatStats.parry > Math.random()) {
-                    return parryUnits[i];
-                }
+        // Each parry-capable unit in order, at most 5, its own roll each.
+        for (let i = 0; i < Math.min(parryUnits.length, 5); i++) {
+            if (parryUnits[i].combatDetails.combatStats.parry > Math.random()) {
+                return parryUnits[i];
             }
-            return undefined;
-        }
-        let randomIndex = Math.floor(Math.random() * parryUnits.length);
-        if (parryUnits[randomIndex].combatDetails.combatStats.parry > Math.random()) {
-            return parryUnits[randomIndex];
         }
         return undefined;
     }
@@ -526,12 +514,12 @@ class CombatSimulator extends EventTarget {
                 source = parryTarget;
                 this.healOnParry(targets);
             }
-            attack.lastEnemy = i == aliveTargets.length - 1; // Mayhem and Pierce on the test server (combatUtilities.js processAttack)
+            attack.lastEnemy = i == aliveTargets.length - 1; // Mayhem and Pierce (combatUtilities.js processAttack)
 
-            // Test server: a parry's counterattack sets off no Fortify, Curse, Fury, Weaken or Expose (PATCH_RULES.PARRY_COUNTER_NO_ON_HIT).
-            const bareCounter = !!parryTarget && PATCH_RULES.PARRY_COUNTER_NO_ON_HIT;
+            // A parry's counterattack sets off no Fortify, Curse, Fury, Weaken or Expose.
+            const bareCounter = !!parryTarget;
             let attackResult = CombatUtilities.processAttack(source, target, null, parryTarget ? null : attack, !!parryTarget);
-            if (!bareCounter) this.applyFortify(target, attackResult);
+            if (!bareCounter) this.applyFortify(target);
             if (this.zone?.isDungeon && target.isPlayer && attackResult.didHit && attackResult.damageDone > 0) {
                 const log = this.generateCombatLog(source, "autoAttack", target, attackResult);
                 this.addToWipeLogs(log);
@@ -579,7 +567,7 @@ class CombatSimulator extends EventTarget {
 
                 const furyAccuracyBuf = {
                     "uniqueHrid": "/buff_uniques/fury_accuracy",
-                    "typeHrid": furyType("accuracy"),
+                    "typeHrid": "/buff_types/accuracy",
                     "ratioBoost": furyAmount * source.combatDetails.combatStats.fury,
                     "ratioBoostLevelBonus": 0,
                     "flatBoost": 0,
@@ -589,7 +577,7 @@ class CombatSimulator extends EventTarget {
                 };
                 const furyDamageBuf = {
                     "uniqueHrid": "/buff_uniques/fury_damage",
-                    "typeHrid": furyType("damage"),
+                    "typeHrid": "/buff_types/damage",
                     "ratioBoost": furyAmount * source.combatDetails.combatStats.fury,
                     "ratioBoostLevelBonus": 0,
                     "flatBoost": 0,
@@ -635,8 +623,7 @@ class CombatSimulator extends EventTarget {
                 this.eventQueue.addEvent(weakenExpirationEvent);
             }
 
-            // Test server: an auto attack sets off Provoke's Expose too, not a parry's counterattack (PATCH_RULES.EXPOSE_ANY_ATTACK_PERCENT).
-            if (PATCH_RULES.EXPOSE_ANY_ATTACK_PERCENT && !parryTarget) this.applyProvokeExpose(source, target, attackResult);
+            if (!bareCounter) this.applyProvokeExpose(source, target);
 
             if (!mayhem || (mayhem && attackResult.didHit) || (mayhem && i == (aliveTargets.length - 1))) {
                 let attackType = "autoAttack";
@@ -853,8 +840,8 @@ class CombatSimulator extends EventTarget {
         const failedTriggers = source.isPlayer ? [] : null; // "held by trigger" stat: observes only
 
         let abilitiesToTry = source.abilities.filter((ability) => ability != null);
-        // Test server: a player tries its 0-cooldown abilities last; monsters keep their order (PATCH_RULES.PLAYER_ZERO_COOLDOWN_LAST).
-        if (source.isPlayer && PATCH_RULES.PLAYER_ZERO_COOLDOWN_LAST) {
+        // A player tries its 0-cooldown abilities last; monsters keep their order.
+        if (source.isPlayer) {
             abilitiesToTry = [
                 ...abilitiesToTry.filter((ability) => ability.cooldownDuration > 0),
                 ...abilitiesToTry.filter((ability) => ability.cooldownDuration <= 0),
@@ -886,8 +873,8 @@ class CombatSimulator extends EventTarget {
                         let abilityCastEndEvent = new AbilityCastEndEvent(this.simulationTime + castDuration, source, ability);
                         abilityCastEndEvent.startTime = this.simulationTime;
                         this.eventQueue.addEvent(abilityCastEndEvent);
-                        // Test server: a charged ability's cooldown starts with its charge (PATCH_RULES.CHARGE_COOLDOWN_AT_START).
-                        if (PATCH_RULES.CHARGE_COOLDOWN_AT_START && ability.isCharged) ability.lastUsed = this.simulationTime;
+                        // A charged ability's cooldown starts with its charge.
+                        if (ability.isCharged) ability.lastUsed = this.simulationTime;
                         /*-if (source.isPlayer) {
                             let haste = source.combatDetails.combatStats.abilityHaste;
                             let cooldownDuration = ability.cooldownDuration;
@@ -1049,11 +1036,9 @@ class CombatSimulator extends EventTarget {
         this.eventQueue.addEvent(regenTickEvent);
     }
 
-    // Fortify (talisman, from the in-game text): a unit hit by an attack gains a stack; its run-out is checked by its own event.
-    // On the test server a miss counts too (PATCH_RULES.FORTIFY_THREE_STACKS_ANY_ATTACK).
-    applyFortify(target, attackResult) {
+    // Fortify (talisman, from the in-game text): a unit attacked, hit or miss, gains a stack; its run-out is checked by its own event.
+    applyFortify(target) {
         if (!uniqueValue(target, 'fortify') || target.combatDetails.currentHitpoints <= 0) return;
-        if (!attackResult.didHit && !UNIQUE_SETTINGS.FORTIFY_ON_MISS && !PATCH_RULES.FORTIFY_THREE_STACKS_ANY_ATTACK) return;
         const buffs = fortifyBuffs(target, this.simulationTime);
         if (!buffs.length) return;
         target.addBuffs(buffs, this.simulationTime);
@@ -1306,8 +1291,8 @@ class CombatSimulator extends EventTarget {
 
         source.combatDetails.currentManapoints -= ability.manaCost;
 
-        // A charged ability's cooldown already started with its charge on the test server (addNextAttackEvent).
-        if (!(PATCH_RULES.CHARGE_COOLDOWN_AT_START && ability.isCharged)) ability.lastUsed = this.simulationTime;
+        // A charged ability's cooldown already started with its charge (addNextAttackEvent).
+        if (!ability.isCharged) ability.lastUsed = this.simulationTime;
 
         let haste = source.combatDetails.combatStats.abilityHaste;
         let cooldownDuration = ability.cooldownDuration;
@@ -1342,8 +1327,8 @@ class CombatSimulator extends EventTarget {
                         this.processAbilityBuffEffect(source, todoAbility, abilityEffect);
                         break;
                     case "/ability_effect_types/damage": {
-                        // Test server: Blaze is not raised by Ability Damage and cannot be parried (PATCH_RULES.BLAZE_PLAIN_HIT).
-                        const effect = todoAbility === blazeAbility && PATCH_RULES.BLAZE_PLAIN_HIT
+                        // Blaze is not raised by Ability Damage and cannot be parried.
+                        const effect = todoAbility === blazeAbility
                             ? { ...abilityEffect, ignoreAbilityDamage: true, ignoreParry: true } : abilityEffect;
                         const done = this.processAbilityDamageEffect(source, todoAbility, effect);
                         if (echoable && done) echoPlan.push({ ability: todoAbility, abilityEffect: effect, attack: done.attack, struck: done.struck });
@@ -1455,7 +1440,7 @@ class CombatSimulator extends EventTarget {
         const attack = {}; // one attack for every target it reaches (Overkill)
         const struck = []; // { target, attackResult } of every target the effect attacked, hit or miss (Echo repeats on them)
 
-        let isSkipParry = !!abilityEffect.ignoreParry; // Blaze on the test server (tryUseAbility)
+        let isSkipParry = !!abilityEffect.ignoreParry; // Blaze (tryUseAbility)
 
         for (let target of targets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0)) {
             let parryTarget = undefined;
@@ -1470,7 +1455,6 @@ class CombatSimulator extends EventTarget {
                 this.healOnParry(targets);
 
                 let attackResult = CombatUtilities.processAttack(tempSource, tempTarget, null, null, true);
-                if (!PATCH_RULES.PARRY_COUNTER_NO_ON_HIT) this.applyFortify(tempTarget, attackResult);
 
                 this.simResult.addAttack(
                     tempSource,
@@ -1537,8 +1521,8 @@ class CombatSimulator extends EventTarget {
 
                 let attackResult = this.processAbilityHit(source, ability, abilityEffect, target, attack);
                 struck.push({ target, attackResult });
-                // Test server: only the first target may spend Overkill's store (PATCH_RULES.OVERKILL_FIRST_TARGET_COUNTS, combatUtilities.js).
-                if (PATCH_RULES.OVERKILL_FIRST_TARGET_COUNTS) attack.firstTargetDone = true;
+                // Only the first target may spend Overkill's store (combatUtilities.js).
+                attack.firstTargetDone = true;
 
                 if (attackResult.didHit && abilityEffect.pierceChance > Math.random()) {
                     continue;
@@ -1560,20 +1544,19 @@ class CombatSimulator extends EventTarget {
     // One target of an ability's damage effect: the attack and everything it sets off. The cast's own hit (echo null) and Echo's
     // repeat (echo = { strength, roll }, processEcho) both come here, so the repeat sets off the engine's own per-hit code.
     processAbilityHit(source, ability, abilityEffect, target, attack, echo = null) {
-        // The repeat applies the ability's non-damage parts, its damage over time and the gear's on-hit effects only as the settings say.
+        // The repeat applies the ability's non-damage parts, and its damage over time only as the settings say.
         const parts = !echo || UNIQUE_SETTINGS.ECHO_REPEATS_ABILITY_EFFECTS;
         const dot = !echo || UNIQUE_SETTINGS.ECHO_REPEAT_STARTS_DOT;
-        // Test server: the repeat sets off no on-hit effect (PATCH_RULES.ECHO_REPEAT_BARE_HIT).
-        const onHit = !echo || (UNIQUE_SETTINGS.ECHO_TRIGGERS_ON_HIT_EFFECTS && !PATCH_RULES.ECHO_REPEAT_BARE_HIT);
+        const onHit = !echo; // the repeat sets off no on-hit effect (Curse, Fury, Weaken, Fortify, Expose)
         let attackResult = CombatUtilities.processAttack(source, target, abilityEffect, attack, false, echo);
-        if (onHit) this.applyFortify(target, attackResult);
+        if (onHit) this.applyFortify(target);
 
         if (this.zone?.isDungeon && target.isPlayer && attackResult.didHit && attackResult.damageDone > 0) {
             const log = this.generateCombatLog(source, ability.hrid, target, attackResult);
             this.addToWipeLogs(log);
         }
 
-        // A buff given per damage dealt (isPerDamageDealt, Shield Bash in the patch data) scales by this hit's damage.
+        // A buff given per damage dealt (isPerDamageDealt, Shield Bash) scales by this hit's damage.
         source.lastDamageDone = attackResult.hitDamageDone;
 
         if (attackResult.hpDrain > 0) {
@@ -1596,8 +1579,8 @@ class CombatSimulator extends EventTarget {
                 this.simulationTime + DOT_TICK_INTERVAL,
                 source,
                 target,
-                // Test server: Overkill's true damage counts (PATCH_RULES.OVERKILL_FIRST_TARGET_COUNTS).
-                (PATCH_RULES.OVERKILL_FIRST_TARGET_COUNTS ? attackResult.damageDone : attackResult.hitDamageDone) * abilityEffect.damageOverTimeRatio,
+                attackResult.damageDone * // Overkill's true damage counts
+                    abilityEffect.damageOverTimeRatio,
                 abilityEffect.damageOverTimeDuration / DOT_TICK_INTERVAL,
                 1, abilityEffect.combatStyleHrid
             );
@@ -1680,7 +1663,7 @@ class CombatSimulator extends EventTarget {
 
             const furyAccuracyBuf = {
                 "uniqueHrid": "/buff_uniques/fury_accuracy",
-                "typeHrid": furyType("accuracy"),
+                "typeHrid": "/buff_types/accuracy",
                 "ratioBoost": furyAmount * source.combatDetails.combatStats.fury,
                 "ratioBoostLevelBonus": 0,
                 "flatBoost": 0,
@@ -1690,7 +1673,7 @@ class CombatSimulator extends EventTarget {
             };
             const furyDamageBuf = {
                 "uniqueHrid": "/buff_uniques/fury_damage",
-                "typeHrid": furyType("damage"),
+                "typeHrid": "/buff_types/damage",
                 "ratioBoost": furyAmount * source.combatDetails.combatStats.fury,
                 "ratioBoostLevelBonus": 0,
                 "flatBoost": 0,
@@ -1737,7 +1720,7 @@ class CombatSimulator extends EventTarget {
             this.eventQueue.addEvent(weakenExpirationEvent);
         }
 
-        if (onHit) this.applyProvokeExpose(source, target, attackResult);
+        if (onHit) this.applyProvokeExpose(source, target);
 
         this.simResult.addAttack(
             source,
@@ -1773,20 +1756,18 @@ class CombatSimulator extends EventTarget {
         return attackResult;
     }
 
-    // Provoke's Expose (patch data): an attack on a target that carries it costs the attacker a share of its armor and resistances.
-    // Live: an ability's landed hit, the ratio as the data gives it. Test server (PATCH_RULES.EXPOSE_ANY_ATTACK_PERCENT): auto attacks
-    // too (processAutoAttackEvent), hit or miss, the ratio a percent.
-    applyProvokeExpose(source, target, attackResult) {
-        if (!PATCH_RULES.EXPOSE_ANY_ATTACK_PERCENT && !attackResult.didHit) return;
+    // Provoke's Expose: an attack on a target that carries it, auto attack or ability, hit or miss, costs the attacker a share of its armor
+    // and resistances (the data's ratio is a percent).
+    applyProvokeExpose(source, target) {
         const provokeExposeBuffBoost = target.getBuffBoost("/buff_types/expose");
         if (!(provokeExposeBuffBoost.ratioBoost > 0)) return;
-        const share = PATCH_RULES.EXPOSE_ANY_ATTACK_PERCENT ? provokeExposeBuffBoost.ratioBoost / 100 : provokeExposeBuffBoost.ratioBoost;
+        const share = provokeExposeBuffBoost.ratioBoost / 100;
         const provokeExposeRatio = Math.min(.5, target.combatDetails.totalOverallResistance * share);
-        if (PATCH_RULES.EXPOSE_ANY_ATTACK_PERCENT && !(provokeExposeRatio > 0)) return;
+        if (!(provokeExposeRatio > 0)) return;
         this.processProvokeExposeEffect(source, provokeExposeRatio);
     }
 
-    // Provoke's Expose (patch data): the attacker loses provokeExposeRatioBoost of its armor and three resistances for 6 s, renewed by each hit.
+    // Provoke's Expose: the attacker loses provokeExposeRatioBoost of its armor and three resistances for 6 s, renewed by each hit.
     processProvokeExposeEffect(source, provokeExposeRatioBoost) {
         const provokeExposeExpireTime = 6 * ONE_SECOND;
 
@@ -1867,12 +1848,11 @@ class CombatSimulator extends EventTarget {
             if (!steps.length || !echoProcs(source)) return;
             plan = steps.map((p) => {
                 if (p.healed) return { ...p, healed: this.processAbilityHealEffect(source, p.ability, p.abilityEffect, S.ECHO_STRENGTH, p.targets) };
-                const attack = S.ECHO_SAME_ATTACK_FOR_OVERKILL ? p.attack : {};
                 const struck = [];
                 for (const { target, attackResult } of p.struck) {
                     if (!live(target)) continue;
                     const echo = { strength: S.ECHO_STRENGTH, roll: S.ECHO_OWN_DAMAGE_ROLL ? null : attackResult };
-                    struck.push({ target, attackResult: this.processAbilityHit(source, p.ability, p.abilityEffect, target, attack, echo) });
+                    struck.push({ target, attackResult: this.processAbilityHit(source, p.ability, p.abilityEffect, target, p.attack, echo) });
                 }
                 return { ...p, struck };
             });
@@ -1910,8 +1890,7 @@ class CombatSimulator extends EventTarget {
     processAbilityPromoteEffect(source, ability, abilityEffect) {
         const promotionHrids = ["/monsters/enchanted_rook", "/monsters/enchanted_knight", "/monsters/enchanted_bishop"];
         let randomPromotionIndex = Math.floor(Math.random() * promotionHrids.length);
-        if (!PATCH_RULES.PROMOTE_KEEPS_STATE) return new Monster(promotionHrids[randomPromotionIndex], source.difficultyTier);
-        // Test server: the new piece keeps the old one's room level, HP and MP shares and place in the enemy list.
+        // The new piece keeps the old one's room level, HP and MP shares and place in the enemy list.
         const promoted = new Monster(promotionHrids[randomPromotionIndex], source.difficultyTier, source.roomLevel);
         const hitpointsShare = source.combatDetails.currentHitpoints / source.combatDetails.maxHitpoints;
         const manapointsShare = source.combatDetails.maxManapoints > 0 ? source.combatDetails.currentManapoints / source.combatDetails.maxManapoints : 0;

@@ -33,7 +33,7 @@ export const COVERAGE = 0.99;
 
 
 // Every place of the game map the Rules switch picks (the caller passes it): each planet (isPlanetZone, the one test) in the game's own order, at
-// every tier. 66 places on live rules, 72 on test rules (Dragon Planet).
+// every tier. 72 places (since the 2026-12-23 patch, the Dragon Planet with it).
 export function placeList(actionDetailMap, tiers = TIERS) {
     return Object.values(actionDetailMap).filter(isPlanetZone).sort((a, b) => a.sortIndex - b.sortIndex)
         .flatMap((a) => tiers.map((tier) => ({ zone: a.hrid, tier })));

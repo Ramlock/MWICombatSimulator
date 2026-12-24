@@ -5,6 +5,10 @@
 // A web worker has neither and gets it in its start message (worker.js, extra.rules). Default live.
 export const RULES_STORAGE_KEY = 'rulesSet';
 
+// The version of the combat rules and game data, part of every what-if run's key (tools/whatif/runkey.mjs), so a run made before a change is
+// never reused after it. Give it the date of the change in the same commit as any change of a combat rule or of the game maps.
+export const RULES_VERSION = '2026-12-23';
+
 // 'test' or 'live' (anything else = live).
 export const normalizeRules = (rules) => (rules === 'test' ? 'test' : 'live');
 

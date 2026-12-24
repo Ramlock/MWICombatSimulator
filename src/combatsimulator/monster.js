@@ -2,7 +2,6 @@ import Ability from "./ability";
 import CombatUnit from "./combatUnit";
 import combatMonsterDetailMap from "./data/combatMonsterDetailMap.json";
 import Drops from "./drops";
-import { PATCH_RULES } from "./patchRules";
 
 class Monster extends CombatUnit {
 
@@ -55,7 +54,7 @@ class Monster extends CombatUnit {
         let gameMonster = combatMonsterDetailMap[this.hrid];
 
         let levelMultiplier = 1.0 + 0.25 * this.difficultyTier;
-        let staminaLevelMultiplier = PATCH_RULES.TIER_STAMINA ? 1.0 + 0.5 * this.difficultyTier : levelMultiplier;
+        let staminaLevelMultiplier = 1.0 + 0.5 * this.difficultyTier;
         let defLevelMultiplier = 1.0 + 0.15 * this.difficultyTier;
         let levelBonus = 20.0 * this.difficultyTier;
 
@@ -69,10 +68,8 @@ class Monster extends CombatUnit {
         this.rangedLevel = levelMultiplier * (gameMonster.combatDetails.rangedLevel + levelBonus) * labyrinthScaleFactor;
         this.magicLevel = levelMultiplier * (gameMonster.combatDetails.magicLevel + levelBonus) * labyrinthScaleFactor;
         
-        // Test server T1-T5 experience multipliers: x1.6 / 2.5 / 3.7 / 5.2 / 7; live x(1 + 0.5 t)
-        let expMultiplier = PATCH_RULES.TIER_EXPERIENCE
-            ? 1.0 + 0.45 * this.difficultyTier + 0.15 * this.difficultyTier * this.difficultyTier
-            : 1.0 + 0.5 * this.difficultyTier;
+        // T1-T5: x1.6 / 2.5 / 3.7 / 5.2 / 7
+        let expMultiplier = 1.0 + 0.45 * this.difficultyTier + 0.15 * this.difficultyTier * this.difficultyTier;
         let expBonus = 5.0 * this.difficultyTier;
 
         this.experience = expMultiplier * (gameMonster.experience + expBonus);
