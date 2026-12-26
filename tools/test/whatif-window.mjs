@@ -408,6 +408,22 @@ try {
     check('the one button reads Start (btn-primary, enabled) before the click, and Starting, disabled, right at the click', starting.idle.text === 'Start' && !starting.idle.disabled && starting.idle.primary && starting.text === 'Starting…' && starting.disabled === true, JSON.stringify(starting));
     check('the search running: the button reads Stop, btn-outline-danger, enabled', await until(`(() => { const b = document.getElementById('buttonWhatIfSearch'); return b.textContent === 'Stop' && !b.disabled && b.classList.contains('btn-outline-danger') && !b.classList.contains('btn-primary'); })()`));
     check('progress is shown while it runs', await until(`document.getElementById('whatIfProgress').textContent.includes('candidates left')`));
+    // The page's own language switch while the search has no report yet: the setup's summary bar and its button follow at once (read before the next poll draws them), the setup folded or open.
+    for (const open of [false, true]) {
+        const seen = await js(`(async () => {
+            const edit = document.getElementById('buttonWhatIfEditSetup'), T = (k) => i18next.t('common:whatIf.' + k), out = {};
+            const use = async (name, lng) => { [...document.querySelectorAll('.language-switcher button')].find((b) => b.textContent === name).click(); while (i18next.language !== lng) await new Promise((r) => setTimeout(r, 5)); await new Promise((r) => setTimeout(r, 20)); };
+            if (${open}) edit.click();
+            for (const [name, lng] of [['中文', 'zh'], ['English', 'en']]) {
+                await use(name, lng);
+                out[lng] = { keys: [...document.querySelectorAll('#whatIfSummaryChips .whatif-chip-k')].map((x) => x.textContent), want: ['goalLabel', 'zone', 'paybackChip', 'levers'].map(T), button: edit.textContent, wantButton: T(${open} ? 'hideSetup' : 'editSetup') };
+            }
+            if (${open}) edit.click();
+            return out;
+        })()`);
+        check(`a language switch while a search has no report yet (setup ${open ? 'open' : 'folded'}): the summary bar and its button are in the new language (zh, then back to en)`,
+            ['zh', 'en'].every((l) => seen[l].want.every((k) => seen[l].keys.includes(k)) && seen[l].button === seen[l].wantButton) && seen.zh.want[0] !== seen.en.want[0], JSON.stringify(seen));
+    }
     check('the request carries the party, budgets, levers, zone and tier', received && received.setups.length >= 1 && received.setups.some((s) => s.name === 'Player 1' && s.player) &&
         received.budgets['Player 1'] === 1500000 && received.maxPayback === 365 && received.levers.join() === 'equip,foods,drinks,owned,abilities,order,triggers,houses,shrines' && !('shrineCap' in received) && received.goal === 'profit' && typeof received.options.tier === 'number' && !!received.options.zone, JSON.stringify(received)?.slice(0, 300));
     check('the request follows the window\'s zone, tier and players, not the page\'s', received.options.zone === windowZone && windowZone !== pageChoices.zone && received.options.tier === 1 && received.players.join() === 'Player 1', JSON.stringify(received.options.zone) + ' ' + JSON.stringify(received.players));

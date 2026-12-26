@@ -81,7 +81,7 @@ import os from 'node:os';
 import { readParty } from './variants.mjs';
 import { DEFAULT_PRICES, root, measureNeed, runParty, buildDtos } from './engine.mjs'; // registers the loader hooks: the core is imported after it
 import { parseFlags, makeArg } from './options.mjs';
-import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, sha1 } from './node-shell.mjs';
+import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, createBreather, sha1 } from './node-shell.mjs';
 const { default: Trigger } = await import(new URL('../../src/combatsimulator/trigger.js', import.meta.url));
 const { main } = await import('./core.mjs');
 import { loadScenario, createSyntheticPool, syntheticSim } from './synthetic.mjs';
@@ -94,7 +94,7 @@ mkdirSync(OUT, { recursive: true });
 if (arg('low-priority', false) === true) os.setPriority(os.constants.priority.PRIORITY_LOW);
 const pricesFile = arg('prices', DEFAULT_PRICES), setupsDir = arg('setups', undefined);
 
-const stop = { requested: false, done: false };
+const stop = { requested: false, done: false, breathe: createBreather() };
 // --synthetic <scenario.json> (test tooling, tools/whatif/synthetic.mjs): the run pool and measureNeed are answered from the scenario, the rest is real.
 const scenario = arg('synthetic', null) ? loadScenario(arg('synthetic')) : null;
 // The counting wrapper (node-shell.mjs) counts the runs that reach the pool: the store's misses, i.e. the real simulations; the search's other runs were replayed.

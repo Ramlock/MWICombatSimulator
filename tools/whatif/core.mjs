@@ -8,8 +8,8 @@
 //     data   { setups, market, pricesTimestamp, exportData, userTrig }: the party, the price snapshot, the exporter JSON, the user's trigger candidates
 //     store  load() yields every saved run record; put(record) saves one; readAux(name) / writeAux(name, value) keep need.json, probe.json and presses.json
 //     pool   run(task) resolves with the run's result { variant, seed, wallSeconds, checkpoints }, or null once drop() (the runs in flight) or kill() (the pool) ended it
-//     sink   progress(p), partial(snapshot), round(r), stopped(snapshot), final(snapshot, markdown) -> where the markdown went
-//     stop   { requested, done }: requested is true once the user asked to stop; done is 'accept' or 'skip' once he pressed one of the two stage buttons (the race stage running now ends at once, its runs in flight ended: Accept with its pick taken as it is; Skip with a pool that has no lock left unchanged); press(mode) is the core's (set by main()): the shell calls it on a press, never sets done itself
+//     sink   progress(p), partial(snapshot), round(r), stopped(snapshot, { replay }) (replay: this call made no run of its own, so a report already there says more and stays), final(snapshot, markdown) -> where the markdown went
+//     stop   { requested, done }: requested is true once the user asked to stop; done is 'accept' or 'skip' once he pressed one of the two stage buttons (the race stage running now ends at once, its runs in flight ended: Accept with its pick taken as it is; Skip with a pool that has no lock left unchanged); press(mode) is the core's (set by main()): the shell calls it on a press, never sets done itself; breathe(), optional, lets the shell's messages in (a 'stop' is only read between two pieces of work): the core awaits it inside its long work
 //     hash   sha1 hex of a text (the run keys)
 //     sim    { runParty, measureNeed, buildDtos, Trigger }: the engine's own functions and Trigger class; enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
 // Resolves with { stopped } (stopped: the search ended early, every finished run is in the store, the same call resumes).
@@ -53,6 +53,10 @@ export async function main(settings, seams) {
     // A press of a stage button (the shell calls stop.press(mode) on the runner's { done } message): stop.done takes the mode, and a race batch that
     // runs now has its runs in flight ended at once (dropRuns, set by ensure() while such a batch runs: the pool's drop()).
     let dropRuns = null;
+    // Long work outside the run processes (the need and probe runs, building the candidates, a round's estimates, a resumed search's replay) lets the shell's
+    // messages in as it goes, so a stop asked for meanwhile ends the search there: breathe() throws STOPPED, which main() turns into the stop.
+    const STOPPED = Symbol('stopped');
+    const breathe = async () => { await stopSignal.breathe?.(); if (stopSignal.requested) throw STOPPED; };
     stopSignal.press = (mode) => { stopSignal.done = mode; dropRuns?.(); };
     // The stage-button presses this search took (presses.json in its own folder, beside its runs): one entry per press at the point it took effect,
     // { mode: 'accept' | 'skip', stage, race (the race's number in the search, from 1: a stage that races again after a failed pick check is a new race),
@@ -224,6 +228,7 @@ export async function main(settings, seams) {
     async function ensure(reqs, { onRun, skippable = false, owners = null } = {}) {
         const tasks = [], need = new Map(); // id -> task, at the longest length asked for that run
         for (const r of reqs) {
+            await breathe();
             const key = keyOf(r.ops), id = key + '#' + r.seed;
             if (cache.get(id)?.byHours[r.h]) { if (fromRecord.has(id) && r.h > (takenHours.get(id) || 0)) { takenLog.push({ h: r.h - (takenHours.get(id) || 0) }); takenHours.set(id, r.h); } continue; }
             const t = need.get(id);
@@ -539,7 +544,7 @@ export async function main(settings, seams) {
     async function needBase() {
         const key = keyOf([]), n0 = runStore.readAux('need.json');
         if (n0) { const n = n0; if (n.key === key && n.hours === NEED_HOURS && JSON.stringify(n.seeds) === JSON.stringify(NEED_SEEDS)) return n; }
-        const t1 = Date.now(), m = await measureNeed({ ...options, setups: setups0, seeds: NEED_SEEDS, hours: NEED_HOURS });
+        const t1 = Date.now(), m = await measureNeed({ ...options, setups: setups0, seeds: NEED_SEEDS, hours: NEED_HOURS, breathe });
         console.log(`need: ${NEED_SEEDS.length} seeds x ${NEED_HOURS} h, ${((Date.now() - t1) / 1000).toFixed(0)} s`);
         const n = { key, ...m };
         runStore.writeAux('need.json', n);
@@ -616,6 +621,13 @@ export async function main(settings, seams) {
         ];
     }
 
+    // Every player's candidates, in party order (`of`: one player's).
+    async function candsOfAll(of) {
+        const out = [];
+        for (const p of players) { out.push(...of(p)); await breathe(); }
+        return out;
+    }
+
     // The trigger counter (design 3.5 item 2): runs of the baseline (the original base with the chosen foods and drinks, so the
     // counter and the food-trigger candidates see the new foods) with the probe, cut to percentiles, kept in <out>/probe.json
     // for this baseline. Each probe run must equal the plain run of the same seed (the probe only observes): it is checked
@@ -627,7 +639,7 @@ export async function main(settings, seams) {
         for (const seed of seedsFor(probeK)) {
             let st;
             const t1 = Date.now();
-            const res = await runParty({ ...options, setups: setupsB, seed, checkpoints: [probeH], onPlayers: (pls, names) => { st = installProbe(pls, names, players, Trigger); } });
+            const res = await runParty({ ...options, setups: setupsB, seed, checkpoints: [probeH], breathe, onPlayers: (pls, names) => { st = installProbe(pls, names, players, Trigger); } });
             const cached = cache.get(key + '#' + seed)?.byHours[probeH];
             if (cached && JSON.stringify(cached) !== JSON.stringify(res.checkpoints[0])) throw new Error(`probe changed the run of seed ${seed}: the counter must only observe`);
             console.log(`probe seed ${seed} ${probeH} h: ${((Date.now() - t1) / 1000).toFixed(0)} s, ${cached ? 'equal to the cached plain run' : 'no cached plain run to compare'}`);
@@ -958,7 +970,7 @@ export async function main(settings, seams) {
             const searched = replay(stageRound, 'search') ? BY_USER : await ensure([baseReqs[0], ...sweeps.flat(), ...baseReqs.slice(1)].filter(Boolean), { onRun, skippable: true, owners });
             if (searched === BY_USER) return userEnd(stageRound, 'search');
             if (!searched) return null;
-            for (const c of todo) { c.est = estimate(base, c, { k: c.k, h: H }, c.k * baseMult); c.history = [c.est]; }
+            for (const c of todo) { await breathe(); c.est = estimate(base, c, { k: c.k, h: H }, c.k * baseMult); c.history = [c.est]; }
             // The elimination rule (rounds.mjs eliminate): per pool, the changes and the current setup; who is out leaves the race (c.out), until what put it out has left (releaseOut).
             // The bar of each player is worked out from the base runs this round already has (no run of its own).
             const barsNow = barsOf(base, maxK * baseMult);
@@ -1135,9 +1147,11 @@ export async function main(settings, seams) {
     }
 
     // ---- Search ----
+    let searchResult = null; // the report search() builds, for a stop that comes inside its long work (breathe)
     async function search() {
         const result = { args: settings.argsText, goal, errorRule, baseMult, z, stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: TAX_LABEL, players, partySize: setups0.length, options: { ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: SURE_BLOCK, maxSeeds: SURE_MAX, firstSeed: sureOffset + 1, minGainPct } };
         notConfirmedList = result.notConfirmed;
+        searchResult = result;
         result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
         let baseOps = [], spent = zeroSpend(budgets);
         const kinds = ['foods', 'drinks'].filter((k) => levers.has(k)); // the ticked ones, foods first
@@ -1157,7 +1171,7 @@ export async function main(settings, seams) {
             for (const kind of kinds) {
                 if (kind === 'foods') { report({ stage: 'need' }); needStore = await needBase(); } // the foods are built from the party's measured need
                 const setupsNow = applyOps(setups0, baseOps);
-                const fc = players.flatMap((p) => (kind === 'foods' ? foodStageCands(setupsNow, p) : drinkStageCands(setupsNow, p)));
+                const fc = await candsOfAll((p) => (kind === 'foods' ? foodStageCands(setupsNow, p) : drinkStageCands(setupsNow, p)));
                 const flag = kind === 'foods' ? 'food' : 'drink';
                 const refute = (c, p) => { // a leader that failed the pick check on its reading seeds leaves the race (as a failed pick does today)
                     result.notConfirmed.push({ ...row(c), step: null, kind: flag, fresh: p.fresh, ...checkOf(p.fresh, p.ending), inRace: true }); // inRace: left out by the pick check on the race's reading seeds (no run of its own), not by a confirmation
@@ -1206,7 +1220,7 @@ export async function main(settings, seams) {
         }
         if (levers.has('triggers')) { report({ stage: 'probe' }); probeStore = await probeBase(baseOps); }
         const setupsBase = applyOps(setups0, baseOps);
-        let cands = players.flatMap((p) => allCandidates(setupsBase, p));
+        let cands = await candsOfAll((p) => allCandidates(setupsBase, p));
         if (onlyCands) cands = cands.filter((c) => onlyCands.includes(c.id));
         result.apart = cands.filter((c) => !c.cost.known).map((c) => ({ id: c.id, player: c.player, kind: c.kind, desc: c.desc, note: c.cost.note }));
         // Priced but over its own player's budget: listed in their own group, never ranked (so a result with no steps says why).
@@ -1272,7 +1286,7 @@ export async function main(settings, seams) {
         // longer applies drops out): the equipment slots an equipment member changed get fresh candidates from the new item, as in phase 1; the other
         // groups touched keep only their survivors, so a loadout step does not re-add dozens. `orig`: the race's candidate a refined pick came from.
         let step = 0;
-        const takeStep = (members, fresh, asIs, marginals, orig = members[0]) => {
+        const takeStep = async (members, fresh, asIs, marginals, orig = members[0]) => {
             checkOff(); // the pick is taken: its row is done
             for (const m of members) spent = pay(spent, m);
             baseOps = [...baseOps, ...setOps(members)];
@@ -1301,7 +1315,7 @@ export async function main(settings, seams) {
             const setupsNow = applyOps(setups0, baseOps), touched = new Set(members.flatMap((m) => m.groups));
             const equipTouched = new Set(members.filter((m) => m.kind === 'equip' || m.kind === 'owned').flatMap((m) => m.groups)), ids = new Set(members.flatMap((m) => [m.id, m === members[0] ? orig.id : m.id]));
             const survivors = new Set(cur.filter((c) => !ids.has(c.id) && c !== orig && !c.timeOnly).map((c) => c.id));
-            cur = players.flatMap((p) => allCandidates(setupsNow, p)).filter((c) => !dead.has(c.id) && c.cost.known && affordable(c, budgets, spent) && (
+            cur = (await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => !dead.has(c.id) && c.cost.known && affordable(c, budgets, spent) && (
                 c.groups.some((g) => equipTouched.has(g)) && c.kind === 'equip'
                     ? (c.monotone || !onlyCands || onlyCands.includes(c.id))
                     : c.groups.some((g) => touched.has(g)) && (c.kind === 'trigger' || c.kind === 'food-fill') ? false // stale: built on the owner's old list / old foods
@@ -1371,7 +1385,7 @@ export async function main(settings, seams) {
                 if (!got.passed) leftOutByCheck(at, got.set, got.fresh, got.ending);
                 if (!got.passed) { failedAt(baseOps).add(setKey(res.set)); failedAt(baseOps).add(res.togetherKey); console.log(`${label}: the set ${res.set.map((c) => c.desc).join(' + ')} not confirmed on fresh seeds, no member refuted`); continue; }
                 if (got.left.length) console.log(`${label}: left out of the set (marginal not confirmed): ${got.left.map((c) => c.desc).join(', ')}`);
-                takeStep(got.set, got.fresh, false, got.marginals);
+                await takeStep(got.set, got.fresh, false, got.marginals);
                 continue;
             }
             if (!ok.length) break;
@@ -1387,7 +1401,7 @@ export async function main(settings, seams) {
             });
             if (picked === null) return stop(result);
             if (!picked.best) continue; // not confirmed: it left the race, the race goes on without it
-            takeStep([picked.best], picked.fresh, asIs, null, picked.orig);
+            await takeStep([picked.best], picked.fresh, asIs, null, picked.orig);
         }
         // One confirmation on fresh seeds (3.3): the original base against the final result (the chosen foods and drinks and every
         // accepted step), so the combined gain is shown.
@@ -1467,7 +1481,7 @@ export async function main(settings, seams) {
         if (lastRound) result.round = lastRound;
         if (liveCands && !result.singles.some((s) => !s.hiddenFood)) ({ rows: result.singles, notShown: result.singlesNotShown } = singleRows(liveCands, lastBase, result.singles));
         timing(result); result.incomplete = true; result.stoppedBy = stopSignal.requested ? 'stop request' : '--max-minutes';
-        outSink.stopped(snapshot(result));
+        outSink.stopped(snapshot(result), { replay: !wallLog.length });
         report({ stage: 'stopped' });
         console.log(`stopped by ${result.stoppedBy}; rerun the same command to resume`);
         return { stopped: true }; // the shell exits with code 3
@@ -1532,5 +1546,5 @@ export async function main(settings, seams) {
         return { stopped: false };
     }
 
-    return await search();
+    try { return await search(); } catch (e) { if (e !== STOPPED) throw e; return stop(searchResult); }
 }
