@@ -475,7 +475,8 @@
                     "otherStyle": "só bônus de outro estilo"
                 },
                 "why": {
-                    "bar": "melhor caso abaixo do menor ganho que vale mostrar ({{bar}})",
+                    "bar": "melhor caso abaixo de 1 % do lucro diário do próprio comprador ({{bar}})",
+                    "barExp": "melhor caso abaixo de 1 % do EXP do grupo por hora ({{bar}})",
                     "payback": "não se paga em {{days}} dias, nem no melhor caso",
                     "beaten": "superada por {{by}}",
                     "tied": "empatada com {{by}}",

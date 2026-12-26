@@ -477,7 +477,8 @@
                     "otherStyle": "another style's bonuses only"
                 },
                 "why": {
-                    "bar": "best case under the smallest gain worth showing ({{bar}})",
+                    "bar": "best case under 1 % of the buyer's own profit per day ({{bar}})",
+                    "barExp": "best case under 1 % of the party's EXP per hour ({{bar}})",
                     "payback": "cannot pay back within {{days}} days, even at its best",
                     "beaten": "beaten by {{by}}",
                     "tied": "tied with {{by}}",
