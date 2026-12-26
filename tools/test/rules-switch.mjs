@@ -65,8 +65,8 @@ const child = (args, env = {}) => {
     const r = spawnSync(process.execPath, [self, '--child', ...args], { env: e, encoding: 'utf8', windowsHide: true });
     try { return JSON.parse(r.stdout.trim().split('\n').pop()); } catch (err) { return { error: r.stderr || r.stdout }; }
 };
-// The patched set: the Dragon Planet and the belts, Armor G1 +3, 70 skilling lines, no flag left, and no difference between the two sets.
-const patched = (r) => r.dragonPlanet && r.belt && r.armorG1 === 3 && r.skilling === 70 && r.flags?.length === 0 && r.differ === false;
+// The patched set: the Dragon Planet and the belts, Armor G1 +3, 40 skilling lines, no flag left, and no difference between the two sets.
+const patched = (r) => r.dragonPlanet && r.belt && r.armorG1 === 3 && r.skilling === 40 && r.flags?.length === 0 && r.differ === false;
 
 // ---- Starts: the two sets are the same ----
 for (const [name, want, r] of [['no setting = live', 'live', child(['plain'])], ['MWI_RULES=test', 'test', child(['plain'], { MWI_RULES: 'test' })], ['MWI_RULES=live', 'live', child(['plain'], { MWI_RULES: 'live' })],

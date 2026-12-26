@@ -178,6 +178,16 @@ const nextCast = (p, s) => s.eventQueue.getMatching((e) => e.type == AbilityCast
 {
     const kept = () => { const p = player(), p2 = player([], 'player2'); const s = sim([p, p2], [monster()]); p.addBuff(buff('/buff_uniques/x', '/buff_types/armor', 0, 10), 0); p.combatDetails.currentHitpoints = 0; s.processPlayerRespawnEvent({ hrid: 'player1' }); return !!p.combatBuffs['/buff_uniques/x']; };
     check('respawn: it keeps them', () => kept() === true);
+    // Death takes the player's events off the queue, but not the check that ends a buff still on.
+    const ends = () => {
+        const p = player(), s = sim([p], [monster()]); const a = new Ability('/abilities/berserk', 30); s.processAbilityBuffEffect(p, a, a.abilityEffects[0]); s.addNextAttackEvent(p);
+        s.eventQueue.clearEventsForUnit(p);
+        const left = s.eventQueue.minHeap.heapArray.filter((e) => e.source === p).map((e) => e.type);
+        const on = Object.values(p.combatBuffs).some((b) => b.uniqueHrid === '/buff_uniques/berserk'); const e = s.eventQueue.getNextEvent();
+        if (e) { s.simulationTime = e.time; s.processCheckBuffExpirationEvent(e); }
+        return { left, on, off: !Object.values(p.combatBuffs).some((b) => b.uniqueHrid === '/buff_uniques/berserk') };
+    };
+    check('death: a buff still on ends on time, and nothing else of the player is left', () => { const r = ends(); return [r.on && r.off && r.left.length > 0 && r.left.every((t) => t === 'checkBuffExpiration'), JSON.stringify(r)]; });
 }
 
 // 13. Promote keeps the state: a piece at 40 % HP promotes.

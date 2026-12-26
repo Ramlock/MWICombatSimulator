@@ -60,7 +60,7 @@ check(!('threat_reduction' in T.TALISMAN_MODIFIERS) && throws(() => T.talismanEf
 check(T.TALISMAN_MODIFIERS.consistency?.unique === true && same(grades('consistency'), [0.03, 0.045, 0.06, 0.075, 0.09, 0.12]) && same(T.TALISMAN_MODIFIERS.consistency.effects, [{ stat: 'consistency' }]), 'patch: Consistency is a unique modifier, 3 % to 12 %, one effect under its own id');
 // The skilling modifiers (upstream's table, /talisman_types/skilling): known, no effect in combat, so a slotted skilling line does not stop a run.
 const SK = T.SKILLING_MODIFIER_IDS ?? [];
-check(SK.length === 70 && ['abundance', 'prosperity', 'invigoration', 'conservation', 'epiphany', 'cooking_efficiency', 'skilling_speed', 'essence_find'].every((i) => SK.includes(i)) && SK.every((i) => !(i in T.TALISMAN_MODIFIERS)), 'patch: the 70 skilling modifiers are listed apart from the combat table', String(SK.length));
+check(SK.length === 40 && ['abundance', 'prosperity', 'invigoration', 'conservation', 'epiphany', 'cooking_efficiency', 'skilling_speed', 'essence_find'].every((i) => SK.includes(i)) && SK.every((i) => !(i in T.TALISMAN_MODIFIERS)), 'patch: the 40 skilling modifiers are listed apart from the combat table', String(SK.length));
 check(!throws(() => T.talismanEffects({ lines: [{ modifier: 'abundance', grade: 3 }] })) && same(T.talismanStats({ lines: [{ modifier: 'abundance', grade: 3 }, { modifier: 'armor', grade: 1 }] }), { armor: 3 }), 'patch: a skilling line gives nothing in combat and does not throw');
 check(throws(() => T.talismanEffects({ lines: [{ modifier: 'abundance', grade: 9 }] })), 'patch: a skilling line\'s grade is still checked');
 

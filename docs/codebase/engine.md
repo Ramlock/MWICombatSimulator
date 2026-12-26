@@ -151,7 +151,7 @@ Commit documented: `95db2f6` (upstream `testing`). All references are `path:line
 
 ## Death and respawn
 
-- A unit at 0 HP after an attack/ability/DoT gets `clearEventsForUnit`, `addDeath`, and (enemies) `updateTimeSpentAlive(false)` (src/combatsimulator/combatSimulator.js:628-635, 916-922, 1269-1275).
+- A unit at 0 HP after an attack/ability/DoT gets `clearEventsForUnit` (every event but the check that ends a buff, which a unit keeps through a revive), `addDeath`, and (enemies) `updateTimeSpentAlive(false)` (src/combatsimulator/combatSimulator.js:628-635, 916-922, 1269-1275).
 - Players: 150 s respawn in zones (full HP/MP, buffs kept, CCs cleared; cooldowns not reset by `PlayerRespawnEvent`). In dungeons a wipe restarts via `CombatStartEvent` after 3 s; `reset(now>0)` for a player only removes expired buffs and keeps cooldowns (src/combatsimulator/combatUnit.js:539-556). Labyrinth uses `player.reset()` (full reset) each attempt (src/combatsimulator/combatSimulator.js:340-342).
 
 ## Buff lifecycle (`CombatUnit`)

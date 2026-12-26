@@ -149,6 +149,7 @@ const notTheGameWord = {
     'whatIf.places.home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
     'whatIf.places.home:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
     'whatIf.places.deathsLimitTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'rulesSwitch.unverifiedHint:source': "a source of information; the game's Origem is where a talisman's roll comes from",
     'whatIf.places.allowanceTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
     'whatIf.places.part.homeSearch:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
     'whatIf.places.col.costTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
