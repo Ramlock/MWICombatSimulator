@@ -238,8 +238,9 @@ try {
     await js(`document.getElementById('buttonWhatIf').click(), true`);
     check('the window opens with a budget per ticked player', await until(`!!document.querySelector('#whatIfBudgets input[data-player="Player 1"]')`));
     check('the budget fields start empty with the placeholder "no limit" (an empty field means no limit)', await js(`(() => { const b = [...document.querySelectorAll('#whatIfBudgets input')]; return b.length > 0 && b.every((x) => x.value === '' && x.placeholder === 'no limit'); })()`));
-    check('the window ticks the players that hold data (Player 1, imported), not the page\'s ticks (Player 2, empty), and copies the page\'s zone and tier', await js(`(() => { const boxes = [...document.querySelectorAll('#whatIfPlayers input')]; return boxes.length === 5 && boxes.map((b) => b.checked).join() === 'true,false,false,false,false' && document.querySelector('label[for="whatIfPlayer_1"]').textContent === 'Player 1' && document.getElementById('selectWhatIfZone').value === ${JSON.stringify(pageChoices.zone)} && document.getElementById('selectWhatIfTier').value === '2'; })()`));
-    check('the five tick boxes share one row, in equal columns, with no name cut', await js(`(() => { const b = [...document.querySelectorAll('#whatIfPlayers .form-check')].map((e) => e.getBoundingClientRect()); const l = [...document.querySelectorAll('#whatIfPlayers label')]; return b.length === 5 && new Set(b.map((r) => Math.round(r.top))).size === 1 && new Set(b.map((r) => Math.round(r.width))).size === 1 && l.every((e) => e.scrollWidth <= e.clientWidth); })()`));
+    check('the window ticks the players that hold data (Player 1, imported), not the page\'s ticks (Player 2, empty), and copies the page\'s zone and tier', await js(`(() => { const boxes = [...document.querySelectorAll('#whatIfPlayers .whatif-simulate')]; return boxes.length === 5 && boxes.map((b) => b.checked).join() === 'true,false,false,false,false' && document.querySelector('#whatIfPlayers .whatif-player-name').textContent === 'Player 1' && document.getElementById('selectWhatIfZone').value === ${JSON.stringify(pageChoices.zone)} && document.getElementById('selectWhatIfTier').value === '2'; })()`));
+    const playerLines = "(() => { const rows = [...document.querySelectorAll('#whatIfPlayers .whatif-player')].map((r) => [...r.children].map((e) => e.getBoundingClientRect())); const mid = (b) => (b.top + b.bottom) / 2; return rows.length === 5 && rows.every(([n, a, b], i) => Math.abs(mid(n) - mid(a)) < 2 && Math.abs(mid(a) - mid(b)) < 2 && n.right <= a.left && a.right <= b.left && Math.abs(a.left - rows[0][1].left) < 1 && Math.abs(b.left - rows[0][2].left) < 1 && (!i || a.top >= rows[i - 1][1].bottom)) && [...document.querySelectorAll('#whatIfPlayers .whatif-player-name')].every((e) => e.scrollWidth <= e.clientWidth); })()";
+    check('one line per player: the name, then its two toggles, each kind in one column, with no name cut', await js(playerLines));
     check('the zone and tier selectors carry the page\'s options in the same order and names', await js(`(() => { const same = (a, b) => JSON.stringify([...document.getElementById(a).options].map((o) => [o.value, o.textContent])) === JSON.stringify([...document.getElementById(b).options].map((o) => [o.value, o.textContent])); return document.getElementById('selectZone').options.length > 5 && same('selectWhatIfZone', 'selectZone') && same('selectWhatIfTier', 'selectDifficulty'); })()`));
     // An edit in the window: Player 2 ticked, another zone and tier. The page's zone and tier follow the window's at once (both ways); its ticks stay its own.
     await js(`(() => { for (const [id, v] of [['selectWhatIfZone', document.getElementById('selectWhatIfZone').options[4].value], ['selectWhatIfTier', '1']]) { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); } document.getElementById('whatIfPlayer_2').click(); return true; })()`);
@@ -256,7 +257,7 @@ try {
     const reopen = `document.getElementById('whatIfModal').dispatchEvent(new Event('show.bs.modal')), true`;
     await js(`(() => { for (const c of document.querySelectorAll('.player-checkbox')) c.checked = true; return true; })()`);
     await js(reopen);
-    check('a page with every player ticked gives a window with only the player that holds data ticked, and the page keeps its ticks; the reopen shows the zone and tier left in the window (the page holds them)', await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join() === 'true,false,false,false,false' && document.getElementById('whatIfMessage').textContent === '' && document.querySelectorAll('#whatIfBudgets input').length === 1 && [...document.querySelectorAll('.player-checkbox')].every((c) => c.checked)`) &&
+    check('a page with every player ticked gives a window with only the player that holds data ticked, and the page keeps its ticks; the reopen shows the zone and tier left in the window (the page holds them)', await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-simulate')].map((b) => b.checked).join() === 'true,false,false,false,false' && document.getElementById('whatIfMessage').textContent === '' && document.querySelectorAll('#whatIfBudgets input').length === 1 && [...document.querySelectorAll('.player-checkbox')].every((c) => c.checked)`) &&
         await js(`document.getElementById('selectWhatIfZone').value === document.getElementById('selectZone').value && document.getElementById('selectWhatIfZone').value === ${JSON.stringify(windowZoneNow)} && document.getElementById('selectWhatIfTier').value === '1' && document.getElementById('selectDifficulty').value === '1'`));
     await js(`(() => { for (const c of document.querySelectorAll('.player-checkbox')) c.checked = c.id === 'player2'; return true; })()`);
     // A close and reopen forgets none of the window's picks: an untick stays, a player with no data ticked stays ticked, a typed budget stays (also across an untick and a tick again).
@@ -265,12 +266,12 @@ try {
     check('opening again keeps the window\'s own untick of the player that holds data', await js(`!document.getElementById('whatIfPlayer_1').checked && document.getElementById('whatIfMessage').textContent === 'Tick at least one player to simulate.' && document.querySelectorAll('#whatIfBudgets input').length === 0`));
     await js(`(() => { document.getElementById('whatIfPlayer_2').click(); const b = document.querySelector('#whatIfBudgets input[data-player="Player 2"]'); b.value = '777'; b.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     await js(reopen);
-    check('opening again keeps a player with no data ticked in the window, and the budget typed for it', await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join() === 'false,true,false,false,false' && document.querySelector('#whatIfBudgets input[data-player="Player 2"]')?.value === '777'`));
+    check('opening again keeps a player with no data ticked in the window, and the budget typed for it', await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-simulate')].map((b) => b.checked).join() === 'false,true,false,false,false' && document.querySelector('#whatIfBudgets input[data-player="Player 2"]')?.value === '777'`));
     await js(`document.getElementById('whatIfPlayer_2').click(), document.getElementById('whatIfPlayer_2').click(), true`);
     check('an untick and a tick again keep the typed budget', await js(`document.querySelector('#whatIfBudgets input[data-player="Player 2"]')?.value === '777'`));
     await js(`(() => { const b = document.querySelector('#whatIfBudgets input[data-player="Player 2"]'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('whatIfPlayer_2').click(); document.getElementById('whatIfPlayer_1').click(); return true; })()`);
     await js(reopen);
-    check('opening again after ticking back the player that holds data shows it ticked alone', await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join() === 'true,false,false,false,false' && document.getElementById('whatIfMessage').textContent === '' && !!document.querySelector('#whatIfBudgets input[data-player="Player 1"]')`));
+    check('opening again after ticking back the player that holds data shows it ticked alone', await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-simulate')].map((b) => b.checked).join() === 'true,false,false,false,false' && document.getElementById('whatIfMessage').textContent === '' && !!document.querySelector('#whatIfBudgets input[data-player="Player 1"]')`));
     // The window's own zone and tier for the request (a zone and tier other than the page's).
     const windowZone = await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = s.options[4].value; s.dispatchEvent(new Event('change', { bubbles: true })); const t = document.getElementById('selectWhatIfTier'); t.value = '1'; return s.value; })()`);
     check('the window lists nine levers (foods and drinks apart, shrines last), all ticked but the two that need an export (disabled, unticked, with a reason); no pairs or skills box', await js(`document.querySelectorAll('#whatIfLevers input').length === 9 && document.getElementById('whatIfLever_shrines') && [...document.querySelectorAll('#whatIfShrineCaps input[data-shrine]')].every((i) => i.value === '') && document.getElementById('whatIfShrineCapsFrom').hidden && !document.getElementById('whatIfLever_pairs') && !document.getElementById('whatIfLever_skills') && [...document.querySelectorAll('#whatIfLevers input')].filter((i) => !i.checked).map((i) => i.value).sort().join() === 'abilities,owned' && ['owned', 'abilities'].every((id) => document.getElementById('whatIfLever_' + id).disabled && document.getElementById('whatIfLever_' + id).title !== '')`));
@@ -311,7 +312,7 @@ try {
     // column under the payback limit (name over field over mark), equal cells, equal section gaps, Zone and Tier on one row (each half
     // the left column), Goal inline like Zone and Tier, the button row inside the window, no horizontal scroll.
     const shotsLayout = shots ? path.join(shots, 'layout2') : null;
-    const tickOnly = (n) => js(`(() => { for (const b of document.querySelectorAll('#whatIfPlayers input')) { const want = Number(b.value) <= ${n}; if (b.checked !== want) b.click(); } return true; })()`);
+    const tickOnly = (n) => js(`(() => { for (const b of document.querySelectorAll('#whatIfPlayers .whatif-simulate')) { const want = Number(b.value) <= ${n}; if (b.checked !== want) b.click(); } return true; })()`);
     const layout = () => js(`(() => {
         const r = (e) => e.getBoundingClientRect();
         const win = r(document.querySelector('#whatIfModal .modal-content')), body = document.querySelector('#whatIfModal .modal-body');
@@ -988,12 +989,12 @@ try {
     serveBig = false;
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
     await new Promise((r) => setTimeout(r, 400));
-    check('at 1100 wide the five tick boxes still share one row and no name is cut', await js(`(() => { const b = [...document.querySelectorAll('#whatIfPlayers .form-check')].map((e) => e.getBoundingClientRect()); return b.length === 5 && new Set(b.map((r) => Math.round(r.top))).size === 1 && [...document.querySelectorAll('#whatIfPlayers label')].every((e) => e.scrollWidth <= e.clientWidth); })()`));
+    check('at 1100 wide each player still has one line, and no name is cut', await js(playerLines));
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 900, deviceScaleFactor: 1, mobile: false });
     // A three-player party: only the page's real player tabs count.
     await js(`(() => { for (const n of [4, 5]) document.getElementById('player' + n + '-tab').parentElement.remove(); return true; })()`);
     await js(reopen);
-    check('a three-player page gives three tick boxes in the window', await js(`document.querySelectorAll('#whatIfPlayers input').length === 3 && [...document.querySelectorAll('#whatIfPlayers label')].map((l) => l.textContent).join() === 'Player 1,Player 2,Player 3'`));
+    check('a three-player page gives three players in the window', await js(`document.querySelectorAll('#whatIfPlayers .whatif-simulate').length === 3 && [...document.querySelectorAll('#whatIfPlayers .whatif-player-name')].map((l) => l.textContent).join() === 'Player 1,Player 2,Player 3'`));
     await js(`document.getElementById('whatIfPlayer_3').click(), true`);
     check('the budget rows follow the ticks in a three-player window', await js(`[...document.querySelectorAll('#whatIfBudgets input')].map((i) => i.dataset.player).join() === 'Player 1,Player 3'`));
     // A new search clears the earlier result and its warning at the Start click, before the first progress shows (TODO row 115, point 8);
@@ -1046,13 +1047,13 @@ try {
     await js(`(() => { window.addEventListener('error', (e) => { window.__importErr = e.message; }); document.getElementById('group-combat-tab').click(); document.getElementById('inputSetGroupCombatAll').value = JSON.stringify({ 1: { name: 'Alpha' }, 2: { name: 'Beta' }, 3: { name: 'Beta' } }); document.getElementById('buttonImportSet').click(); return true; })()`);
     const importInfo = await js(`(() => ({ active: document.querySelector('#importTab .nav-link.active')?.id, err: window.__importErr || null }))()`);
     await js(reopen);
-    const shownLabels = await js(`[...document.querySelectorAll('#whatIfPlayers label')].map((l) => l.textContent).join()`);
+    const shownLabels = await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-player-name')].map((l) => l.textContent).join()`);
     check('the window shows an import\'s character name instead of Player N; two slots with the same name keep their tab names', shownLabels === 'Alpha,Player 2,Player 3,Player 4,Player 5', shownLabels + ' ' + JSON.stringify(importInfo));
     // A new import while the window is closed: the slot that came to hold a character starts ticked at the next open; the window's other ticks stay as left.
     await js(`document.getElementById('whatIfPlayer_1').click(), true`);
     await js(`(() => { document.getElementById('group-combat-tab').click(); document.getElementById('inputSetGroupCombatAll').value = JSON.stringify({ 4: { player: { staminaLevel: 20 } } }); document.getElementById('buttonImportSet').click(); return true; })()`);
     await js(reopen);
-    const afterImport = await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join()`);
+    const afterImport = await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-simulate')].map((b) => b.checked).join()`);
     check('a slot imported while the window was closed starts ticked at the next open; an untick of the window stays', afterImport === 'false,false,false,true,false', afterImport);
     // The guild's shrine levels from a Combat Tracker import (guildShrineLevels, made-up sample: Tempo 5, the others 0) fill the window's empty
     // shrine fields; a typed value wins over them and survives a redraw. The party paste below empties slot 4 again (no ticked import carries them).
@@ -1070,21 +1071,21 @@ try {
     check('with no ticked import carrying them, the shrine fields are empty again and the line is hidden', (await js(capValues)) === JSON.stringify({ force: '', tempo: '', spirit: '', rarity: '', scholar: '' }) && await js(`document.getElementById('whatIfShrineCapsFrom').hidden`), await js(capValues));
     await js(`document.getElementById('whatIfPlayer_4').click(), true`);
     // That party paste carried only slot 4: the others are the blank player now, named Player N again (Alpha's slot 1 included).
-    const afterEmpty = await js(`[...document.querySelectorAll('#whatIfPlayers label')].map((l) => l.textContent).join()`);
+    const afterEmpty = await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-player-name')].map((l) => l.textContent).join()`);
     check('a party paste empties the tabs it does not carry: the window names them Player N', afterEmpty === 'Player 1,Player 2,Player 3,Player 4,Player 5', afterEmpty);
     // A tab's Clear button empties the ticked slot 4: it holds no character now, so the next open unticks it.
     await js(`document.querySelector('#playerTab .player-clear[data-player="4"]').click(), true`);
     await js(reopen);
-    const afterClear = await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join()`);
+    const afterClear = await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-simulate')].map((b) => b.checked).join()`);
     check('a ticked slot cleared with its tab\'s Clear button is unticked at the next open', afterClear === 'false,false,false,false,false', afterClear);
     // A party paste that leaves out a ticked slot: that slot is emptied and unticked at the next open; the one it carries keeps its tick.
     const paste = (party) => js(`(() => { document.getElementById('group-combat-tab').click(); document.getElementById('inputSetGroupCombatAll').value = ${JSON.stringify(JSON.stringify(party))}; document.getElementById('buttonImportSet').click(); return true; })()`);
     await paste({ 2: { player: { staminaLevel: 20 } }, 3: { player: { staminaLevel: 30 } } });
     await js(reopen);
-    const twoNew = await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join()`);
+    const twoNew = await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-simulate')].map((b) => b.checked).join()`);
     await paste({ 3: { player: { staminaLevel: 31 } } });
     await js(reopen);
-    const oneLeft = await js(`[...document.querySelectorAll('#whatIfPlayers input')].map((b) => b.checked).join()`);
+    const oneLeft = await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-simulate')].map((b) => b.checked).join()`);
     check('a ticked slot a party paste leaves out is emptied and unticked at the next open; the slot it carries stays ticked', twoNew === 'false,true,true,false,false' && oneLeft === 'false,false,true,false,false', twoNew + ' | ' + oneLeft);
     page.close();
 } finally {

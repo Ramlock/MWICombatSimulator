@@ -7285,7 +7285,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"1":"07920d9b","2":"247dfff6","3":"4f2c7a14","5":"b328fd26","src_multiWorker_js-_004d1":"f32a966a","src_multiWorker_js-_004d2":"f32a966a","src_multiWorker_js-_004d3":"f32a966a","src_multiWorker_js-_004d0":"f32a966a","src_multiWorker_js-_004d4":"f32a966a"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"1":"a5635174","2":"2a078e59","3":"2621b4db","5":"a32dd24d","src_multiWorker_js-_004d1":"b115805f","src_multiWorker_js-_004d2":"b115805f","src_multiWorker_js-_004d3":"b115805f","src_multiWorker_js-_004d0":"b115805f","src_multiWorker_js-_004d4":"b115805f"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -11525,7 +11525,7 @@ const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
 const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
 // text typed in each player's budget box (by player name), kept the same way, also across an untick and a tick again; a box nobody typed in shows
-// whatIfBudgetDefault (that player's kept liquid Coin, else empty). whatIf.searchOff: the names whose Search tick is off (whatIfSearchOff).
+// whatIfBudgetDefault (that player's kept liquid Coin, else empty). whatIf.searchOff: the names whose Search toggle is off (whatIfSearchOff).
 
 // The search chart (src/whatif/chartView.mjs): one block per stage and pool, above the rounds tables. Its history is the search's round records: the status' `rounds` while the
 // search runs (kept in whatIf.rounds), GET /api/results/<id>/rounds for a finished or an earlier one; both go through buildHistory, so a finished search draws what the live one drew.
@@ -11572,11 +11572,11 @@ async function whatIfLoadRounds(id) {
 }
 
 // The page's player slots, one per real player tab; the current tab is saved first, so the slots hold what the screen
-// shows. With onlySelected, the players ticked in the window's own tick boxes (never the page's).
+// shows. With onlySelected, the players whose Simulate toggle is on in the window (never the page's ticks).
 function whatIfSlots(onlySelected) {
     savePreviousPlayer(currentPlayerTabId);
     const names = whatIfPlayerNames();
-    const selected = new Set([...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value));
+    const selected = new Set([...document.querySelectorAll('#whatIfPlayers .whatif-simulate:checked')].map((c) => c.value));
     const slots = [];
     for (let i = 1; i <= names.length; i++) {
         if (onlySelected && !selected.has(String(i))) continue;
@@ -11588,7 +11588,7 @@ function whatIfSlots(onlySelected) {
 // (src/setupInRules.mjs). whatIfSlots itself keeps them: Apply writes its slots back into the page.
 const whatIfSearchSlots = (onlySelected) => whatIfSlots(onlySelected).map((s) => ({ ...s, json: (0,_setupInRules_mjs__WEBPACK_IMPORTED_MODULE_44__.setupInRules)(s.json, _combatsimulator_data_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_6__, _combatsimulator_data_abilityDetailMap_json__WEBPACK_IMPORTED_MODULE_5__) }));
 
-// The names whose Search tick is off (a Set): read from the browser's storage once, then the window's own; a name that is only a tab's ("Player 2") is
+// The names whose Search toggle is off (a Set): read from the browser's storage once, then the window's own; a name that is only a tab's ("Player 2") is
 // kept for the page load and not stored (searchOffText). Every other player in the simulation is searched.
 function whatIfSearchOff() {
     if (!whatIf.searchOff) {
@@ -11603,34 +11603,19 @@ function whatIfSetSearched(name, on) {
     if (on) off.delete(name); else off.add(name);
     try { localStorage.setItem(_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.SEARCH_OFF_KEY, (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.searchOffText)(off)); } catch (e) { /* storage full or blocked: kept for the page load */ }
 }
-// The slots the search tries changes on: ticked as in the simulation, and their Search tick on.
+// The slots the search tries changes on: their Simulate and Search toggles both on.
 function whatIfSearchedSlots() { return whatIfSlots(true).filter((s) => !whatIfSearchOff().has(s.name)); }
 
-// The Search ticks, one under each name of the Players row (the same columns): whether changes are searched for that player. Off and greyed while the
-// player is not in the simulation. Updated in place, so the box just clicked keeps the focus.
+// The state of each player's Search toggle: whether changes are searched for that player. Off and disabled while the player is not simulated; it comes
+// back as it was with Simulate, since only a click on it changes what is remembered. Updated in place, so the toggle just clicked keeps the focus.
 function whatIfDrawSearched() {
-    const box = document.getElementById('whatIfSearched'), names = whatIfPlayerNames(), off = whatIfSearchOff();
-    box.style.setProperty('--whatif-n', String(Math.max(names.length, 1)));
-    while (box.childElementCount > names.length) box.lastElementChild.remove();
-    names.forEach((name, i) => {
-        let row = box.children[i];
-        if (!row) {
-            row = document.createElement('div');
-            row.className = 'form-check';
-            const input = document.createElement('input'), label = document.createElement('label');
-            Object.assign(input, { type: 'checkbox', className: 'form-check-input', id: 'whatIfSearch_' + (i + 1) });
-            label.className = 'form-check-label';
-            label.htmlFor = input.id;
-            row.append(input, label);
-            box.append(row);
-        }
-        const input = row.querySelector('input'), inParty = !!document.getElementById('whatIfPlayer_' + (i + 1))?.checked;
-        input.dataset.player = name;
-        input.disabled = !inParty;
-        input.checked = inParty && !off.has(name);
-        input.setAttribute('aria-label', whatIfT('searchTickFor', { player: name }));
-        row.querySelector('label').textContent = whatIfT('searchTick');
-    });
+    const off = whatIfSearchOff(), names = whatIfPlayerNames();
+    for (const [i, row] of document.querySelectorAll('#whatIfPlayers .whatif-player').entries()) {
+        const search = row.querySelector('.whatif-search'), simulated = row.querySelector('.whatif-simulate').checked;
+        search.dataset.player = names[i];
+        search.disabled = !simulated;
+        search.checked = simulated && !off.has(search.dataset.player);
+    }
 }
 
 // The notice above Start: the searched players with no learned-ability list, for whom the search tries no other ability (noAbilityList). Hidden while a
@@ -11669,25 +11654,32 @@ function whatIfRenderChoices(fromPage) {
     if (fromPage || !whatIf.picks) whatIf.picks = (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.openTicks)(tabs.map((_, i) => (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.slotHasData)(playerDataMap[i + 1])), whatIf.picks);
     const ticked = new Set(whatIf.picks.ticked);
     players.replaceChildren();
-    // One row of equal columns, one per player (a long name is cut with an ellipsis, its title holds the whole name).
-    players.style.setProperty('--whatif-n', String(Math.max(tabs.length, 1)));
-    tabs.forEach((tab, index) => {
-        const row = document.createElement('div');
-        row.className = 'form-check';
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.className = 'form-check-input';
-        input.id = 'whatIfPlayer_' + (index + 1);
-        input.value = String(index + 1);
-        input.checked = ticked.has(input.value);
-        const label = document.createElement('label');
+    // One line per player: the name (a long one is cut with an ellipsis, its title holds the whole name), then the two toggles.
+    const toggle = (kind, id, text, says) => {
+        const box = document.createElement('div'), input = document.createElement('input'), label = document.createElement('label');
+        box.className = 'form-check form-switch';
+        Object.assign(input, { type: 'checkbox', className: 'form-check-input whatif-' + kind, id });
+        input.setAttribute('role', 'switch');
+        input.setAttribute('aria-label', says);
         label.className = 'form-check-label';
-        label.htmlFor = input.id;
-        label.textContent = shownNames[index];
-        label.title = label.textContent;
-        row.append(input, label);
+        label.htmlFor = id;
+        label.textContent = text;
+        box.append(input, label);
+        return { box, input };
+    };
+    tabs.forEach((tab, index) => {
+        const n = index + 1, player = shownNames[index], row = document.createElement('div'), name = document.createElement('span');
+        row.className = 'whatif-player';
+        name.className = 'whatif-player-name';
+        name.textContent = name.title = player;
+        const simulate = toggle('simulate', 'whatIfPlayer_' + n, whatIfT('simulateTick'), whatIfT('simulateTickFor', { player }));
+        simulate.input.value = String(n);
+        simulate.input.checked = ticked.has(simulate.input.value);
+        const search = toggle('search', 'whatIfSearch_' + n, whatIfT('searchTick'), whatIfT('searchTickFor', { player }));
+        row.append(name, simulate.box, search.box);
         players.append(row);
     });
+    whatIfDrawSearched();
     const copySelect = (id, pageId) => {
         const select = document.getElementById(id);
         const keep = fromPage ? document.getElementById(pageId).value : select.value;
@@ -11745,7 +11737,7 @@ function whatIfShowExportStatus() {
 
 // Shown while no player is ticked in the window, or none of them is searched; cleared again once one is (only its own texts).
 function whatIfCheckPlayers() {
-    const none = !document.querySelector('#whatIfPlayers input:checked') ? 'noPlayers' : !whatIfSearchedSlots().length ? 'noSearched' : null;
+    const none = !document.querySelector('#whatIfPlayers .whatif-simulate:checked') ? 'noPlayers' : !whatIfSearchedSlots().length ? 'noSearched' : null;
     if (none) whatIfMessage(whatIfSaid(none));
     else if (['noPlayers', 'noSearched'].includes(whatIf.message?.key)) whatIfMessage('');
 }
@@ -12623,11 +12615,9 @@ function initWhatIf() {
         whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); whatIfDrawPlacesSetup();
         whatIf.open = true; whatIfCheckRunner(); }); // the runner's lists are read once it answers
     document.getElementById('buttonWhatIfEditSetup').addEventListener('click', () => { whatIf.setupOpen = !whatIf.setupOpen; whatIfShowSetup(); });
-    document.getElementById('whatIfPlayers').addEventListener('change', () => {
-        if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value);
-        whatIfRenderSetup(); whatIfCheckPlayers(); });
-    document.getElementById('whatIfSearched').addEventListener('change', (event) => {
-        whatIfSetSearched(event.target.dataset.player, event.target.checked);
+    document.getElementById('whatIfPlayers').addEventListener('change', (event) => {
+        if (event.target.classList.contains('whatif-search')) whatIfSetSearched(event.target.dataset.player, event.target.checked);
+        if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers .whatif-simulate:checked')].map((c) => c.value);
         whatIfRenderSetup(); whatIfCheckPlayers(); });
     document.getElementById('buttonWhatIfSearch').addEventListener('click', whatIfSearchButton);
     document.getElementById('whatIfLevers').addEventListener('change', () => { whatIfShowShrineCaps(); whatIfDrawNoAbilities(); });
@@ -13928,4 +13918,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.a2e4dd10.js.map
+//# sourceMappingURL=bundle.cbee72d7.js.map
