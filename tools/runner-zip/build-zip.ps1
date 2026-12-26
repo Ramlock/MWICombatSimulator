@@ -30,14 +30,13 @@ $stage = Join-Path ([IO.Path]::GetTempPath()) ('whatif-runner-' + [guid]::NewGui
 $root = Join-Path $stage 'WhatIfRunner'
 New-Item -ItemType Directory -Force $root | Out-Null
 try {
-    # The committed files only (never the working tree): the engine, the what-if code, the page, the launcher.
+    # The committed files only (never the working tree): the engine, the what-if code, the launcher. The page is not in it (the public one is used).
     $tar = Join-Path $stage 'tree.tar'
-    git -C $repo archive --format=tar -o $tar $sha src/combatsimulator src/whatif src/marketplace.mjs src/importGuildBuffs.js src/guildLevels.mjs src/simSetup.js src/typedDropPrices.mjs src/zones.mjs tools/whatif tools/calibration dist tools/runner-zip/start-runner.cmd package.json package-lock.json
+    git -C $repo archive --format=tar -o $tar $sha src/combatsimulator src/whatif src/marketplace.mjs src/importGuildBuffs.js src/guildLevels.mjs src/simSetup.js src/typedDropPrices.mjs src/zones.mjs tools/whatif tools/calibration tools/runner-zip/start-runner.cmd package.json package-lock.json
     if ($LASTEXITCODE -ne 0) { throw "git archive failed ($LASTEXITCODE)" }
     tar.exe -x -f $tar -C $root
     if ($LASTEXITCODE -ne 0) { throw "tar extract failed ($LASTEXITCODE)" }
     Remove-Item -LiteralPath $tar -Force
-    Get-ChildItem -LiteralPath (Join-Path $root 'dist') -Recurse -Filter *.map | Remove-Item -Force
     # git archive writes the blob as committed (LF); a batch file is written with CRLF.
     $cmdText = [IO.File]::ReadAllText((Join-Path $root 'tools\runner-zip\start-runner.cmd')) -replace "`r?`n", "`r`n"
     [IO.File]::WriteAllText((Join-Path $root 'start-runner.cmd'), $cmdText, (New-Object Text.UTF8Encoding($false)))
@@ -54,7 +53,9 @@ try {
     Copy-Item -Recurse (Join-Path $npm 'node_modules\heap-js') (Join-Path $root 'node_modules\heap-js')
 
     Copy-Item $node (Join-Path $root 'node.exe')
-    "node v$NodeVersion; commit $short" | Set-Content (Join-Path $root 'VERSION.txt')
+    # The engine the runner names (server.mjs, buildEngine): the bundle hash of the page built in the same commit.
+    if (((git -C $repo show "${sha}:dist/index.html") -join "`n") -notmatch 'bundle\.([0-9a-f]+)\.js') { throw "commit ${short}: dist/index.html names no bundle" }
+    "node v$NodeVersion; engine $($Matches[1]); commit $short" | Set-Content (Join-Path $root 'VERSION.txt')
 
     $outFull = [IO.Path]::GetFullPath($Out)
     if (Test-Path $outFull) { Remove-Item -LiteralPath $outFull -Force }

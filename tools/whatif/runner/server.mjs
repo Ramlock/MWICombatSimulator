@@ -1,14 +1,14 @@
-// What-if runner (delivery design sections 3 and 10): a local web server on the loopback address that serves the built
-// simulator (dist/) at / and the search interface under /api/, and runs the optimizer (tools/whatif/optimize.mjs) at
+// What-if runner (delivery design sections 3 and 10): a local web server on the loopback address that answers the
+// search interface under /api/ for the public page (PAGE_ORIGIN; it serves no page of its own), and runs the optimizer (tools/whatif/optimize.mjs) at
 // the lowest priority on every core (the server itself runs below normal, one step above). Code doc: docs/codebase/whatif-runner.md.
 //
-// Usage: node tools/whatif/runner/server.mjs [--port 8787] [--results <dir>] [--dist <dir>] [--demo-runs <runs.jsonl>] [--demo-prices <marketplace.json>] [--synthetic <scenario.json>]
+// Usage: node tools/whatif/runner/server.mjs [--port 8787] [--results <dir>] [--demo-runs <runs.jsonl>] [--demo-prices <marketplace.json>] [--synthetic <scenario.json>]
 //   --port 0 picks a free port. --results defaults to <home>/MWI-WhatIf/results (never inside the repo).
 //   --demo-runs: that run file is read into every search's run store (the optimizer's --cache-from); --demo-prices: that price snapshot
 //   replaces the request's own. Both are off by default and meant for showing a search from saved runs.
 //
 // Interface (JSON over HTTP):
-//   GET  /api/version              { runner, engine }
+//   GET  /api/version              { runner, engine, api }: api is the request and answer format (RUNNER_API, src/whatif/runnerLink.mjs)
 //   POST /api/search               body { setups, options: { zone, tier, comdrop, comexp, prices | marketplace }, goal, budgets,
 //                                  levers, players, stages, keep, export?, ...the optimizer's own flags without the
 //                                  dashes }; answer { id }. One search at a time: 409 { error, running } otherwise.
@@ -27,16 +27,17 @@
 //   GET  /api/places/<id>          its record (places.mjs) with { state: running|stopped|done|error, step, live: { searchId, progress } | null }
 //   POST /api/places/<id>/stop     stops it (the look or search running now keeps its runs); on a stopped run, resumes it
 //   POST /api/places/<id>/anyway   body { place: '<zone>#<tier>' }: search a dropped place anyway
-// Requests come only from the runner's own page: a Host that is not the loopback address and port, or an Origin
-// that is not the runner's own, is refused with 403.
+// Who may ask: the Host must be the loopback address and port, and an Origin, when there is one, must be exactly the public page's
+// (PAGE_ORIGIN) or the runner's own loopback one; anything else is refused with 403. An allowed Origin gets the CORS headers, and OPTIONS its preflight answer.
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fork, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, createWriteStream, createReadStream } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, createWriteStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMarketplace } from '../../../src/marketplace.mjs';
+import { PAGE_ORIGIN, PAGE_URL, RUNNER_API, RUNNER_PORT } from '../../../src/whatif/runnerLink.mjs';
 import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
 import { createPlacesJob } from './places-job.mjs';
 
@@ -160,10 +161,7 @@ export function forkOptimizer(args, outDir) {
     return handle;
 }
 
-function engineVersion(dist) {
-    try { return /bundle\.([0-9a-f]+)\.js/.exec(readFileSync(path.join(dist, 'index.html'), 'utf8'))?.[1] ?? 'unknown'; } catch { return 'unknown'; }
-}
-// The runner's commit: the build's own stamp (VERSION.txt at the root of an unpacked build or zip: "node v<version>; commit <short sha>"); git
+// The runner's commit: the build's own stamp (VERSION.txt at the root of an unpacked build or zip: "node v<version>; engine <hash>; commit <short sha>"); git
 // is asked only when there is no stamp (a checkout), so an unpacked build inside some other repository never names that repository's commit.
 export function buildCommit(root = ROOT) {
     try { const m = /commit ([0-9a-f]{4,40})/.exec(readFileSync(path.join(root, 'VERSION.txt'), 'utf8')); if (m) return m[1]; } catch { /* no stamp */ }
@@ -171,13 +169,18 @@ export function buildCommit(root = ROOT) {
     try { return execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || null; } catch { return null; }
 }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.map': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.webp': 'image/webp', '.gif': 'image/gif' };
+// The simulator this runner was built with, named by its page's bundle hash (bundle.<hash>.js): the build's stamp, written by build-zip.ps1 from
+// the same commit's dist/index.html. A checkout has no stamp: its committed dist/ names the hash. 'unknown' when neither does.
+export function buildEngine(root = ROOT) {
+    const read = (f, re) => { try { return re.exec(readFileSync(path.join(root, f), 'utf8'))?.[1] ?? null; } catch { return null; } };
+    if (existsSync(path.join(root, 'VERSION.txt'))) return read('VERSION.txt', /engine ([0-9a-f]+)/) ?? 'unknown';
+    return read('dist/index.html', /bundle\.([0-9a-f]+)\.js/) ?? 'unknown';
+}
 
-// opts: { resultsDir, distDir, launch(args, outDir) -> handle (default forkOptimizer), lowPriority (default true) }.
+// opts: { resultsDir, engine (default buildEngine), launch(args, outDir) -> handle (default forkOptimizer), lowPriority (default true) }.
 // Returns { server, listen(port, host) -> Promise<url> }.
 export function createRunner(opts = {}) {
     const resultsDir = path.resolve(opts.resultsDir || DEFAULT_RESULTS);
-    const distDir = path.resolve(opts.distDir || path.join(ROOT, 'dist'));
     const launch = opts.launch || forkOptimizer;
     const synthFile = opts.synthetic ? path.resolve(opts.synthetic) : null, scenario = synthFile ? loadScenario(synthFile) : null; // the runner's --synthetic <scenario.json>
     mkdirSync(resultsDir, { recursive: true });
@@ -185,7 +188,7 @@ export function createRunner(opts = {}) {
     // optimizer it forks is set to the lowest at once (forkOptimizer), and its run processes take the optimizer's.
     if (opts.lowPriority !== false) os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
     const commit = buildCommit();
-    const version = { runner: RUNNER_VERSION + (commit ? '+' + commit : ''), engine: engineVersion(distDir) };
+    const version = { runner: RUNNER_VERSION + (commit ? '+' + commit : ''), engine: opts.engine ?? buildEngine(), api: RUNNER_API };
     const searches = new Map(); // id -> { state, progress, error, handle }
     let running = null;
     let port = null;
@@ -286,14 +289,12 @@ export function createRunner(opts = {}) {
         }).filter(Boolean).sort((a, b) => (a.finished < b.finished ? 1 : -1));
     }
 
-    // Same origin only: the Host must be this loopback address and port (no DNS rebinding), and an Origin, when the
-    // browser sends one, must be this runner's own.
+    // The Host must be this loopback address and port (no DNS rebinding). An Origin, when the browser sends one, must be one of these whole strings
+    // (scheme, host and port; never a prefix, a suffix or a pattern): the public page's, or this runner's own. `null` is not one. Nothing adds to the list.
     const allowedHosts = () => [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
-    function sameOrigin(req) {
-        if (!allowedHosts().includes(String(req.headers.host || '').toLowerCase())) return false;
-        const o = req.headers.origin;
-        return o == null || allowedHosts().map((h) => 'http://' + h).includes(String(o).toLowerCase());
-    }
+    const allowedOrigins = () => [PAGE_ORIGIN, ...allowedHosts().map((h) => 'http://' + h)];
+    const hostAllowed = (req) => allowedHosts().includes(String(req.headers.host || '').toLowerCase());
+    const originAllowed = (req) => req.headers.origin === undefined || allowedOrigins().includes(req.headers.origin.toLowerCase());
     const send = (res, code, obj) => { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(b); };
     const readBody = (req) => new Promise((resolve, reject) => {
         let n = 0; const parts = [];
@@ -301,21 +302,18 @@ export function createRunner(opts = {}) {
         req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(parts).toString('utf8') || 'null')); } catch { reject(Object.assign(new Error('body is not JSON'), { status: 400 })); } });
         req.on('error', reject);
     });
-    function serveStatic(req, res, url) {
-        let rel = decodeURIComponent(url.pathname);
-        if (rel.endsWith('/')) rel += 'index.html';
-        const f = path.resolve(distDir, '.' + rel);
-        if (!f.startsWith(distDir + path.sep) || !existsSync(f) || !statSync(f).isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
-        res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
-        if (req.method === 'HEAD') res.end(); else createReadStream(f).pipe(res);
-    }
 
     const server = http.createServer(async (req, res) => {
         try {
-            if (!sameOrigin(req)) return send(res, 403, { error: 'requests only from the runner\'s own page' });
+            if (!hostAllowed(req) || !originAllowed(req)) return send(res, 403, { error: `requests only from ${PAGE_ORIGIN}` });
+            // From here on every answer, an error too, can be read by the allowed page that asked.
+            if (req.headers.origin !== undefined) { res.setHeader('Access-Control-Allow-Origin', req.headers.origin); res.setHeader('Vary', 'Origin'); }
+            if (req.method === 'OPTIONS' && req.headers.origin !== undefined) {
+                res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600' });
+                return res.end();
+            }
             const url = new URL(req.url, 'http://' + req.headers.host);
             const p = url.pathname;
-            if (!p.startsWith('/api/')) return req.method === 'GET' || req.method === 'HEAD' ? serveStatic(req, res, url) : send(res, 405, { error: 'method not allowed' });
             let m;
             if (req.method === 'GET' && p === '/api/version') return send(res, 200, version);
             if (req.method === 'POST' && p === '/api/search') {
@@ -371,7 +369,7 @@ export function createRunner(opts = {}) {
         server,
         get running() { return running; },
         get version() { return version; },
-        listen: (p = 8787, host = '127.0.0.1') => new Promise((resolve, reject) => {
+        listen: (p = RUNNER_PORT, host = '127.0.0.1') => new Promise((resolve, reject) => {
             server.once('error', reject);
             server.listen(p, host, () => { port = server.address().port; resolve(`http://${host}:${port}/`); });
         }),
@@ -404,7 +402,7 @@ export function openBrowser(url) {
 }
 
 // Exit codes of a start: 1 = could not start (the port is used by something that is not our runner, or any other failure),
-// 3 = a runner of the same version already answers on the port (the page is opened on it with --open, nothing is started),
+// 3 = a runner of the same version already answers on the port (the page is opened with --open, nothing is started),
 // 4 = a runner of another version holds the port (nothing is started, nothing is opened).
 export const EXIT_ALREADY_RUNNING = 3;
 export const EXIT_OTHER_VERSION = 4;
@@ -413,8 +411,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i < 0 ? d : process.argv[i + 1]; };
     const log = (m) => console.log(`${new Date().toISOString()} ${m}`);
     const open = process.argv.includes('--open');
-    const port = Number(arg('port', 8787));
-    const r = createRunner({ resultsDir: arg('results', DEFAULT_RESULTS), distDir: arg('dist', undefined), demoRuns: arg('demo-runs', undefined), demoPrices: arg('demo-prices', undefined), synthetic: arg('synthetic', undefined) });
+    const port = Number(arg('port', RUNNER_PORT));
+    const r = createRunner({ resultsDir: arg('results', DEFAULT_RESULTS), demoRuns: arg('demo-runs', undefined), demoPrices: arg('demo-prices', undefined), synthetic: arg('synthetic', undefined) });
+    const openPage = () => { log(`Opening ${PAGE_URL} in your browser.`); openBrowser(PAGE_URL); };
     let url;
     try { url = await r.listen(port); } catch (e) {
         const held = e.code === 'EADDRINUSE' ? await holderVersion(port) : null;
@@ -423,7 +422,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
             const fmt = (v) => `runner ${v.runner}, engine ${v.engine}`;
             if (held.runner === r.version.runner && held.engine === r.version.engine) {
                 log(`The What-if runner is already running on ${there} (${fmt(held)}).`);
-                if (open) { log('Opening the page on it in your browser.'); openBrowser(there); }
+                if (open) openPage();
                 process.exit(EXIT_ALREADY_RUNNING);
             }
             log(`A What-if runner of another version is already running on ${there}: ${fmt(held)}. This one is ${fmt(r.version)}. Close that one and start this again. The page is not opened.`);
@@ -432,6 +431,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         log(e.code === 'EADDRINUSE' ? `EADDRINUSE: port ${port} is used by another program (not the What-if runner).` : `The runner could not start: ${e.message}`);
         process.exit(1);
     }
-    log(`What-if runner ${url} (results: ${path.resolve(arg('results', DEFAULT_RESULTS))}, searches at the lowest priority)`);
-    if (open) { log('Opening the page in your browser.'); openBrowser(url); }
+    log(`What-if runner ${url} (results: ${path.resolve(arg('results', DEFAULT_RESULTS))}, searches at the lowest priority). The page that uses it: ${PAGE_URL}${port === RUNNER_PORT ? '' : `, which looks for a runner on port ${RUNNER_PORT} only`}`);
+    if (open) openPage();
 }

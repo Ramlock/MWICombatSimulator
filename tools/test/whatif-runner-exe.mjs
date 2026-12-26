@@ -1,11 +1,11 @@
 // Test: WhatIfRunner.exe, the one-file runner (tools/runner-zip/build-exe.ps1, entry tools/runner-zip/exe-entry.cjs), as a user starts it.
 // The exe is copied into a folder whose path has spaces, and run with a temporary home folder (USERPROFILE), so it unpacks there
 // and never touches the real one. Every start is hidden; the browser is a stub ($BROWSER = node with a preload) that records the
-// address and whether the runner answered /api/version at that moment. Cases: (1) a first start on a free port: the header, the
-// unpack folder <home>/MWI-WhatIf/runner-<build id>, older builds' folders removed except one a live start still marks, the page
-// opened once it listens, the page served; (2) a second start on the same port while the first runs: exit 3, its message, the page
-// opened on the running one; (3) a port held by a runner of another version: exit 4, its message, nothing opened; (4) a port held by
-// another program: exit 1, EADDRINUSE and the "another port" hint, nothing opened; (5) no write access to the data folder: exit 1 and
+// address and whether the runner of this test answered /api/version at that moment. Cases: (1) a first start on a free port: the header, the
+// unpack folder <home>/MWI-WhatIf/runner-<build id>, older builds' folders removed except one a live start still marks, the public
+// page opened once it listens, no page of its own served; (2) a second start on the same port while the first runs: exit 3, its message, the public
+// page opened; (3) a port held by a runner of another version: exit 4, its message, nothing opened; (4) a port held by
+// another program: exit 1, EADDRINUSE and the "close that program" hint, nothing opened; (5) no write access to the data folder: exit 1 and
 // one line; (6) a short real search through the first start (the optimizer and its run workers are the exe itself, forked).
 // Usage: node tools/test/run-tests.mjs whatif-runner-exe.mjs -- --exe <WhatIfRunner.exe> [--commit <short sha VERSION.txt must name>] [--work <scratch dir, default the OS temp folder>]
 //        [--captures <dir>: writes the console text of starts 1, 2 and 4 as one-file-first-start.txt, one-file-second-start.txt,
@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runSearch } from './runner-search.mjs';
+import { PAGE_URL, RUNNER_API } from '../../src/whatif/runnerLink.mjs';
 
 const opt = (n) => { const i = process.argv.indexOf('--' + n); return i < 0 ? null : process.argv[i + 1]; };
 const exeSrc = opt('exe');
@@ -38,14 +39,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The browser stub: runs in every node process that inherits NODE_OPTIONS, acts only when started with an http address as its script.
 const openedFile = path.join(work, 'opened.jsonl');
+const askPort = path.join(work, 'port.txt'); // the port of the runner the stub asks
 const stub = path.join(work, 'opener.mjs');
 fs.writeFileSync(stub, `import fs from 'node:fs';
 const arg = process.argv[1] || '';
-const m = /127\\.0\\.0\\.1:(\\d+)/.exec(arg);
-if (!/\\.(mjs|exe)$/i.test(arg) && m) {
+// node resolves its script argument to a path, so the address is read back out of it.
+const m = /https:[\\\\/]+(ramlock\\.github\\.io.*)$/.exec(arg);
+if (m) {
     let answered = false;
-    try { const r = await fetch('http://127.0.0.1:' + m[1] + '/api/version'); answered = r.ok; } catch {}
-    fs.appendFileSync(${JSON.stringify(openedFile)}, JSON.stringify({ port: Number(m[1]), answered }) + '\\n');
+    try { const r = await fetch('http://127.0.0.1:' + fs.readFileSync(${JSON.stringify(askPort)}, 'utf8') + '/api/version'); answered = r.ok; } catch {}
+    fs.appendFileSync(${JSON.stringify(openedFile)}, JSON.stringify({ page: 'https://' + m[1].replaceAll('\\\\', '/').replace(/\\/*$/, '/'), answered }) + '\\n');
     process.exit(0);
 }
 `);
@@ -80,6 +83,7 @@ try {
 
     // (1) First start.
     const port = await freePort();
+    fs.writeFileSync(askPort, String(port));
     const t0 = Date.now();
     first = await start([String(port)]);
     const o1 = first.out();
@@ -96,11 +100,10 @@ try {
     check(!fs.readdirSync(os.tmpdir()).some((n) => n.includes(dirs[0])), '1: nothing unpacked into %TEMP%');
     await sleep(1500);
     const op1 = opened();
-    check(op1.length === 1 && op1[0].port === port && op1[0].answered, '1: the page opened once, after the runner answered', JSON.stringify(op1));
-    const page = await fetch(`http://127.0.0.1:${port}/`);
-    check(page.status === 200 && (await page.text()).includes('bundle.'), '1: the page is served');
+    check(op1.length === 1 && op1[0].page === PAGE_URL && op1[0].answered, '1: the public page opened once, after the runner answered', JSON.stringify(op1));
+    check((await fetch(`http://127.0.0.1:${port}/`)).status === 404 && !fs.existsSync(path.join(data, dirs[0], 'dist')), '1: no page of its own: none served, none unpacked');
     const version = await (await fetch(`http://127.0.0.1:${port}/api/version`)).json();
-    check(typeof version.runner === 'string' && typeof version.engine === 'string', '1: /api/version answers', JSON.stringify(version));
+    check(typeof version.runner === 'string' && version.engine === /engine ([0-9a-f]+)/.exec(versionTxt)?.[1] && version.api === RUNNER_API, '1: /api/version answers: the engine of the build stamp, and the api', JSON.stringify(version));
     const stamped = /commit ([0-9a-f]+)/.exec(versionTxt)?.[1];
     check(stamped && version.runner.endsWith('+' + stamped), '1: /api/version names the build stamp commit (VERSION.txt), never the git HEAD of a repository around it', `${JSON.stringify(version)} vs ${versionTxt}`);
     save('one-file-first-start.txt', o1);
@@ -110,7 +113,7 @@ try {
     const c2 = await s2.exited, o2 = s2.out();
     check(c2 === 3 && o2.includes('The What-if runner is already running') && o2.includes('Nothing was started: the runner was already running. Use the page that just opened, and close this window.'), '2: second start: exit 3 and its message', `${c2} ${o2}`);
     await sleep(1500);
-    check(opened().length === 2 && opened()[1].port === port && opened()[1].answered, '2: the page opened on the running runner', JSON.stringify(opened()));
+    check(opened().length === 2 && opened()[1].page === PAGE_URL && opened()[1].answered, '2: the public page opened', JSON.stringify(opened()));
     save('one-file-second-start.txt', o2);
 
     // (3) A runner of another version on the port.
@@ -129,7 +132,7 @@ try {
     const s4 = await start([String(p4)]);
     const c4 = await s4.exited, o4 = s4.out();
     stranger.close();
-    check(c4 === 1 && o4.includes(`EADDRINUSE: port ${p4} is used by another program`) && o4.includes('The runner stopped.') && o4.includes('WhatIfRunner.exe 8788'), '4: port taken by another program: exit 1, EADDRINUSE and the hint', `${c4} ${o4}`);
+    check(c4 === 1 && o4.includes(`EADDRINUSE: port ${p4} is used by another program`) && o4.includes('The runner stopped.') && o4.includes('close that program, then start this again.'), '4: port taken by another program: exit 1, EADDRINUSE and the hint', `${c4} ${o4}`);
     await sleep(1000);
     check(opened().length === 2, '4: nothing opened');
     save('one-file-port-taken.txt', o4);
