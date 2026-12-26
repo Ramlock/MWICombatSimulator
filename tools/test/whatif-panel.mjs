@@ -575,7 +575,7 @@ const result = {
     }
     {
         // A finished race stage of several rounds says "round N finished"; a running one keeps its live counts, the phase and the buttons on the same line.
-        const done = partRows(panel.renderParts({ state: 'done', progress: { parts: [{ kind: 'screen', state: 'done', round: 4, phase: 'reading', contending: 0, paused: 3, dropped: 7, runs: 50, simHours: 900 }] } }, t));
+        const done = partRows(panel.renderParts({ state: 'done', progress: { parts: [{ kind: 'screen', state: 'done', round: 4, phase: 'search', contending: 0, paused: 3, dropped: 7, runs: 50, simHours: 900 }] } }, t));
         check('part line: a finished race of several rounds is one row with its counts, no zero count and no In the running nor Set aside count (its race is over)', done.length === 1 && JSON.stringify([done[0].mark, done[0].label, done[0].st, done[0].round, done[0].runs, done[0].hours, done[0].cont, done[0].paused, done[0].dropped]) === JSON.stringify(['✓', 'Change 1', 'Done', '4', '50', '900', '', '', '7']), JSON.stringify(done));
         const run = panel.renderParts({ state: 'running', progress: { parts: [{ kind: 'screen', state: 'running', round: 2, phase: 'search', contending: 9, paused: 1, dropped: 0, runs: 12, simHours: 80, acceptable: 0 }] } }, t);
         const rr = partRows(run);

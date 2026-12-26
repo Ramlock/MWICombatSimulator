@@ -38,6 +38,7 @@ import { hasFigure, showsFigure } from '../../src/whatif/figure.mjs';
 // A count with its noun, singular for 1 ("1 run", "2 runs").
 const nOf = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 import { refineTrigger } from './refine.mjs';
+import { createRunQueue } from './queue.mjs';
 import { lootOf, suppliesOf, barsFrom, diffStat as diffStatBy, buyerNet, acceptBoth, scoreOf, rankEst, rankAcceptedFirst } from './buyer.mjs';
 import { makeArg, list } from './options.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs'; // the run key, shared with the places look (look.mjs)
@@ -84,10 +85,11 @@ export async function main(settings, seams) {
     const readStep = Number(arg('reading-step', 2)); // reading seeds added per leader per round (0 = none)
     const readMin = Number(arg('reading-min', 8)); // a leader with fewer reading seeds is shown as too few
     const lockRule = String(arg('lock-rule', 'both')); // 'both': the elimination rule's last candidate standing whose reading seeds pass the pick check; 'reading': the pick check only
+    const aheadRounds = Number(arg('ahead', 4)); // rounds run ahead of the pending decision, only by threads its own runs leave free (queue.mjs; 0 = none)
     const maxRounds = Number(arg('max-rounds', 0)); // rounds per race (0 = no limit: the search ends by stop, --max-minutes, or when nothing can still help)
     const finK = Number(arg('confirm-seeds', 16)); // seeds of the pick check, the foods and drinks confirmation, the final confirmation (and a trigger refinement's judgement)
     const finH = Number(arg('confirm-hours', 300)); // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours)
-    if (!(firstK >= 2 && roundSeeds >= 1 && leadersK >= 1 && pauseMult > 0 && coverage > 0 && coverage < 1 && readStep >= 0 && ['both', 'reading'].includes(lockRule))) throw new Error('rounds options: --first-seeds >= 2, --round-seeds >= 1, --leaders >= 1, --pause-mult > 0, 0 < --coverage < 1, --reading-step >= 0, --lock-rule both|reading');
+    if (!(firstK >= 2 && roundSeeds >= 1 && leadersK >= 1 && pauseMult > 0 && coverage > 0 && coverage < 1 && readStep >= 0 && aheadRounds >= 0 && ['both', 'reading'].includes(lockRule))) throw new Error('rounds options: --first-seeds >= 2, --round-seeds >= 1, --leaders >= 1, --pause-mult > 0, 0 < --coverage < 1, --reading-step >= 0, --ahead >= 0, --lock-rule both|reading');
     if (errorRule === 'unpaired' && firstK < 2) throw new Error('unpaired rule: at least 2 runs per variant (his pick, relaxed from 4)');
     const stages = [{ k: firstK, h: unitH }]; // the one fixed stage left: round 1, today's screen
     const fin = { k: finK, h: finH }; // the measurement of the pick checks, the confirmation and the trigger refinement
@@ -146,11 +148,14 @@ export async function main(settings, seams) {
     const t0 = Date.now();
 
     // ---- Run cache and pool ----
-    const seedIndex = new Map(); // key -> Set of seeds run for that setup
+    // key -> Set of the seeds run for that setup that this search has asked for (`asked`): what pick() and the first look count. A run made ahead, or held by this
+    // search's own record from before a stop, is in the cache only: it counts once the search asks for it, so every decision reads the seeds it would read if each round
+    // ran alone, and a resumed search follows the uninterrupted one. The runs of another search's record (--cache-from, `shared`) count from the start.
+    const seedIndex = new Map(), asked = new Set();
     const cache = new Map(); // key#seed -> { wallSeconds, hours, byHours: {h: metricsCheckpoint} }
     // --cache-from a.jsonl,b.jsonl: earlier runs.jsonl files read as well (never written), so a new search reuses
     // another search's runs of the same setups without copying them.
-    for (const r of runStore.load()) put(r);
+    for (const r of runStore.load()) { put(r); if (r.shared) show(r.key, r.seed); }
     // The runs the record held when this process started (a resume's runs kept from before the stop): ensure() counts the ones a batch asks for (progress.runsKept).
     const fromRecord = new Set(cache.keys());
     // A resumed search's elapsed time goes on from where it stopped: the time the search's folder recorded (its last progress.json) plus this process's own.
@@ -162,8 +167,14 @@ export async function main(settings, seams) {
         const byHours = {};
         for (const cp of r.checkpoints) byHours[Math.round(cp.simHours)] = cp;
         cache.set(id, { wallSeconds: r.wallSeconds, hours: r.hours, byHours });
-        if (!seedIndex.has(r.key)) seedIndex.set(r.key, new Set());
-        seedIndex.get(r.key).add(r.seed);
+    }
+    function show(key, seed) {
+        if (!seedIndex.has(key)) seedIndex.set(key, new Set());
+        seedIndex.get(key).add(seed);
+    }
+    // The search asks for these runs: the ones in the cache count from here, the others once they land (ensure).
+    function askFor(reqs) {
+        for (const r of reqs) { const key = keyOf(r.ops), id = key + '#' + r.seed; asked.add(id); if (cache.has(id)) show(key, r.seed); }
     }
     // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
     const keyOptions = keyOptionsOf(options, settings.pricesKey, RULES); // a test-rules run never matches a live one (runkey.mjs)
@@ -172,7 +183,9 @@ export async function main(settings, seams) {
     // runner saves from the window's request.
     const pricesStamp = data.pricesTimestamp;
     const pricesMeta = { pricesTimestamp: Number.isFinite(pricesStamp) ? pricesStamp : null, pricesSource: keyOptions.prices.startsWith('tools/calibration/') ? 'committed' : 'snapshot' };
-    const keyOf = (ops) => runKey(hash, setups0, ops, keyOptions); // the one run key (runkey.mjs): the places look keys its runs the same way
+    const keys = new Map(); // the ops as text -> their run key: a round asks for the key of every seed it reads, and the rounds ahead ask again
+    // The one run key (runkey.mjs): the places look keys its runs the same way.
+    const keyOf = (ops) => { const s = JSON.stringify(ops); let k = keys.get(s); if (k === undefined) keys.set(s, k = runKey(hash, setups0, ops, keyOptions)); return k; };
     const allHours = [...new Set([...stages.map((s) => s.h), fin.h])].sort((a, b) => a - b);
     let stoppedByTime = false;
     const wallLog = []; // per run actually made in this invocation
@@ -191,7 +204,7 @@ export async function main(settings, seams) {
     // the refined change's measurement, the original base the first step's single rows need, a budget-group race; a run is done once (doneIds).
     const sure = { planned: 0, done: 0, counted: new Set(), doneIds: new Set() };
     let partsTracker = null; // stacked parts (progress.mjs), created once the candidates are known
-    const STAGE_FIELDS = ['round', 'phase', 'stageCandidates', 'stageContending', 'stagePaused', 'stageAcceptable', 'stageSeparate', 'stageDropped', 'stageBack', 'stageRuns', 'stageSimHours', 'stageEnded', 'stageSkipped']; // the progress fields of a race stage
+    const STAGE_FIELDS = ['round', 'phase', 'stageCandidates', 'stageContending', 'stagePaused', 'stageAcceptable', 'stageSeparate', 'stageDropped', 'stageBack', 'stageRuns', 'stageSimHours', 'roundsAhead', 'runsAhead', 'runsEnded', 'stageEnded', 'stageSkipped']; // the progress fields of a race stage
     // The end mark of a race stage outlives the race: the pick checks that follow report under the same stage name, and the row must stay done (no
     // stage buttons) through them. It goes when the next race starts, and at the confirmation and the end (they carry no stage field).
     const STAGE_END = ['stageEnded', 'stageSkipped'];
@@ -211,31 +224,61 @@ export async function main(settings, seams) {
         progress.etaSeconds = left <= 0 ? 0 : hours ? Math.round((wall / hours) * batch.hoursLeft / Math.min(jobs, left)) : null;
         progress.elapsedSeconds = elapsedBefore + Math.round((Date.now() - t0) / 1000);
         if (sure.planned) { progress.picksPlanned = sure.planned; progress.picksDone = sure.done; }
-        // The runs going at this moment (the lanes of ensure()): their count, and the candidates they belong to (ids, from the race's `owners`; a run no candidate owns, the base's, counts but has no id).
+        // The runs going at this moment (the run queue's): their count, and the candidates they belong to (ids, from the race's `owners`; a run no candidate owns, the base's, counts but has no id).
         progress.inFlight = { runs: flightRuns, ids: [...new Set([...flightKeys.keys()].map((k) => flightOwners?.get(k)).filter((id) => id !== undefined))] };
         if (partsTracker) progress.parts = partsTracker.sync(progress);
         outSink.progress(progress);
     }
     let flightRuns = 0, flightOwners = null; // runs in flight now; variant key -> candidate id of the batch that runs (ensure's `owners`)
     const flightKeys = new Map(); // variant key -> the runs of it in flight
+    const madeAhead = new Set(); // the runs made ahead and not asked for yet
+    const aheadLog = { done: 0, ended: 0, furthest: 0 }; // the race's runs made ahead of the pending round, those ended or dropped because their change left, the furthest round run
+    let onLanded = null; // ensure's `onRun`, while it waits
+    const taskOf = (key, r) => ({ variant: key, ops: r.ops, seed: r.seed, options, setupsDir, tag: r.tag, h: r.h, checkpoints: allHours.filter((x) => x <= r.h) });
+    // The one queue every run goes through (queue.mjs): the runs a decision waits for first, then the rounds ahead.
+    const queue = createRunQueue({
+        run: (t) => runPool.run(t), drop: (test) => runPool.drop(test), jobs,
+        onStart(t) {
+            flightRuns++; flightKeys.set(t.variant, (flightKeys.get(t.variant) || 0) + 1);
+            if (t.round) aheadLog.furthest = Math.max(aheadLog.furthest, t.round);
+            report();
+        },
+        onEnd(t, res, { ahead }) {
+            flightRuns--; if ((flightKeys.get(t.variant) || 0) <= 1) flightKeys.delete(t.variant); else flightKeys.set(t.variant, flightKeys.get(t.variant) - 1);
+            if (res === null) return; // the run was ended (a stop request killed the pool, a stage button dropped the runs in flight, or its change left): not stored
+            const rec = { key: res.variant, seed: res.seed, hours: t.h, tag: t.tag, wallSeconds: res.wallSeconds, checkpoints: res.checkpoints }, id = t.variant + '#' + t.seed;
+            runStore.put(rec);
+            put(rec);
+            if (asked.has(id)) show(t.variant, t.seed); else madeAhead.add(id);
+            wallLog.push({ tag: t.tag, h: t.h, wallSeconds: res.wallSeconds });
+            batch.wall += res.wallSeconds; batch.done++;
+            if (ahead) { aheadLog.done++; report(); } else { batch.hoursLeft -= t.h; sureDone(id); report({ runsDone: progress.runsDone + 1 }); }
+            onLanded?.();
+        },
+    });
 
     // reqs: [{ops, seed, h, tag}], run in the order given (tasks of equal length keep it). `onRun`: called after each finished run (the first
     // look of round 1 listens: it only reads the cache and the sink, it never feeds a choice).
     // `skippable` (the race's own batches): a press of one of the window's two stage buttons (stopSignal.done, 'accept' or 'skip') ends the batch at
-    // once: the lanes take no new run, and the runs in flight are ended (dropRuns, set here while the lanes run: stopSignal.press calls it, the pool's drop); an ended
+    // once: the queue starts no new run, and every run in flight is ended (dropRuns, set here while the batch runs: stopSignal.press calls it); an ended
     // run is not stored (its compute is lost). The call then returns BY_USER (not false, which ends the whole search) when runs were left or ended.
     // `owners` (the race's batches): variant key -> the candidate id the runs of that variant belong to, for progress.inFlight.ids.
-    async function ensure(reqs, { onRun, skippable = false, owners = null } = {}) {
+    // `ahead` (the race's batches): the rounds run ahead while this one is waited for, { plan: { depths, tasks(n) }, keeps(task) } (queue.mjs setAhead).
+    // `more`: the same round's second batch, whose runs add to the round's counts (runsDone, runsPlanned).
+    async function ensure(reqs, { onRun, skippable = false, owners = null, ahead = null, more = false } = {}) {
         const tasks = [], need = new Map(); // id -> task, at the longest length asked for that run
+        let early = 0; // runs of this batch made ahead: done already
         for (const r of reqs) {
             await breathe();
             const key = keyOf(r.ops), id = key + '#' + r.seed;
             if (cache.get(id)?.byHours[r.h]) { if (fromRecord.has(id) && r.h > (takenHours.get(id) || 0)) { takenLog.push({ h: r.h - (takenHours.get(id) || 0) }); takenHours.set(id, r.h); } continue; }
             const t = need.get(id);
             if (t) { t.h = Math.max(t.h, r.h); continue; }
-            need.set(id, { variant: key, ops: r.ops, seed: r.seed, options, setupsDir, tag: r.tag, h: r.h });
+            need.set(id, { key, ops: r.ops, seed: r.seed, tag: r.tag, h: r.h });
         }
-        for (const t of need.values()) tasks.push({ ...t, checkpoints: allHours.filter((x) => x <= t.h) });
+        for (const r of reqs) if (madeAhead.delete(keyOf(r.ops) + '#' + r.seed)) early++;
+        askFor(reqs);
+        for (const [id, r] of need) if (!cache.get(id)?.byHours[r.h]) tasks.push(taskOf(r.key, r)); // (one in flight ahead may have landed while this list was made)
         tasks.sort((a, b) => b.h - a.h); // longest first, so the last wave is short
         batch = { hoursLeft: tasks.reduce((a, t) => a + t.h, 0), wall: 0, done: 0 };
         if (checkCtx) planSure(reqs); // a Change's check: every run of its work counts on its row (planned once, a cached one done at once)
@@ -243,41 +286,21 @@ export async function main(settings, seams) {
         // kept some sets it; it names the stage and round it belongs to, so the window shows it on that row while that round runs (progress.mjs).
         const ids = new Set(reqs.map((r) => keyOf(r.ops) + '#' + r.seed)), kept = [...ids].filter((id) => fromRecord.has(id) && !need.has(id)).length;
         if (kept > 0) progress.runsKept = { kept, total: ids.size, stage: progress.stage, round: progress.round ?? null };
-        report({ runsDone: 0, runsPlanned: tasks.length });
+        if (ahead) aheadLog.ended += queue.setAhead(ahead.plan, ahead.keeps);
+        report({ runsDone: (more ? progress.runsDone : 0) + early, runsPlanned: (more ? progress.runsPlanned : 0) + early + tasks.length });
         if (!tasks.length) return true;
         if (stopSignal.requested) { stoppedByTime = true; return false; }
         console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${nOf(tasks.length, 'run')}, ${tasks.reduce((a, t) => a + t.h, 0)} sim h`);
-        let next = 0, ended = false;
-        // One lane per core: each takes the next task while there is one, no stop was asked and the time limit has not passed.
-        const byUser = () => skippable && !!stopSignal.done;
-        const lane = async () => {
-            for (;;) {
-                if (byUser()) return;
-                if (!(next < tasks.length && !stopSignal.requested && (Date.now() - t0) / 60000 < maxMinutes)) { if (next < tasks.length || stopSignal.requested) stoppedByTime = true; return; }
-                const t = tasks[next++];
-                flightOwners = owners; flightRuns++; flightKeys.set(t.variant, (flightKeys.get(t.variant) || 0) + 1);
-                report();
-                let res;
-                try { res = await runPool.run(t); } finally {
-                    flightRuns--; if ((flightKeys.get(t.variant) || 0) <= 1) flightKeys.delete(t.variant); else flightKeys.set(t.variant, flightKeys.get(t.variant) - 1);
-                    if (!flightRuns) flightOwners = null;
-                }
-                if (res === null) { ended = true; return; } // the run was ended (a stop request killed the pool, or a stage button dropped the runs in flight): not stored
-                const rec = { key: res.variant, seed: res.seed, hours: t.h, tag: t.tag, wallSeconds: res.wallSeconds, checkpoints: res.checkpoints };
-                runStore.put(rec);
-                put(rec);
-                wallLog.push({ tag: t.tag, h: t.h, wallSeconds: res.wallSeconds });
-                batch.hoursLeft -= t.h; batch.wall += res.wallSeconds; batch.done++;
-                sureDone(t.variant + '#' + t.seed);
-                report({ runsDone: progress.runsDone + 1 });
-                onRun?.();
-            }
-        };
-        if (skippable) dropRuns = () => runPool.drop();
-        try { await Promise.all(Array.from({ length: Math.min(jobs, tasks.length) }, lane)); }
-        finally { if (skippable) dropRuns = null; }
-        if (stoppedByTime || stopSignal.requested) return false; // a stop kills runs in flight, so this batch is incomplete
-        return byUser() && (next < tasks.length || ended) ? BY_USER : true;
+        const byUser = () => skippable && !!stopSignal.done, late = () => (Date.now() - t0) / 60000 >= maxMinutes;
+        flightOwners = owners; onLanded = onRun;
+        if (skippable) dropRuns = () => queue.clear();
+        let got;
+        try { got = await queue.until(tasks, () => byUser() || stopSignal.requested || late()); }
+        finally { onLanded = null; if (skippable) dropRuns = null; }
+        // A stop kills the runs in flight, and the time limit leaves runs not started: this batch is incomplete, the search ends (as it does for a stop asked during it).
+        if (stopSignal.requested || (got.left && !byUser())) stoppedByTime = true;
+        if (stoppedByTime) return false;
+        return byUser() && (got.left || got.ended) ? BY_USER : true;
     }
     const BY_USER = Symbol('byUser'); // ensure(): a stage button ended the batch with runs left or ended (the stage ends, the search goes on)
     const val = (ops, seed, h) => metric(cache.get(keyOf(ops) + '#' + seed).byHours[h]);
@@ -296,21 +319,22 @@ export async function main(settings, seams) {
     // 23:14 BRT): any k runs of that setup that reach h, the lowest seeds first, and for the rest the next seeds that
     // setup never ran (a counter), so no run is duplicated. Search seeds stay below --confirm-seed-offset; the final
     // confirmation's "fresh" seeds are above it. Every run's seed is recorded in runs.jsonl.
-    function pick(ops, h, k, fresh = false) {
+    // `view` (the rounds ahead only): key -> Set of seeds taken as run at h, the ones the rounds before it will have asked for.
+    function pick(ops, h, k, fresh = false, view = null) {
         const lo = fresh ? confirmOffset : 0;
         if (errorRule === 'paired') return seedsFor(k, lo);
-        const key = keyOf(ops), hi = fresh ? sureOffset : confirmOffset; // the pick checks' seeds (above sureOffset) are in neither block
-        const ran = [...(seedIndex.get(key) || [])].filter((x) => x > lo && x <= hi).sort((a, b) => a - b);
-        const out = ran.filter((x) => cache.get(key + '#' + x).byHours[h]).slice(0, k);
+        const key = keyOf(ops), hi = fresh ? sureOffset : confirmOffset, will = view?.get(key); // the pick checks' seeds (above sureOffset) are in neither block
+        const ran = [...new Set([...(seedIndex.get(key) || []), ...(will || [])])].filter((x) => x > lo && x <= hi).sort((a, b) => a - b);
+        const out = ran.filter((x) => will?.has(x) || cache.get(key + '#' + x).byHours[h]).slice(0, k);
         let next = Math.max(lo, ...ran) + 1;
         while (out.length < k) out.push(next++);
         return out;
     }
-    const req = (ops, h, k, tag, fresh = false) => pick(ops, h, k, fresh).map((seed) => ({ ops, seed, h, tag }));
+    const req = (ops, h, k, tag, fresh = false, view = null) => pick(ops, h, k, fresh, view).map((seed) => ({ ops, seed, h, tag }));
     // A variant's runs and, on exactly those seeds, the base's: the gain is the variant against the base on the same seeds ("Compare
     // on the same seeds"), so a base run the variant's seeds need that is not saved yet is run here. The base's own k x baseMult
     // seeds (the error) are requested separately.
-    const reqPair = (baseOps, vOps, h, k, tag, fresh = false) => { const v = req(vOps, h, k, tag, fresh); return [...v, ...v.map((r) => ({ ops: baseOps, seed: r.seed, h, tag: 'base' }))]; };
+    const reqPair = (baseOps, vOps, h, k, tag, fresh = false, view = null) => { const v = req(vOps, h, k, tag, fresh, view); return [...v, ...v.map((r) => ({ ops: baseOps, seed: r.seed, h, tag: 'base' }))]; };
 
     // ---- The pick check (his go 2026-11-11: confirm each pick before it joins the chain) ----
     // A pick is re-measured on fresh seeds (sureOffset + 1..) against the chain's state at that moment: the arm "chain so far" (baseOps)
@@ -718,8 +742,9 @@ export async function main(settings, seams) {
     // as the uninterrupted one (a verdict read from every stored reading seed at round 1 moved refutations, and with them the cuts, earlier).
     const readTaken = new Map(), readKey = (base, c, h) => keyOf(base) + '|' + keyOf([...base, ...c.ops]) + '|' + h;
     // The reading seeds a candidate has (consecutive from sureOffset + 1, both arms cached), up to those this search has asked for (readTaken).
+    const readCountAsked = (base, c, h) => readTaken.get(readKey(base, c, h)) ?? 0;
     function readCount(base, c, h) {
-        const vOps = [...base, ...c.ops], bk = keyOf(base), vk = keyOf(vOps), max = readTaken.get(readKey(base, c, h)) ?? 0;
+        const vOps = [...base, ...c.ops], bk = keyOf(base), vk = keyOf(vOps), max = readCountAsked(base, c, h);
         let k = 0;
         while (k < max && cache.get(bk + '#' + (sureOffset + k + 1))?.byHours[h] && cache.get(vk + '#' + (sureOffset + k + 1))?.byHours[h]) k++;
         return k;
@@ -879,6 +904,7 @@ export async function main(settings, seams) {
         if (!asCheck) checkOff(); // a race stage of its own: no Change is under check now (a budget-group race is part of its Change's check: asCheck)
         // The stage's runs and sim. hours: those it made and those it took from the record (takenLog), so a resumed stage's row is never blank.
         const stageLogs = () => [...wallLog, ...takenLog];
+        Object.assign(aheadLog, { done: 0, ended: 0, furthest: 0 });
         const sinceStart = roundNo, hours0 = stageLogs().reduce((a, r) => a + r.h, 0), runs0 = wallLog.length + takenLog.length;
         // A race stage has no total known in advance, so its progress part shows no bar: only counters that never go down (the round being run,
         // the runs finished in the stage and the simulated hours spent in it, both cumulative over every batch of every round) and the candidates
@@ -888,7 +914,7 @@ export async function main(settings, seams) {
         const placePrev = new Map(); // pool key -> { candidate id -> its place (1 = first) in the pool's table last round }: the leader rows' `prev`, for the window's chart
         let stageCont = { acceptable: 0 };
         let stageBack = 0; // the changes that came back into this race after a failed pick check (reopen), counted once per return
-        stageCtx = () => { const counts = countsOf(cands); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageBack, stageRuns: wallLog.length + takenLog.length - runs0, stageSimHours: stageLogs().reduce((a, r) => a + r.h, 0) - hours0 }; };
+        stageCtx = () => { const counts = countsOf(cands); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageBack, stageRuns: wallLog.length + takenLog.length - runs0, stageSimHours: stageLogs().reduce((a, r) => a + r.h, 0) - hours0, roundsAhead: aheadLog.furthest, runsAhead: aheadLog.done, runsEnded: aheadLog.ended }; };
         // The stage's end (the one path): its last figures and its end go to the progress record at once (stageEnded names the stage), so the row stops
         // reading "running" and drops the buttons however long the pick checks take. A stage that stops (return null) is not ended: it stays the part that was running, drawn halted.
         let prevLive = [], prevTakes = new Map(); // the leaders of the last finished round and what its Accept would take (what a press before the next round finishes returns)
@@ -933,6 +959,43 @@ export async function main(settings, seams) {
             for (const [k, c] of accepted) lockedBy.set(k, c);
             return endStage(prevLive, [...accepted.values()], mode === 'skip');
         };
+        // The runs a round asks for, at k(c) seeds per change: { baseReqs, pairs, reqs } (`reqs` in the order they are asked for, below). The one function for the
+        // round being decided and for the rounds ahead (`view`: pick's).
+        const roundReqs = (active, todo, k, view = null) => {
+            const maxK = Math.max(...active.map(k), 0), baseReqs = req(base, H, maxK * baseMult, 'base', false, view);
+            const pairs = todo.map((c) => ({ k: k(c), pr: reqPair(base, [...base, ...c.ops], H, k(c), 'variant', false, view) }));
+            // The order: the base's first seed, then seed 1 of every candidate (and the base on it), then seed 2 of every candidate, and so on, then the base's
+            // other seeds: the first look has a figure of every candidate after the first sweep, long before the last seed of the first candidate would have been done.
+            const sweeps = Array.from({ length: maxK }, (_, s) => pairs.filter((x) => s < x.k).flatMap((x) => [x.pr[s], x.pr[x.k + s]]));
+            return { maxK, sweeps, reqs: [baseReqs[0], ...sweeps.flat(), ...baseReqs.slice(1)].filter(Boolean) };
+        };
+        const readReqs = (c, n, from = 0) => sureSeeds(n).slice(from).flatMap((seed) => [{ ops: base, seed, h: H, tag: 'read' }, { ops: [...base, ...c.ops], seed, h: H, tag: 'read' }]);
+        // The rounds run ahead of the decision `pending` (its requests) waits for: what each round would ask for if every change still in contention stayed in it, and
+        // the reading seeds of the leaders whose check has no verdict (`readers`: [{ c, n }], n the seeds asked for so far), up to the end of the block of
+        // SURE_BLOCK they are in (the verdict falls there). `guess`: the pending round's own reading runs are not known yet, so the readers' next step is its guess.
+        // Depth by depth, a depth made only when a thread is free for it; `view` holds what the rounds before it will have asked for.
+        const aheadOf = (stageRound, active, todo, pending, readers, guess) => {
+            const gone = (c) => c.refuted || c.out || (byPlayer && lockedBy.has(c.player)), view = new Map();
+            const stays = new Set([bk, ...active.filter((c) => !gone(c)).map((c) => keyOf([...base, ...c.ops]))]);
+            const note = (reqs) => { for (const r of reqs) { const key = keyOf(r.ops); (view.get(key) || view.set(key, new Set()).get(key)).add(r.seed); } };
+            let noted = false;
+            const shift = guess ? 1 : 0, last = maxRounds > 0 ? Math.min(aheadRounds, maxRounds - stageRound) : aheadRounds;
+            return {
+                keeps: (t) => stays.has(t.variant),
+                plan: {
+                    depths: aheadRounds > 0 ? last + shift : 0,
+                    tasks(depth) {
+                        if (!noted) { note(pending); noted = true; }
+                        const n = depth - shift, left = active.filter((c) => !gone(c)), run = new Set(todo.filter((c) => !gone(c))), out = [];
+                        if (n > 0 && run.size) { const { reqs } = roundReqs(left, [...run], (c) => (run.has(c) ? c.k + n * roundSeeds : c.k), view); note(reqs); out.push(...reqs); }
+                        for (const r of readers) if (!gone(r.c)) out.push(...readReqs(r.c, Math.min(Math.ceil((r.n + (guess ? readStep : 0)) / SURE_BLOCK) * SURE_BLOCK, r.n + depth * readStep), r.n));
+                        const ids = new Set();
+                        return out.map((r) => ({ ...taskOf(keyOf(r.ops), r), round: stageRound + n })).filter((t) => { const id = t.variant + '#' + t.seed; if (ids.has(id) || asked.has(id) || cache.get(id)?.byHours[H]) return false; ids.add(id); return true; });
+                    },
+                },
+            };
+        };
+        let readers = []; // the leaders whose check had no verdict at the last decision, with the reading seeds each has
         try {
         for (;;) {
             roundNo++;
@@ -940,15 +1003,9 @@ export async function main(settings, seams) {
             const active = cands.filter((c) => !c.refuted && !c.out && !(byPlayer && lockedBy.has(c.player)));
             const todo = active.filter((c) => c.status !== 'paused');
             for (const c of todo) c.k = c.k ? c.k + roundSeeds : firstK;
-            const maxK = Math.max(...active.map((c) => c.k), 0);
-            // Each phase of a round is named for what it is: the round being run (from its start), the phase (search seeds of every candidate
-            // in contention, reading seeds of the leaders) and the phase's own candidate count; the bar is the phase's runs.
+            // A round is one phase, 'search', whatever its runs are for: its leaders' reading runs share the queue with its search runs and the rounds ahead.
             report({ stage, round: stageRound, phase: 'search', candidatesLeft: todo.length });
-            // The order the runs are asked for in: the base's first seed, then seed 1 of every candidate (and the base on it), then seed 2 of every
-            // candidate, and so on, then the base's other seeds. Only the order changes (the same runs, the same keys): the first look has a figure of
-            // every candidate after the first sweep, long before the last seed of the first candidate would have been done.
-            const baseReqs = req(base, H, maxK * baseMult, 'base'), pairs = todo.map((c) => ({ c, pr: reqPair(base, [...base, ...c.ops], H, c.k, 'variant') }));
-            const sweeps = Array.from({ length: maxK }, (_, s) => pairs.filter((x) => s < x.c.k).flatMap((x) => [x.pr[s], x.pr[x.c.k + s]]));
+            const { maxK, sweeps, reqs: searchReqs } = roundReqs(active, todo, (c) => c.k);
             const sweepIds = sweeps.map((sw) => sw.map((r) => keyOf(r.ops) + '#' + r.seed));
             let doneSweeps = 0, lastLook = 0;
             const first = stageRound === 1;
@@ -965,9 +1022,10 @@ export async function main(settings, seams) {
                 while (doneSweeps < sweepIds.length && sweepIds[doneSweeps].every((id) => cache.get(id)?.byHours[H])) doneSweeps++;
                 look(doneSweeps > was);
             } : undefined;
+            askFor(searchReqs); // the runs the record holds count from here: the first look of a resumed race shows them
             if (first) look(true);
             const owners = new Map(cands.map((c) => [keyOf([...base, ...c.ops]), c.id])); // the variant each candidate's runs are of: progress.inFlight.ids
-            const searched = replay(stageRound, 'search') ? BY_USER : await ensure([baseReqs[0], ...sweeps.flat(), ...baseReqs.slice(1)].filter(Boolean), { onRun, skippable: true, owners });
+            const searched = replay(stageRound, 'search') ? BY_USER : await ensure(searchReqs, { onRun, skippable: true, owners, ahead: aheadOf(stageRound, active, todo, searchReqs, readers, true) });
             if (searched === BY_USER) return userEnd(stageRound, 'search');
             if (!searched) return null;
             for (const c of todo) { await breathe(); c.est = estimate(base, c, { k: c.k, h: H }, c.k * baseMult); c.history = [c.est]; }
@@ -989,9 +1047,9 @@ export async function main(settings, seams) {
             const reading = readStep > 0 ? leaders.filter((c) => needsReading(base, c, H)) : [];
             if (reading.length) {
                 // Each one asks for readStep more reading seeds than it has (readTaken: from here on they count, whether run now or already stored).
-                const reqs = reading.flatMap((c) => { const n = readCount(base, c, H) + readStep; readTaken.set(readKey(base, c, H), n); return sureSeeds(n).flatMap((seed) => [{ ops: base, seed, h: H, tag: 'read' }, { ops: [...base, ...c.ops], seed, h: H, tag: 'read' }]); });
-                report({ stage, round: stageRound, phase: 'reading', candidatesLeft: reading.length });
-                const read1 = replay(stageRound, 'reading') ? BY_USER : await ensure(reqs, { skippable: true, owners });
+                const reqs = reading.flatMap((c) => { const n = readCount(base, c, H) + readStep; readTaken.set(readKey(base, c, H), n); return readReqs(c, n); });
+                askFor(reqs);
+                const read1 = replay(stageRound, 'reading') ? BY_USER : await ensure(reqs, { skippable: true, owners, more: true, ahead: aheadOf(stageRound, active.filter((c) => !c.out), todo.filter((c) => c.status !== 'paused'), searchReqs, reading.map((c) => ({ c, n: readCountAsked(base, c, H) })), false) });
                 if (read1 === BY_USER) return userEnd(stageRound, 'reading');
                 if (!read1) return null;
             }
@@ -1089,8 +1147,10 @@ export async function main(settings, seams) {
                 return endStage(live, [...accepted.values()], byUser && !settled && mode === 'skip'); // the race has ended (by its lock, the round limit or a button)
             }
             prevLive = live; prevTakes = takes;
+            readers = readStep > 0 ? live.filter((c) => peek.get(c).verdict === 'wait').map((c) => ({ c, n: readCount(base, c, H) })) : [];
         }
         } finally {
+            queue.clear(); // the race has ended: its runs ahead are never read again
             // The stage's own fields leave the shared progress object with the stage: the next, non-race stage (the confirmation) or message (a pick check) must not
             // carry the round, phase and counters of the race before it (progress.mjs copies them onto any row whose message has a round). The ended stage's row
             // already holds its last figures (endStage's report); its end mark (STAGE_END) stays, so the pick checks after it do not draw it running again.
