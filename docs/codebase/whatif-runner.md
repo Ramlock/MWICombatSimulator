@@ -4,6 +4,8 @@
 
 **Version:** `/api/version` answers `{ runner: '<RUNNER_VERSION>+<commit>', engine, api }`. `api` is the request and answer format (`RUNNER_API` in `src/whatif/runnerLink.mjs`, the one constant page and runner share): raise it whenever a request or an answer changes shape, a new search option included; the page then refuses to start a search on an older runner. `engine` (`buildEngine()`) names the simulator the runner was built with, by the `bundle.<hash>.js` hash of the same commit's page: from the build's stamp, or, in a checkout (no stamp), from its committed `dist/index.html`; `unknown` when neither names one. The hash is the whole bundle's, so any change of the page changes it, not only one of the simulator. The commit is `buildCommit()` (`server.mjs`): the build's own stamp, `VERSION.txt` at the root of an unpacked build or zip (`node v<version>; engine <hash>; commit <short sha>`), and git's HEAD only when there is no stamp (a checkout), so an unpacked exe inside some other repository never names that repository's commit. A stamp without a commit names none. Tests: `tools/test/whatif-runner.mjs` (block "runner version"), `tools/test/whatif-runner-exe.mjs` (the exe's answer names its `VERSION.txt` commit).
 
+**Level 95 gear:** a run in invented level 95 gear (`/api/gear`) is the job `tools/whatif/runner/gear-job.mjs`: `whatif-gear.md`.
+
 **Places:** a run of places (one party over many zones and tiers, `/api/places`) is the runner's job `tools/whatif/runner/places-job.mjs`, which drives ordinary searches and looks: `whatif-places.md`. The run key the search and the look share is `tools/whatif/runkey.mjs` (the core's `keyOf` calls it).
 
 ## Core and shell

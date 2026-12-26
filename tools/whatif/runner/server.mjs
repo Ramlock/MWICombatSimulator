@@ -27,6 +27,9 @@
 //   GET  /api/places/<id>          its record (places.mjs) with { state: running|stopped|done|error, step, live: { searchId, progress } | null }
 //   POST /api/places/<id>/stop     stops it (the look or search running now keeps its runs); on a stopped run, resumes it
 //   POST /api/places/<id>/anyway   body { place: '<zone>#<tier>' }: search a dropped place anyway
+//   POST /api/gear                 body { request, levers? }: a run in level 95 gear (gear-job.mjs); answer { id }. The same rules as a run of places, and one of the two at a time
+//                                  (409 { error, places | gear }); 400 { error, noWeapon: [names] } when a searched player has no weapon.
+//   GET  /api/gear, /api/gear/<id>, POST /api/gear/<id>/stop   as for places; the record is tools/whatif/gearrun.mjs's
 // Who may ask: the Host must be the loopback address and port, and an Origin, when there is one, must be exactly the public page's
 // (PAGE_ORIGIN) or the runner's own loopback one; anything else is refused with 403. An allowed Origin gets the CORS headers, and OPTIONS its preflight answer.
 import http from 'node:http';
@@ -40,6 +43,7 @@ import { isMarketplace } from '../../../src/marketplace.mjs';
 import { PAGE_ORIGIN, PAGE_URL, RUNNER_API, RUNNER_PORT } from '../../../src/whatif/runnerLink.mjs';
 import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
 import { createPlacesJob } from './places-job.mjs';
+import { createGearJob } from './gear-job.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '..', '..', '..');
@@ -220,12 +224,14 @@ export function createRunner(opts = {}) {
         if (existsSync(path.join(dir, 'request.json'))) return { state: 'stopped', progress };
         return null;
     }
-    // fromPlaces: a search a run of places starts (its request is final: the scenario is already in it); any other search waits for the run of places.
-    function start(body0, fromPlaces = false) {
+    // The run of several searches going on now (a run of places, a run in level 95 gear), as the 409 body that names it; null for none. `but`: a kind left out.
+    const jobRunning = (but) => { for (const [kind, job, what] of [['places', places, 'a run of places'], ['gear', gear, 'a run in level 95 gear']]) if (kind !== but && job.active()) return { error: `${what} is running`, [kind]: job.active() }; return null; };
+    // fromJob: a search such a run starts (its request is final: the scenario is already in it); any other search waits for the run.
+    function start(body0, fromJob = false) {
         // --synthetic (test tooling): the scenario's party and prices replace the window's request, the optimizer is told to answer its runs from the scenario.
-        const body = scenario && !fromPlaces ? applyScenarioToRequest(body0, scenario) : body0;
+        const body = scenario && !fromJob ? applyScenarioToRequest(body0, scenario) : body0;
         if (running) return { status: 409, body: { error: 'a search is running', id: running, running } }; // the window reads id
-        if (!fromPlaces && places.active()) return { status: 409, body: { error: 'a run of places is running', places: places.active() } };
+        if (!fromJob && jobRunning()) return { status: 409, body: jobRunning() };
         const id = searchId(body), dir = dirOf(id);
         if (existsSync(path.join(dir, 'result.json'))) return { status: 200, body: { id } }; // finished already
         mkdirSync(dir, { recursive: true });
@@ -249,13 +255,17 @@ export function createRunner(opts = {}) {
         };
         return { status: 200, body: { id } };
     }
-    // How a search ended, for a run of places that waits on it: { state, result? (done), error? }.
+    // How a search ended, for a run that waits on it: { state, result? (done), error? }.
     const endOf = (id) => { const st = status(id); return { state: st?.state ?? 'error', ...(st?.result ? { result: st.result } : {}), ...(st?.error ? { error: st.error } : {}) }; };
     const waitSearch = (id) => { const s = searches.get(id); return s?.state === 'running' ? new Promise((r) => s.waiters.push(r)) : Promise.resolve(endOf(id)); };
-    const places = createPlacesJob({
-        startSearch: (b) => start(b, true), waitSearch, stopSearch: (id) => searches.get(id)?.handle.stop(), searchDir: dirOf, running: () => running,
+    const seams = {
+        startSearch: (b) => start(b, true), waitSearch, stopSearch: (id) => searches.get(id)?.handle.stop(), searchDir: dirOf,
+        busy: (own) => jobRunning(own) ?? (running ? { error: 'a search is running', running } : null),
         writeSetups, searchPrices: (b, d) => searchPrices(b, d, { prices: opts.demoPrices }),
-    }, { dir: path.join(resultsDir, 'places'), launchLook: opts.launchLook, synthetic: synthFile });
+    };
+    const jobOpts = (kind) => ({ dir: path.join(resultsDir, kind), launchLook: opts.launchLook, synthetic: synthFile });
+    const places = createPlacesJob(seams, jobOpts('places')), gear = createGearJob(seams, jobOpts('gear'));
+    const jobs = { places, gear };
 
     // The list of earlier searches: finished ones (result.json) and stopped ones (partial.json, what the search got to; entry `stopped: true`),
     // one path for both (savedReport). The search running now is left out (a resumed one still holds its old partial.json). A report is read (in
@@ -351,20 +361,21 @@ export function createRunner(opts = {}) {
                 const request = requestOf(dirOf(m[1]));
                 return send(res, 200, request ? { ...readJson(saved.file), request } : readJson(saved.file));
             }
-            if (req.method === 'POST' && p === '/api/places') {
+            // A run of places and a run in level 95 gear answer the same calls, each on its own address.
+            if (req.method === 'POST' && (m = /^\/api\/(places|gear)$/.exec(p))) {
                 if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Content-Type must be application/json' });
                 const b = await readBody(req);
-                const r = places.start(scenario && b?.request ? { ...b, request: applyScenarioToRequest(b.request, scenario) } : b);
+                const r = jobs[m[1]].start(scenario && b?.request ? { ...b, request: applyScenarioToRequest(b.request, scenario) } : b);
                 return send(res, r.status, r.body);
             }
-            if (req.method === 'GET' && p === '/api/places') return send(res, 200, places.list());
-            if (req.method === 'GET' && (m = /^\/api\/places\/([^/]+)$/.exec(p))) { const s = places.status(m[1]); return s ? send(res, 200, s) : send(res, 404, { error: 'no such run of places' }); }
-            if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/stop$/.exec(p))) { const r = places.stop(m[1]); return send(res, r.status, r.body); }
+            if (req.method === 'GET' && (m = /^\/api\/(places|gear)$/.exec(p))) return send(res, 200, jobs[m[1]].list());
+            if (req.method === 'GET' && (m = /^\/api\/(places|gear)\/([^/]+)$/.exec(p))) { const s = jobs[m[1]].status(m[2]); return s ? send(res, 200, s) : send(res, 404, { error: 'no such run' }); }
+            if (req.method === 'POST' && (m = /^\/api\/(places|gear)\/([^/]+)\/stop$/.exec(p))) { const r = jobs[m[1]].stop(m[2]); return send(res, r.status, r.body); }
             if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/anyway$/.exec(p))) { const r = places.anyway(m[1], (await readBody(req))?.place); return send(res, r.status, r.body); }
             if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)\/rounds$/.exec(p))) return savedReport(dirOf(m[1])) ? send(res, 200, roundsOf(m[1])) : send(res, 404, { error: 'no such result' });
             return send(res, 404, { error: 'no such endpoint' });
         } catch (e) {
-            return send(res, e.status || 400, { error: e.message });
+            return send(res, e.status || 400, { error: e.message, ...(e.noWeapon ? { noWeapon: e.noWeapon } : {}) });
         }
     });
     return {
@@ -375,8 +386,8 @@ export function createRunner(opts = {}) {
             server.once('error', reject);
             server.listen(p, host, () => { port = server.address().port; resolve(`http://${host}:${port}/`); });
         }),
-        places,
-        close: () => new Promise((r) => { places.close(); for (const s of searches.values()) if (s.state === 'running') s.handle.stop(); server.close(() => r()); server.closeAllConnections?.(); }),
+        places, gear,
+        close: () => new Promise((r) => { places.close(); gear.close(); for (const s of searches.values()) if (s.state === 'running') s.handle.stop(); server.close(() => r()); server.closeAllConnections?.(); }),
     };
 }
 

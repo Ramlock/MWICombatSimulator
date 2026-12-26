@@ -20,6 +20,7 @@ Documents upstream `testing` at commit `95db2f6` of `https://github.com/shykai/M
 - `game-data.md`: one row per file in `src/combatsimulator/data/`, with unused fields.
 - `observed-gaps.md`: unused data, dead code, TODOs, hard-coded constants, ignored inputs.
 - `game-data-fields.md`: where the game sends each kind of character data (message, field path), for our read-only exporter; why the HTML is not a source.
+- `whatif-gear.md`: the what-if in level 95 gear: the gear rule, the repeat loop, the runner's run and its record.
 - `whatif-places.md`: the what-if over places (zones and tiers): the place list, the first, second and closing looks, the survival rule, the cut, the runner's run of places and its record.
 - `whatif-runner.md`: the local what-if runner (runs the optimizer at the lowest priority for the public page), its interface, who may ask it, and the optimizer's per-player budget, progress, stop and result fields.
 - `combat-tracker.md`: the live damage panel (what it counts, whose buffs were in a hit, how it watches the recorder, where it is kept); how the game draws damage numbers (notes kept from the per-player colouring, removed in userscript 0.6.0).
