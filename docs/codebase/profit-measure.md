@@ -1,6 +1,6 @@
 # Profit measure: predicted against recorded daily profit
 
-`tools/calibration/profit.mjs` compares, one day at a time, the simulator's predicted daily profit for a party with the profit the Combat Tracker recorded for it, each as value ± its 99 % margin, and appends one line per day to a trend file. It also runs the "no recording after a day played" check. `tools/calibration/recording.mjs` holds the recording side as plain functions (no engine import); `tools/test/profit-measure.mjs` tests them.
+`tools/calibration/profit.mjs` compares, one day at a time, the simulator's predicted daily profit for a party with the profit the Combat Tracker recorded for it, each as value ± its 99 % margin, and appends one line per day to a trend file. It also runs the "no recording after a day played" check. `tools/calibration/recording.mjs` holds the recording side as plain functions (no engine import), `tools/calibration/engines.mjs` picks each day's engine and keeps the trend file's sections; `tools/test/profit-measure.mjs` tests both.
 
 Every private input comes in by argument (recording folder, export folder, helper logs, output folder, trend file); the tool holds no name, figure or path of anyone's.
 
@@ -12,27 +12,39 @@ Every private input comes in by argument (recording folder, export folder, helpe
 - `--prices`: a `marketplace.json`; default: the live one, fetched once per run and kept in `<out>/prices/`.
 - `--seeds 24`, `--hours 24`: the prediction's runs.
 - `--helper-logs`, `--check-day`: the helper's `helper-YYYY-MM-DD.log` folder and the day to check (default: yesterday).
-- A day already in the trend file is skipped.
+- A day already in the trend file is skipped, and so is a part of a day (below) that has its own line or whose whole day has one.
+
+## The engine of each day
+
+A game patch changes the combat rules, so a day is predicted with the engine that holds the rules the game had that day.
+
+- **The table:** `ENGINES` in `tools/calibration/engines.mjs`, one line per patch: `from`, the time the live server switched (UTC), and `commit`, an engine with the new rules. The first line has no start.
+- **A new patch is one new line there.** Its commit must hold the profit measure itself (`NEEDS`: what `tools/whatif/engine.mjs` must export); the test unpacks, loads and runs every line's commit. A pin on a branch gets a tag, so the commit outlives the branch.
+- **How a pin runs:** `engineTree` unpacks the commit's `src/` and `tools/` once, from the repo's own history, into `.engines/<commit>/` in the checkout (gitignored; safe to delete, it is made again). The day then uses that tree whole: its `batch.mjs`, its game data and its pricing, for the recorded side too. The commit must be fetched. The checkout's own engine is never used.
+- **The day of a patch** is cut at the switch (`dayParts`) into parts named like `2026-12-23 until 23:02` and `2026-12-23 from 23:02`, each with its own fights, hours, setup, buff level, engine and line. A part with no recorded fight is skipped.
+- **The trend file** starts a new section at each switch (`## Rules from <day> <time>, engine <commit>`), with its own table. A line goes to the end of its engine's section; every line already there stays as it is.
+- **A line added late:** days measured between a patch and its line in the table were predicted with the old engine. Delete those lines from the trend file and run the days again.
 
 ## Recorded side
 
 - **A day's fight:** the windows that overlap the day, grouped by zone, tier and party size; the group with the most hours that day is the day's fight. Each window runs to its last encounter's end (snapshots are taken every few minutes). Hours of other fights are reported as excluded.
 - **Encounters:** deduplicated by record key; an encounter belongs to the window of its game combat session (`combatStartTime`) and size started last before it. One outside every window is counted apart and flagged.
-- **Value:** each encounter's loot by `dropValue` and its foods and drinks by `consumableCost`, both exported by `tools/whatif/engine.mjs`, so both sides are priced by one code at the same prices.
+- **Value:** each encounter's loot by `dropValue` and its foods and drinks by `consumableCost`, both exported by the day's engine (`tools/whatif/engine.mjs`), so both sides are priced by one code at the same prices.
 - **Rate and margin:** the day is cut into 1-hour blocks; rate = total value / recorded hours x 24; margin = 2.576 x the ratio estimator's standard error (blocks of unequal hours), x 24. The block count is the sample count.
 - **Community drop buff:** the mean level over the day's window snapshots (`flatBoost = 0.2 + 0.005 (level - 1)`).
 
 ## Predicted side
 
 - **Party:** of the exports holding the day's fight's party size (a recorded export can hold only the recorder's own setup), the newest taken at or before the day's end, from the recorded exports and the export files; a day with none before it takes the earliest and is flagged "setup newer than the day". An export whose selected entries lack a `player` part is not a party.
-- **Run:** `tools/whatif/batch.mjs` with one spec per party, fight and buff level (the setups written to `<out>/setups/<export id>/`), every core, no core limit; runs are kept by spec in `<out>/runs/`, so a repeated day costs nothing.
+- **Run:** the day's engine's `tools/whatif/batch.mjs` with one spec per engine, party, fight and buff level (the setups written to `<out>/setups/<export id>/`), every core, no core limit; runs are kept by spec in `<out>/runs/`, so a repeated day costs nothing.
 - **Value and margin:** the mean over seeds of `profitAfterTaxPerDay` (also `profitPerDay` pre-tax, and the same less `rareAfterTaxPerDay`); margin = 2.576 sd / sqrt(seeds).
 
 ## Output
 
 - **Gap:** recorded minus predicted, margins added in quadrature, also in % of predicted; for the party and per player (slots matched to setups by ability set, `matchSlots` in `tools/attribution/attribution-core.mjs`).
 - **Drift flags:** a recorded ability level or ability that differs from the setup, or a food or drink used that the setup lacks. Abilities are compared only with the day's last window that started after the export was taken (`abilitiesAfterExport`), since a window holds the levels at its start; with no such window they are not compared, and foods and drinks still are.
-- **Files:** `<out>/days/<day>.json` (detail: pre-tax, after tax, without rare-table drops, per player, recorded and predicted fights per hour, export, prices, flags) and one line in the trend file.
+- **Setup from before the patch:** flagged when the setup's export is older than the switch the day's engine starts at.
+- **Files:** `<out>/days/<day>.json` (a part's: `2026-12-23-from-2302.json`; detail: the engine's commit, pre-tax, after tax, without rare-table drops, per player, recorded and predicted fights per hour, export, prices, flags) and one line in the trend file.
 
 ## The recording check
 

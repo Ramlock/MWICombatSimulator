@@ -1,8 +1,10 @@
 // Test: the profit measure's recording side (tools/calibration/recording.mjs) on synthetic records: days at an offset,
 // the rate and margins, export choice, the day's main fight, setup drift, and the "no recording after a day played"
-// check, which is tested both where it must warn and where it must not.
+// check, which is tested both where it must warn and where it must not; and the engine of each day (tools/calibration/engines.mjs):
+// a day cut at a patch, the trend file's sections, and every pinned commit unpacked, loaded and run for a moment.
 // Usage: node tools/test/profit-measure.mjs        Exit code 0 on pass, 1 on fail.
 import * as R from '../calibration/recording.mjs';
+import { ENGINES, dayParts, missingParts, addTrendLine, loadEngine } from '../calibration/engines.mjs';
 let failed = 0;
 const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); if (!cond) failed++; };
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps * Math.max(1, Math.abs(b));
@@ -93,5 +95,55 @@ check('no warning: live fights recorded on a day played', R.checkRecording(liveC
 check('no warning: the page did not post that day', R.checkRecording(L('start port=1'), 0).warn === false);
 check('no warning: only the test server was played', R.checkRecording(testOnly, 0).warn === false && R.checkRecording(testOnly, 0).played === false);
 check('warns: no helper log for the day', R.checkRecording(null, 0).warn === true);
+
+// The engine of each day, on a made table with two switches: 2026-12-10 12:30 and 2026-12-20 00:00, both at UTC-3.
+const T = [{ from: null, commit: 'a'.repeat(40) }, { from: '2026-12-10T15:30:00Z', commit: 'b'.repeat(40) }, { from: '2026-12-20T03:00:00Z', commit: 'c'.repeat(40) }];
+const labels = (day) => dayParts(day, T).map((p) => `${p.label}=${p.engine.commit[0]}`).join();
+check('a day before every switch is whole, on the first engine', labels('2026-12-09') === '2026-12-09=a');
+check('the switch day is cut at the switch, each part on its own engine', labels('2026-12-10') === '2026-12-10 until 12:30=a,2026-12-10 from 12:30=b');
+check('the parts of a cut day meet at the switch and cover the day', (([x, y]) => x.start === s && x.end === y.start && y.start === Date.parse(T[1].from) && y.end === e)(dayParts('2026-12-10', T)));
+check('a day after a switch is whole, on its engine; a switch at midnight cuts no day', labels('2026-12-11') === '2026-12-11=b' && labels('2026-12-19') === '2026-12-19=b' && labels('2026-12-20') === '2026-12-20=c');
+
+// A part of a day: only its own fights, hours, setup and buff level; the cut hour keeps its time inside the part.
+const cutAt = s + 1.25 * H;
+const before = R.recordedDay(rec, '2026-12-10', value, cost, [s, cutAt]), after = R.recordedDay(rec, '2026-12-10', value, cost, [cutAt, e]);
+check('each part holds only its own fights and hours', before.encounters === 1 && after.encounters === 1 && near(before.hours, 1.25) && near(after.hours, 8.75));
+check('the cut hour is shared by its time on each side', near(before.blocks[1].hours, 0.25) && near(after.blocks[1].hours, 0.75) && after.blocks[0].hours === 0 && after.blocks[1].slots[0].post === 290);
+check('the parts add up to the day', near(before.hours + after.hours, d.hours) && before.encounters + after.encounters === d.encounters);
+const exps3 = [{ t: s + 1 * H, party: p1 }, { t: s + 5 * H, party: p2 }];
+check('a part takes the newest export at or before its own end', R.pickExport(exps3, '2026-12-10', 2, [s, cutAt]).t === s + 1 * H && R.pickExport(exps3, '2026-12-10', 2, [cutAt, e]).t === s + 5 * H);
+check('a part takes its own buff level', near(R.communityDropLevel(rc, '2026-12-10', [s, s + 1.5 * H]), 20) && near(R.communityDropLevel(rc, '2026-12-10', [s + 1.5 * H, e]), 18));
+
+// The trend file: a new section at each switch, every line written before kept as it is.
+const head = ['| Day | Gap |', '| --- | --- |'];
+const old = ['# Title', '', 'Text.', '', ...head, '| 2026-12-08 | 1 |', '| 2026-12-10 | 2 |', ''].join('\n');
+const t1 = addTrendLine(old, T[1], '| 2026-12-11 | 3 |', head, T);
+check('the first line after a switch starts a section with its own table, the old text untouched', t1 === old + ['', '## Rules from 2026-12-10 12:30, engine bbbbbbbb', '', ...head, '| 2026-12-11 | 3 |', ''].join('\n'));
+const t2 = addTrendLine(t1, T[1], '| 2026-12-12 | 4 |', head, T);
+check('the next line goes to the end of that section', t2 === t1 + '| 2026-12-12 | 4 |\n');
+check('a backfilled old day goes to the old section', addTrendLine(t2, T[0], '| 2026-12-09 | 5 |', head, T) === t2.replace('| 2026-12-10 | 2 |\n', '| 2026-12-10 | 2 |\n| 2026-12-09 | 5 |\n'));
+const t3 = addTrendLine(old, T[2], '| 2026-12-20 | 6 |', head, T), t4 = addTrendLine(t3, T[1], '| 2026-12-11 | 3 |', head, T);
+check('a section made late goes before the later one', t4 === t1 + t3.slice(old.length));
+const left = (text, day) => missingParts(text, dayParts(day, T)).map((p) => p.label).join();
+check('a day with a whole line is done, both parts', left(old, '2026-12-10') === '' && left(old, '2026-12-09') === '2026-12-09');
+check('a part with its own line is done, the other is not', left(old.replace('2026-12-10', '2026-12-10 until 12:30'), '2026-12-10') === '2026-12-10 from 12:30');
+
+// The real table: in time order, full commits, and each one unpacks, has what the measure needs and runs.
+check('ENGINES: only the first line has no start, the rest in time order', ENGINES[0].from === null && ENGINES.slice(1).every((x, i) => Date.parse(x.from) > (i ? Date.parse(ENGINES[i].from) : 0)));
+check('ENGINES: every commit in full', ENGINES.every((x) => /^[0-9a-f]{40}$/.test(x.commit)));
+check('the 2026-12-23 patch: the day before it on the old engine, the day after it on the new', dayParts('2026-12-22')[0].engine === ENGINES[0] && dayParts('2026-12-24')[0].engine === ENGINES[1] && dayParts('2026-12-23').map((p) => p.label).join() === '2026-12-23 until 23:02,2026-12-23 from 23:02');
+const fighter = { name: 'A', player: { ...Object.fromEntries(['stamina', 'intelligence', 'defense', 'attack', 'melee', 'ranged', 'magic'].map((k) => [k + 'Level', 100])), equipment: [] }, abilities: [], food: { '/action_types/combat': [] }, drinks: { '/action_types/combat': [] }, houseRooms: {}, triggerMap: {} };
+const dragon = [];
+for (const { commit } of ENGINES) {
+    const at = commit.slice(0, 8);
+    try {
+        const en = await loadEngine(commit);
+        dragon.push(!!en.gameMap('actionDetailMap')['/actions/combat/dragon_planet']);
+        const run = await en.runParty({ setups: [fighter], seed: 1, checkpoints: [0.2], tier: 0, zone: '/actions/combat/fly' });
+        const c = run.checkpoints[0];
+        check(`engine ${at} runs a fight and gives the figures the measure reads`, c.encounters > 0 && [c.encountersPerHour, c.party.profitPerDay, c.party.profitAfterTaxPerDay, c.party.rareAfterTaxPerDay, c.players.A.profitAfterTaxPerDay].every(Number.isFinite));
+    } catch (err) { check(`engine ${at}: ${err.message}`, false); }
+}
+check('the engines hold different rules: only the patched one knows Dragon Planet on the live server', dragon.join() === 'false,true');
 
 process.exit(failed ? 1 : 0);

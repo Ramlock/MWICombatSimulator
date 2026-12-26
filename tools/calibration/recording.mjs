@@ -21,6 +21,10 @@ export function dayBounds(day) {
 export function dayOf(ms) {
     return new Date(ms + DAY_OFFSET_MS).toISOString().slice(0, 10);
 }
+// The time of day at the offset, HH:MM.
+export function clockOf(ms) {
+    return new Date(ms + DAY_OFFSET_MS).toISOString().slice(11, 16);
+}
 export function addDays(day, n) {
     return dayOf(dayBounds(day)[0] + n * DAY_MS);
 }
@@ -105,10 +109,9 @@ export function exportFiles(dir) {
 }
 
 // The export a day is predicted with: of the exports holding the fight's party size n (a recorded export can hold fewer
-// players than the party, when the recorder saw only its own setup), the newest taken at or before the day's end, else
-// the earliest (marked newer).
-export function pickExport(exports, day, n) {
-    const [, end] = dayBounds(day);
+// players than the party, when the recorder saw only its own setup), the newest taken at or before the day's end (or the end of its part, bounds),
+// else the earliest (marked newer).
+export function pickExport(exports, day, n, [, end] = dayBounds(day)) {
     const all = [...exports].filter((e) => n === undefined || e.party.names.length === n).sort((a, b) => a.t - b.t);
     const before = all.filter((e) => e.t < end);
     if (before.length) return { ...before[before.length - 1], newerThanDay: false };
@@ -138,8 +141,9 @@ function stretchedWindows(rec) {
 // the day's main fight (zone, tier, party size with the most recorded hours), its hours from the windows (each
 // running to its last encounter's end), and per
 // 1-hour block and per player slot the summed values. Other fights' hours are reported as excluded.
-export function recordedDay(rec, day, value, cost) {
-    const [start, end] = dayBounds(day);
+// bounds: a part of the day (engines.mjs dayParts); the blocks stay the day's hours, and one the part cuts holds only its time inside.
+export function recordedDay(rec, day, value, cost, [start, end] = dayBounds(day)) {
+    const [day0] = dayBounds(day);
     const wins = stretchedWindows(rec).filter((w) => overlap(w.startedAt, w.endedAt, start, end) > 0);
     const groups = new Map();
     for (const w of wins) {
@@ -152,7 +156,7 @@ export function recordedDay(rec, day, value, cost) {
     const [zone, tier, n] = mainKey.split('|');
     const main = wins.filter((w) => `${w.zone}|${w.tier}|${w.n}` === mainKey);
     const blocks = Array.from({ length: 24 }, (_, i) => {
-        const b0 = start + i * HOUR_MS, b1 = b0 + HOUR_MS;
+        const b0 = Math.max(start, day0 + i * HOUR_MS), b1 = Math.min(end, day0 + (i + 1) * HOUR_MS);
         return { hours: main.reduce((a, w) => a + overlap(w.startedAt, w.endedAt, b0, b1), 0) / HOUR_MS, slots: {} };
     });
     let encounters = 0, unmatched = 0, other = 0;
@@ -163,7 +167,7 @@ export function recordedDay(rec, day, value, cost) {
         if (!w) { unmatched++; continue; }
         if (`${w.zone}|${w.tier}|${w.n}` !== mainKey) { other++; continue; }
         encounters++;
-        const b = blocks[Math.floor((e.startedAt - start) / HOUR_MS)];
+        const b = blocks[Math.floor((e.startedAt - day0) / HOUR_MS)];
         for (const p of e.players) {
             const s = (b.slots[p.slot] ??= { post: 0, pre: 0, rarePost: 0, cons: 0 });
             const v = value(p.loot), c = cost(p.consumablesUsed);
@@ -209,8 +213,7 @@ export function gap(a, b) {
 
 // The community drop-quantity buff level over the day, from the window snapshots' recorded buff (flatBoost
 // 0.2 + 0.005 (level - 1)), each snapshot weighted alike; 0 when the day has none or the buff is off.
-export function communityDropLevel(rec, day) {
-    const [start, end] = dayBounds(day);
+export function communityDropLevel(rec, day, [start, end] = dayBounds(day)) {
     const xs = rec.snapshots.filter((s) => s.t >= start && s.t < end).map((s) => (s.comFlat > 0 ? (s.comFlat - 0.2) / 0.005 + 1 : 0));
     return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
 }
