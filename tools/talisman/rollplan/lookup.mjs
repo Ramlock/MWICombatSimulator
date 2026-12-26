@@ -8,7 +8,9 @@
 //   --belt      the talismans already finished on the other slots, written the same way, separated by ; (default none)
 //   --waiting   with --income: the talismans already created that wait for their turn, written the same way, separated by ; (default none)
 //   --slots     how many slots the belt has, the finished ones included (default 3)
-//   --prices    JSON { itemHrid: Coin } (default: each item's sell price in the game data)
+//   --market    a snapshot of the game's market (marketplace.json): each core and orb costs its lowest ask or its crafting cost at the
+//               asks, whichever is less (prices.mjs); this or --prices is required
+//   --prices    JSON { itemHrid: Coin }, instead of --market
 //   --tiers     groups of near-equal plain modifiers (default 2)
 //   --top       the choosier Focus: the first group is exactly this many of the best plain modifiers (3 per slot: 9 for a belt of
 //               three), so each talisman aims at the best lines still free and the last takes exactly the last three (default:
@@ -29,25 +31,25 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { loadRules, readItems } from './game-data.mjs';
+import { loadRules } from './game-data.mjs';
+import { marketPrices, planItems, coinStep, toSteps } from './prices.mjs';
 import { makeJointPlanner } from './joint.mjs';
 import { makeBudgetBelt } from './joint-budget.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) { const k = process.argv[i].replace(/^--/, ''); args[k] = k === 'json' ? true : process.argv[++i]; }
 const fail = (m) => { console.error(m); process.exit(2); };
-if (!args.values || !(Number(args.H) > 0) || !args.talisman) fail('usage: lookup.mjs --values <file> --H <days> --talisman "modifier:grade,modifier:grade*" | none  [--player --belt --waiting --slots --prices --tiers --top --cache --coin --income --server --json]');
+if (!args.values || !(Number(args.H) > 0) || !args.talisman) fail('usage: lookup.mjs --values <file> --market <marketplace.json> --H <days> --talisman "modifier:grade,modifier:grade*" | none  [--player --belt --waiting --slots --prices --tiers --top --cache --coin --income --server --json]');
 
 const json = (p) => JSON.parse(readFileSync(p, 'utf8')), server = args.server ?? 'live';
 if (server !== 'live' && server !== 'test') fail('--server is live or test');
 const rules = loadRules({}, { server });
 const file = json(args.values), values = file.values ? file.values[args.player] : file;
 if (!values) fail(`no values for --player ${args.player}; the file has: ${Object.keys(file.values).join(', ')}`);
-let prices = args.prices ? json(args.prices) : null;
-if (!prices) {
-    const items = readItems(server);
-    prices = Object.fromEntries([rules.create, rules.bind, ...Object.values(rules.upgrade), ...Object.values(rules.orbs)].map((x) => [x.item, items[x.item].sellPrice]));
-}
+if (!args.market === !args.prices) fail('give the prices: --market <marketplace.json>, or --prices <file> (one of them)');
+let prices = null, market = null;
+if (args.prices) prices = json(args.prices);
+else { market = json(args.market); try { prices = marketPrices(market, planItems(rules)); } catch (e) { fail('--market: ' + e.message); } }
 
 function parseTalisman(text) {
     if (text.trim() === 'none') return null;
@@ -68,9 +70,12 @@ const H = Number(args.H), slots = Number(args.slots ?? 3), tiers = Number(args.t
 if (!(top >= 0) || (top > 0 && tiers < 2)) fail('--top is a count of plain modifiers (0: off), and needs --tiers 2 or more');
 const belt = (args.belt ?? '').split(';').filter((x) => x.trim()).map(parseTalisman).filter(Boolean);
 const waiting = (args.waiting ?? '').split(';').filter((x) => x.trim()).map(parseTalisman).filter(Boolean);
+const waitingCoin = waiting.length * prices[rules.create.item], budget = args.coin !== undefined || args.income !== undefined, coin = Number(args.coin ?? 0), income = Number(args.income ?? 0);
+if (budget && !(coin >= 0 && income >= 0 && coin < Infinity)) fail('--coin and --income are amounts of Coin (0 or more)');
+// Coin on hand is counted in steps (coinStep), rounded down; every price is a whole number of steps
+const g = coinStep(coin + waitingCoin);
+if (budget) prices = toSteps(prices, g);
 const planner = makeJointPlanner({ rules, values, prices, opts: { tiers, top } });
-const budget = args.coin !== undefined || args.income !== undefined, coin = Number(args.coin ?? 0), income = Number(args.income ?? 0);
-if (budget && !(coin >= 0 && income >= 0)) fail('--coin and --income are amounts of Coin (0 or more)');
 if (budget && args.cache) fail('--cache keeps only plans with unlimited Coin; leave it out with --coin or --income');
 if (waiting.length && !(income > 0)) fail('--waiting is for a plan with Coin per day (--income)');
 const cacheFile = args.cache && !budget ? join(args.cache, 'later-' + createHash('sha1').update(JSON.stringify([values, prices, H, tiers, top, rules.params])).digest('hex').slice(0, 16) + '.json') : null;
@@ -78,8 +83,7 @@ if (cacheFile && existsSync(cacheFile)) planner.importW(H, json(cacheFile));
 const talisman = parseTalisman(args.talisman);
 let r;
 if (budget) {
-    // Coin on hand on a lattice of 10k Coin (every price is a whole number of steps), rounded down
-    const { makePool } = await import('./budget.mjs'), g = 1e4, pool = makePool();
+    const { makePool } = await import('./budget.mjs'), pool = makePool();
     try { r = await makeBudgetBelt(planner, { H, income, levels: Math.max(2, Math.floor(coin / g + 1e-9) + 1 + waiting.length * Math.round(planner.mp.create / g)), g, slots, pool }).lookup(talisman, belt, coin, waiting); }
     finally { await pool.close(); }
 } else r = planner.lookup(H, talisman, belt, slots);
@@ -93,6 +97,7 @@ else {
         upgrade: 'Upgrade: add a line.', unlock: 'Remove the lock (free), then ask again.', bind: 'Binding Orb: lock ' + (r.bindLine >= 0 ? `${name(talisman.lines[r.bindLine].id)} G${talisman.lines[r.bindLine].grade}` : '') + '.',
         focus: 'Focus Orb on: ' + (r.focus ?? []).map(name).join(', ') + '.',
     };
+    if (market) console.log(`Prices: the market of ${new Date(market.timestamp * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC, the lowest ask or the crafting cost.`);
     console.log('Next: ' + (say[r.ahead ? 'ahead' : r.action] ?? r.action[0].toUpperCase() + r.action.slice(1) + ' Orb.'));
     if (r.state) console.log('The planner sees: ' + r.state);
     if (r.wait) console.log(`The Coin on hand does not cover it: wait for the income (${M(r.coin)} on hand now), then buy it.`);

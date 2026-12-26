@@ -18,9 +18,6 @@ export function dataPath(name, server = 'live') {
 }
 export const readData = (name, server = 'live') => JSON.parse(readFileSync(dataPath(name, server), 'utf8'));
 
-// The item records: the live copy's, with an item it lacks (the talisman cores and orbs, on main) taken from data/.
-export const readItems = (server = 'live') => ({ ...JSON.parse(readFileSync(DATA + 'itemDetailMap.json', 'utf8')), ...(server === 'live' ? readData('itemDetailMap.json', 'live') : {}) });
-
 // The planner's rules from the game's records (rules.mjs's makeRules), the live server's unless server is 'test'.
 export const loadRules = (params = {}, { server = 'live', talismanType } = {}) =>
     makeRules(readData('talismanModifierDetailMap.json', server), readData('talismanInfo.json', server), params, talismanType);

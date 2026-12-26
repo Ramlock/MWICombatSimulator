@@ -20,8 +20,8 @@ const rules = loadRules();
 // ---- the records: the live server's rules by default (data/live/ where the tree has it; data/ holds the test server's there) ----
 {
     const split = existsSync(DATA + 'live/talismanModifierDetailMap.json'), p = dataPath('talismanModifierDetailMap.json');
-    check(`records: the planner reads the live server's talisman map by default (${split ? 'data/live/' : 'data/, a tree from before main moved it to live/'}; Armor and Smite at the live grades)`,
-        (!split || p === DATA + 'live/talismanModifierDetailMap.json') && rules.byId.armor.gradeValues.join() === '2,3,4,5,6,8' && rules.byId.smite.gradeValues.join() === '0.03,0.045,0.06,0.075,0.09,0.12',
+    check(`records: the planner reads the live server's talisman map by default (${split ? 'data/live/' : 'data/, a tree from before main moved it to live/'}; Armor and Smite at the live grades of the 2026-12-23 patch)`,
+        (!split || p === DATA + 'live/talismanModifierDetailMap.json') && rules.byId.armor.gradeValues.join() === '3,4.5,6,7.5,9,12' && rules.byId.smite.gradeValues.join() === '0.02,0.03,0.04,0.05,0.06,0.08',
         p + ' ' + rules.byId.armor.gradeValues + ' ' + rules.byId.smite.gradeValues);
 }
 const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));
@@ -159,8 +159,8 @@ const prices = Object.fromEntries(['basic_talisman_core', 'advanced_talisman_cor
     check('lookup: the value of going on is never below stopping', r1.value >= r1.stopValue - 1e-6 * Math.abs(r1.stopValue));
     const dir = mkdtempSync(join(tmpdir(), 'rollplan-'));
     try {
-        writeFileSync(join(dir, 'values.json'), JSON.stringify(v));
-        const cli = (...a) => JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('../talisman/rollplan/lookup.mjs', import.meta.url)), '--values', join(dir, 'values.json'), '--H', String(H), '--tiers', '1', '--cache', dir, '--json', ...a], { encoding: 'utf8' }));
+        writeFileSync(join(dir, 'values.json'), JSON.stringify(v)); writeFileSync(join(dir, 'prices.json'), JSON.stringify(prices));
+        const cli = (...a) => JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('../talisman/rollplan/lookup.mjs', import.meta.url)), '--values', join(dir, 'values.json'), '--prices', join(dir, 'prices.json'), '--H', String(H), '--tiers', '1', '--cache', dir, '--json', ...a], { encoding: 'utf8' }));
         const spec = full.lines.map((l) => l.id + ':' + l.grade).join(',');
         check('lookup command: a full top talisman -> stop, none -> create', cli('--talisman', spec).action === 'stop' && cli('--talisman', 'none').action === 'create');
         const a = { lines: [{ id: uniq[0], grade: 6 }, { id: others[0], grade: 1 }, { id: others[1], grade: 1 }], lock: 0 }, want = jp.lookup(H, a), got = cli('--talisman', `${uniq[0]}:6*,${others[0]}:1,${others[1]}:1`);
@@ -184,9 +184,9 @@ const prices = Object.fromEntries(['basic_talisman_core', 'advanced_talisman_cor
     check(`choosier Focus: the last talisman, with the seventh top line and two fair ones -> two groups: ${g.action}; choosier: ${c.action} on ${(c.focus ?? []).join(', ')} (exactly the last three of the 9 best)`, g.action === 'stop' && c.action === 'focus' && (c.focus ?? []).slice().sort().join() === plain.slice(6, 9).sort().join());
     const dir = mkdtempSync(join(tmpdir(), 'rollplan-'));
     try {
-        writeFileSync(join(dir, 'values.json'), JSON.stringify(v));
+        writeFileSync(join(dir, 'values.json'), JSON.stringify(v)); writeFileSync(join(dir, 'prices.json'), JSON.stringify(prices));
         const spec = (t) => t.lines.map((l, i) => l.id + ':' + l.grade + (i === t.lock ? '*' : '')).join(',');
-        const got = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('../talisman/rollplan/lookup.mjs', import.meta.url)), '--values', join(dir, 'values.json'), '--H', String(H), '--top', '9', '--talisman', spec(last), '--belt', done.map(spec).join(';'), '--json'], { encoding: 'utf8' }));
+        const got = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('../talisman/rollplan/lookup.mjs', import.meta.url)), '--values', join(dir, 'values.json'), '--prices', join(dir, 'prices.json'), '--H', String(H), '--top', '9', '--talisman', spec(last), '--belt', done.map(spec).join(';'), '--json'], { encoding: 'utf8' }));
         check('choosier Focus: the lookup command with --top 9 gives the same answer', got.action === c.action && JSON.stringify(got.focus) === JSON.stringify(c.focus));
     } finally { rmSync(dir, { recursive: true, force: true }); }
 }
