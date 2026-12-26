@@ -2365,9 +2365,6 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   "default": () => (__WEBPACK_DEFAULT_EXPORT__)
 /* harmony export */ });
-/* harmony import */ var _patchRules__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./patchRules */ "./src/combatsimulator/patchRules.js");
-
-
 const NO_BOOSTS = Object.freeze([]);
 
 // The key a buff is kept under in combatBuffs: its kind (uniqueHrid), and its caster when it has one
@@ -2981,10 +2978,7 @@ class CombatUnit {
                     if (haste > 0) {
                         cooldownDuration = cooldownDuration * 100 / (100 + haste);
                     }
-                    if (this.roomLevel > 0 && !_patchRules__WEBPACK_IMPORTED_MODULE_0__.UNVERIFIED_RULES.LABYRINTH_NEW_FIRST_CAST_WINDOW) {
-                        // A labyrinth monster with its unverified setting off: the older window, 50%-100% into the cooldown
-                        ability.lastUsed = currentTime - Math.floor(cooldownDuration * 0.5) + Math.floor(Math.random() * cooldownDuration * 0.5);
-                    } else if (ability.isSpecialAbility) {
+                    if (ability.isSpecialAbility) {
                         // Special abilities have 10%-40% of their cooldown left before the first cast
                         ability.lastUsed = currentTime - cooldownDuration + Math.floor((0.1 + 0.3 * Math.random()) * cooldownDuration);
                     } else {
@@ -4155,7 +4149,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   "default": () => (__WEBPACK_DEFAULT_EXPORT__)
 /* harmony export */ });
-/* harmony import */ var heap_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! heap-js */ "./node_modules/heap-js/dist/heap-js.es5.js");
+/* harmony import */ var heap_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! heap-js */ "../../../node_modules/heap-js/dist/heap-js.es5.js");
 /* harmony import */ var _checkBuffExpirationEvent__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./checkBuffExpirationEvent */ "./src/combatsimulator/events/checkBuffExpirationEvent.js");
 
 
@@ -4813,9 +4807,6 @@ const UNVERIFIED_RULES = {
     // from the charge's start. Off: upstream's reading: its cooldown starts when the cast ends (tryUseAbility), and an interrupted charge
     // never gets there, so it is ready again.
     INTERRUPTED_CHARGE_SPENDS_COOLDOWN: true,
-    // Labyrinth monsters take the 2026-12-23 first-cast window too (upstream: one window for every monster; the final patch notes agree:
-    // before the patch the Labyrinth had a fixed 50 %); off: they keep the older 50-100 %.
-    LABYRINTH_NEW_FIRST_CAST_WINDOW: true,
 };
 
 // The unverified rules the page lists with no toggle: only upstream's reading is modeled (no second reading in any source).
@@ -6615,4 +6606,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /***/ })
 
 }]);
-//# sourceMappingURL=src_worker_js.d204fabd.js.map
+//# sourceMappingURL=src_worker_js.5ec47851.js.map

@@ -9,21 +9,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome } from '../chrome-launcher.mjs';
+import { linkRunner, sendDist, TEST_VERSION } from '../page-link.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const dist = path.join(root, 'dist');
 const shotsAt = process.argv.indexOf('--shots'), shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
 
 let posts = [], state = 'running';
 const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.map': 'application/json' };
 // What the runner's requestShown gives for the request (tools/test/whatif-searched.mjs tests that function): written by hand here.
 const shown = { goal: 'profit', zone: '/actions/combat/fly', tier: 0, budgets: { Ayla: 0 }, players: ['Ayla'], levers: ['equip'], maxPayback: 0, simulatedOnly: ['Bram', 'Cora', 'Dorian', 'Elva'] };
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/api/version') return send(res, 200, { runner: 'test-runner', engine: 'test-engine' });
+    if (url.pathname === '/api/version') return send(res, 200, TEST_VERSION);
     if (url.pathname === '/api/search' && req.method === 'POST') {
         let data = '';
         req.on('data', (c) => (data += c));
@@ -32,10 +31,7 @@ const server = http.createServer((req, res) => {
     }
     if (url.pathname.startsWith('/api/search/')) return send(res, 200, { state, request: shown, progress: { stage: 'screen', candidatesLeft: 40, runsDone: 12, runsPlanned: 48, secondsPerRun: 2.5, etaSeconds: 90 } });
     if (url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
-    const file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
-    if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
-    fs.createReadStream(file).pipe(res);
+    sendDist(req, res);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
@@ -51,6 +47,7 @@ const chrome = await launchChrome({ userDataDir: path.join(prof, 'profile'), wid
 try {
     const page = await chrome.newPage();
     await page.send('Page.enable');
+    await linkRunner(page, base);
     const js = async (expression) => {
         const r = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
         if (r.exceptionDetails) throw new Error(expression.slice(0, 80) + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
@@ -59,7 +56,7 @@ try {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const until = async (expression, ms = 20000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(expression)) return true; await wait(100); } return false; };
     const size = (width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    const lang = (l) => js(`i18next.changeLanguage('${l}').then(() => true)`);
+    const lang = (l) => js(`(async () => { [...document.querySelectorAll('.language-switcher button')].find((b) => b.textContent.trim() === '${{ en: 'English', pt: 'Português', zh: '中文' }[l]}').click(); while (i18next.language !== '${l}') await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => setTimeout(r, 50)); return true; })()`);
     const shot = async (name) => {
         if (!shots) return;
         await wait(400);

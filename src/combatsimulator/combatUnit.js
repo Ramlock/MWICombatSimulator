@@ -1,5 +1,3 @@
-import { UNVERIFIED_RULES } from "./patchRules";
-
 const NO_BOOSTS = Object.freeze([]);
 
 // The key a buff is kept under in combatBuffs: its kind (uniqueHrid), and its caster when it has one
@@ -613,10 +611,7 @@ class CombatUnit {
                     if (haste > 0) {
                         cooldownDuration = cooldownDuration * 100 / (100 + haste);
                     }
-                    if (this.roomLevel > 0 && !UNVERIFIED_RULES.LABYRINTH_NEW_FIRST_CAST_WINDOW) {
-                        // A labyrinth monster with its unverified setting off: the older window, 50%-100% into the cooldown
-                        ability.lastUsed = currentTime - Math.floor(cooldownDuration * 0.5) + Math.floor(Math.random() * cooldownDuration * 0.5);
-                    } else if (ability.isSpecialAbility) {
+                    if (ability.isSpecialAbility) {
                         // Special abilities have 10%-40% of their cooldown left before the first cast
                         ability.lastUsed = currentTime - cooldownDuration + Math.floor((0.1 + 0.3 * Math.random()) * cooldownDuration);
                     } else {

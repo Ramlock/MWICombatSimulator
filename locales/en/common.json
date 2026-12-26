@@ -647,7 +647,6 @@
         "toggles": {
             "CHARGE_USES_CAST_SPEED": "Cast speed shortens a charge (Dragonbreath)",
             "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "A stun or silence during a charge spends its cooldown",
-            "LABYRINTH_NEW_FIRST_CAST_WINDOW": "Labyrinth monsters use the new first-cast window",
             "SPECIAL_ONCE_AT_BEST_GRADE": "Each special talisman modifier counts once, at its best grade"
         },
         "notes": {

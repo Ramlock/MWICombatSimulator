@@ -20,7 +20,7 @@ function push(ref, env = {}) {
 
 before(() => {
     tmp = mkdtempSync(join(tmpdir(), 'mwi-prepush-'));
-    const bare = join(tmp, 'github.com', 'Ramlock', 'MWICombatSimulator.git');
+    const bare = join(tmp, 'github.com/Ramlock/MWICombatSimulator.git');
     mkdirSync(bare, { recursive: true });
     git(['init', '-q', '--bare', bare], tmp);
     work = join(tmp, 'work');

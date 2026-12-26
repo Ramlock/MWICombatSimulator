@@ -95,7 +95,7 @@ Commit documented: `95db2f6` (upstream `testing`). All references are `path:line
 - `experience = (1+0.45t+0.15t^2) * (data.experience + 5t)` (src/combatsimulator/monster.js:67-70).
 - Combat style = first of `combatStyleHrids` (src/combatsimulator/monster.js:72). Armor and the three resistances are multiplied by `labyrinthScale` (src/combatsimulator/monster.js:78-81). Other combat stats are copied unscaled.
 - Abilities: `abilities[i]` created for each data ability whose `minDifficultyTier <= t`, level `floor(level*labyrinthScale)` (src/combatsimulator/monster.js:32-37). Slot indices follow the data array (so a skipped ability leaves a `null` hole; `addNextAttackEvent` filters nulls, src/combatsimulator/combatSimulator.js:796).
-- Initial cooldown for non-players (`resetCooldowns`): 30-70 % of the cooldown is left, 10-40 % for a special ability. The Labyrinth's monsters take the same window (`UNVERIFIED_RULES.LABYRINTH_NEW_FIRST_CAST_WINDOW`; off: 50-100 % left).
+- Initial cooldown for non-players (`resetCooldowns`): 30-70 % of the cooldown is left, 10-40 % for a special ability. The Labyrinth's monsters take the same window (seen on the live game on 2026-12-26: 68 first casts, 0.305 to 0.698 of the cooldown, special abilities 0.101 to 0.385).
 - `enrageTime` from data (src/combatsimulator/monster.js:29).
 
 ## Auto attack (`processAutoAttackEvent`, src/combatsimulator/combatSimulator.js:452-662)

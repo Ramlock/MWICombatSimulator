@@ -646,7 +646,6 @@
         "toggles": {
             "CHARGE_USES_CAST_SPEED": "施法速度缩短蓄力（龙息）",
             "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "蓄力期间被眩晕或沉默会消耗冷却",
-            "LABYRINTH_NEW_FIRST_CAST_WINDOW": "迷宫怪物使用新的首次施放窗口",
             "SPECIAL_ONCE_AT_BEST_GRADE": "每个特殊护符词条只计一次，取最高等级"
         },
         "notes": {

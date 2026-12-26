@@ -645,7 +645,6 @@
         "toggles": {
             "CHARGE_USES_CAST_SPEED": "A velocidade de conjuração encurta uma carga (Sopro do Dragão)",
             "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "Atordoar ou silenciar durante uma carga gasta a recarga",
-            "LABYRINTH_NEW_FIRST_CAST_WINDOW": "Monstros do labirinto usam a nova janela do primeiro uso",
             "SPECIAL_ONCE_AT_BEST_GRADE": "Cada modificador especial de talismã conta uma vez, no melhor grau"
         },
         "notes": {

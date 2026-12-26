@@ -10,24 +10,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome } from '../chrome-launcher.mjs';
+import { linkRunner, sendDist, TEST_VERSION } from '../page-link.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const dist = path.join(root, 'dist');
 const shotsAt = process.argv.indexOf('--shots');
 const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.map': 'application/json' };
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     // A runner that answers and has no earlier search: the window opens in its search state.
-    if (url.pathname.startsWith('/api/')) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(url.pathname === '/api/version' ? '{"runner":"test-runner","engine":"test-engine"}' : '[]'); }
-    const file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
-    if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
-    fs.createReadStream(file).pipe(res);
+    if (url.pathname.startsWith('/api/')) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(url.pathname === '/api/version' ? JSON.stringify(TEST_VERSION) : '[]'); }
+    sendDist(req, res);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
@@ -41,6 +37,7 @@ const chrome = await launchChrome({ userDataDir: path.join(prof, 'profile'), wid
 try {
     const page = await chrome.newPage();
     await page.send('Page.enable');
+    await linkRunner(page, base);
     const js = async (expression) => {
         const r = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
         if (r.exceptionDetails) throw new Error(expression.slice(0, 80) + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
@@ -52,7 +49,7 @@ try {
         await sleep(300);
         const ready = await until(`document.getElementById('selectZone')?.options.length > 3 && document.querySelectorAll('.language-switcher button').length === 3`);
         await js(`bootstrap.Modal.getOrCreateInstance(document.getElementById('whatIfModal')).show(), true`);
-        return ready && until(`document.getElementById('whatIfModal').classList.contains('show') && document.querySelectorAll('#whatIfLevers .form-check').length > 0 && !document.getElementById('whatIfModal').classList.contains('whatif-norunner')`);
+        return ready && until(`document.getElementById('whatIfModal').classList.contains('show') && document.querySelectorAll('#whatIfLevers .form-check').length > 0 && document.getElementById('whatIfModal').dataset.runnerView === 'search'`);
     };
     const labels = () => js(`${JSON.stringify(LABELS)}.map((k) => document.querySelector('#whatIfModal [data-i18n="common:whatIf.' + k + '"]')?.textContent)`);
     const wanted = (lng) => JSON.stringify(LABELS.map((k) => texts[lng][k]));
