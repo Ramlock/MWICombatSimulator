@@ -8,7 +8,7 @@
 //
 // Prediction: the party of the newest group export taken at or before the day's end (the Tracker's recorded exports, else the
 // export files; a day with none before it uses the earliest and is marked), in the day's main fight (zone, tier, party
-// size), with the day's recorded community drop buff; tools/whatif/batch.mjs runs --seeds runs of --hours sim hours on every
+// size; the most hours among the fights the simulator can run), with the day's recorded community drop buff; tools/whatif/batch.mjs runs --seeds runs of --hours sim hours on every
 // core; value = mean of the seeds' profit per day, margin = 2.576 sd / sqrt(seeds).
 // Rules: each day runs on the engine that holds the game's rules of that day (the ENGINES table, engines.mjs; a new patch is one line
 // there); a day a patch falls in is cut at the switch, and the trend file starts a new section there.
@@ -21,7 +21,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import * as R from './recording.mjs';
-import { dayParts, missingParts, addTrendLine, loadEngine } from './engines.mjs';
+import { dayParts, missingParts, addTrendLine, loadEngine, canRun } from './engines.mjs';
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -61,6 +61,14 @@ async function pricesFile() {
     JSON.parse(text).marketData; // refuse a non-price answer before it is kept
     writeFileSync(f, text);
     return f;
+}
+
+// The hours of other fights a day's line leaves out, as flags: those the simulator could run, and each kind it cannot (Labyrinth).
+function leftOut(excluded) {
+    const other = excluded.filter((x) => x.runs).reduce((a, x) => a + x.hours, 0), cannot = {};
+    for (const x of excluded) if (!x.runs) { const z = x.fight.split('|')[0].split('/')[2]; cannot[z] = (cannot[z] || 0) + x.hours; }
+    return [...(other > 0.05 ? [`${other.toFixed(1)} h of other fights left out`] : []),
+        ...Object.entries(cannot).map(([z, h]) => `${h.toFixed(1)} h of ${z} left out: the simulator cannot run it`)];
 }
 
 // The recording files a set of days can be in: each day's month and the next day's (a backlog is written later).
@@ -138,7 +146,8 @@ async function main() {
 
     for (const { day, label, start, end, engine: pin } of parts) {
         const bounds = [start, end];
-        const engine = await loadEngine(pin.commit);
+        const engine = await loadEngine(pin.commit), runs = (zone) => canRun(engine.gameMap, zone);
+        const addLine = (line) => { writeFileSync(TREND + '.new', addTrendLine(readFileSync(TREND, 'utf8'), pin, line, TABLE_HEAD)); renameSync(TREND + '.new', TREND); };
         const { dropValue, consumableCost, rareTableItems } = engine, P = engine.loadPrices(prices);
         // The rare-table items of every monster the day's fight zone can spawn (set once the fight is known).
         let rare = new Set();
@@ -148,10 +157,16 @@ async function main() {
             return { post, pre, rarePost };
         };
         const cost = (used) => Object.entries(used).reduce((a, [h, k]) => a + consumableCost(P, h) * k, 0);
-        const day0 = R.recordedDay(rec, day, () => ({ post: 0, pre: 0, rarePost: 0 }), () => 0, bounds);
+        const day0 = R.recordedDay(rec, day, () => ({ post: 0, pre: 0, rarePost: 0 }), () => 0, bounds, runs);
+        if (day0 && !day0.zone && day0.otherEncounters) {
+            const flags = leftOut(day0.excluded);
+            addLine(`| ${label} | none the simulator can run | 0.0 h, 0, 0 | n/a | n/a | n/a | n/a | n/a | n/a | ${flags.join('; ')} |`);
+            log(label, 'no fight the simulator can run:', flags.join('; '));
+            continue;
+        }
         if (!day0 || !day0.encounters) { log(label, 'no recorded live fight: skipped'); continue; }
         rare = rareTableItems(zoneMonsters(engine, day0.zone));
-        const rd = R.recordedDay(rec, day, value, cost, bounds);
+        const rd = R.recordedDay(rec, day, value, cost, bounds, runs);
         const comdrop = R.communityDropLevel(rec, day, bounds);
         const fight = { zone: rd.zone, tier: rd.tier };
         const exp = R.pickExport(exportsAll, day, rd.n, bounds);
@@ -167,7 +182,7 @@ async function main() {
         const flags = [];
         if (exp.newerThanDay) flags.push('setup newer than the day');
         if (pin.from && exp.t < Date.parse(pin.from)) flags.push('setup from before the patch');
-        if (rd.excludedHours > 0.05) flags.push(`${rd.excludedHours.toFixed(1)} h of other fights left out`);
+        flags.push(...leftOut(rd.excluded));
         if (rd.unmatched) flags.push(`${rd.unmatched} fights outside any window`);
         const sumSlots = (field, slots) => rd.blocks.map((b) => slots.reduce((a, s) => a + (b.slots[s]?.[field] || 0), 0));
         const xs = rd.blocks.map((b) => b.hours);
@@ -204,8 +219,7 @@ async function main() {
         };
         writeFileSync(path.join(OUT, 'days', label.replace(/:/g, '').replace(/ /g, '-') + '.json'), JSON.stringify(detail, null, 1));
         const line = `| ${label} | ${rd.zone.split('/').pop()} T${rd.tier} ${rd.n}p | ${rd.hours.toFixed(1)} h, ${rd.encounters}, ${rec3.post.n} | ${new Date(exp.t).toISOString().slice(0, 16).replace('T', ' ')} UTC | ${pm(pred.post)} (${SEEDS}) | ${pm(rec3.post)} | ${pmPct(g)} | ${pmPct(gNo)} | ${Object.entries(perPlayer).map(([n, x]) => `${n} ${x.gap.pct.toFixed(1)} % ± ${x.gap.pctMargin.toFixed(1)}`).join('; ')} | ${flags.join('; ') || 'none'} |`;
-        writeFileSync(TREND + '.new', addTrendLine(readFileSync(TREND, 'utf8'), pin, line, TABLE_HEAD));
-        renameSync(TREND + '.new', TREND);
+        addLine(line);
         log(label, 'predicted', pm(pred.post), 'recorded', pm(rec3.post), 'gap', pmPct(g));
     }
     log(`done in ${((Date.now() - t0) / 1000).toFixed(0)} s`);

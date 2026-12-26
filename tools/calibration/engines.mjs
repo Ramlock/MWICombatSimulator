@@ -77,6 +77,13 @@ export function engineTree(commit, dir = path.join(root, '.engines')) {
     return tree;
 }
 
+// Whether an engine can run a recorded fight: its game data gives the zone a fight (Labyrinth has none). A zone its data does not know at
+// all counts as one it can run, so a day of it fails with an error: the game has a patch that ENGINES has no line for.
+export function canRun(gameMap, zone) {
+    const action = gameMap('actionDetailMap')[zone];
+    return !action || !!action.combatZoneInfo;
+}
+
 // An engine, ready to use: its tree, its own pricing (NEEDS) and its game maps (gameMap, tools/whatif/gameData.mjs).
 export async function loadEngine(commit, dir) {
     const tree = engineTree(commit, dir);

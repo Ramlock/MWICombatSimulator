@@ -27,7 +27,7 @@ A game patch changes the combat rules, so a day is predicted with the engine tha
 
 ## Recorded side
 
-- **A day's fight:** the windows that overlap the day, grouped by zone, tier and party size; the group with the most hours that day is the day's fight. Each window runs to its last encounter's end (snapshots are taken every few minutes). Hours of other fights are reported as excluded.
+- **A day's fight:** the windows that overlap the day, grouped by zone, tier and party size; the group with the most hours that day is the day's fight, among those the day's engine can run (`canRun`: its game data gives the zone a fight; Labyrinth has none). Each window runs to its last encounter's end (snapshots are taken every few minutes). Hours of other fights are reported as excluded, and those the simulator cannot run are named in the flags. A day with fights but none it can run gets a line saying so ("none the simulator can run") and no prediction. A zone the engine's data does not know at all is not skipped: a day of it fails, as the game then has a patch that `ENGINES` has no line for.
 - **Encounters:** deduplicated by record key; an encounter belongs to the window of its game combat session (`combatStartTime`) and size started last before it. One outside every window is counted apart and flagged.
 - **Value:** each encounter's loot by `dropValue` and its foods and drinks by `consumableCost`, both exported by the day's engine (`tools/whatif/engine.mjs`), so both sides are priced by one code at the same prices.
 - **Rate and margin:** the day is cut into 1-hour blocks; rate = total value / recorded hours x 24; margin = 2.576 x the ratio estimator's standard error (blocks of unequal hours), x 24. The block count is the sample count.

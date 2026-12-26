@@ -142,7 +142,9 @@ function stretchedWindows(rec) {
 // running to its last encounter's end), and per
 // 1-hour block and per player slot the summed values. Other fights' hours are reported as excluded.
 // bounds: a part of the day (engines.mjs dayParts); the blocks stay the day's hours, and one the part cuts holds only its time inside.
-export function recordedDay(rec, day, value, cost, [start, end] = dayBounds(day)) {
+// canRun(zone): whether the simulator can run that fight; the day's fight is picked among those only, the others' hours are excluded
+// (runs: false). With none it can run, zone is null and only the excluded fights and their count (otherEncounters) are filled.
+export function recordedDay(rec, day, value, cost, [start, end] = dayBounds(day), canRun = () => true) {
     const [day0] = dayBounds(day);
     const wins = stretchedWindows(rec).filter((w) => overlap(w.startedAt, w.endedAt, start, end) > 0);
     const groups = new Map();
@@ -152,8 +154,9 @@ export function recordedDay(rec, day, value, cost, [start, end] = dayBounds(day)
     }
     const ranked = [...groups].sort((a, b) => b[1] - a[1]);
     if (!ranked.length) return null;
-    const [mainKey, hours] = ranked[0];
-    const [zone, tier, n] = mainKey.split('|');
+    const runs = (key) => canRun(key.split('|')[0]);
+    const [mainKey, hours] = ranked.find(([k]) => runs(k)) ?? [null, 0];
+    const [zone, tier, n] = mainKey?.split('|') ?? [null, 0, 0];
     const main = wins.filter((w) => `${w.zone}|${w.tier}|${w.n}` === mainKey);
     const blocks = Array.from({ length: 24 }, (_, i) => {
         const b0 = Math.max(start, day0 + i * HOUR_MS), b1 = Math.min(end, day0 + (i + 1) * HOUR_MS);
@@ -179,7 +182,7 @@ export function recordedDay(rec, day, value, cost, [start, end] = dayBounds(day)
     const lastWin = main.reduce((a, w) => (!a || w.endedAt > a.endedAt ? w : a), null);
     return {
         day, zone, tier: Number(tier), n: Number(n), hours, encounters, unmatched, otherEncounters: other,
-        excludedHours: ranked.slice(1).reduce((a, [, h]) => a + h, 0), excluded: ranked.slice(1).map(([k, h]) => ({ fight: k, hours: h })),
+        excluded: ranked.filter(([k]) => k !== mainKey).map(([k, h]) => ({ fight: k, hours: h, runs: runs(k) })),
         blocks, consumed: Object.fromEntries(Object.entries(consumed).map(([k, s]) => [k, [...s].sort()])), lastWindow: lastWin, windows: main,
     };
 }

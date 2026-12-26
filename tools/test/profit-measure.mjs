@@ -4,7 +4,12 @@
 // a day cut at a patch, the trend file's sections, and every pinned commit unpacked, loaded and run for a moment.
 // Usage: node tools/test/profit-measure.mjs        Exit code 0 on pass, 1 on fail.
 import * as R from '../calibration/recording.mjs';
-import { ENGINES, dayParts, missingParts, addTrendLine, loadEngine } from '../calibration/engines.mjs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import path from 'node:path';
+import { ENGINES, dayParts, missingParts, addTrendLine, loadEngine, canRun } from '../calibration/engines.mjs';
 let failed = 0;
 const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); if (!cond) failed++; };
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps * Math.max(1, Math.abs(b));
@@ -52,7 +57,11 @@ const value = (loot) => ({ post: loot['/items/coin'] || 0, pre: loot['/items/coi
 const cost = (used) => Object.values(used).reduce((a, k) => a + 10 * k, 0);
 const d = R.recordedDay(rec, '2026-12-10', value, cost);
 check('the main fight is the one with the most recorded hours that day', d.zone === 'zoneA' && d.n === 2 && near(d.hours, 10));
-check('the other fight is left out and reported', d.otherEncounters === 1 && near(d.excludedHours, 1) && d.excluded[0].fight === 'zoneB|4|1');
+check('the other fight is left out and reported', d.otherEncounters === 1 && d.excluded.length === 1 && near(d.excluded[0].hours, 1) && d.excluded[0].fight === 'zoneB|4|1' && d.excluded[0].runs);
+const short = R.recordedDay(rec, '2026-12-10', value, cost, undefined, (z) => z !== 'zoneA');
+check('the main fight is picked among those the simulator can run, the longer one it cannot is left out and marked', short.zone === 'zoneB' && short.n === 1 && near(short.hours, 1) && short.encounters === 1 && short.excluded.length === 1 && short.excluded[0].fight === 'zoneA|4|2' && near(short.excluded[0].hours, 10) && !short.excluded[0].runs);
+const none = R.recordedDay(rec, '2026-12-10', value, cost, undefined, () => false);
+check('a day with no fight the simulator can run: no zone, every fight left out', none.zone === null && none.encounters === 0 && none.otherEncounters === 3 && none.excluded.length === 2 && near(none.hours, 0));
 check('a fight outside every window is counted apart', d.unmatched === 1 && d.encounters === 2);
 check('block sums per slot: loot minus foods and drinks', d.blocks[0].slots[0].post === 90 && d.blocks[1].slots[0].post === 290 && d.blocks[1].slots[1].post === 300 && near(d.blocks[0].hours, 1) && d.blocks[11].hours === 0);
 check('foods and drinks used are listed per slot', d.consumed[0].join() === '/items/cake,/items/tea');
@@ -138,6 +147,7 @@ for (const { commit } of ENGINES) {
     const at = commit.slice(0, 8);
     try {
         const en = await loadEngine(commit);
+        check(`engine ${at} can run a combat zone, not Labyrinth; a zone its data lacks is not passed over`, canRun(en.gameMap, '/actions/combat/fly') && !canRun(en.gameMap, '/actions/labyrinth/explore') && canRun(en.gameMap, '/actions/combat/no_such_zone'));
         dragon.push(!!en.gameMap('actionDetailMap')['/actions/combat/dragon_planet']);
         const run = await en.runParty({ setups: [fighter], seed: 1, checkpoints: [0.2], tier: 0, zone: '/actions/combat/fly' });
         const c = run.checkpoints[0];
@@ -145,5 +155,28 @@ for (const { commit } of ENGINES) {
     } catch (err) { check(`engine ${at}: ${err.message}`, false); }
 }
 check('the engines hold different rules: only the patched one knows Dragon Planet on the live server', dragon.join() === 'false,true');
+
+// The tool itself, on made recordings: a day of Labyrinth alone, and a Labyrinth day with a shorter fight it can run.
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'profit-measure-'));
+try {
+    const day = '2026-12-28', [d0] = R.dayBounds(day), members = { 1: fighter, selected: [1] };
+    const lineOf = (type, key, data) => JSON.stringify({ v: 1, seen: `${day}T12:00:00`, rec: { type, key, data: { server: 'live', ...data } } });
+    const recWin = (from, hours, zone) => lineOf('window', 'win:' + from, { startedAt: d0 + from * H, endedAt: d0 + (from + hours) * H, combatStartTime: zone, zone, difficultyTier: 0, numberOfPlayers: 1, battles: 1, players: [{ slot: 0, stats: { abilities: [] } }], group: { t: d0, export: members } });
+    const recEnc = (at, zone) => lineOf('encounter', 'enc:' + at, { startedAt: d0 + at * H, endedAt: d0 + at * H + 60e3, combatStartTime: zone, players: [{ slot: 0, loot: { '/items/coin': 1000 }, consumablesUsed: {} }] });
+    const lab = [recWin(1, 5, '/actions/labyrinth/explore'), recEnc(2, '/actions/labyrinth/explore')], fly = [recWin(8, 2, '/actions/combat/fly'), recEnc(8.5, '/actions/combat/fly'), recEnc(9.5, '/actions/combat/fly')];
+    const tool = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'calibration', 'profit.mjs');
+    const prices = path.resolve(path.dirname(tool), 'marketplace-2026-11-03.json');
+    const measure = (name, lines) => {
+        const dir = path.join(tmp, name), trend = path.join(dir, 'trend.md');
+        mkdirSync(dir);
+        writeFileSync(path.join(dir, 'combat-2026-12.jsonl'), lines.join('\n') + '\n');
+        const run = spawnSync(process.execPath, [tool, '--combat', dir, '--setups', dir, '--out', path.join(dir, 'out'), '--trend', trend, '--utc-offset', '-3', '--days', day, '--prices', prices, '--seeds', '2', '--hours', '0.2'], { encoding: 'utf8' });
+        if (run.status) console.log(run.stdout, run.stderr);
+        return { code: run.status, line: existsSync(trend) ? readFileSync(trend, 'utf8').split('\n').find((l) => l.startsWith(`| ${day} |`)) ?? '' : '' };
+    };
+    const only = measure('only', lab), mixed = measure('mixed', [...lab, ...fly]);
+    check('a day of Labyrinth alone: a line saying so, exit 0', only.code === 0 && only.line.includes('| none the simulator can run |') && only.line.includes('5.0 h of labyrinth left out: the simulator cannot run it'));
+    check('a Labyrinth day with a shorter fight it can run: that fight measured, the Labyrinth hours left out, exit 0', mixed.code === 0 && mixed.line.includes('| fly T0 1p | 2.0 h, 2, 2 |') && mixed.line.includes('5.0 h of labyrinth left out') && !/NaN|n\/a/.test(mixed.line));
+} finally { rmSync(tmp, { recursive: true, force: true }); }
 
 process.exit(failed ? 1 : 0);
