@@ -53,5 +53,12 @@ const levels = (op, field, to, per) => Array.from({ length: to }, (_, i) => ({ m
     check('order: the exchange of slots 2 and 3 is refused at its check', r.result.notConfirmed.some((x) => /ability order cleave, scratch/.test(x.desc)), JSON.stringify(r.result.notConfirmed.map((x) => x.desc)));
     check('order: with another ability in slot 2 the exchange is another change, offered and taken', r.result.steps.length === 2 && /-> crippling_slash 10$/.test(r.result.steps[0].desc) && /ability order cleave, crippling_slash/.test(r.result.steps[1].desc), descs(r));
 }
+{
+    // The model itself: an exchange of two abilities and the same exchange again is the loadout as it was, so it has the figure of no change; one exchange has the effect's.
+    const { joinSteps } = await imp('tools/whatif/synthetic.mjs'), turn = { op: 'abilityOrder', player: 'Alice', order: [0, 2, 1, 3, 4] }, turn2 = { ...turn, order: [0, 1, 3, 2, 4] }, book = { op: 'abilityLevel', player: 'Alice', index: 2, delta: 1 };
+    const orders = (ops) => JSON.stringify(joinSteps(ops).map((o) => o.order ?? o.op));
+    check('model: an order and the same exchange back are no order, whatever stands between; two orders are the one they amount to', orders([turn, turn]) === '[]' && orders([turn, book, turn]) === '["abilityLevel"]' && orders([turn, turn2]) === '[[0,2,3,1,4]]' && orders([turn, { ...turn, player: 'Bob' }]) === '[[0,2,1,3,4],[0,2,1,3,4]]', [[turn, turn], [turn, book, turn], [turn, turn2]].map(orders).join(' '));
+}
+
 console.log(failed ? `${failed} FAILED` : 'all passed');
 process.exit(failed ? 1 : 0);

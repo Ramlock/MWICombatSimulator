@@ -33,6 +33,7 @@ export const effectOf = (scenario, op, ops = [op]) => scenario.effects.find((e) 
 
 // The ops with the level steps of one place joined: +1 then +1 on a slot (or an ability, a room, a shrine) is the +2 it amounts to, as long as nothing else was put there in
 // between. The two are one setup under one run key, so they must have one figure whichever way the search went there (the engine runs the setup, not the way).
+// A player's ability orders are joined the same way, into the one order they amount to; exchanging two abilities and exchanging them back is no change at all.
 export function joinSteps(ops) {
     const out = [], at = new Map(); // player and place -> the index in `out` of the level step a later one there joins
     for (const op of ops) {
@@ -44,7 +45,14 @@ export function joinSteps(ops) {
         if (step) at.set(place, out.length); else at.delete(place);
         out.push(op);
     }
-    return out;
+    const orders = new Map(); // player -> the order all of the player's orders amount to, new slot i holding old slot order[i]
+    for (const op of out) if (op.op === 'abilityOrder') { const was = orders.get(op.player); orders.set(op.player, was ? op.order.map((j) => was[j]) : op.order); }
+    return out.flatMap((op) => {
+        if (op.op !== 'abilityOrder') return [op];
+        const order = orders.get(op.player);
+        orders.delete(op.player); // one op stands for them all
+        return order?.some((j, i) => j !== i) ? [{ ...op, order }] : [];
+    });
 }
 
 // Deterministic gaussian from a text (Box-Muller on two 32-bit halves of its sha1).
