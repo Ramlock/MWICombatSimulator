@@ -5354,6 +5354,16 @@ function doSoloExport() {
     }
 }
 
+// Triggers belong to their kind (abilities, food, drinks): of the ones a player has now, those of each kind an import does not carry, which stay.
+function keptTriggers(current, carries) {
+    const kept = {};
+    for (const hrid in (current ?? {})) {
+        const kind = hrid.startsWith("/abilities/") ? "abilities" : itemDetailMap[hrid]?.categoryHrid == "/item_categories/drink" ? "drinks" : "food";
+        if (!carries[kind]) kept[hrid] = current[hrid];
+    }
+    return kept;
+}
+
 // A party import writes one player's JSON over what that slot already holds, kind by kind. A kind missing from the import is
 // unknown, never empty: the slot keeps its own prior value for it (docs/proposals/what-if.md 4.4 item 2). Not the screen's value:
 // the screen still shows the previous tab's player when updateNextPlayer runs. A kind the slot holds nothing for falls back to
@@ -5373,17 +5383,8 @@ function mergePlayerImport(priorJson, incomingJson) {
     }
     Object.assign(merged.player, incomingPlayer);
 
-    // Triggers belong to their kind (as in doSoloImport): with abilities missing keep the slot's ability triggers; with food and
-    // drinks both missing keep its consumable triggers.
     if (incoming.triggerMap) {
-        const keepPrefixes = [];
-        if (!incoming.abilities) keepPrefixes.push("/abilities/");
-        if (incoming.food == null && incoming.drinks == null) keepPrefixes.push("/items/");
-        const mergedTriggerMap = {};
-        for (const hrid in (merged.triggerMap ?? {})) {
-            if (keepPrefixes.some((prefix) => hrid.startsWith(prefix))) mergedTriggerMap[hrid] = merged.triggerMap[hrid];
-        }
-        merged.triggerMap = Object.assign(mergedTriggerMap, incoming.triggerMap);
+        merged.triggerMap = Object.assign(keptTriggers(merged.triggerMap, { abilities: incoming.abilities, food: incoming.food, drinks: incoming.drinks }), incoming.triggerMap);
     }
 
     // Guild buffs come under either key; whichever the import carries replaces both, and the guild's shrine levels with them.
@@ -5632,16 +5633,7 @@ function doSoloImport() {
     }
 
     if (importSet.triggerMap) {
-        // Triggers belong to their kind: with abilities missing, keep the sim's ability triggers; with food and drinks
-        // missing, keep its consumable triggers.
-        const keepPrefixes = [];
-        if (!importSet.abilities) keepPrefixes.push("/abilities/");
-        if (!hasFood && !hasDrinks) keepPrefixes.push("/items/");
-        const mergedTriggerMap = {};
-        for (const hrid in (triggerMap ?? {})) {
-            if (keepPrefixes.some((prefix) => hrid.startsWith(prefix))) mergedTriggerMap[hrid] = triggerMap[hrid];
-        }
-        triggerMap = Object.assign(mergedTriggerMap, importSet.triggerMap);
+        triggerMap = Object.assign(keptTriggers(triggerMap, { abilities: importSet.abilities, food: hasFood, drinks: hasDrinks }), importSet.triggerMap);
         fixTriggerMap(triggerMap);
     }
 

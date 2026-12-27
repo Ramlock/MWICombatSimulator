@@ -205,5 +205,22 @@ await check('M11 a run with no food or drink used shows expenses of 0, not those
     return [same(some, ['30', 30, 1]) && same(none, ['0', 0, 0]), { some, none }];
 });
 
+// ---- M12: the triggers of a kind an import does not carry ----
+const FOOD = '/items/donut', DRINK = '/items/attack_coffee', ABILITY = '/abilities/poke', NEW = [TRIGGER(1)], OLD = [TRIGGER(2)];
+const KINDS = { food: [FOOD, { food: { '/action_types/combat': [{ itemHrid: FOOD }] } }], drinks: [DRINK, { drinks: { '/action_types/combat': [{ itemHrid: DRINK }] } }], abilities: [ABILITY, { abilities: [{ abilityHrid: ABILITY, level: 1 }] }] };
+// carried: the kinds an import carries, each with its new trigger. The kinds it leaves out keep the old ones; a carried kind's old triggers of other items go.
+for (const carried of [['food'], ['drinks'], ['abilities'], ['food', 'drinks'], ['food', 'drinks', 'abilities']]) {
+    const importSet = { player: {}, triggerMap: {} }, had = { '/items/apple': OLD, '/items/swiftness_coffee': OLD, '/abilities/scratch': OLD };
+    for (const kind of carried) { Object.assign(importSet, KINDS[kind][1]); importSet.triggerMap[KINDS[kind][0]] = NEW; }
+    const expected = Object.fromEntries([...Object.keys(had).filter((h, i) => !carried.includes(['food', 'drinks', 'abilities'][i])).map((h) => [h, OLD]), ...carried.map((k) => [KINDS[k][0], NEW])].sort());
+    const sorted = (m) => Object.fromEntries(Object.entries(m).sort());
+    await check(`M12 an import of ${carried.join(' and ')}: a Solo import and a party import keep the triggers of the kinds it leaves out, and only those`, () => {
+        const p = soloPage({ triggerMap: structuredClone(had) }); solo(p, structuredClone(importSet));
+        const g = page(['keptTriggers', 'mergePlayerImport'], { itemDetailMap: data('itemDetailMap'), importedTalismans: () => undefined, EMPTY_PLAYER_DATA: '{"player":{},"triggerMap":{}}' });
+        const party = JSON.parse(g.ctx.mergePlayerImport(JSON.stringify({ player: {}, triggerMap: had }), JSON.stringify(importSet))).triggerMap;
+        return [same(sorted(p.ctx.triggerMap), expected) && same(sorted(party), expected), { solo: Object.keys(p.ctx.triggerMap), party: Object.keys(party), expected: Object.keys(expected) }];
+    });
+}
+
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);
