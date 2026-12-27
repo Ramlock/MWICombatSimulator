@@ -6,7 +6,7 @@
 // E5 an interrupted charge spends its cooldown, or not, as the unverified setting says;
 // E6 a stunned unit starts no attack before its stun ends; E7 (its other points) no unit stays marked as charging after its cast is dropped;
 // a planet keeps its count of fights to the boss when its last enemy dies with the whole party dead;
-// a parried Shield Bash gives no armor.
+// a parried Shield Bash gives no armor. At the end the same rules are checked after every event of whole runs, planets and a dungeon.
 // Made-up data only. Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs engine-deaths        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -19,6 +19,7 @@ const src = (p) => pathToFileURL(path.join(root, 'src/combatsimulator', p)).href
 const { default: CombatSimulator } = await import(src('combatSimulator.js'));
 const { default: Player } = await import(src('player.js'));
 const { default: Monster } = await import(src('monster.js'));
+const { default: Equipment } = await import(src('equipment.js'));
 const { default: Zone } = await import(src('zone.js'));
 const { default: Ability } = await import(src('ability.js'));
 const { default: StunExpirationEvent } = await import(src('events/stunExpirationEvent.js'));
@@ -257,6 +258,46 @@ await check('E7 a monster\'s Shield Bash that is parried gives it no armor from 
     const hit = gained(1, false), parried = gained(30, true);
     return [hit > 0 && parried === 0, { hit, parried }];
 });
+
+// ---- The rules over whole runs: a made-up party with thorns, retaliation, parry, life steal, stuns, a charge and a revive ----
+const boost = (type, flatBoost) => ({ uniqueHrid: '/buff_uniques/t_' + type, typeHrid: '/buff_types/' + type, flatBoost, ratioBoost: 0, flatBoostLevelBonus: 0, ratioBoostLevelBonus: 0, duration: 0 });
+const sweepPlayer = (hrid, level, weapon, abilities, buffs) => {
+    const p = Player.createFromDTO({ hrid, staminaLevel: level, intelligenceLevel: 400, attackLevel: level, meleeLevel: level, defenseLevel: level, rangedLevel: level, magicLevel: level,
+        equipment: [], food: [null, null, null], drinks: [null, null, null], abilities: [null, null, null, null, null], houseRooms: {}, achievements: {}, debuffOnLevelGap: 0 });
+    p.equipment['/equipment_types/main_hand'] = new Equipment('/items/' + weapon, 0);
+    p.abilities = [...abilities.map((a) => new Ability('/abilities/' + a, 50)), null, null, null, null, null].slice(0, 5);
+    p.extraBuffs = buffs; return p;
+};
+const RULES = {
+    'a dead unit has no attack or cast queued': (s, u) => alive(u) || attacks(s, u).length === 0,
+    'a stunned unit has no attack or cast queued': (s, u) => !alive(u) || !u.isStunned || attacks(s, u).length === 0,
+    'a stun, silence or blind always has an end queued': (s, u) => !alive(u) || [['isStunned', 'stunExpiration'], ['isSilenced', 'silenceExpiration'], ['isBlinded', 'blindExpiration']].every(([flag, type]) => !u[flag] || s.eventQueue.minHeap.heapArray.some((e) => e.source === u && e.type.toLowerCase().includes(type.toLowerCase()))),
+    'a unit is marked as charging only while its charge is queued': (s, u) => !alive(u) || !u.isCharged || pending(s, u, 'abilityCastEndEvent').some((e) => e.ability.isCharged),
+};
+for (const [zoneName, tier, level, seconds] of [['enchanted_fortress', 0, 180, 7200], ['dragon_planet', 0, 150, 7200], ['chimerical_den', 1, 130, 7200], ['twilight_zone', 2, 150, 7200]]) {
+    Math.random = lcg(11);
+    const zone = new Zone('/actions/combat/' + zoneName, tier), buffs = [boost('physical_thorns', 0.6), boost('elemental_thorns', 0.6), boost('retaliation', 0.3), boost('life_steal', 0.01)];
+    const party = [sweepPlayer('player1', level, 'regal_sword', ['dragonbreath', 'shield_bash'], buffs), sweepPlayer('player2', level, 'blooming_trident', ['revive', 'entangle'], buffs), sweepPlayer('player3', level, 'regal_sword', ['shield_bash'], buffs)];
+    for (const p of party) p.zoneBuffs = zone.buffs || [];
+    const s = new CombatSimulator(party, zone, null, {}), broken = {}, seen = { stun: 0, silence: 0, blind: 0, charge: 0 };
+    let deaths = 0, revives = 0, error = null, events = 0;
+    const wasDead = new Map();
+    const watch = () => {
+        events++;
+        for (const u of [...party, ...(s.enemies ?? [])]) {
+            for (const [rule, holds] of Object.entries(RULES)) if (!holds(s, u)) broken[rule] = (broken[rule] ?? 0) + 1;
+            seen.stun += u.isStunned; seen.silence += u.isSilenced; seen.blind += u.isBlinded; seen.charge += u.isCharged;
+        }
+        for (const p of party) { const dead = !alive(p); if (dead && !wasDead.get(p)) deaths++; if (!dead && wasDead.get(p)) revives++; wasDead.set(p, dead); }
+    };
+    const process = s.processEvent; s.processEvent = async function (e) { await process.call(this, e); watch(); };
+    console.log = () => {}; try { await s.simulate(seconds * SECOND); } catch (e) { error = String(e?.stack ?? e); } finally { console.log = log; }
+    const r = s.simResult, info = { events, playerDeaths: deaths, back: revives, seen, reflected: Object.values(r.attacks).some((t) => Object.values(t).some((a) => Object.keys(a).some((k) => /thorn/i.test(k)))), parried: Object.values(r.attacks).some((t) => Object.values(t).some((a) => a.parry)) };
+    await check(`sweep ${zoneName} T${tier}: the run ends without an error, and has deaths, returns, crowd control, thorns and parries to test`, () => [!error && deaths > 0 && revives > 0 && seen.stun + seen.silence + seen.blind > 0 && info.reflected && info.parried, { error, ...info }]);
+    for (const rule of Object.keys(RULES)) await check(`sweep ${zoneName} T${tier}: ${rule}, after every event`, () => [!broken[rule], `${broken[rule]} times in ${events} events`]);
+    await check(`sweep ${zoneName} T${tier}: each player death is counted once`, () => { const counted = party.reduce((n, p) => n + (r.deaths[p.hrid] ?? 0), 0); return [counted === deaths, { counted, deaths }]; });
+    if (globalThis.process.argv.includes('--verbose')) console.log('     ' + zoneName, JSON.stringify(info));
+}
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);
