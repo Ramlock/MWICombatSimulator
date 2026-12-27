@@ -221,7 +221,7 @@ await test('a damaged or foreign saved session is dropped, not shown', () => {
       assert.equal(c.total, 45, 'a session saved by 0.15.x loads in the credited view'); assert.deepEqual(p.map((q) => q.dealt), [[45]], 'its points: credited = dealt'); assert.equal(p[0].rates[0], c.rows[0].rate); }
     const { got, ...noPieces } = good;
     for (const bad of [undefined, null, 5, 'x', {}, { v: 1 }, { ...good, v: 9 }, { ...good, ms: 'a' }, { ...good, dealt: { 1: 'b' } }, noPieces, { ...good, got: 5 }, { ...good, got: { 1: null } }, { ...good, got: { 1: { 2: 7 } } }, { ...good, got: { 1: { 2: [7, 7] } } }, { ...good, got: { 1: { 2: { a: [7] } } } }, { ...good, got: { 1: { 2: { a: [7, 'x'] } } } },
-        { ...good, by: undefined }, { ...good, by: { 1: { auto: [5, 1] } } }, { ...good, foe: undefined }, { ...good, foe: { 1: [5] } }, { ...good, foe: { 1: { m: [-5] } } }, { ...good, line: undefined }, { ...good, line: { step: 0, pts: [] } }, { ...good, line: { step: 15000, pts: [[1000, 5, 6, 7]] } }, { ...good, line: { step: 15000, pts: [[1000, null]] } }, { ...good, line: { step: 15000, pts: Array(61).fill([15000, 0]) } }]) {
+        { ...good, by: undefined }, { ...good, by: { 1: { auto: [5, 1] } } }, { ...good, foe: undefined }, { ...good, foe: { 1: [5] } }, { ...good, foe: { 1: { m: [-5] } } }, { ...good, line: undefined }, { ...good, line: { step: 0, pts: [] } }, { ...good, line: { step: PANEL.STEP / 2, pts: [[1500, 5]] } }, { ...good, line: { step: 15000, pts: [[1000, 5, 6, 7]] } }, { ...good, line: { step: 15000, pts: [[1000, null]] } }, { ...good, line: { step: 15000, pts: Array(61).fill([15000, 0]) } }]) {
         const v = play(bad);
         assert.equal(v.total, 40, JSON.stringify(bad)); assert.equal(v.ms, 2000, JSON.stringify(bad));
     }
@@ -261,15 +261,41 @@ await test('a long fight keeps at most 60 points: they are joined two by two', (
     v = x.view('fight'); assert.equal(v.line.step, 96000); assert.ok(v.line.points.length <= PANEL.POINTS);
 });
 
-await test('the lines of the session: whole fights, 15 s a point or more, at most 60 points, the same after a reload and for players who change places', () => {
+await test('the lines of the session: the points of its fights one after the other, at most 60, the same after a reload and for players who change places', () => {
     const x = rig(), go = (ids, d) => { x.fight(ids); x.wait(5000); x.hit(0, d); x.wait(1000); x.hit(1, 2 * d); x.wait(4000); };
-    go([1, 2], 100); go([2, 1], 100); x.fight([1, 2]);           // 10 s each: the second one fills the first point
-    let v = x.view('session'); assert.deepEqual(v.line, { step: 15000, points: [{ at: 20000, ms: 20000, dealt: [300, 300], rates: [15, 15] }] });
+    go([1, 2], 100); go([2, 1], 100); x.fight([1, 2]);           // 10 s each: the last second of a fight goes on in the next one
+    let v = x.view('session'); assert.deepEqual(v.line, { step: 3000, points: [
+        { at: 3000, ms: 3000, dealt: [0, 0], rates: [0, 0] }, { at: 6000, ms: 3000, dealt: [100, 0], rates: [100 / 6, 0] }, { at: 9000, ms: 3000, dealt: [0, 200], rates: [100 / 9, 200 / 9] },
+        { at: 13000, ms: 4000, dealt: [0, 0], rates: [100 / 13, 200 / 13] }, { at: 16000, ms: 3000, dealt: [0, 100], rates: [100 / 16, 300 / 16] }, { at: 20000, ms: 4000, dealt: [200, 0], rates: [15, 15] }] });
     x.wait(3000);
     for (let i = 0; i < 300; i++) go([1, 2], 10 + i);
-    x.fight([1, 2]); v = x.view('session'); assert.equal(v.line.step, 60000); assert.ok(v.line.points.length > 30 && v.line.points.length <= PANEL.POINTS, v.line.points.length + ' points');
+    x.fight([1, 2]); v = x.view('session'); assert.ok([48000, 96000].includes(v.line.step), v.line.step + ' ms a point'); assert.ok(v.line.points.length >= 30 && v.line.points.length <= PANEL.POINTS, v.line.points.length + ' points');
     const y = rig({ store: x.store, t: x.s.t }); y.fight([1, 2]);
     assert.deepEqual(y.view('session', '2'), x.view('session', '2'), 'a reload changes nothing');
+});
+
+await test('the session has a point each 3 s from its first fight on; joining them changes no sum; one long fight joins them more than once', () => {
+    const x = rig(), run = (s) => { for (let i = 1; i < s; i++) { x.wait(1000); x.hit(i % 2, 100 + i); } x.wait(1000); }, points = () => x.view('session').line.points.length;
+    x.fight([1, 2]); run(10);
+    const f = x.view('fight').line, v = x.view('session').line;
+    assert.deepEqual([v.step, v.points.length], [3000, 3], '10 s: 3, 3 and 4 s'); assert.deepEqual(v.points.map((p) => [p.at, p.dealt]), f.points.map((p) => [p.at, p.dealt]), "the first fight's own points");
+    run(35); x.fight([1, 2]); assert.equal(points(), 15, 'after one fight of 45 s');
+    for (let i = 0; i < 2; i++) { run(45); x.fight([1, 2]); } assert.equal(points(), 45, 'after three');
+    const saved = plain(x.store[1].line), a = x.view('session'); assert.deepEqual(x.view('session'), a); assert.deepEqual(x.store[1].line, saved);
+    { const y = rig({ store: plain(x.store), t: x.s.t }); y.fight([1, 2]); assert.deepEqual(y.view('session'), a, 'read again after a reload'); }
+    run(700); let w = x.view('session'); assert.equal(w.line.step, 12000, 'joined twice by one fight of 700 s, while it runs'); assert.ok(w.line.points.length <= PANEL.POINTS);
+    x.fight([1, 2]); assert.deepEqual(x.view('session').line, w.line, 'and the same once it is over');
+    let most = 0; for (let i = 0; i < 400; i++) { run(45); x.fight([1, 2]); w = x.view('session'); most = Math.max(most, w.line.points.length); }
+    assert.ok(most <= PANEL.POINTS && w.line.points.length >= 30, most + ' and ' + w.line.points.length + ' points'); assert.equal(w.ms, (3 * 45 + 700 + 400 * 45) * 1000);
+});
+
+await test('a session saved before 0.17.2 goes on with its points of 15 s or more', () => {
+    const old = { v: 1, party: '1,2', place: 'zone-a', ms: 40000, fights: 2, other: 0, dealt: { 1: 100, 2: 20 }, by: { 1: { auto: [100, 2, 2, 0] }, 2: { auto: [20, 1, 1, 0] } }, foe: { 1: { '/monsters/m': [100] }, 2: { '/monsters/m': [20] } }, got: {}, mine: {},
+        line: { step: 15000, pts: [[20000, 60, 0, 60, 0], [20000, 40, 20, 40, 20]] } };
+    const x = rig({ store: { 1: old } }); x.fight([1, 2]); for (let i = 1; i < 45; i++) { x.wait(1000); x.hit(0, 10); } x.wait(1000); x.fight([1, 2]);
+    const v = x.view('session'); assert.equal(v.fights, 4); assert.equal(v.line.step, 15000);
+    assert.deepEqual(v.line.points.map((p) => [p.at, p.dealt]), [[20000, [60, 0]], [40000, [40, 20]], [55000, [140, 0]], [70000, [150, 0]], [85000, [150, 0]]]);
+    assert.deepEqual(x.store[1].line.pts, [[20000, 60, 0, 60, 0], [20000, 40, 20, 40, 20], [15000, 140, 0, 140, 0], [15000, 150, 0, 150, 0], [15000, 150, 0, 150, 0]]);
 });
 
 await test('a full session: each list stops at ' + PANEL.NAMES + ' names, the rest goes to "Others"; the saved text stays under 128 KB', () => {

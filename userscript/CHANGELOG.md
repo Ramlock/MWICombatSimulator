@@ -4,6 +4,10 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.17.2 (2026-12-27)
+
+- Damage panel: the lines of "Session" have a point each 3 s from the start, like those of "This fight". Before, each finished fight was one point, so the first minutes showed only a few. As a session grows, its points are still joined two by two, so there are never more than 60. A session already under way when the script is updated keeps the longer points it has.
+
 ### 0.17.1 (2026-12-27)
 
 - Recorder: an error while a battle start is read costs that fight only. Before, one such error stopped the recording, the damage panel and the sending until the page was reloaded, and nothing said so.

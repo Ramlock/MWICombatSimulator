@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.17.1
+// @version      0.17.2
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server: the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -1623,7 +1623,7 @@
     //   the wait between two fights, for at most IDLE_MS.
     // - A session is the fights since the zone or the party changed, or since the button. It is saved per character at the end of each fight,
     //   so it goes on after a page reload; the fight a reload breaks off is not in it.
-    const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, POINTS: 60, FIGHT_STEP: 3000, SESSION_STEP: 15000, NAMES: 24, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
+    const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, POINTS: 60, STEP: 3000, NAMES: 24, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
     // - The part of a player's damage that came from teammates' buffs (createBuffCredit) is kept per giver and ability as [exact, average]; giver -1
     //   (saved as '') is a buff whose caster is not known. Every player's own part is the rest, so a bar always adds up to the damage dealt.
     // - Per player also the damage by ability (by: [damage, blows, landed, crits]; a damage-over-time tick is no blow) and by enemy (foe: [damage]).
@@ -1632,7 +1632,8 @@
     //   their buffs and debuffs added to teammates (a buff of unknown origin stays with the one who dealt the damage). A session saved before 0.16.0
     //   has no credited part: its points are read with credited = dealt.
     //   Each point but the last is at least step long; a full line joins its points
-    //   two by two and doubles step, so it never has more than POINTS. A fight's points follow the clock; a session's are whole fights put together.
+    //   two by two and doubles step, so it never has more than POINTS. Both lines start at STEP: a fight's points follow the clock, and a session's are the
+    //   points of its fights one after the other. A session saved before 0.17.2 starts at 15 s or more and keeps it.
     // - What is saved has a bound: POINTS points, and NAMES names in each list (the damage of any further one goes to the name '', shown as "Others").
     // deps: place() = the fight's zone and tier as a text, null when not known; load(id) / save(id, session or null) = the saved session of a character;
     // abilities() = the game's ability data, null while it cannot be read (then no part is claimed for anyone).
@@ -1643,7 +1644,7 @@
         const tree = (o, deep, n, ok) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every((v) => (deep ? tree(v, deep - 1, n, ok) : Array.isArray(v) && v.length === n && v.every(ok)));
         const readable = (s) => !!s && s.v === 1 && typeof s.party === 'string' && num(s.ms) && num(s.fights) && num(s.other) && !!s.dealt && typeof s.dealt === 'object' && Object.values(s.dealt).every(num)
             && tree(s.got, 2, 2, Number.isFinite) && tree(s.by, 1, 4, num) && tree(s.foe, 1, 1, num) && (s.mine === undefined || tree(s.mine, 1, 3, Number.isFinite)) && (s.gain === undefined || (tree(s.gain, 1, 2, num) && num(s.gainFrom)))
-            && !!s.line && s.line.step >= PANEL.SESSION_STEP && Array.isArray(s.line.pts) && s.line.pts.length <= PANEL.POINTS && s.line.pts.every((p) => Array.isArray(p) && [1, 2].some((k) => p.length === k * s.party.split(',').length + 1) && p.every(num));
+            && !!s.line && s.line.step >= PANEL.STEP && Array.isArray(s.line.pts) && s.line.pts.length <= PANEL.POINTS && s.line.pts.every((p) => Array.isArray(p) && [1, 2].some((k) => p.length === k * s.party.split(',').length + 1) && p.every(num));
         // A 0.15.x session's points have no credited part. It is spread from the session's own sums: a player who dealt damage gets their credited
         // total in proportion to their damage in each point, one who dealt none in proportion to the party's; the points still add up to the sums.
         // A session saved before 0.16.1 has no own part by ability (mine): it starts empty.
@@ -1683,12 +1684,14 @@
             return l.pts[at()];
         }
         const fightPoints = (f, ms) => Array.from({ length: Math.max(1, f.line.pts.length, Math.ceil(ms / f.line.step)) }, (_, i) => [Math.max(0, Math.min(f.line.step, ms - i * f.line.step)), ...(f.line.pts[i] || zeros(f)).slice(1)]);
-        // A fight as one more point of a session's line, whose players stand in the order of their ids.
+        // The points of a fight put at the end of a session's line, whose players stand in the order of their ids.
         function addFight(l, f, ms) {
             const order = f.players.map((x, i) => [x.id, i]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((x) => x[1]);
-            const p = [ms, ...order.map((i) => f.dealt[i]), ...order.map((i) => f.cred[i])], n = l.pts.length;
-            if (n && l.pts[n - 1][0] < l.step) l.pts[n - 1] = plus(l.pts[n - 1], p); else l.pts.push(p);
-            if (l.pts.length > PANEL.POINTS) halve(l);
+            for (const q of fightPoints(f, ms)) {
+                const p = [q[0], ...order.map((i) => q[1 + i]), ...order.map((i) => q[1 + order.length + i])], n = l.pts.length;
+                if (n && l.pts[n - 1][0] < l.step) l.pts[n - 1] = plus(l.pts[n - 1], p); else l.pts.push(p);
+                if (l.pts.length > PANEL.POINTS) halve(l);
+            }
         }
         function close(t) {
             cur.ms = timeOf(cur, t);
@@ -1716,9 +1719,9 @@
                 if (cur) close(t);
                 if (!session || self !== selfId) { const s = self != null ? deps.load(self) : null; session = readable(s) ? widen(s) : null; }
                 selfId = self;
-                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, gain: {}, gainFrom: 0, line: { step: PANEL.SESSION_STEP, pts: [] } };
+                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, gain: {}, gainFrom: 0, line: { step: PANEL.STEP, pts: [] } };
                 if (!session.place) session.place = place;
-                cur = { battle, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), gain: each(), line: { step: PANEL.FIGHT_STEP, pts: [] }, other: 0 };
+                cur = { battle, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), gain: each(), line: { step: PANEL.STEP, pts: [] }, other: 0 };
                 if (!credit && players.length > 1) { const map = deps.abilities ? deps.abilities() : null; if (map) credit = createBuffCredit(map); }
                 cur.credit = !!credit && players.length > 1;
                 if (credit) credit.start(msg, t);
@@ -2546,7 +2549,7 @@
         loadTalismans: (id) => { try { return JSON.parse(GM_getValue(TALISMAN_PREFIX + id, 'null')); } catch { return null; } },
         saveTalismans: (id, v) => { try { GM_setValue(TALISMAN_PREFIX + id, JSON.stringify(v)); } catch (err) { console.error('[MWI Combat Tracker] could not save the talismans', err); } },
     });
-    const VERSION = '0.17.1'; // keep equal to @version (a test checks it)
+    const VERSION = '0.17.2'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', HELPER_MARK_KEY = 'mwicsHelperPaired', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
