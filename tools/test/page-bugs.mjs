@@ -222,5 +222,26 @@ for (const carried of [['food'], ['drinks'], ['abilities'], ['food', 'drinks'], 
     });
 }
 
+// ---- M10: a house room the page does not know ----
+const DOJO = '/house_rooms/dojo', GYM = '/house_rooms/gym', NEW_ROOM = '/house_rooms/no_such_room', roomField = (hrid) => `[data-house-hrid="${hrid}"]`;
+const noField = (q) => q.includes('data-house-hrid') && q.includes(NEW_ROOM), rooms = { houseRoomDetailMap: data('houseRoomDetailMap') };
+// The three ways in, each on a page that had the dojo at 3 and the gym at 5, with a set that names the dojo and an unknown room. load(p, houseRooms) then gives the page.
+const nextPage = () => page(['updateNextPlayer', 'applyHouseRoomsToState'], {
+    ...rooms, player: { houseRooms: {}, achievements: {} }, triggerMap: {}, playerDataMap: {}, achievementDetailMap: {}, setPlayerTalismans: nothing, importedTalismans: nothing, setPlayerShrineLevels: nothing, applyAbilitySlots: nothing,
+    fixTriggerMap: nothing, applyLabyrinthUpgradesToState: nothing, applyGuildBuffsToState: (g) => { nextPage.after = g; }, getImportedGuildBuffs: () => 'reached', refreshAchievementStatics: nothing }, noField);
+const WAYS = {
+    'a Solo import': (set) => { let after; const p = soloPage({ applyGuildBuffsToState: () => { after = 'reached'; } }, noField); return [p, () => { solo(p, { player: {}, guildBuffs: {}, houseRooms: set }); return after; }]; },
+    'a change of player': (set) => { const p = nextPage(); nextPage.after = null; p.ctx.playerDataMap[2] = JSON.stringify({ player: { equipment: [] }, food: { '/action_types/combat': [] }, drinks: { '/action_types/combat': [] }, houseRooms: set }); return [p, () => { p.ctx.updateNextPlayer(2); return nextPage.after; }]; },
+    'an equipment set': (set) => { let after; const p = setPage({ ...rooms, applyGuildBuffsToState: () => { after = 'reached'; } }, noField), saved = JSON.parse(JSON.stringify(p.ctx.getEquipmentSetFromUI())); return [p, () => { p.ctx.loadEquipmentSetIntoUI({ ...saved, houseRooms: set }); return after; }]; },
+};
+for (const [way, make] of Object.entries(WAYS)) {
+    await check(`M10 ${way} with a room the page does not know sets the others and goes on; a room it leaves out is 0, in the field too`, () => {
+        const [p, load] = make({ [NEW_ROOM]: 4, [DOJO]: 7 });
+        p.ctx.player.houseRooms = { [DOJO]: 3, [GYM]: 5 }; p.el(roomField(DOJO)).value = 3; p.el(roomField(GYM)).value = 5;
+        const after = load(), r = p.ctx.player.houseRooms, seen = [r[DOJO], r[GYM], NEW_ROOM in r, p.el(roomField(DOJO)).value, p.el(roomField(GYM)).value, after];
+        return [same(seen, [7, 0, false, 7, '', 'reached']), seen];
+    });
+}
+
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);

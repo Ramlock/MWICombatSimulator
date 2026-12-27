@@ -391,6 +391,16 @@ function applyLabyrinthUpgradesToState(labyrinth) {
     }
 }
 
+// The house rooms of an import, an equipment set or a player: a room it leaves out is 0, one the data does not know is skipped.
+function applyHouseRoomsToState(houseRooms) {
+    player.houseRooms = {};
+    for (const hrid of Object.keys(houseRoomDetailMap)) {
+        const level = parseInt(houseRooms?.[hrid]) || 0;
+        document.querySelector('[data-house-hrid="' + hrid + '"]').value = level ? level : '';
+        player.houseRooms[hrid] = level;
+    }
+}
+
 function applyGuildBuffsToState(importMap) {
     let guildBuffs = Object.values(guildBuffDetailMap)
         .filter((guildBuff) => guildBuff.isCombat === true)
@@ -4021,24 +4031,7 @@ function loadEquipmentSetIntoUI(equipmentSet) {
     triggerMap = equipmentSet.triggerMap;
     fixTriggerMap(triggerMap);
 
-    if (equipmentSet.houseRooms) {
-        for (const room in equipmentSet.houseRooms) {
-            const field = document.querySelector('[data-house-hrid="' + room + '"]');
-            if (equipmentSet.houseRooms[room]) {
-                field.value = equipmentSet.houseRooms[room];
-            } else {
-                field.value = '';
-            }
-        }
-        player.houseRooms = equipmentSet.houseRooms;
-    } else {
-        let houseRooms = Object.values(houseRoomDetailMap);
-        for (const room of Object.values(houseRooms)) {
-            const field = document.querySelector('[data-house-hrid="' + room.hrid + '"]');
-            field.value = '';
-            player.houseRooms[room.hrid] = 0;
-        }
-    }
+    applyHouseRoomsToState(equipmentSet.houseRooms);
 
     applyLabyrinthUpgradesToState(equipmentSet.labyrinth);
     applyGuildBuffsToState(getImportedGuildBuffs(equipmentSet));
@@ -5637,17 +5630,7 @@ function doSoloImport() {
         fixTriggerMap(triggerMap);
     }
 
-    if (importSet.houseRooms) {
-        for (const room in importSet.houseRooms) {
-            const field = document.querySelector('[data-house-hrid="' + room + '"]');
-            if (importSet.houseRooms[room]) {
-                field.value = importSet.houseRooms[room];
-            } else {
-                field.value = '';
-            }
-        }
-        player.houseRooms = importSet.houseRooms;
-    }
+    if (importSet.houseRooms) applyHouseRoomsToState(importSet.houseRooms);
 
     if (importSet.labyrinth) applyLabyrinthUpgradesToState(importSet.labyrinth);
     if (importSet.guildCombatBuffLevels || importSet.guildBuffs) {
@@ -5833,25 +5816,7 @@ function updateNextPlayer(currentPlayerNumber) {
         fixTriggerMap(triggerMap);
     }
 
-    { // reset all houseRooms
-        let houseRooms = Object.values(houseRoomDetailMap);
-        for (const room of Object.values(houseRooms)) {
-            const field = document.querySelector('[data-house-hrid="' + room.hrid + '"]');
-            field.value = '';
-            player.houseRooms[room.hrid] = 0;
-        }
-    }
-    if (importSet.houseRooms) {
-        for (const room in importSet.houseRooms) {
-            const field = document.querySelector('[data-house-hrid="' + room + '"]');
-            if (importSet.houseRooms[room]) {
-                field.value = importSet.houseRooms[room];
-            } else {
-                field.value = '';
-            }
-        }
-        player.houseRooms = importSet.houseRooms;
-    }
+    applyHouseRoomsToState(importSet.houseRooms);
 
     applyLabyrinthUpgradesToState(importSet.labyrinth);
     applyGuildBuffsToState(getImportedGuildBuffs(importSet));
