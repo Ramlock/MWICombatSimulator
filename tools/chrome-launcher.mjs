@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
+import { RUNNER_PORT } from '../src/whatif/runnerLink.mjs';
 
 const DEFAULT_CHROME = process.platform === 'win32'
     ? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
@@ -25,6 +26,12 @@ export function assertOwnedPort(port) {
     if (!ownedPorts.has(Number(port))) throw new Error(`refused: port ${port} was not opened by a browser this process launched`);
     return ownedPorts.get(Number(port));
 }
+
+// Requests a page made to a port it may not reach (launchChrome's refusePorts): each was refused before it left Chrome. The page asks the real What-if
+// runner's port unless the test swaps the address (linkRunner in page-link.mjs), and a test that forgets to would talk to the runner the user has
+// open. So any such request makes this process exit with 1, whatever code it asks for.
+export const refusedRequests = [];
+process.on('exit', () => { if (refusedRequests.length) process.exitCode = 1; });
 
 // DevToolsActivePort: line 1 the port, line 2 the browser target path (/devtools/browser/<id>).
 export function parseDevToolsActivePort(text) {
@@ -88,6 +95,7 @@ function cdpSocket(url, commandTimeoutMs) {
 export const LAUNCH_TIMEOUT_MS = 5 * 60 * 1000;
 
 export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, width = 1600, height = 1100, extraArgs = [], timeoutMs = LAUNCH_TIMEOUT_MS, commandTimeoutMs = 30000,
+    refusePorts = [RUNNER_PORT],
     onDialog = (p) => console.log(`[chrome-launcher] page dialog accepted (${p.type}): ${p.message}`) } = {}) {
     if (!userDataDir) throw new Error('userDataDir is required (a new folder of your own)');
     if (fs.existsSync(userDataDir) && fs.readdirSync(userDataDir).length) throw new Error(`userDataDir ${userDataDir} is not empty: use a fresh one`);
@@ -121,6 +129,12 @@ export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, w
                     page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
                 });
                 await page.send('Page.enable');
+                page.on('Fetch.requestPaused', (p) => {
+                    refusedRequests.push(p.request.url);
+                    console.log('FAIL [chrome-launcher] the page asked a port no test may reach, refused: ' + p.request.url);
+                    page.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionRefused' }).catch(() => {});
+                });
+                if (refusePorts.length) await page.send('Fetch.enable', { patterns: refusePorts.flatMap((p) => ['127.0.0.1', 'localhost'].map((h) => ({ urlPattern: `http://${h}:${p}/*` }))) });
                 await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
                 return page;
             },
