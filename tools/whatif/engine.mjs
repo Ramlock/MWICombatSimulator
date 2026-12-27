@@ -18,6 +18,7 @@ const { default: CombatSimulator } = await import(src('combatsimulator/combatSim
 const { default: CombatStartEvent } = await import(src('combatsimulator/events/combatStartEvent.js'));
 const { default: Player } = await import(src('combatsimulator/player.js'));
 const { default: Zone } = await import(src('combatsimulator/zone.js'));
+const { default: Monster } = await import(src('combatsimulator/monster.js'));
 const { applyTalismans } = await import(src('simSetup.js'));
 const { importedTalismans } = await import(src('combatsimulator/talismans.js'));
 const { default: itemDetailMap } = await import(src('combatsimulator/data/itemDetailMap.json'));
@@ -305,4 +306,24 @@ export async function measureNeed(opts) {
     }
     const mean = Object.fromEntries(names.map((n) => [n, { hp: perSeed.reduce((a, r) => a + r[n].hp, 0) / perSeed.length, mp: perSeed.reduce((a, r) => a + r[n].mp, 0) / perSeed.length }]));
     return { hours, seeds, perSeed, mean, sources: { hp: [...seen.hp], mp: [...seen.mp] } };
+}
+
+// The monster types of a zone at a tier, as the engine builds them: [{ hrid, boss, rate, maxHp, armor, water, nature, fire }], one row a type.
+// rate: the type's spawn rate in the zone's normal fights (0 for one that only comes in the boss fight); boss: it comes in the boss fight only.
+// maxHp, armor and the resistances are the totals a hit meets, before any buff. A dungeon has no such list (null).
+export function zoneMonsters(zoneHrid, tier = 0) {
+    const zone = new Zone(zoneHrid, tier);
+    if (zone.isDungeon) return null;
+    const rows = new Map();
+    const add = (spawn, boss) => {
+        const old = rows.get(spawn.combatMonsterHrid);
+        if (old) { if (!boss) old.rate += spawn.rate; return; }
+        const m = new Monster(spawn.combatMonsterHrid, (spawn.difficultyTier ?? 0) + tier);
+        m.updateCombatDetails();
+        const d = m.combatDetails;
+        rows.set(m.hrid, { hrid: m.hrid, boss, rate: boss ? 0 : spawn.rate, maxHp: d.maxHitpoints, armor: d.totalArmor, water: d.totalWaterResistance, nature: d.totalNatureResistance, fire: d.totalFireResistance });
+    };
+    for (const s of zone.monsterSpawnInfo.randomSpawnInfo.spawns) add(s, false);
+    for (const s of zone.monsterSpawnInfo.bossSpawns || []) add(s, true);
+    return [...rows.values()];
 }

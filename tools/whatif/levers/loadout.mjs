@@ -1,0 +1,86 @@
+// The ability loadout search's candidates: which full sets of abilities a character can bring, and the cast orders of a set. Pure functions over the
+// pool and the order places of ../stylefit.mjs; the search itself (rounds, triggers, levels) is not here.
+//
+// A loadout is one special and one ability in every other unlocked slot (fewer only when the pool is smaller than the slots). A mage's no-cooldown
+// ability is in every loadout; a threat buff never stands beside another one; fillers come in only for the slots the other abilities cannot fill.
+import { gameMap } from '../gameData.mjs';
+import { abilityKind, orderPlace, FILLERS } from '../stylefit.mjs';
+import abilitySlotsLevelRequirementList from '../../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
+const abilityDetailMap = gameMap('abilityDetailMap');
+const indexOf = (h) => abilityDetailMap[h].sortIndex;
+
+// The unlocked slots of a setup: { special: whether slot 0 is open, normals: how many of the other four are }.
+export function openAbilitySlots(setup) {
+    const open = [0, 1, 2, 3, 4].filter((i) => (setup.player?.intelligenceLevel ?? 0) >= abilitySlotsLevelRequirementList[i + 1]);
+    return { special: open.includes(0), normals: open.filter((i) => i > 0).length };
+}
+
+function choose(list, k) {
+    if (k === 0) return [[]];
+    if (list.length < k) return [];
+    return [...choose(list.slice(1), k - 1).map((r) => [list[0], ...r]), ...choose(list.slice(1), k)];
+}
+
+// Every set of `slots` normal abilities, each in the game's ability order.
+export function abilitySets(pool, slots) {
+    if (slots <= 0) return [];
+    const always = pool.last ? [pool.last] : [], n = slots - always.length;
+    const threat = pool.normals.filter((h) => abilityKind(h) === 'threat'), others = pool.normals.filter((h) => !threat.includes(h));
+    const most = others.length + (threat.length ? 1 : 0), regular = Math.min(n, most), fill = Math.min(n - regular, pool.fillers.length);
+    const sets = [...choose(others, regular), ...threat.flatMap((t) => choose(others, regular - 1).map((r) => [t, ...r]))];
+    return sets.flatMap((s) => choose(pool.fillers, fill).map((f) => [...s, ...f, ...always].sort((a, b) => indexOf(a) - indexOf(b))));
+}
+
+const permutations = (a) => (a.length <= 1 ? [a] : a.flatMap((x, k) => permutations([...a.slice(0, k), ...a.slice(k + 1)]).map((r) => [x, ...r])));
+
+// Whether the rules want `a` cast before `b`. firstLook: the heals and defences also stand right after group 1.
+function mustPrecede(a, b, firstLook) {
+    if (a.heal && b.heal) return a.all && !b.all;
+    if (a.free && b.free) return false;
+    if (a.free) return b.group >= (firstLook ? 2 : 6);
+    if (b.free) return a.group <= (firstLook ? 1 : 0);
+    if (a.group !== b.group) return a.group < b.group;
+    if (a.amplify && !b.amplify && b.damage) return true;
+    return a.extra && !b.extra;
+}
+function fits(order, place, firstLook) {
+    for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) if (mustPrecede(place.get(order[j]), place.get(order[i]), firstLook)) return false;
+    const heals = order.map((h, i) => (place.get(h).heal ? i : -1)).filter((i) => i >= 0);
+    return !heals.length || heals[heals.length - 1] - heals[0] === heals.length - 1; // the heals stand next to each other
+}
+const placesOf = (set, pool) => new Map(set.map((h) => [h, { ...orderPlace(h, { filler: pool ? pool.fillers.includes(h) : FILLERS.has(h) }), damage: abilityKind(h) === null }]));
+
+// Every cast order of a set the rules allow.
+export function allowedOrders(set, pool = null) {
+    const place = placesOf(set, pool);
+    return permutations(set).filter((o) => fits(o, place, false));
+}
+
+// The one order the first look casts a set in. Where the rules leave it open, two abilities the character holds now keep their order, and the others stand
+// in the game's ability order: of the orders the rules allow, the one that breaks the fewest held pairs, then the fewest pairs of the game's order.
+// held: the character's own normal abilities, in slot order.
+export function firstOrder(set, held = [], pool = null) {
+    const place = placesOf(set, pool), at = new Map(held.filter(Boolean).map((h, i) => [h, i]));
+    const broken = (o) => {
+        let own = 0, game = 0;
+        for (let i = 0; i < o.length; i++) for (let j = i + 1; j < o.length; j++) {
+            if (at.has(o[i]) && at.has(o[j])) own += at.get(o[i]) > at.get(o[j]) ? 1 : 0;
+            else game += indexOf(o[i]) > indexOf(o[j]) ? 1 : 0;
+        }
+        return own * 100 + game;
+    };
+    let best = null, least = Infinity;
+    for (const o of permutations([...set].sort((a, b) => indexOf(a) - indexOf(b)))) {
+        if (!fits(o, place, true)) continue;
+        const n = broken(o);
+        if (n < least) { best = o; least = n; }
+    }
+    return best;
+}
+
+// The first look's loadouts of a character: every set with every special, each in its first order: [{ special, abilities }]. special null: none can be used.
+export function loadoutsOf(setup, pool) {
+    const open = openAbilitySlots(setup), ab = setup.abilities || [], held = (ab.length === 5 ? ab.slice(1) : ab).map((a) => a?.abilityHrid);
+    const specials = open.special && pool.specials.length ? pool.specials : [null];
+    return abilitySets(pool, open.normals).map((s) => firstOrder(s, held, pool)).flatMap((abilities) => specials.map((special) => ({ special, abilities })));
+}
