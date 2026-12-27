@@ -107,7 +107,7 @@ function boot(store, host, opts) {
     const commands = {}, reqs = [], toasts = [], visibility = [];
     const el = () => ({ style: {}, remove() {}, appendChild() {}, addEventListener() {}, click() {}, set textContent(v) { toasts.push(v); } });
     const sandbox = {
-        console, setTimeout: () => 0, JSON, Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class {},
+        console, setInterval: () => 0, setTimeout: () => 0, JSON, Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class {},
         URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
         location: { hostname: host },
         unsafeWindow: { MessageEvent: ME, addEventListener() {}, prompt: () => 'tok', localStorageUtil: { getInitClientData: () => GAME } },

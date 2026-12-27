@@ -19,7 +19,7 @@ function boot(store, opts) {
     const listeners = {}, listen = (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); };
     const blobs = [], docEl = { lang: opts.lang === undefined ? 'en' : opts.lang };
     const sandbox = {
-        console, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, JSON, Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class { constructor(parts) { blobs.push(parts.join('')); } },
+        console, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, JSON, Date: opts.Date || Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class { constructor(parts) { blobs.push(parts.join('')); } },
         URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
         unsafeWindow: { MessageEvent: ME, addEventListener: listen, localStorageUtil: opts.client && { getInitClientData: () => opts.client }, prompt: () => opts.prompt, localStorage: opts.local && { getItem: (k) => (k in opts.local ? opts.local[k] : null), setItem: (k, v) => { opts.local[k] = String(v); }, removeItem: (k) => { delete opts.local[k]; } } },
         document: { documentElement: docEl, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener: listen, getElementById: (id) => (opts.dom && opts.dom[id]) || null, visibilityState: 'visible' }, location: opts.location, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: (i) => { intervals[i - 1] = null; },
@@ -88,6 +88,99 @@ await test('reads that fail two fights in a row show a notice until a fight is r
     assert.equal(gone(), 1);
     b.commands['Copy combat recording (clipboard)']();
     assert.deepEqual(JSON.parse(b.clip[0]).encounters.map((e) => e.battleId), [1, 3, 4, 9, 10]);
+});
+
+// A game tab on a clock of its own. pass(min, step): that time goes by, with the page's timers run every step seconds. shown(): the silence notice is on the page.
+function quietTab() {
+    const clock = { t: 1766800000000 };
+    class Clock extends Date { constructor(...a) { super(...(a.length ? a : [clock.t])); } static now() { return clock.t; } }
+    const b = boot({}, { Date: Clock, client: { actionDetailMap: { [DUNGEON]: { category: '/action_categories/combat/dungeons' } } } }), is = (t) => /sent nothing of it/.test(t);
+    const pass = (min, step = 30) => { for (const end = clock.t + min * 60000; clock.t < end;) { clock.t += step * 1000; for (const fn of b.intervals) if (fn) fn(); } };
+    return { ...b, clock, pass, count: () => b.toasts.filter(is).length, shown: () => b.toasts.filter(is).length > b.removed.filter(is).length };
+}
+const DUNGEON = '/actions/combat/dungeon_d', FIELD = '/actions/combat/zone_a';
+const queued = (id, hrid, o) => ({ id, partyID: 0, ordinal: id, actionHrid: hrid, difficultyTier: 0, isDone: false, ...o });
+const loaded = (...actions) => ({ type: 'init_character_data', character: { id: 1 }, characterActions: actions });
+const partyOf = (status, hrid) => ({ type: 'party_updated', partyInfo: { party: { status, actionHrid: hrid, difficultyTier: 0 }, partySlotMap: {} } });
+
+await test('a silent connection in a fight: a notice after 10 minutes, one only, gone at the next battle message', () => {
+    for (const next of [NB(2), { type: 'battle_updated', battleId: 1, pMap: {}, mMap: {} }]) {
+        const b = quietTab();
+        b.send(loaded(queued(1, FIELD))); b.send(NB(1));
+        b.pass(9.5);
+        assert.equal(b.shown(), false, 'the longest wait seen in a recording, 253 s, is far below it');
+        b.pass(1);
+        assert.equal(b.shown(), true);
+        b.pass(30);
+        assert.equal(b.count(), 1);
+        b.send(next);
+        assert.equal(b.shown(), false, next.type);
+        b.pass(9.5); assert.equal(b.shown(), false, 'counted anew');
+        b.pass(1); assert.equal(b.shown(), true);
+    }
+    const p = quietTab();
+    p.send(loaded()); p.send(partyOf('battling', FIELD)); p.send(NB(1)); p.pass(11);
+    assert.equal(p.shown(), true, 'in a party');
+    const fights = quietTab();
+    fights.send(loaded(queued(1, FIELD)));
+    for (let i = 1; i < 20; i++) { fights.send(NB(i)); fights.pass(4.5); }
+    assert.equal(fights.count(), 0, 'slow fights, 85 minutes of them');
+});
+
+await test('no silence notice after combat is stopped, nor right after a new start', () => {
+    const b = quietTab();
+    b.send(loaded(queued(1, FIELD))); b.send(NB(1)); b.pass(2);
+    b.send({ type: 'actions_updated', endCharacterActions: [queued(1, FIELD, { isDone: true })] });
+    b.pass(300); assert.equal(b.count(), 0, 'nothing in the queue');
+    b.send({ type: 'actions_updated', endCharacterActions: [queued(2, '/actions/foraging/cow')] });
+    b.pass(300); assert.equal(b.count(), 0, 'another skill');
+    b.send({ type: 'actions_updated', endCharacterActions: [queued(2, '', { isDone: true }), queued(3, FIELD)] });
+    b.pass(9); assert.equal(b.count(), 0, 'the hours before the start are no silence');
+    const p = quietTab();
+    p.send(loaded()); p.send(partyOf('battling', FIELD)); p.send(NB(1)); p.pass(2); p.send(partyOf('recruiting', FIELD)); p.pass(300);
+    assert.equal(p.count(), 0, 'a party that stopped');
+    const s = quietTab();
+    s.send(loaded(queued(1, FIELD))); s.send(NB(1)); s.pass(11); assert.equal(s.shown(), true);
+    s.send({ type: 'actions_updated', endCharacterActions: [queued(1, FIELD, { isDone: true })] }); s.pass(0.5);
+    assert.equal(s.shown(), false, 'one that stands goes when combat is stopped');
+});
+
+await test('no silence notice while the party action at the head of the queue waits for the party', () => {
+    const b = quietTab();
+    b.send(loaded(queued(1, FIELD, { partyID: 7 }))); b.send(partyOf('battling', FIELD)); b.send(NB(1)); b.pass(1);
+    b.send(partyOf('recruiting', FIELD)); b.pass(60);
+    assert.equal(b.count(), 0);
+    b.send(partyOf('battling', FIELD)); b.pass(11);
+    assert.equal(b.shown(), true, 'battling again, and nothing comes');
+    const solo = quietTab();
+    solo.send(loaded(queued(1, FIELD))); solo.send(partyOf('recruiting', DUNGEON)); solo.send(NB(1)); solo.pass(11);
+    assert.equal(solo.shown(), true, 'a fight of one\'s own while the party is recruiting');
+});
+
+await test('no silence notice between two dungeon runs; none in the Labyrinth, which has rooms with no fight', () => {
+    const b = quietTab();
+    b.send(loaded(queued(1, DUNGEON)));
+    for (let run = 0; run < 5; run++) { for (let w = 1; w < 4; w++) { b.send(NB(w)); b.pass(3); } b.send({ type: 'action_completed', endCharacterAction: queued(1, DUNGEON) }); b.pass(5); }
+    assert.equal(b.count(), 0);
+    b.pass(6); assert.equal(b.shown(), true, 'a dungeon that went silent');
+    const l = quietTab();
+    l.send(loaded(queued(1, '/actions/labyrinth/explore'))); l.send(NB(1)); l.pass(60);
+    assert.equal(l.count(), 0);
+});
+
+await test('no silence notice on a tab that slept in the background; one looked at once a minute still tells of a silence', () => {
+    const b = quietTab();
+    b.send(loaded(queued(1, FIELD))); b.send(NB(1)); b.fire('visibilitychange', 'hidden');
+    b.pass(60, 600); // the timers run every 10 minutes, and the messages wait with them
+    assert.equal(b.count(), 0);
+    b.pass(480, 28800); b.fire('visibilitychange', 'visible'); b.pass(9);
+    assert.equal(b.count(), 0, 'awake again after 8 hours, before its messages are handed over');
+    b.send(NB(2)); b.pass(9); assert.equal(b.count(), 0);
+    const slow = quietTab();
+    slow.send(loaded(queued(1, FIELD))); slow.send(NB(1)); slow.fire('visibilitychange', 'hidden');
+    for (let i = 2; i < 60; i++) { slow.pass(2, 60); slow.send(NB(i)); }
+    assert.equal(slow.count(), 0, 'fights go on in a slowed tab');
+    slow.pass(11, 60); assert.equal(slow.shown(), true);
 });
 
 await test('the first fight after a change of zone is recorded under the new zone, solo and in a party; a queued action seen by a late script names no zone', () => {

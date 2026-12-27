@@ -335,7 +335,7 @@ function boot(store, dom) {
     const commands = {}, clip = [], timers = [], errors = [], boxes = [];
     const el = (tag) => { const e = { tag, style: {}, kids: [], remove() {}, appendChild(c) { this.kids.push(c); if (c.text) this.label = c.text; }, addEventListener(ev, fn) { this.on = fn; }, click() {} }; if (dom === 'broken') e.attachShadow = () => { throw new Error('no panel today'); }; if (tag === 'input' || tag === 'label') boxes.push(e); return e; };
     const sandbox = {
-        console: { ...console, error: (...a) => errors.push(a.map(String).join(' ')) }, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {}, JSON, Date: FakeDate, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class {},
+        console: { ...console, error: (...a) => errors.push(a.map(String).join(' ')) }, setInterval: () => 0, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {}, JSON, Date: FakeDate, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class {},
         unsafeWindow: { MessageEvent: ME, addEventListener() {}, removeEventListener() {}, prompt: () => null },
         document: { documentElement: { lang: 'en' }, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener() {}, removeEventListener() {}, getElementById: () => null, visibilityState: 'visible' },
         GM_registerMenuCommand: (k, f) => { commands[k] = f; }, GM_setClipboard: (t) => clip.push(t),

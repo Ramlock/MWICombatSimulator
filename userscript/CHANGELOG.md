@@ -14,6 +14,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 - "Only my own data" leaves out everything of the other party members. Before, their buff changes and casts still went into the file and to the helper, and so did whole fights that were already waiting to be sent when it was turned on.
 - Recorder: the food use of the last four fights before you switch to another tab is right in the helper's file too. Before, those fights were sent the moment the tab was hidden, before the last food ticks were counted.
 - New: when two fights in a row cannot be read, a notice says so and stays until a fight is read whole again.
+- New: when a fight is under way and the game has sent nothing of it for 10 minutes, a notice says that the connection may be lost and nothing is recorded. It goes at the next battle message. Not in the Labyrinth, which has rooms with no fight.
 
 ### 0.17.0 (2026-12-27)
 

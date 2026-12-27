@@ -2785,6 +2785,7 @@
                     } else if (type === 'skills_updated') {
                         noteSkills(JSON.parse(message));
                     } else if (type && REC_TYPES.includes(type)) {
+                        if (type === 'new_battle' || type === 'battle_updated') noteBattleMessage(Date.now());
                         if (type === 'new_battle') noteFightRead();
                         const obj = JSON.parse(message);
                         if (type === 'new_battle') noteBattle(obj);
@@ -2819,6 +2820,27 @@
         readFailed = false;
         if (!failedFights && failEl) { failEl.remove(); failEl = null; }
         if (failedFights >= READ_FAIL_FIGHTS && !failEl && document.body) failEl = toast('MWI Combat Tracker: the last fights could not be read, so they are not recorded, or only in part. What was recorded before is kept. Reload the game page to start the recorder again.', 0);
+    }
+
+    // A connection can go silent with the game page none the wiser: a fight is under way for the page, and no battle message comes. The player is told, and
+    // the page is not reloaded for them. LIMIT_MS is authored: the longest wait for the next fight in the recordings to 2026-12-26 is 253 s (168,602 fights).
+    // LATE_MS: a look that comes later than this after the one before found a tab the browser or the computer had put to sleep; its messages wait too, so
+    // the silence is counted from that look on. A tab in the background is looked at once a minute at the least.
+    const SILENCE = { LIMIT_MS: 10 * 60000, LOOK_MS: 30000, LATE_MS: 150000 };
+    let quietFrom = Date.now(), lastLook = quietFrom, silentEl = null;
+    function noteBattleMessage(now) { quietFrom = now; if (silentEl) { silentEl.remove(); silentEl = null; } }
+    // The Labyrinth is left out: it has rooms with no fight, and up to 599 s between two fights in the recordings. A party's action at the head of the queue
+    // while the party is not battling waits for the party.
+    function battlesDue(now) {
+        const f = recToggles.recorder ? liveFight(now) : null;
+        return !!f && (f.kind === 'combat' || f.kind === 'dungeon') && !(f.source === 'action' && liveActions[0].partyID);
+    }
+    function lookForSilence(now) {
+        const late = now - lastLook > SILENCE.LATE_MS;
+        lastLook = now;
+        if (!battlesDue(now)) noteBattleMessage(now);
+        else if (late) quietFrom = now;
+        else if (now - quietFrom >= SILENCE.LIMIT_MS && !silentEl && document.body) silentEl = toast('MWI Combat Tracker: a fight is under way, but the game has sent nothing of it for ' + SILENCE.LIMIT_MS / 60000 + ' minutes, so nothing is recorded. The connection may be lost: reload the game page.', 0);
     }
 
     function clientData() {
@@ -3488,6 +3510,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     if (!/(^|\.)milkywayidle\.com$/.test(typeof location !== 'undefined' ? location.hostname : 'www.milkywayidle.com')) { startSim(); return; }
     loadRecorded();
     hook();
+    setInterval(() => lookForSilence(Date.now()), SILENCE.LOOK_MS);
     syncPanel();
     markHelper();
     askForToken();
