@@ -8,21 +8,21 @@
 //
 // Prediction: the party of the newest group export taken at or before the day's end (the Tracker's recorded exports, else the
 // export files; a day with none before it uses the earliest and is marked), in the day's main fight (zone, tier, party
-// size), with the day's recorded community drop buff; tools/whatif/batch.mjs runs --seeds runs of --hours sim hours on every
+// size; the most hours among the fights the simulator can run), with the day's recorded community drop buff; tools/whatif/batch.mjs runs --seeds runs of --hours sim hours on every
 // core; value = mean of the seeds' profit per day, margin = 2.576 sd / sqrt(seeds).
-// Recorded: the day's live encounters of that fight, valued by tools/whatif/engine.mjs's own dropValue and consumableCost
+// Rules: each day runs on the engine that holds the game's rules of that day (the ENGINES table, engines.mjs; a new patch is one line
+// there); a day a patch falls in is cut at the switch, and the trend file starts a new section there.
+// Recorded: the day's live encounters of that fight, valued by that engine's own dropValue and consumableCost (tools/whatif/engine.mjs)
 // at the same prices; rate per 24 h of recorded fight time, margin from the day's 1-hour blocks (ratio estimator).
 // Main figure: after the 4 % market tax; pre-tax and "without rare-table drops" (whose luck dominates one day) beside it.
 // Private data stays where the arguments point: nothing here holds a name, a figure or a path of anyone's.
-import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import * as R from './recording.mjs';
+import { dayParts, missingParts, addTrendLine, loadEngine, canRun } from './engines.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 function arg(name, def) {
@@ -40,12 +40,10 @@ const HELPER = arg('helper-logs', null), CHECK_DAY = arg('check-day', yesterday)
 if (!COMBAT || !OUT || !TREND) throw new Error('--combat, --out and --trend are required');
 mkdirSync(OUT, { recursive: true });
 
-const { dropValue, consumableCost, rareTableItems, loadPrices } = await import('../whatif/engine.mjs');
 const { matchSlots } = await import('../attribution/attribution-core.mjs');
-const actionDetailMap = JSON.parse(readFileSync(path.join(root, 'src', 'combatsimulator', 'data', 'actionDetailMap.json'), 'utf8'));
-// The monsters a zone can spawn (its random spawns and its boss).
-function zoneMonsters(zone) {
-    const f = actionDetailMap[zone]?.combatZoneInfo?.fightInfo;
+// The monsters a zone can spawn (its random spawns and its boss), in an engine's game data.
+function zoneMonsters(engine, zone) {
+    const f = engine.gameMap('actionDetailMap')[zone]?.combatZoneInfo?.fightInfo;
     return [...new Set([...(f?.randomSpawnInfo?.spawns || []), ...(f?.bossSpawns || [])].map((s) => s.combatMonsterHrid))];
 }
 
@@ -65,29 +63,37 @@ async function pricesFile() {
     return f;
 }
 
+// The hours of other fights a day's line leaves out, as flags: those the simulator could run, and each kind it cannot (Labyrinth).
+function leftOut(excluded) {
+    const other = excluded.filter((x) => x.runs).reduce((a, x) => a + x.hours, 0), cannot = {};
+    for (const x of excluded) if (!x.runs) { const z = x.fight.split('|')[0].split('/')[2]; cannot[z] = (cannot[z] || 0) + x.hours; }
+    return [...(other > 0.05 ? [`${other.toFixed(1)} h of other fights left out`] : []),
+        ...Object.entries(cannot).map(([z, h]) => `${h.toFixed(1)} h of ${z} left out: the simulator cannot run it`)];
+}
+
 // The recording files a set of days can be in: each day's month and the next day's (a backlog is written later).
 function combatFiles(days) {
     const months = new Set(days.flatMap((d) => [d.slice(0, 7), R.addDays(d, 1).slice(0, 7)]));
     return [...months].sort().map((m) => path.join(COMBAT, `combat-${m}.jsonl`));
 }
 
-// Runs the sim for one party, fight and buff level through tools/whatif/batch.mjs (every core, no limit) and returns
-// the per-seed metrics. Runs are kept by spec, so a repeated day costs nothing.
-async function predict(exp, fight, comdrop, prices) {
+// Runs the sim for one party, fight and buff level through the engine's own tools/whatif/batch.mjs (every core, no limit) and
+// returns the per-seed metrics. Runs are kept by spec, the engine's commit in it, so a repeated day costs nothing.
+async function predict(engine, commit, exp, fight, comdrop, prices) {
     const setupsDir = path.join(OUT, 'setups', exp.party.id);
     if (!existsSync(setupsDir)) {
         mkdirSync(setupsDir, { recursive: true });
         exp.party.setups.forEach((s) => writeFileSync(path.join(setupsDir, s.name + '.json'), JSON.stringify(s)));
         writeFileSync(path.join(setupsDir, 'party.txt'), exp.party.names.join('\n') + '\n');
     }
-    const spec = { checkpoints: [HOURS], seeds: { from: 1, to: SEEDS }, setupsDir, options: { zone: fight.zone, tier: fight.tier, comdrop, prices }, variants: [{ name: 'base', ops: [] }] };
+    const spec = { engine: commit, checkpoints: [HOURS], seeds: { from: 1, to: SEEDS }, setupsDir, options: { zone: fight.zone, tier: fight.tier, comdrop, prices }, variants: [{ name: 'base', ops: [] }] };
     const id = createHash('sha1').update(JSON.stringify(spec)).digest('hex').slice(0, 12);
     const dir = path.join(OUT, 'runs');
     mkdirSync(dir, { recursive: true });
     const specFile = path.join(dir, id + '.spec.json'), outFile = path.join(dir, id + '.jsonl');
     writeFileSync(specFile, JSON.stringify(spec, null, 1));
     await new Promise((resolve, reject) => {
-        const c = spawn(process.execPath, [path.join(root, 'tools', 'whatif', 'batch.mjs'), '--spec', specFile, '--out', outFile], { stdio: 'inherit' });
+        const c = spawn(process.execPath, [path.join(engine.tree, 'tools', 'whatif', 'batch.mjs'), '--spec', specFile, '--out', outFile], { stdio: 'inherit' });
         c.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`batch.mjs exit ${code}`))));
     });
     const rows = readFileSync(outFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.variant === 'base');
@@ -97,21 +103,24 @@ async function predict(exp, fight, comdrop, prices) {
 const fmtM = (v) => (Number.isFinite(v) ? (v / 1e6).toFixed(2) + 'M' : 'n/a');
 const pm = (e) => `${fmtM(e.value)} ± ${fmtM(e.margin)}`;
 const pmPct = (g) => `${fmtM(g.value)} ± ${fmtM(g.margin)} (${g.pct.toFixed(1)} % ± ${g.pctMargin.toFixed(1)})`;
+const TABLE_HEAD = [
+    '| Day | Fight | Recorded hours, fights, blocks | Setup (export time) | Predicted | Recorded | Gap | Gap, no rare | Gap per player | Flags |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+];
 const TREND_HEAD = [
     '# Predicted against recorded daily profit',
     '',
     'One line per day, written by `tools/calibration/profit.mjs` (fork). Coin per 24 h of recorded fight time, after the 4 % market tax; each figure is value ± its 99 % margin. Predicted: mean of the seeds (count in its cell). Recorded: the day\'s 1-hour blocks (count in the Recorded column). Gap = recorded − predicted. "No rare" leaves the rare-table drops out of both sides. Per-day detail: the run folder\'s `days/<day>.json`.',
     '',
-    '| Day | Fight | Recorded hours, fights, blocks | Setup (export time) | Predicted | Recorded | Gap | Gap, no rare | Gap per player | Flags |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...TABLE_HEAD,
 ];
 
 async function main() {
     const t0 = Date.now();
-    const doneDays = existsSync(TREND) ? new Set([...readFileSync(TREND, 'utf8').matchAll(/^\| (\d{4}-\d\d-\d\d) \|/gm)].map((m) => m[1])) : new Set();
-    const days = DAYS.filter((d) => !doneDays.has(d));
+    const parts = missingParts(existsSync(TREND) ? readFileSync(TREND, 'utf8') : '', DAYS.flatMap((d) => dayParts(d)));
+    const days = [...new Set(parts.map((p) => p.day))];
     const readDays = [...new Set([...days, ...(HELPER ? [CHECK_DAY] : [])])];
-    log(`days to measure: ${days.join(', ') || 'none'}${HELPER ? `; check day ${CHECK_DAY}` : ''}`);
+    log(`days to measure: ${parts.map((p) => p.label).join(', ') || 'none'}${HELPER ? `; check day ${CHECK_DAY}` : ''}`);
     if (!readDays.length) return;
     const rec = await R.readRecording(combatFiles(readDays), readDays);
     log(`recording read: ${rec.encounters.size} live fights, ${rec.windows.size} windows, ${rec.exports.size} recorded exports (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
@@ -131,12 +140,15 @@ async function main() {
     if (!days.length) return;
 
     const prices = await pricesFile();
-    const P = loadPrices(prices);
     const exportsAll = [...rec.exports.values(), ...R.exportFiles(SETUPS)];
     mkdirSync(path.join(OUT, 'days'), { recursive: true });
     if (!existsSync(TREND)) writeFileSync(TREND, TREND_HEAD.join('\n') + '\n');
 
-    for (const day of days) {
+    for (const { day, label, start, end, engine: pin } of parts) {
+        const bounds = [start, end];
+        const engine = await loadEngine(pin.commit), runs = (zone) => canRun(engine.gameMap, zone);
+        const addLine = (line) => { writeFileSync(TREND + '.new', addTrendLine(readFileSync(TREND, 'utf8'), pin, line, TABLE_HEAD)); renameSync(TREND + '.new', TREND); };
+        const { dropValue, consumableCost, rareTableItems } = engine, P = engine.loadPrices(prices);
         // The rare-table items of every monster the day's fight zone can spawn (set once the fight is known).
         let rare = new Set();
         const value = (loot) => {
@@ -145,17 +157,23 @@ async function main() {
             return { post, pre, rarePost };
         };
         const cost = (used) => Object.entries(used).reduce((a, [h, k]) => a + consumableCost(P, h) * k, 0);
-        const day0 = R.recordedDay(rec, day, () => ({ post: 0, pre: 0, rarePost: 0 }), () => 0);
-        if (!day0 || !day0.encounters) { log(day, 'no recorded live fight: skipped'); continue; }
-        rare = rareTableItems(zoneMonsters(day0.zone));
-        const rd = R.recordedDay(rec, day, value, cost);
-        const comdrop = R.communityDropLevel(rec, day);
+        const day0 = R.recordedDay(rec, day, () => ({ post: 0, pre: 0, rarePost: 0 }), () => 0, bounds, runs);
+        if (day0 && !day0.zone && day0.otherEncounters) {
+            const flags = leftOut(day0.excluded);
+            addLine(`| ${label} | none the simulator can run | 0.0 h, 0, 0 | n/a | n/a | n/a | n/a | n/a | n/a | ${flags.join('; ')} |`);
+            log(label, 'no fight the simulator can run:', flags.join('; '));
+            continue;
+        }
+        if (!day0 || !day0.encounters) { log(label, 'no recorded live fight: skipped'); continue; }
+        rare = rareTableItems(zoneMonsters(engine, day0.zone));
+        const rd = R.recordedDay(rec, day, value, cost, bounds, runs);
+        const comdrop = R.communityDropLevel(rec, day, bounds);
         const fight = { zone: rd.zone, tier: rd.tier };
-        const exp = R.pickExport(exportsAll, day, rd.n);
-        if (!exp) { log(day, `no export of a ${rd.n}-player party: skipped`); continue; }
+        const exp = R.pickExport(exportsAll, day, rd.n, bounds);
+        if (!exp) { log(label, `no export of a ${rd.n}-player party: skipped`); continue; }
         const names = exp.party.names;
-        log(day, `${rd.zone.split('/').pop()} T${rd.tier} ${rd.n}p, ${rd.hours.toFixed(1)} h, ${rd.encounters} fights; export ${exp.source} ${new Date(exp.t).toISOString()}; community drop level ${comdrop.toFixed(2)}`);
-        const seeds = await predict(exp, fight, comdrop, prices);
+        log(label, `engine ${pin.commit.slice(0, 8)}, ${rd.zone.split('/').pop()} T${rd.tier} ${rd.n}p, ${rd.hours.toFixed(1)} h, ${rd.encounters} fights; export ${exp.source} ${new Date(exp.t).toISOString()}; community drop level ${comdrop.toFixed(2)}`);
+        const seeds = await predict(engine, pin.commit, exp, fight, comdrop, prices);
 
         // Slot -> setup: by ability set (tools/attribution/attribution-core.mjs matchSlots).
         const win = rd.lastWindow;
@@ -163,7 +181,8 @@ async function main() {
         const slotTo = matchSlots({ players: win.players.map((p) => ({ slot: p.slot, stats: { abilities: p.abilities } })) }, party);
         const flags = [];
         if (exp.newerThanDay) flags.push('setup newer than the day');
-        if (rd.excludedHours > 0.05) flags.push(`${rd.excludedHours.toFixed(1)} h of other fights left out`);
+        if (pin.from && exp.t < Date.parse(pin.from)) flags.push('setup from before the patch');
+        flags.push(...leftOut(rd.excluded));
         if (rd.unmatched) flags.push(`${rd.unmatched} fights outside any window`);
         const sumSlots = (field, slots) => rd.blocks.map((b) => slots.reduce((a, s) => a + (b.slots[s]?.[field] || 0), 0));
         const xs = rd.blocks.map((b) => b.hours);
@@ -191,17 +210,17 @@ async function main() {
         }
         const g = R.gap(rec3.post, pred.post), gNo = R.gap(rec3.noRare, pred.noRare);
         const detail = {
-            day, fight: rd.zone, tier: rd.tier, players: rd.n, recordedHours: rd.hours, fights: rd.encounters, blocks: rec3.post.n, excluded: rd.excluded,
+            day, part: label, engine: pin.commit, fight: rd.zone, tier: rd.tier, players: rd.n, recordedHours: rd.hours, fights: rd.encounters, blocks: rec3.post.n, excluded: rd.excluded,
             recordedFightsPerHour: rd.encounters / rd.hours, predictedFightsPerHour: pred.encountersPerHour,
             export: { source: exp.source, t: new Date(exp.t).toISOString(), id: exp.party.id, newerThanDay: exp.newerThanDay }, communityDropLevel: comdrop,
             prices: path.basename(prices), seeds: SEEDS, simHours: HOURS,
             afterTax: { predicted: pred.post, recorded: rec3.post, gap: g }, preTax: { predicted: pred.pre, recorded: rec3.pre, gap: R.gap(rec3.pre, pred.pre) },
             withoutRare: { predicted: pred.noRare, recorded: rec3.noRare, gap: gNo }, perPlayer, flags,
         };
-        writeFileSync(path.join(OUT, 'days', day + '.json'), JSON.stringify(detail, null, 1));
-        const line = `| ${day} | ${rd.zone.split('/').pop()} T${rd.tier} ${rd.n}p | ${rd.hours.toFixed(1)} h, ${rd.encounters}, ${rec3.post.n} | ${new Date(exp.t).toISOString().slice(0, 16).replace('T', ' ')} UTC | ${pm(pred.post)} (${SEEDS}) | ${pm(rec3.post)} | ${pmPct(g)} | ${pmPct(gNo)} | ${Object.entries(perPlayer).map(([n, x]) => `${n} ${x.gap.pct.toFixed(1)} % ± ${x.gap.pctMargin.toFixed(1)}`).join('; ')} | ${flags.join('; ') || 'none'} |`;
-        appendFileSync(TREND, line + '\n');
-        log(day, 'predicted', pm(pred.post), 'recorded', pm(rec3.post), 'gap', pmPct(g));
+        writeFileSync(path.join(OUT, 'days', label.replace(/:/g, '').replace(/ /g, '-') + '.json'), JSON.stringify(detail, null, 1));
+        const line = `| ${label} | ${rd.zone.split('/').pop()} T${rd.tier} ${rd.n}p | ${rd.hours.toFixed(1)} h, ${rd.encounters}, ${rec3.post.n} | ${new Date(exp.t).toISOString().slice(0, 16).replace('T', ' ')} UTC | ${pm(pred.post)} (${SEEDS}) | ${pm(rec3.post)} | ${pmPct(g)} | ${pmPct(gNo)} | ${Object.entries(perPlayer).map(([n, x]) => `${n} ${x.gap.pct.toFixed(1)} % ± ${x.gap.pctMargin.toFixed(1)}`).join('; ')} | ${flags.join('; ') || 'none'} |`;
+        addLine(line);
+        log(label, 'predicted', pm(pred.post), 'recorded', pm(rec3.post), 'gap', pmPct(g));
     }
     log(`done in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 }

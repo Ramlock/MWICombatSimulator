@@ -2,6 +2,7 @@
 // of the latest round's ± bars, the axis fit and the two reference levels. Pure, tested in Node (`tools/test/whatif-chart-model.mjs`); the view (chartView.mjs) turns it into
 // canvas calls. Every figure is a field of the history; the only numbers made here are the axis fit and the colours.
 import { THEME } from '../charts/base.mjs';
+import { HORIZON_DAYS } from './payback.mjs';
 
 // The lines that get a ± band: the best BAND_TOP by their latest rank, and the line under the mouse.
 export const BAND_TOP = 3;
@@ -32,6 +33,18 @@ export function fitAxis(pool) {
     if (levels.length) { lo = Math.min(lo, ...levels); hi = Math.max(hi, ...levels); }
     const pad = Math.max(hi - lo, 1e-9) * 0.06;
     return { min: lo - pad, max: hi + pad };
+}
+
+// The tick values (days) of a payback axis: whole days, months or years (the units a payback is shown in, payback.mjs paybackUnit), so no two ticks read
+// the same; none below 0 or past the horizon. At most 9; an axis too narrow to hold a whole unit gets one tick in its middle.
+const MONTH = 365.25 / 12, TICK_STEPS = [1, 2, 5, 10, 20, MONTH, 2 * MONTH, 3 * MONTH, 6 * MONTH, 365];
+export function paybackTicks(min, max) {
+    const lo = Math.max(min, 0), hi = Math.min(max, HORIZON_DAYS);
+    if (!(hi > lo)) return [];
+    const smallest = hi < 60 ? 1 : hi < 730 ? MONTH : 365; // the unit the axis' high end is shown in
+    const step = TICK_STEPS.find((s) => s >= smallest && (hi - lo) / s <= 8) ?? 365, out = [];
+    for (let i = Math.ceil(lo / step); i * step <= hi; i++) out.push(i * step);
+    return out.length ? out : [(lo + hi) / 2];
 }
 
 // The to-beat level of the latest round (null when the latest round has none).
