@@ -202,10 +202,10 @@ export async function main(settings, seams) {
     const BOOK_LEVERS = ['abilitylevels', 'books'], booksOn = BOOK_LEVERS.some((l) => levers.has(l)) && goal === 'profit'; // the books stage (profit goal only: its rule is the payback)
     const allHours = [...new Set([...stages.map((s) => s.h), fin.h, ...(booksOn ? precisions({ firstHours: booksFirstH, fullHours: fin.h }).map((x) => x.h) : [])])].sort((a, b) => a - b);
     let stoppedByTime = false;
-    const wallLog = []; // per run actually made in this invocation
+    const wallLog = [], wallSum = { h: 0, s: 0 }; // per run actually made in this invocation, and the sums of their sim. hours and wall seconds (every progress message reads them)
     // Per run the record held at the start (fromRecord) that a batch took instead of making it, counted the first time it is asked for (and again for more hours):
     // a resumed stage's Runs and Sim. hours count these with the runs it makes, so a replayed row shows what the search had at that point (stageCtx).
-    const takenLog = [], takenHours = new Map();
+    const takenLog = [], takenHours = new Map(), takenSum = { h: 0 };
 
     // ---- Progress (delivery design section 3): the stage, candidates left, runs of the current batch, seconds per run
     // measured, and the batch's time left from the measured core-seconds per sim hour. The batch is one stage (the
@@ -232,7 +232,7 @@ export async function main(settings, seams) {
         if (patch.stage === 'base' || patch.stage === 'confirmation' || patch.stage === 'done') for (const k of STAGE_END) delete progress[k];
         if (patch.stage === 'confirmation' || patch.stage === 'done' || patch.stage === 'stopped') checkOff();
         Object.assign(progress, patch, stageCtx ? stageCtx() : {}, checkCtx ?? {});
-        const wall = wallLog.reduce((a, r) => a + r.wallSeconds, 0), hours = wallLog.reduce((a, r) => a + r.h, 0);
+        const wall = wallSum.s, hours = wallSum.h;
         const left = progress.runsPlanned - progress.runsDone;
         progress.secondsPerRun = batch.done ? batch.wall / batch.done : wallLog.length ? wall / wallLog.length : null;
         progress.etaSeconds = left <= 0 ? 0 : hours ? Math.round((wall / hours) * batch.hoursLeft / Math.min(jobs, left)) : null;
@@ -264,7 +264,7 @@ export async function main(settings, seams) {
             runStore.put(rec);
             put(rec);
             if (asked.has(id)) show(t.variant, t.seed); else madeAhead.add(id);
-            wallLog.push({ tag: t.tag, h: t.h, wallSeconds: res.wallSeconds });
+            wallLog.push({ tag: t.tag, h: t.h, wallSeconds: res.wallSeconds }); wallSum.h += t.h; wallSum.s += res.wallSeconds;
             batch.wall += res.wallSeconds; batch.done++;
             if (ahead) { aheadLog.done++; report(); } else { batch.hoursLeft -= t.h; sureDone(id); report({ runsDone: progress.runsDone + 1 }); }
             onLanded?.();
@@ -285,7 +285,7 @@ export async function main(settings, seams) {
         for (const r of reqs) {
             await breathe();
             const key = keyOf(r.ops), id = key + '#' + r.seed;
-            if (cache.get(id)?.byHours[r.h]) { if (fromRecord.has(id) && r.h > (takenHours.get(id) || 0)) { takenLog.push({ h: r.h - (takenHours.get(id) || 0) }); takenHours.set(id, r.h); } continue; }
+            if (cache.get(id)?.byHours[r.h]) { if (fromRecord.has(id) && r.h > (takenHours.get(id) || 0)) { const got = r.h - (takenHours.get(id) || 0); takenLog.push({ h: got }); takenSum.h += got; takenHours.set(id, r.h); } continue; }
             const t = need.get(id);
             if (t) { t.h = Math.max(t.h, r.h); continue; }
             need.set(id, { key, ops: r.ops, seed: r.seed, tag: r.tag, h: r.h });
@@ -942,9 +942,9 @@ export async function main(settings, seams) {
         for (const k of STAGE_END) delete progress[k]; // the stage before this one has its row done already (its key is not this one)
         if (!asCheck) checkOff(); // a race stage of its own: no Change is under check now (a budget-group race is part of its Change's check: asCheck)
         // The stage's runs and sim. hours: those it made and those it took from the record (takenLog), so a resumed stage's row is never blank.
-        const stageLogs = () => [...wallLog, ...takenLog];
+        const stageHours = () => wallSum.h + takenSum.h;
         Object.assign(aheadLog, { done: 0, ended: 0, furthest: 0 });
-        const sinceStart = roundNo, hours0 = stageLogs().reduce((a, r) => a + r.h, 0), runs0 = wallLog.length + takenLog.length;
+        const sinceStart = roundNo, hours0 = stageHours(), runs0 = wallLog.length + takenLog.length;
         // A race stage has no total known in advance, so its progress part shows no bar: only counters that never go down (the round being run,
         // the runs finished in the stage and the simulated hours spent in it, both cumulative over every batch of every round) and the candidates
         // in contention, paused and dropped (rounds.mjs countsOf, taken live at every message and record: plain numbers, they may fall and rise,
@@ -953,7 +953,7 @@ export async function main(settings, seams) {
         const placePrev = new Map(); // pool key -> { candidate id -> its place (1 = first) in the pool's table last round }: the leader rows' `prev`, for the window's chart
         let stageCont = { acceptable: 0 };
         let stageBack = 0; // the changes that came back into this race after a failed pick check (reopen), counted once per return
-        stageCtx = () => { const counts = countsOf(cands); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageNear: counts.near, stageBack, stageRuns: wallLog.length + takenLog.length - runs0, stageSimHours: stageLogs().reduce((a, r) => a + r.h, 0) - hours0, roundsAhead: aheadLog.furthest, runsAhead: aheadLog.done, runsEnded: aheadLog.ended }; };
+        stageCtx = () => { const counts = countsOf(cands); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageNear: counts.near, stageBack, stageRuns: wallLog.length + takenLog.length - runs0, stageSimHours: stageHours() - hours0, roundsAhead: aheadLog.furthest, runsAhead: aheadLog.done, runsEnded: aheadLog.ended }; };
         // The stage's end (the one path): its last figures and its end go to the progress record at once (stageEnded names the stage), so the row stops
         // reading "running" and drops the buttons however long the pick checks take. A stage that stops (return null) is not ended: it stays the part that was running, drawn halted.
         let front = []; // the leaders at the last decision, best first in each pool: their runs are asked for first (roundReqs); none before round 1's decision
@@ -1048,7 +1048,7 @@ export async function main(settings, seams) {
             report({ stage, round: stageRound, phase: 'search', candidatesLeft: todo.length });
             const { maxK, sweeps, reqs: searchReqs } = roundReqs(active, todo, (c) => c.k);
             const sweepIds = sweeps.map((sw) => sw.map((r) => keyOf(r.ops) + '#' + r.seed));
-            let doneSweeps = 0, lastLook = 0;
+            let doneSweeps = 0, sweepAt = 0, lastLook = 0; // sweepAt: the first run of the sweep not seen in yet (a run that is in stays in)
             const first = stageRound === 1;
             // The first look (round 1 of a race): a provisional round record per finished sweep and, while a sweep runs, every few seconds. It is
             // read from the cache only, goes to the sink and nowhere else; nothing chooses, pauses or locks from it.
@@ -1060,7 +1060,11 @@ export async function main(settings, seams) {
             };
             const onRun = first ? () => {
                 const was = doneSweeps;
-                while (doneSweeps < sweepIds.length && sweepIds[doneSweeps].every((id) => cache.get(id)?.byHours[H])) doneSweeps++;
+                for (; doneSweeps < sweepIds.length; doneSweeps++, sweepAt = 0) {
+                    const sweep = sweepIds[doneSweeps];
+                    while (sweepAt < sweep.length && cache.get(sweep[sweepAt])?.byHours[H]) sweepAt++;
+                    if (sweepAt < sweep.length) break;
+                }
                 look(doneSweeps > was);
             } : undefined;
             askFor(searchReqs); // the runs the record holds count from here: the first look of a resumed race shows them

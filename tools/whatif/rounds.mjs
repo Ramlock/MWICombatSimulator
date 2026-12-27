@@ -165,7 +165,8 @@ export function contention(cands, { K, mult, goal, byPlayer = false, rank, order
 // writes nothing (contention() sets the status the race reads, so it is never run again just to count): the window's counts are taken at each message and
 // record, so they follow the cut, a leader left out by its check and a change that comes back at once.
 export function countsOf(cands) {
-    const near = cands.filter((c) => !c.refuted && c.out === 'near').length, dropped = cands.filter((c) => c.refuted || c.out).length - near, paused = cands.filter((c) => !c.refuted && !c.out && c.status === 'paused').length;
+    let near = 0, dropped = 0, paused = 0; // one pass: every progress message counts them, over thousands of loadouts
+    for (const c of cands) if (!c.refuted && c.out === 'near') near++; else if (c.refuted || c.out) dropped++; else if (c.status === 'paused') paused++;
     return { contending: cands.length - dropped - near - paused, paused, dropped, near };
 }
 
