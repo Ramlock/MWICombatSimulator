@@ -9,3 +9,19 @@ export function unitPrice(prices, name, setting) {
     if (second && item[second] !== -1) return item[second];
     return item['vendor'];
 }
+
+const CHESTS = ['/items/small_treasure_chest', '/items/medium_treasure_chest', '/items/large_treasure_chest'];
+
+// Adds the prices no market row gives to a price list ({ itemHrid: { ask, bid, vendor } }, -1 = no order), for the page's window.prices and
+// the Node tools' lists alike: Coin (1); a Cowbell (0: a loose one can be neither sold nor bagged, whatever a Bag of 10 Cowbells sells for); the
+// treasure chests, the expected value of their contents by unitPrice (a content with no price is worth nothing).
+// lootMap: openableLootDropMap.json.
+export function addDerivedPrices(prices, lootMap) {
+    prices['/items/coin'] = { ask: 1, bid: 1, vendor: 1 };
+    prices['/items/cowbell'] = { ask: 0, bid: 0, vendor: 0 };
+    for (const chest of CHESTS) {
+        const value = (side) => lootMap[chest].map((d) => Math.max(0, unitPrice(prices, d.itemHrid, side)) * d.dropRate * (d.maxCount + d.minCount) / 2).reduce((a, b) => a + b, 0);
+        prices[chest] = { ask: value('ask'), bid: value('bid'), vendor: lootMap[chest].map((d) => prices[d.itemHrid]?.vendor ?? 0).reduce((a, b) => a + b, 0) };
+    }
+    return prices;
+}

@@ -11,6 +11,19 @@ export const TAX_LABEL = 'after 4% market tax';
 // The game's highest enhancement level: src/combatsimulator/data/enhancementLevelTotalBonusMultiplierTable.json has +0 to +20.
 export const MAX_ENHANCEMENT = 20;
 
+// Value of one dropped unit. Pre-tax: Toolasha's panel "hybrid" valuation, asks, and a container the expected value of its contents, which already
+// carry their market tax. After tax: the same, with 4% off every other market sale; Coin is not taxed. Every Node tool
+// that values a drop goes through here. lootMap: openableLootDropMap.json.
+export function dropValueOf(prices, hrid, lootMap) {
+    const ask = (h) => (h === '/items/coin' ? 1 : prices[h]?.ask > 0 ? prices[h].ask : 0), net = (h) => ask(h) * (h === '/items/coin' ? 1 : 1 - MARKET_TAX);
+    if (lootMap[hrid]) {
+        let ev = 0;
+        for (const d of lootMap[hrid]) if (d.dropRate > 0) ev += (d.minCount + d.maxCount) / 2 * d.dropRate * net(d.itemHrid);
+        return { pre: ev, post: ev };
+    }
+    return { pre: ask(hrid), post: net(hrid) };
+}
+
 // loadMarket (the file read) is in node-shell.mjs: this file has no file access, so the search core can use it in any shell.
 
 export function makePricer(market) {
