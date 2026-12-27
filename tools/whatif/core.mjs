@@ -1102,7 +1102,8 @@ export async function main(settings, seams) {
             const rows = (p) => p.leaders.map(rowFor);
             const counts = countsOf(cands);
             const wallH = wallLog.reduce((a, r) => a + r.h, 0);
-            const rec = { round: stageRound, stage, simHours: wallH, simHoursAll: [...cache.values()].reduce((a, r) => a + r.hours, 0), unitHours: H, coverage, pauseMult, leadersK, goal, readingMin: readMin,
+            // race: which race of the search this is, counted from 1 (a stage races again after a failed check, from round 1); a resumed search counts them alike.
+            const rec = { round: stageRound, stage, race: raceAt, simHours: wallH, simHoursAll: [...cache.values()].reduce((a, r) => a + r.hours, 0), unitHours: H, coverage, pauseMult, leadersK, goal, readingMin: readMin,
                 candidates: { total: cands.length, contending: counts.contending, paused: counts.paused, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => c.out).length, locked: lockedBy.size, leftOut: { ...leftOutBy } },
                 // rangeWidth: the width (high minus low, per user per day) of the pool's top leader's range; rangeWidthPrev: the same pool's width one round
                 // earlier of this race (absent on the stage's first round, or when that round had no range). Computed here once; the panel only prints them.
