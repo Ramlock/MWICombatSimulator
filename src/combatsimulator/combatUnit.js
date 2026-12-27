@@ -51,6 +51,7 @@ class CombatUnit {
     rareDropTable = [];
     abilityManaCosts = new Map();
     lastDamageDone = 0; // the last ability hit's damage, for a buff given per damage dealt (isPerDamageDealt)
+    abilityUses = new Map(); // casts per ability hrid, counted on the same line as abilityManaCosts (combatSimulator.js tryUseAbility)
 
     // Calculated combat stats including temporary buffs
     combatDetails = {

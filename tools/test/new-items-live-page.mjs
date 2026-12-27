@@ -11,6 +11,7 @@ import path from 'node:path';
 import { register } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launchChrome } from '../chrome-launcher.mjs';
+import { linkRunner, sendDist, TEST_VERSION } from '../page-link.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 register(pathToFileURL(path.join(root, 'tools/calibration/hooks.mjs')).href);
@@ -19,7 +20,6 @@ await import(at('src/combatsimulator/dataSet.js'));   // first: Live server's ma
 const { buildDto } = await import(at('tools/calibration/setupDto.mjs'));
 const { default: items } = await import(at('src/combatsimulator/data/itemDetailMap.json'));
 const { default: abilities } = await import(at('src/combatsimulator/data/abilityDetailMap.json'));
-const dist = path.join(root, 'dist');
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -43,17 +43,14 @@ check('the game data lacks the invented items and ability of this test, and has 
 
 let received = null;
 const send = (res, body) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.map': 'application/json' };
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/api/version') return send(res, { runner: 'test-runner', engine: 'test-engine' });
+    if (url.pathname === '/api/version') return send(res, TEST_VERSION);
     if (url.pathname === '/api/search' && req.method === 'POST') { let data = ''; req.on('data', (c) => (data += c)); req.on('end', () => { received = JSON.parse(data); send(res, { id: 'search-1' }); }); return; }
     if (url.pathname === '/api/search/search-1') return send(res, { state: 'stopped', progress: {} });
     if (url.pathname === '/api/results' || url.pathname === '/api/places') return send(res, []);
-    const file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
-    if (url.pathname.startsWith('/api/') || !file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
-    fs.createReadStream(file).pipe(res);
+    if (url.pathname.startsWith('/api/')) { res.writeHead(404); return res.end(); }
+    sendDist(req, res);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
@@ -62,6 +59,7 @@ const chrome = await launchChrome({ userDataDir: path.join(prof, 'profile'), wid
 try {
     const page = await chrome.newPage();
     await page.send('Page.enable');
+    await linkRunner(page, base);
     const js = async (expression) => {
         const r = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
         if (r.exceptionDetails) throw new Error(expression.slice(0, 80) + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
