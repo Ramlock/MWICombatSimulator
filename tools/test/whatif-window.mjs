@@ -1079,6 +1079,17 @@ try {
     await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
     check('a failed search: the state chip reads Error, no element of the progress area reads Running or Searching', await until(`document.getElementById('whatIfState').textContent === 'Error'`) && await js(`(() => { const p = document.getElementById('whatIfProgress'); return ![p, ...p.querySelectorAll('*')].some((e) => /Running|Searching/.test(e.textContent)); })()`), await js(`document.getElementById('whatIfState').textContent + ' | ' + document.getElementById('whatIfProgress').textContent.slice(0, 120)`));
     failNext = false;
+    // It goes on as a stopped one does: Resume while nothing changed, the same search, no new one posted (a new one would take the market of now and none of the runs).
+    check('a failed search: the button reads Resume', (await js(readButton)) === 'Resume primary', await js(readButton));
+    await setPayback(300);
+    const changedText = await js(readButton);
+    await setPayback(365);
+    check('a failed search: Start once a setting differs, Resume again when it is changed back', changedText === 'Start primary' && (await js(readButton)) === 'Resume primary', changedText);
+    const failedSearch = search, receivedFailed = received;
+    holdRunning = true;
+    await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
+    check('a failed search: Resume goes on with the same search, no new one posted, and reads Stop', await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Stop'`) && search === failedSearch && search.state === 'running' && received === receivedFailed, await js(readButton));
+    holdRunning = false;
     search.state = 'done';
     // Kept across page loads: a reload, the page's player ticked again, the window opened.
     await page.send('Page.navigate', { url: base });
@@ -1146,8 +1157,8 @@ try {
         const keys = planets.flatMap((z) => [0, 1, 2, 3, 4, 5].map((t) => z + '#' + t));
         const rows = Object.fromEntries(keys.map((x) => { const i = x.lastIndexOf('#'); return [x, { zone: x.slice(0, i), tier: Number(x.slice(i + 1)), status: 'waiting', first: fig(1e6, 1e5, 0), second: fig(9e5, 1e5, 0) }]; }));
         const home = k(0, 3), hop = [{ op: 'level', player: 'Player 1', skill: 'magic', delta: 1 }];
-        Object.assign(rows[home], { status: 'searched', home: true, search: { id: 'place-home', cost: 95e6 }, total: fig(2.6e6, 1e5, 0), ops: hop, cost: 95e6 });
-        Object.assign(rows[k(0, 4)], { status: 'searched', search: { id: 'place-4', cost: 25e6 }, total: fig(3.0e6, 2e5, 0.1), ops: [...hop, { op: 'level', player: 'Player 1', skill: 'stamina', delta: 1 }], cost: 120e6, second: fig(2e6, 1e5, 0.1, 0.2) }); // deaths not measurable (the range takes in 0): no survival search
+        Object.assign(rows[home], { status: 'searched', home: true, search: { id: 'place-home', cost: 95e6 }, total: fig(2.6e6, 1e5, 0), ops: hop, changes: 1, cost: 95e6 });
+        Object.assign(rows[k(0, 4)], { status: 'searched', search: { id: 'place-4', cost: 25e6 }, total: fig(3.0e6, 2e5, 0.1), ops: [...hop, { op: 'level', player: 'Player 1', skill: 'stamina', delta: 1 }], changes: 2, cost: 120e6, second: fig(2e6, 1e5, 0.1, 0.2) }); // deaths not measurable (the range takes in 0): no survival search
         Object.assign(rows[k(1, 5)], { status: phase === 'done' ? 'dies' : 'waiting', second: fig(1e6, 1e5, 3.8), ...(phase === 'done' ? { survival: { id: 's-surv', close: fig(8e5, 1e5, 3.8) }, reason: { deathsPerPlayerHour: 3.8, limit: 0.5 } } : {}) });
         Object.assign(rows[k(2, 2)], { status: 'dropped', second: fig(5e5, 1e5, 0), reason: { hi: 6e5, allowance: 1.2e6, bestLo: 2.4e6 } });
         const order = [k(0, 4), k(1, 5), k(2, 2), ...keys.filter((x) => ![home, k(0, 4), k(1, 5), k(2, 2)].includes(x))];
@@ -1269,6 +1280,12 @@ try {
         check('places: the run stopped by the user: the title bar\'s state chip reads Stopped by you', (await js(headChip)).startsWith('stopped:'), await js(headChip));
         await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
         check('places: Resume continues the same run (the stop endpoint again, no new run posted) and reads Stop', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 2);
+        // A run that failed: its error shows, and the button resumes it as a stopped one.
+        rec = { ...buildRec('running'), state: 'error', error: 'look first exited 1: boom', step: null, live: null };
+        check('places: a run that failed shows its error and reads Resume', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Resume'`) && await js(`document.getElementById('whatIfPlacesRun').textContent.includes('look first exited 1: boom')`), await js(`document.getElementById('buttonWhatIfPlaces').textContent`));
+        placesPosted = null;
+        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
+        check('places: Resume on it goes on with the same run, no new one posted', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 3 && placesPosted === null, String(stopsPosted));
         // Done: Apply sets the changes and the window's and page's Zone and Tier; Open shows the place's search; Search anyway goes through.
         rec = buildRec('done');
         check('places: the done run reads Done and offers Search places again', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done' && document.getElementById('buttonWhatIfPlaces').textContent === 'Search places'`));

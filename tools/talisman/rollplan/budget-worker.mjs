@@ -9,7 +9,9 @@ parentPort.on('message', (msg) => {
     parentPort.postMessage('ready');
     let seen = epoch;
     for (;;) {
-        Atomics.wait(ctl, CTL.EPOCH, seen);
+        // only a new epoch is a new phase: the main thread's notify can come after this thread already saw the epoch, did its share and
+        // waits again; counted as done twice, the next level would start while another thread still writes this one
+        while (Atomics.load(ctl, CTL.EPOCH) === seen) Atomics.wait(ctl, CTL.EPOCH, seen);
         seen = Atomics.load(ctl, CTL.EPOCH);
         const phase = Atomics.load(ctl, CTL.PHASE);
         if (phase === PHASE.END) break;

@@ -143,9 +143,10 @@ const buy = () => 20000, limit = 365;
 {
     const scen = structuredClone(scenario);
     scen.request = { ...scen.request, levers: ['equip'] };
+    scen.request.slots = 'head,body';
     Object.assign(scen.model, { noiseSalt: 'l', lootSd50: 6 * scen.model.lootSd50 }); // a noisy party: a change's few search seeds leave its gain inside the error (few salts give the case; the first check below fails when this one no longer does)
-    scen.effects = scen.effects.map((e) => (e.loot > 0 ? { ...e, searchBonus: -0.5 * e.loot } : e));
-    const r = (await runSynthetic(scen, { 'max-steps': 3 })).result, own = r.steps.filter((s) => s.fresh);
+    scen.effects = scen.effects.map((e) => (e.loot > 0 ? { ...e, loot: 0.3 * e.loot, searchBonus: -0.65 * 0.3 * e.loot } : e));
+    const r = (await runSynthetic(scen, { 'max-steps': 2 })).result, own = r.steps.filter((s) => s.fresh);
     check(own.some((s) => s.gain < r.z * s.se), 'the scenario holds the case: a confirmed step whose search seeds alone would not accept it', JSON.stringify(own.map((s) => [s.desc, s.gain, s.se, r.z])));
     check(own.length > 0 && own.every((s) => s.accepted === true && s.fresh.accepted === true), 'a confirmed step carries accepted from its fresh reading, whatever the search seeds read', JSON.stringify(r.steps.map((s) => [s.desc, s.accepted, s.fresh?.accepted, s.gain, s.fresh?.gain])));
 }

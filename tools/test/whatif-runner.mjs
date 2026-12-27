@@ -19,6 +19,7 @@ const mod = (p) => import(pathToFileURL(path.join(root, p)).href);
 const B = await mod('tools/whatif/budgets.mjs');
 const R = await mod('tools/whatif/runner/server.mjs');
 const link = await mod('src/whatif/runnerLink.mjs');
+const { simVersion } = await mod('tools/whatif/simversion.cjs');
 
 let fails = 0;
 const check = (ok, what, extra = '') => { if (!ok) { fails++; console.log('FAIL', what, extra); } else console.log('ok  ', what); };
@@ -234,7 +235,7 @@ check((await call(base, 'POST', '/api/search', '{bad')).status === 400, 'malform
 check((await call(base, 'POST', '/api/search', { setups: party, bogus: 1 })).status === 400, 'an unknown option is refused (400)');
 const body = { setups: party, goal: 'profit', budgets: { Alpha: 5, Beta: 0 }, levers: ['equip'] };
 const s1 = await call(base, 'POST', '/api/search', body);
-check(s1.status === 200 && s1.json.id === R.searchId(body) && fakes.length === 1 && fakes[0].args.includes('--budgets'), 'search: starts, the id is the request\'s hash');
+check(s1.status === 200 && s1.json.id === R.searchId(body, simVersion()) && fakes.length === 1 && fakes[0].args.includes('--budgets'), 'search: starts, the id is the hash of the request and the simulation\'s version');
 const s2 = await call(base, 'POST', '/api/search', { ...body, goal: 'exp' });
 check(s2.status === 409 && s2.json.running === s1.json.id && s2.json.id === s1.json.id && fakes.length === 1, 'one search at a time: a second is refused with the running id');
 fakes[0].onProgress({ stage: 'screen', candidatesLeft: 7, runsDone: 3, runsPlanned: 10, secondsPerRun: 2.5, etaSeconds: 9 });
@@ -386,6 +387,7 @@ check(fin.trace.some((p) => p && p.runsDone > 0 && p.secondsPerRun > 0 && p.etaS
 check(fin.r.progress?.stage === 'done', 'progress: the last stage is done');
 if (res) {
     check(JSON.stringify(res.budgets) === JSON.stringify({ Alpha: 1e9, Beta: 1 }) && res.setups.length === 2 && res.options.zone === '/actions/combat/fly' && res.options.levers.includes('equip') && res.partySize === 2, 'result: budgets per player, the base setups, the run options at the top');
+    check(res.options.simVersion === simVersion(), 'result: names the version of the simulation its runs were made with', String(res.options.simVersion));
     check(res.options.pricesTimestamp === 1700000000 && res.options.pricesSource === 'snapshot' && res.options.prices.endsWith(id + '/' + R.MARKETPLACE_FILE) && existsSync(path.join(dir, R.MARKETPLACE_FILE)), 'result: the request\'s snapshot was used, its timestamp beside options.prices');
     check(res.overBudget.length > 0 && res.overBudget.every((c) => c.player === 'Beta' && c.cost > 0 && c.desc && c.id) && !res.candidateList.some((c) => res.overBudget.some((o) => o.id === c.id)), 'result: Beta\'s priced changes are listed as over budget (id, player, desc, cost), never screened');
     check(readFileSync(path.join(dir, 'result.md'), 'utf8').includes('## Priced, over budget, not ranked'), 'result.md: the over-budget list');
@@ -579,7 +581,7 @@ else {
         writeFileSync(path.join(inRepo, 'VERSION.txt'), 'node v24.15.0\n');
         check(R.buildCommit(inRepo) === null, 'a stamp that names no commit names none (never the HEAD around it)');
     } finally { rmSync(inRepo, { recursive: true, force: true }); }
-    const head = (await import('node:child_process')).execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+    const head = (await import('node:child_process')).execFileSync('git', ['-C', root, 'rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' }).trim();
     check(R.buildCommit(root) === head, 'a checkout with no stamp names its git HEAD');
     const stamped = mkdtempSync(path.join(root, '.tmp-stamp-'));
     try {

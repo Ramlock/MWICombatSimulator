@@ -3,7 +3,9 @@
     "priceSettings": {
         "title": "价格设置",
         "consumablePrices": "消耗品价格",
-        "dropPrices": "掉落物价格"
+        "dropPrices": "掉落物价格",
+        "countCowbells": "将散装牛铃按牛铃袋 (10个) 价格的十分之一计算（扣除 18% 市场税）",
+        "countCowbellsHint": "关闭时按 0 计算：散装牛铃既不能出售，也不能装袋。宝箱中的牛铃和假设分析也遵循此设置。"
     },
     "talismans": {
         "title": "符石",
@@ -136,6 +138,7 @@
     "or": "或",
     "import": "导入",
     "exportGroupSolo": "导出",
+    "noZoneTicked": "请至少勾选一个区域进行模拟。",
     "noWipeEvents": "无团灭事件",
     "noWipeEventsDetected": "未检测到团灭事件",
     "WipeEvents": "团灭日志",
@@ -603,6 +606,8 @@
             "skippedNoExportOne": "{{n}} 名玩家被 {{levers}} 跳过",
             "pricesSnapshot": "价格：{{when}} 的市场快照（显示时已过 {{elapsed}}）。",
             "pricesCommitted": "价格：模拟器自带的 {{when}} 保存快照（已过 {{elapsed}}），不是当前市场。",
+            "cowbells": "已计入牛铃",
+            "cowbellsTip": "此处每个散装牛铃按牛铃袋 (10个) 价格的十分之一计算（扣除 18% 市场税）：开始时“价格设置”中的该开关为开启状态。",
             "upperNote": "≤：成本仅为上限（技能书未计入当前等级内已有的经验）。"
         },
         "payback": { "under": "< {{n}} 天", "days": "{{n}} 天", "daysOne": "{{n}} 天", "months": "{{n}} 个月", "years": "{{n}} 年", "over": "超过 {{n}} 年", "overTip": "超过 5 年后，仅市场价格的波动就会让这个数字失去意义。" },

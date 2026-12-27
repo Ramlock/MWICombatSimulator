@@ -5,9 +5,10 @@
 // and where the page's setup differs from the one the search ran on.
 import { MIN_GAIN_PCT } from './minGain.mjs';
 import { EN as TRIG_EN, readChange, readList, changeWords, listWords, termOf } from './trigger-words.mjs';
-import { applyOps } from './applyOps.mjs';
+import { applyOps, applyMeasured } from './applyOps.mjs';
 import { numberHtml, formatNumber, unitOf } from '../numberFormat.js';
 import { isMarketplace } from '../marketplace.mjs';
+import { guildLevels } from '../guildLevels.mjs';
 import { paybackDays, paybackUnit, HORIZON_DAYS } from './payback.mjs';
 import { FIGURE_MIN_SEEDS, figureSeeds } from './figure.mjs';
 
@@ -175,7 +176,10 @@ export function noAbilityList(searched, tick) {
 // marketplace: the market snapshot fetched when the search starts ({ marketData, timestamp }), sent as it came.
 // players: the names of the players searched (the window's Search ticks), every slot when not given; the others are in the simulation as they stand.
 // The search refuses a budget of a player it does not search, so budgets and exports are those of the searched ones only.
-export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules }) {
+// comDrop, comExp (levels, 0 = off) and mooPass: the page's community buffs and MooPass, as its own simulation uses them (getSimExtra). Sent only where they
+// differ from what a search runs with when it is told nothing (COMMUNITY_LEVEL, no MooPass), so a request at those values is the one it always was: same id, same runs.
+export const COMMUNITY_LEVEL = 20;
+export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass, cowbells }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
@@ -184,6 +188,11 @@ export function searchBody({ slots, players, goal, budgets, levers, zone, tier, 
     // "Rules: live / test server": a page on Test server searches on the test rules (the runner passes --rules test); live sends nothing,
     // so a live request is the one it was before the switch.
     if (rules === 'test') options.rules = 'test';
+    if (Number.isFinite(comDrop) && comDrop !== COMMUNITY_LEVEL) options.comdrop = comDrop;
+    if (Number.isFinite(comExp) && comExp !== COMMUNITY_LEVEL) options.comexp = comExp;
+    if (mooPass) options.moopass = true;
+    // The page's Cowbell setting (Price Settings): sent only when on, so a request with it off, and its search id, is the one it was before the setting.
+    if (cowbells === true) options.cowbells = true;
     const searched = setups.map((s) => s.name).filter((n) => !players || players.includes(n));
     const ofSearched = (map) => Object.fromEntries(Object.entries(map || {}).filter(([n]) => searched.includes(n)));
     const body = { setups, options, goal, budgets: ofSearched(budgets), levers, players: searched };
@@ -279,12 +288,15 @@ export const settingsKey = (params) => JSON.stringify(searchBody({ ...params, ma
 
 // Apply ops to the page's slots. Returns { missing: [player names no slot holds] } and applies nothing when any op
 // names a player the page does not hold; else { slots: { "<slot id>": "<new slot JSON>" } } for every slot an op touched.
-export function applyToSlots(slots, ops) {
+// `base`: the setups the search started from (result.setups): the ops' measured result is written (applyMeasured), so a second press
+// changes nothing. Without them (a report or a runner from before they were sent) the ops run on the page's own setups.
+export function applyToSlots(slots, ops, base = null) {
     const names = new Set(slots.map((s) => s.name));
     const missing = [...new Set(ops.map((o) => o.player).filter((p) => !names.has(p)))];
     if (missing.length) return { missing };
     const touched = new Set(ops.map((o) => o.player));
-    const after = applyOps(pageSetups(slots), ops);
+    const measured = base && [...touched].every((n) => base.some((s) => s.name === n));
+    const after = measured ? applyMeasured(pageSetups(slots), base, ops) : applyOps(pageSetups(slots), ops);
     const out = {};
     slots.forEach((s, i) => {
         if (!touched.has(s.name)) return;
@@ -325,6 +337,10 @@ export function diffSetups(page, base) {
         const rooms = (s) => Object.fromEntries(Object.entries(s.houseRooms || {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => [k, Number(v)]));
         const pr = rooms(p), br = rooms(b);
         for (const r of new Set([...Object.keys(pr), ...Object.keys(br)])) add(r, pr[r] ?? 0, br[r] ?? 0);
+        // The guild's shrines, read as the import reads them (guildLevels), each under its shrine's id, which has a name; no level is level 0.
+        const shrines = (s) => Object.fromEntries(Object.entries(guildLevels(s)).map(([k, v]) => [k.replace(/^\/guild_buffs\/(\w+)_combat$/, '/guild_shrines/$1'), Number(v) || 0]));
+        const ps = shrines(p), bs = shrines(b);
+        for (const k of new Set([...Object.keys(ps), ...Object.keys(bs)])) add(k, ps[k] ?? 0, bs[k] ?? 0);
         const pt = p.triggerMap || {}, bt = b.triggerMap || {};
         for (const h of new Set([...Object.keys(pt), ...Object.keys(bt)])) add('triggers ' + h, pt[h], bt[h]);
     }
@@ -527,7 +543,7 @@ export function renderRounds(round, t, names = null) {
     const tables = round.pools.map((p) => {
         const [owner, kind] = String(p.key).includes(':') ? String(p.key).split(':') : [null, p.key];
         // The top leader's range width and the one a round earlier (the core's fields; a first round, or one with no range before, has no "was").
-        const width = Number.isFinite(p.rangeWidth) ? ' · ' + (Number.isFinite(p.rangeWidthPrev) ? t('rounds.rangeWidthWas', { now: num(p.rangeWidth), before: num(p.rangeWidthPrev) }) : t('rounds.rangeWidth', { now: num(p.rangeWidth) })) : '';
+        const width = Number.isFinite(p.rangeWidth) ? ' · ' + (Number.isFinite(p.rangeWidthPrev) ? t('rounds.rangeWidthWas', { now: plainNum(p.rangeWidth), before: plainNum(p.rangeWidthPrev) }) : t('rounds.rangeWidth', { now: plainNum(p.rangeWidth) })) : '';
         const counts = prov ? plural(t, 'rounds.poolSize', p.size, { n: p.size }) : t('rounds.poolCounts', { contending: p.contending, paused: p.paused });
         // A pool the core has not sorted yet (no row has enough runs for a figure; `sortedBy` null, the column it will sort by in `sortPending`) keeps the build order.
         const colName = (c) => t(c === 'reading' ? 'col.partyGain' : c === 'buyerNet' ? 'col.buyerGain' : 'rounds.col.' + c);
@@ -831,7 +847,9 @@ export function bestBlock(result, t, names = null, running = false, floor = null
                 const [gain, gainSe] = reading(e.fresh, e, 'gainPerUser', 'sePerUser'), [net, netSe] = reading(e.fresh, e, 'buyerNet', 'buyerNetSe');
                 const seeds = e.fresh?.seeds ?? e.readingSeeds;
                 nums = pmCell(gain, gainSe, t, seeds) + (Number.isFinite(net) ? pmCell(net, netSe, t, seeds) : '<td class="num">—</td>');
-                if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: e.ownSuppliesPerDay } }, p, t, gainSe, floor);
+                // The two parts of the split add up to the buyer's gain beside them, so with a fresh reading both come from it (the search's own supplies figure is from other runs).
+                const own = Number.isFinite(e.fresh?.gainPerUser) && Number.isFinite(e.fresh?.buyerNet) ? e.fresh.gainPerUser - e.fresh.buyerNet : e.ownSuppliesPerDay;
+                if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: own } }, p, t, gainSe, floor);
             }
             return `<tr><td>${esc(p)}${few}${e.acceptedAsIs ? asIsMark(t) : ''}</td>${cells}${nums}<td class="small">${note}</td></tr>`;
         });
@@ -982,6 +1000,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     // Goal and zone show once, in the summary bar over the result (or in the open setup form); the result's own row keeps the base profit.
     const base = zoneBase(result);
     if (base !== null) topChips.push(chip(`<span class="whatif-chip-k">${esc(t('result.baseProfit'))}</span> ${num(base)}`, '', esc(t('result.baseProfitTip'))));
+    if (result.options?.cowbells === true) topChips.push(cowbellsChip(t));
     const topAt = L.length;
     if (result.goal !== 'exp' && Number.isFinite(result.basePerUser) && result.basePerUser < 0) L.push(`<div class="mb-2 whatif-warn whatif-callout">${esc(t('result.baseLoses'))}</div>`);
     const prices = pricesLine(result, t, now);
@@ -1154,7 +1173,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         const n = new Set(result.skippedNoExport.flatMap((g) => g.players)).size;
         D.push(countList(t('result.skippedNoExportK'), plural(t, 'result.skippedNoExport', n, { n, levers: result.skippedNoExport.map(lever).join(', ') }), 'whatIfSkippedNoExport', result.skippedNoExport.map((g) => `<tr>${td(chip(esc(lever(g))))}${td(g.players.map((x) => chip(esc(x))).join(' '))}</tr>`), [[t('progress.col.stage')], H.player], t));
     }
-    if (result.apart?.length) D.push(closedList('apart', 'whatIfApart', result.apart.map((a) => `<tr>${td(shown(a))}${td(chip(esc(a.note)))}</tr>`), {}, t, [H.change, ['']]));
+    if (result.apart?.length) D.push(closedList('apart', 'whatIfApart', result.apart.map((a) => `<tr>${td(esc(a.player ?? ''))}${td(shown(a))}${td(chip(esc(a.note)))}</tr>`), {}, t, [H.player, H.change, ['']]));
     if ((result.steps || []).some(upper) || (result.singles || []).some(upper) || (result.overBudget || []).some(upper)) D.push(`<div class="mt-2">${chip('≤ ' + esc(t('result.upperChip')))}${help(esc(t('result.upperNote')))}</div>`);
     // The "See details" toggle opens the details and the search rounds (#whatIfRounds, drawn by main.js under the result) together.
     if (D.length || result.round || running) L.push(`<div class="whatif-details-line">${foldLine('whatIfDetails whatIfRounds', '', '', t('result.detailsShow'), t('result.detailsHide'))}</div><div class="whatif-more whatif-details" id="whatIfDetails" hidden>${D.join('')}</div>`);
@@ -1168,6 +1187,9 @@ function zoneBase(result) {
     if (typeof hrid !== 'string' || !hrid) return null;
     return result.goal !== 'exp' && Number.isFinite(result.basePerUser) ? result.basePerUser : null;
 }
+
+// The mark of a result that counts a loose Cowbell as Coin (the page's setting was on when it was started; result.options.cowbells, and a run of places' record).
+export const cowbellsChip = (t) => `<span data-cowbells>${chip(esc(t('result.cowbells')), '', esc(t('result.cowbellsTip')))}</span>`;
 
 // The prices the search used: the snapshot's own time (result.options.pricesTimestamp, seconds) and its age at `now`
 // (a clock reading of that field, as duration() is); "committed file" when the request carried no snapshot.

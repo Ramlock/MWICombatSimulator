@@ -6,16 +6,18 @@
 // - The Philosopher's Mirror is not priced, for now: his words, 2026-11-14, "drop philo mirrors entirely _for now_" and "we include
 //   philo-mirrors if/when we include self-enhancing". A level nobody sells has no price, so it is never offered.
 
+import { isUntaxed } from '../../src/unitPrice.mjs';
+
 export const MARKET_TAX = 0.04; // the engine's number too: engine.mjs re-exports it
 export const TAX_LABEL = 'after 4% market tax';
 // The game's highest enhancement level: src/combatsimulator/data/enhancementLevelTotalBonusMultiplierTable.json has +0 to +20.
 export const MAX_ENHANCEMENT = 20;
 
 // Value of one dropped unit. Pre-tax: Toolasha's panel "hybrid" valuation, asks, and a container the expected value of its contents, which already
-// carry their market tax. After tax: the same, with 4% off every other market sale; Coin is not taxed. Every Node tool
-// that values a drop goes through here. lootMap: openableLootDropMap.json.
+// carry their market tax. After tax: the same, with 4% off every other market sale; Coin is not taxed, and a Cowbell's price, when the player
+// counts one, has its bag's tax off it already (src/unitPrice.mjs). Every Node tool that values a drop goes through here. lootMap: openableLootDropMap.json.
 export function dropValueOf(prices, hrid, lootMap) {
-    const ask = (h) => (h === '/items/coin' ? 1 : prices[h]?.ask > 0 ? prices[h].ask : 0), net = (h) => ask(h) * (h === '/items/coin' ? 1 : 1 - MARKET_TAX);
+    const ask = (h) => (h === '/items/coin' ? 1 : prices[h]?.ask > 0 ? prices[h].ask : 0), net = (h) => ask(h) * (isUntaxed(h) ? 1 : 1 - MARKET_TAX);
     if (lootMap[hrid]) {
         let ev = 0;
         for (const d of lootMap[hrid]) if (d.dropRate > 0) ev += (d.minCount + d.maxCount) / 2 * d.dropRate * net(d.itemHrid);

@@ -140,11 +140,15 @@ for (const w of byWindow) {
         if (w.n > 1 && usable) perFight.push({ total: v.total, exact: v.rows.reduce((s, r) => s + r.gave - r.gaveAvg, 0), avg: v.rows.reduce((s, r) => s + r.gaveAvg, 0) });
     };
     let prev = null;
+    // A page that stood still (a computer at full load) reads its messages minutes late, all at once: a buff it sees new had run out before. The hits
+    // of such fights and of those up to two minutes from them were then not under the buffs of their recorded time, so no crit of them is checked.
+    const lateAt = w.events.filter((v) => v.change !== 'removed' && v.duration > 0 && Date.parse(v.startTime) + v.duration / 1e6 < v.t - 3000).map((v) => v.t);
+    const isLate = (e) => lateAt.some((t) => Math.abs(t - e.startedAt) < 120000);
     for (const e of w.fights) {
         while (ei < w.events.length && w.events[ei].t <= e.startedAt) { const v = w.events[ei++]; if (v.change === 'removed') delete buffs[v.slot][v.uniqueHrid]; else buffs[v.slot][v.uniqueHrid] = v; }
         if (!e.hits && e.dealt.some((d) => d > 0)) { count.before++; continue; } // recorded before the Tracker stored each hit
         if ((e.hits && e.hits.dropped) || e.lost.reduce((s, a) => s + a.hpChange, 0) !== e.other) { count.unstored++; continue; } // a fight stores 100 unattributed events at most; its totals have them all
-        usable = e.startedAt <= w.endedAt && !(w.lost || []).some(([a, b]) => e.startedAt > a - 60000 && e.startedAt < b + 180000); if (!usable) count.blind++; // its buffs are not known (nor those after the last stored copy): no crit of it is checked
+        usable = e.startedAt <= w.endedAt && !(w.lost || []).some(([a, b]) => e.startedAt > a - 60000 && e.startedAt < b + 180000); if (!usable) count.blind++; else if (isLate(e)) { usable = false; count.late = (count.late || 0) + 1; } // its buffs are not known (nor those after the last stored copy): no crit of it is checked
         if (prev) check(prev, prev.startedAt);
         e.left = e.monsters.map((m) => m.maxHP); cur = e;
         // An enemy that died starts with exactly what it lost (it may have healed), so its last hit leaves 0; any other never gets there.
@@ -170,7 +174,7 @@ for (const w of byWindow) {
 
 // ---- the report: a share with its 99 % margin ----
 const pct = (x, d = 1) => (x * 100).toFixed(d), margin = (k, n) => 2.576 * Math.sqrt((k / n) * (1 - k / n) / n);
-console.log(`${count.windows} windows, ${count.fights} fights, ${count.hits} hits replayed, ${count.levels || 0} ability level-ups followed; left out: ${count.before} fights recorded without their hits, ${count.unstored} with more hits or unattributed events than are stored; ${count.blind} fights whose buff changes were not stored: damage checked, crits not`);
+console.log(`${count.windows} windows, ${count.fights} fights, ${count.hits} hits replayed, ${count.levels || 0} ability level-ups followed; left out: ${count.before} fights recorded without their hits, ${count.unstored} with more hits or unattributed events than are stored; ${count.blind} fights whose buff changes were not stored and ${count.late || 0} the page read late: damage checked, crits not`);
 gaps.sort((a, b) => a - b); if (gaps.length) console.log(`the buff clock ran ${gaps[0]} to ${gaps[gaps.length - 1]} ms behind the messages (median ${gaps[gaps.length >> 1]}, ${gaps.length} windows with more than 10 casts)`);
 for (const [k, g] of [...groups].sort()) {
     const off = (p, v, hit, m) => `${pct(hit / m)} % against ${pct(p / m)} % predicted (± ${pct(2.576 * Math.sqrt(v) / m)})`;

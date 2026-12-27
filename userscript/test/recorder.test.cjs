@@ -217,6 +217,23 @@ test('a consume is the cooldown restart; the rest of a count change is a trade',
     assert.ok(!JSON.stringify(r.exportData(false)).includes('secret::hash'));
 });
 
+test('a long fight holds several uses of one food: the count tells how many, the cooldown how many at most', () => {
+    const r = fresh();
+    const nbC = (id, c, hp) => NB(id, [unit({ currentHitpoints: hp, combatConsumables: [c] })], [mon('/monsters/m')]);
+    r.handle(nbC(1, donut(10, T1), 200), 1000);
+    r.handle(BU(1, { 0: ent(480, 0, 0, 0) }, {}), 1500);
+    r.handle(BU(1, { 0: ent(760, 0, 0, 0) }, {}), 61600);
+    r.handle(nbC(2, donut(8, '2026-01-01T00:03:00.100Z'), 760), 130000); // two eaten
+    r.handle(nbC(3, donut(3, '2026-01-01T00:05:00.200Z'), 760), 250000); // two eaten, three sold
+    for (let i = 4; i < 9; i++) r.handle(nbC(i, donut(3, '2026-01-01T00:05:00.200Z'), 760), 250000 + i * 1000);
+    const [a, b] = r.state.encounters.map((e) => e.players[0]);
+    assert.equal(a.consumablesUsed['/items/test_donut'], 2);
+    assert.equal(a.trades['/items/test_donut'], undefined);
+    assert.deepEqual(J(a.consumes.map((c) => [c.credited, c.healMismatch, c.consumedAtServer])), [[280, false, null], [280, false, '2026-01-01T00:02:00.100Z']]);
+    assert.equal(b.consumablesUsed['/items/test_donut'], 2);
+    assert.equal(b.trades['/items/test_donut'], -3);
+});
+
 test('the restore only checks the heal: matching rise credited, missing rise sets healMismatch', () => {
     const r = fresh();
     const nbC = (id, c, hp) => NB(id, [unit({ currentHitpoints: hp, combatConsumables: [c] })], [mon('/monsters/m')]);
@@ -250,6 +267,64 @@ test('regen, a heal ability from another player, and a hidden second action are 
     assert.equal(e.players[0].healed.unresolved, 150);
     assert.equal(e.ambiguous.length, 1);
     assert.equal(e.ambiguous[0].reason, 'hidden-action');
+});
+
+test('an error at a battle start costs that fight only: the fights after it are recorded, with their damage', () => {
+    const hitIn = (r, id, t) => r.handle(BU(id, { 0: ent(1000, 1, 0, 0, { isAutoAtk: true }) }, { 0: ent(900, 0, 1, 0) }), t);
+    // the new fight cannot be opened (an enemy that is no object): the old one is closed, the bad one lost, the next ones whole
+    const r = fresh();
+    r.handle(NB(1, [unit()], [mon('/monsters/m')]), 1000);
+    hitIn(r, 1, 1100);
+    assert.throws(() => r.handle(NB(2, [unit()], [null]), 2000));
+    for (const id of [3, 4]) { r.handle(NB(id, [unit()], [mon('/monsters/m')]), id * 1000); hitIn(r, id, id * 1000 + 100); }
+    close(r, 5000);
+    assert.deepEqual(J(r.state.encounters.map((e) => [e.battleId, e.players[0].dealt.total])), [[1, 100], [3, 100], [4, 100]]);
+    // the old fight cannot be closed (reading the message fails once, in the close): the new one is opened all the same
+    const r2 = fresh();
+    r2.handle(NB(1, [unit()], [mon('/monsters/m')]), 1000);
+    const bad = NB(2, [unit()], [mon('/monsters/m')]), at = bad.combatStartTime;
+    let reads = 0;
+    Object.defineProperty(bad, 'combatStartTime', { get() { if (reads++ === 0) throw new Error('once'); return at; } });
+    assert.throws(() => r2.handle(bad, 2000), /once/);
+    hitIn(r2, 2, 2100);
+    r2.handle(NB(3, [unit()], [mon('/monsters/m')]), 3000);
+    close(r2, 4000);
+    assert.deepEqual(J(r2.state.encounters.map((e) => [e.battleId, e.players[0].dealt.total])), [[2, 100], [3, 0]]);
+});
+
+test('a stop of combat ends the last fight at its last update, with its window and a stun still open; within a session a fight lasts until the next begins', () => {
+    const at = (s) => ({ combatStartTime: s }), stunned = ent(1000, 0, 0, 0, { isStunned: true }), later = 4 * 3600e3;
+    for (const pause of [2000, 70000, later]) {
+        const r = fresh();
+        r.handle(NB(1, [unit()], [mon('/monsters/m')], at('2026-01-01T00:00:00Z')), 1000);
+        r.handle(NB(2, [unit()], [mon('/monsters/m')], at('2026-01-01T00:00:00Z')), 11000);
+        r.handle(BU(2, { 0: stunned }, {}), 12000);
+        r.handle(BU(2, {}, { 0: ent(900, 0, 1, 0) }), 15000);
+        r.handle({ type: 'quests_updated', endCharacterQuests: [] }, 16000); // no message of the fight
+        r.handle(NB(1, [unit()], [mon('/monsters/m')], at('2026-01-01T09:00:00Z')), 15000 + pause);
+        const [a, b] = r.state.encounters, w = r.state.windows[0];
+        assert.deepEqual([a.startedAt, a.endedAt, b.startedAt, b.endedAt], [1000, 11000, 11000, 15000], 'pause ' + pause);
+        assert.equal(b.players[0].status.stunnedMs, 3000);
+        assert.deepEqual([w.endedAt, w.fragments[w.fragments.length - 1].endedAt], [15000, 15000]);
+        assert.equal(r.state.windows[1].startedAt, 15000 + pause);
+        assert.ok(!('lastAt' in b));
+    }
+});
+
+test('a break in the connection splits the window into two fragments, whatever message comes first after it; a pause under the bound does not', () => {
+    const first = { init: { type: 'init_character_data', character: { id: 7 } }, quests: { type: 'quests_updated', endCharacterQuests: [] }, action: { type: 'action_completed', endCharacterAction: { actionHrid: '/actions/combat/zone_a' } }, late: BU(77, {}, {}), none: null };
+    for (const [name, m] of Object.entries(first)) for (const away of [REC.GAP_MS, REC.GAP_MS + 1, 3600e3]) {
+        const r = fresh();
+        r.handle(NB(1, [unit()], [mon('/monsters/m')]), 1000);
+        r.handle(BU(1, {}, { 0: ent(900, 0, 1, 0) }), 5000);
+        const back = 5000 + away;
+        if (m) r.handle(m, back - 200);
+        r.handle(NB(9, [unit()], [mon('/monsters/m')]), back);
+        r.handle(NB(10, [unit()], [mon('/monsters/m')]), back + 9000);
+        const fr = J(r.state.windows[0].fragments), split = away > REC.GAP_MS;
+        assert.equal(r.state.windows.length, 1);
+        assert.deepEqual(fr.map((f) => [f.startedAt, f.endedAt]), split ? [[1000, 5000], [back, back + 9000]] : [[1000, back + 9000]], name + ' ' + away);
+    }
 });
 
 test('windows: same conditions share one window, a changed drop rate or zone opens a new one', () => {
@@ -385,7 +460,7 @@ function sinkFor(r, o) {
     const calls = [], timers = [];
     let t = 1e6;
     const sink = createSink({
-        recorder: r, enabled: () => o.enabled !== false, selfOnly: () => !!o.selfOnly, sent: o.sent, saveSent: o.saveSent,
+        recorder: r, enabled: () => o.enabled !== false, selfOnly: o.selfOnlyFn || (() => !!o.selfOnly), sent: o.sent, saveSent: o.saveSent,
         post: async (body) => { calls.push(J(body)); return o.respond ? o.respond(body, calls.length) : { ok: true, status: 200, text: JSON.stringify({ accepted: body.records.length, duplicate: 0, rejected: 0 }) }; },
         now: () => t, setTimer: (fn, ms) => timers.push({ fn, ms }), log() {},
     });
@@ -623,6 +698,69 @@ await atest('sink: nothing is queued when disabled; selfOnly holds until self is
     assert.ok(recs.length > 0);
     assert.ok(recs.every((x) => x.data.players.length === 1 && x.data.players[0].self));
     assert.ok(!JSON.stringify(s3.calls).includes('"id":8'));
+});
+
+await atest('only my own data: no other slot\'s buffs, casts, hits, trace or actors, in the file and in what is sent; rows already queued when it is turned on are cut too', async () => {
+    const buff = (who, s) => ({ ['/buff_uniques/' + who]: { uniqueHrid: '/buff_uniques/' + who, typeHrid: '/buff_types/t', ratioBoost: 0.1, startTime: s, duration: 1e9 } });
+    const using = (ab, o) => ({ preparingAbilityHrid: ab, isPreparingAutoAttack: false, ...o }), GEAR = { ...GAME.abilityDetailMap };
+    for (const who of ['mine', 'other', 'other2']) GEAR['/abilities/' + who] = { abilityEffects: [{ effectType: '/ability_effect_types/damage', buffs: [{ typeHrid: '/buff_types/x' }] }] };
+    const rec = createRecorder({ clientData: () => ({ ...GAME, abilityDetailMap: GEAR }), trace: true });
+    rec.handle({ type: 'init_character_data', character: { id: 7 } }, 500);
+    const party = (s) => [unit({ character: { id: 8 }, combatBuffMap: buff('other', s), ...using('/abilities/other') }), unit({ character: { id: 7 }, combatBuffMap: buff('mine', s), ...using('/abilities/mine') }), unit({ character: { id: 9 }, combatBuffMap: buff('other2', s), ...using('/abilities/other2') })];
+    const acts = (...slots) => Object.fromEntries(slots.map((i) => [i, ent(1000, 1, 0, 0, { isAutoAtk: true })]));
+    let on = false;
+    const s = sinkFor(rec, { selfOnlyFn: () => on, respond: () => ({ ok: false, status: 0 }) });
+    for (let i = 1; i <= 8; i++) {
+        rec.handle(NB(i, party('s' + i), [mon('/monsters/m', using('/abilities/fear'))]), i * 10000);
+        if (i % 2) for (const [k, slot] of [0, 1, 2].entries()) rec.handle(BU(i, acts(slot), { 0: ent(900 - 100 * k, 0, k + 1, 0) }), i * 10000 + 100 * (k + 1));
+        else { rec.handle(BU(i, acts(0, 2), { 0: ent(900, 0, 1, 0) }), i * 10000 + 100); rec.handle(BU(i, acts(1), { 0: ent(800, 1, 2, 0, { isAutoAtk: true }) }), i * 10000 + 200); }
+        s.sink.notify();
+    }
+    // mixed actors: the own one stays, the others go
+    rec.handle(NB(9, party('s9'), [mon('/monsters/m')]), 90000);
+    rec.handle(BU(9, acts(0, 1), { 0: ent(900, 0, 1, 0) }), 90100);
+    rec.handle(NB(10, party('s10'), [mon('/monsters/m')]), 100000);
+    await tick();
+    assert.ok(s.sink.state.queue.filter((q) => q.type === 'encounter').length > 1 && JSON.stringify(s.sink.state.queue).includes('/abilities/other'), 'whole rows wait in the queue after a failed send');
+    const sentBefore = s.calls.length;
+    on = true;
+    await settle(s);
+    s.timers.filter((x) => x.ms === SINK.RETRY_MIN_MS)[0].fn(); await tick();
+    assert.ok(s.calls.length > sentBefore);
+    const out = [['sent', s.calls.slice(sentBefore)], ['file', rec.exportData(true, 1)]];
+    for (const [name, v] of out) assert.ok(!/other/.test(JSON.stringify(v)), name + ' holds another player\'s: ' + (JSON.stringify(v).match(/.{80}other.{20}/) || [''])[0]);
+    for (const e of [s.calls[sentBefore].records.find((x) => x.type === 'encounter').data, out[1][1].encounters[0]]) {
+        assert.deepEqual(J(e.casts.map((c) => [c.side, c.ability])), [['p', '/abilities/mine']]);
+        assert.deepEqual(J(e.trace.src).sort(), ['/abilities/fear', '/abilities/mine']);
+        assert.equal(e.trace.src[e.trace.rows.find((x) => x[2] === 0)[9]], '/abilities/mine');
+        assert.equal(unpackHits(e.hits, e.startedAt).length, 1);
+    }
+    const f = out[1][1], w = f.windows[0];
+    assert.deepEqual([...new Set(J(w.buffEvents).map((b) => b.uniqueHrid))], ['/buff_uniques/mine']);
+    assert.equal(f.encounters[1].casts.filter((c) => c.side === 'm').length, 1, 'the enemies\' casts stay');
+    assert.equal(f.encounters[1].ambiguous.length, 0, 'an event by two others only');
+    assert.deepEqual(J(f.encounters[8].ambiguous.map((a) => a.actors.map((x) => x.idx))), [[1]]);
+    // the recording itself stays whole
+    assert.equal(rec.state.encounters[0].players.length, 3);
+    assert.ok(JSON.stringify(rec.state.windows[0].buffEvents).includes('other2'));
+});
+
+await atest('sink: with only my own data on, whole rows queued before the player is known wait, and go cut once the player is known', async () => {
+    const r = fresh(), pair = () => [unit({ character: { id: 7 } }), unit({ character: { id: 8 } })];
+    let on = false;
+    const s = sinkFor(r, { selfOnlyFn: () => on, respond: (_b, k) => (k === 1 ? { ok: false, status: 0 } : { ok: true, status: 200, text: '{}' }) });
+    for (let i = 1; i <= 8; i++) { r.handle(NB(i, pair(), [mon('/monsters/m')]), 1000 + i * 100); s.sink.notify(); }
+    await tick();
+    on = true;
+    const before = s.calls.length;
+    await settle(s);
+    s.timers.filter((x) => x.ms === SINK.RETRY_MIN_MS)[0].fn(); await tick();
+    assert.equal(s.calls.length, before, 'the own slot is not known: nothing goes');
+    r.handle({ type: 'init_character_data', character: { id: 7 } }, 3000);
+    for (let i = 9; i <= 16; i++) { r.handle(NB(i, pair(), [mon('/monsters/m')]), 3000 + i * 100); s.sink.notify(); await tick(); }
+    const recs = s.calls.slice(before).flatMap((c) => c.records).filter((x) => x.type !== 'task');
+    assert.ok(recs.length > 0);
+    assert.ok(recs.every((x) => x.data.players.every((p) => p.self)));
 });
 
 await atest('sink: no names or ids travel; the window sent has no internal key', async () => {

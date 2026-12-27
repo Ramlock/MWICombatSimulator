@@ -135,11 +135,14 @@ export function nextStep(record) {
 }
 
 // A search's own result as the record keeps it: its confirmation's changes (none when it took no step), the gain it confirmed, and their cost
-// (the confirmation's `cost`; 0 when it took no step).
-export const searchOutcome = (id, result) => ({ id, ops: result?.confirmation?.ops ?? [], gain: result?.confirmation?.gain ?? 0, se: result?.confirmation?.se ?? null, accepted: !!result?.confirmation?.accepted, cost: Number.isFinite(result?.confirmation?.cost) ? result.confirmation.cost : 0 });
-// The cost of a place's whole change from the party as it stood (the window's Cost column): the home search's, its survival search's and its own,
-// added. null when a search of it is from a record made before searches kept their cost.
-const costSum = (...outcomes) => (outcomes.some((o) => o && !Number.isFinite(o.cost)) ? null : outcomes.reduce((s, o) => s + (o?.cost ?? 0), 0));
+// (the confirmation's `cost`; 0 when it took no step). `changes`: how many changes that is, as the search's own window lists them: each step (each member of
+// a set taken together), each player's new foods and new drinks. One change may be several ops (a two-hand swap is three).
+const changesOf = (result) => (result?.steps ?? []).reduce((n, s) => n + (s.members?.length || 1), 0)
+    + ['foods', 'drinks'].reduce((n, k) => n + Object.values(result?.best?.[k] ?? {}).filter((e) => !e.unchanged).length, 0);
+export const searchOutcome = (id, result) => ({ id, changes: result?.confirmation ? changesOf(result) : 0, ops: result?.confirmation?.ops ?? [], gain: result?.confirmation?.gain ?? 0, se: result?.confirmation?.se ?? null, accepted: !!result?.confirmation?.accepted, cost: Number.isFinite(result?.confirmation?.cost) ? result.confirmation.cost : 0 });
+// A figure of a place's whole change from the party as it stood (the window's Changes and Cost columns): the home search's, its survival search's and its
+// own, added. null when a search of it is from a record made before searches kept that figure.
+const sumOf = (key, outcomes) => (outcomes.some((o) => o && !Number.isFinite(o[key])) ? null : outcomes.reduce((s, o) => s + (o?.[key] ?? 0), 0));
 
 // Folds a step's outcome into a copy of the record. A look's outcome: { <place key>: figure }; a search's: searchOutcome(); a close's: a figure.
 export function foldStep(record0, step, outcome) {
@@ -164,7 +167,8 @@ export function foldStep(record0, step, outcome) {
         else {
             row.total = outcome; row.status = 'searched';
             row.ops = step.role === 'home' ? record.homeOps : [...baseOps(record, row), ...row.search.ops];
-            row.cost = step.role === 'home' ? costSum(row.search) : costSum(R[record.home]?.search, row.survival, row.search);
+            const outcomes = step.role === 'home' ? [row.search] : [R[record.home]?.search, row.survival, row.search];
+            for (const key of ['changes', 'cost']) row[key] = sumOf(key, outcomes);
             if (step.role === 'home') { row.home = true; record.phase = 'second'; }
         }
     } else if (step.kind === 'mark') {

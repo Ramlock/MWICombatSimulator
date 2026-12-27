@@ -9,6 +9,7 @@ import path from 'node:path';
 import { loadEngine } from './engine-node.mjs';
 import * as core from './attribution-core.mjs';
 import { savedFileToRows } from './saved-file.mjs';
+import { createSessionEnds } from '../calibration/recording.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') ? [...a, [v.slice(2), arr[i + 1]]] : a), []));
 const engine = await loadEngine();
@@ -20,6 +21,9 @@ let rows;
 try { rows = args.saved ? savedFileToRows(JSON.parse(fs.readFileSync(args.saved, 'utf8'))) : fs.readFileSync(args.combat, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (e) { console.error(e.message); process.exit(1); }
 const recs = rows.map((r) => r.rec);
 const windows = recs.filter((r) => r.type === 'window');
+const sessions = createSessionEnds();
+for (const r of recs) if (r.type === 'encounter') sessions.add(r.data);
+for (const r of recs) if (r.type === 'encounter' || r.type === 'window') sessions.cut(r.data);
 let win;
 if (args.window) win = windows.filter((w) => w.key.startsWith(args.window)).pop();
 else win = windows.filter((w) => w.data.numberOfPlayers > 1).pop();

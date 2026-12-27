@@ -3,7 +3,9 @@
     "priceSettings": {
         "title": "Configurações de preço",
         "consumablePrices": "Preços dos consumíveis",
-        "dropPrices": "Preços dos itens"
+        "dropPrices": "Preços dos itens",
+        "countCowbells": "Contar um Sino solto como um décimo de um Saco de 10 Sinos, menos os 18% de taxa do mercado",
+        "countCowbellsHint": "Desativado, ele conta 0: um Sino solto não pode ser vendido nem colocado em um saco. Os Sinos dos baús do tesouro e a Análise hipotética também seguem esta opção."
     },
     "talismans": {
         "title": "Talismãs",
@@ -137,6 +139,7 @@
     "or": "OU",
     "import": "Importar",
     "exportGroupSolo": "Exportar grupo/solo",
+    "noZoneTicked": "Marque pelo menos uma zona para simular.",
     "noWipeEvents": "Nenhuma derrota",
     "noWipeEventsDetected": "Nenhuma derrota detectada",
     "WipeEvents": "Derrotas",
@@ -602,6 +605,8 @@
             "skippedNoExportOne": "{{n}} jogador ignorado por {{levers}}",
             "pricesSnapshot": "Preços: retrato do mercado de {{when}} ({{elapsed}} atrás, ao mostrar).",
             "pricesCommitted": "Preços: o retrato salvo do próprio simulador, de {{when}} ({{elapsed}} atrás), não o mercado de agora.",
+            "cowbells": "Sinos contados",
+            "cowbellsTip": "Aqui cada Sino solto conta como um décimo de um Saco de 10 Sinos, menos os 18% de taxa do mercado: a opção em Configurações de preço estava ativada quando isto começou.",
             "upperNote": "≤: o custo é só um limite superior (livros de técnica sem a experiência já dentro do nível)."
         },
         "payback": { "under": "< {{n}} dia", "days": "{{n}} dias", "daysOne": "{{n}} dia", "months": "{{n}} meses", "years": "{{n}} anos", "over": "mais de {{n}} anos", "overTip": "Depois de 5 anos, só a variação dos preços do mercado já tira o sentido deste número." },
@@ -652,12 +657,10 @@
         "unverifiedTitle": "Regras não conferidas",
         "unverifiedHint": "Nenhuma fonte as confirma; cada uma começa na leitura do simulador original.",
         "toggles": {
-            "CHARGE_USES_CAST_SPEED": "A velocidade de conjuração encurta uma carga (Sopro do Dragão)",
             "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "Atordoar ou silenciar durante uma carga gasta a recarga",
             "SPECIAL_ONCE_AT_BEST_GRADE": "Cada modificador especial de talismã conta uma vez, no melhor grau"
         },
         "notes": {
-            "dragonbreathHit": "Acerto do Sopro do Dragão: a chance de acerto de sempre, com 10 + nível de Ataque contra 10 + nível de Defesa.",
             "thornsCritSource": "Espinhos e retaliação usam a taxa e o dano crítico do dono.",
             "smiteCurve": "Castigo cresce em linha reta com o PV máximo do alvo, completo em 10.000."
         }

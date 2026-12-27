@@ -9,9 +9,11 @@ import { makeClasses } from '../talisman/rollplan/collapse.mjs';
 import { buildModel, solveValues, propagate, evaluate, movePrices } from '../talisman/rollplan/solver.mjs';
 import { collapsedIndex, meanCi } from '../talisman/rollplan/rollout.mjs';
 import { solveBudget, makePool } from '../talisman/rollplan/budget.mjs';
+import { PHASE, CTL } from '../talisman/rollplan/budget-phase.mjs';
 import { makeJointPlanner } from '../talisman/rollplan/joint.mjs';
 import { makeBudgetBelt } from '../talisman/rollplan/joint-budget.mjs';
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +26,17 @@ const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs
 const M = (x) => (x / 1e6).toFixed(4) + 'M';
 const prices = Object.fromEntries(['basic_talisman_core', 'advanced_talisman_core', 'expert_talisman_core', 'reshaping_orb', 'reforging_orb', 'mutation_orb', 'exchange_orb', 'binding_orb', 'attunement_orb', 'focus_orb'].map((x, i) => ['/items/' + x, [20e3, 300e3, 600e3, 10e3, 300e3, 400e3, 300e3, 500e3, 500e3, 250e3][i]]));
 const pool = makePool();
+
+// ---- a worker thread counts itself done once per phase, whenever the main thread's notify arrives ----
+{
+    const one = makePool(1), w = one.workers[0], ctl = new Int32Array(new SharedArrayBuffer(CTL.SIZE * 4)), pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    const ready = once(w, 'message'); w.postMessage({ ctx: { nK: 0, I: 0 }, ctl, epoch: 0 }); await ready; await pause(100);
+    const seen = [];
+    Atomics.add(ctl, CTL.EPOCH, 1); Atomics.notify(ctl, CTL.EPOCH); await pause(100); seen.push(Atomics.load(ctl, CTL.DONE)); // a phase (no key to sort): done once
+    Atomics.notify(ctl, CTL.EPOCH); await pause(100); seen.push(Atomics.load(ctl, CTL.DONE)); // the same epoch notified late: no phase, nothing counted
+    check('worker thread: a notify that comes after it did its share is no new phase (done counted once)', seen.join() === '1,1', seen.join());
+    const ended = once(w, 'message'); Atomics.store(ctl, CTL.PHASE, PHASE.END); Atomics.add(ctl, CTL.EPOCH, 1); Atomics.notify(ctl, CTL.EPOCH); await ended; await one.close();
+}
 
 // ---- closed forms: one valued modifier, Reforging the only move that can be paid ----
 {
