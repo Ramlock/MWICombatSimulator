@@ -11,7 +11,11 @@
             "Dungeons: a party wiped just after a wave is cleared no longer stops the simulation",
             "Achievements: the seven the patch added are in; the Elite tier's +2% damage now needs its three new ones too, so import again once you have them",
             "Buffs: a buff on a player who dies now ends on time after the revive",
-            "What-if: See details now says what a dropped change was measured against: under 1% of the buyer's own profit per day (of the party's EXP per hour on the EXP goal), not the Smallest gain worth showing field; the limit itself is unchanged",
+            "What-if: a change is now ruled out only by your Smallest gain worth showing field (0.12% unless you change it), not by a hidden 1%, so small, cheap upgrades stay in; See details says which limit it was",
+            "What-if: a change still too close to your limit to call after 8 runs is not measured any further; it stays listed as about at your limit",
+            "What-if: when nothing is picked, the last measurement of your setup as it is now has its own row in Search progress, instead of minutes with nothing on screen",
+            "What-if: the tables and the chart show each change from its first run; a figure under 4 runs is grey, with a hollow mark, and each row says whether it is waiting, being measured, the leader or set aside; the chart of a finished stage opens from its row in Search progress",
+            "What-if: chips over the chart show your smallest gain worth showing as Coin a day, and how many changes are being measured, about at your limit and ruled out; the chart draws your limit as a line, and the chart of paid changes can show the buyer's gain or the payback",
             "Price Settings: a switch to count loose Cowbells as Coin, off by default; the What-if follows it",
             "Price Settings: a change of Consumable Prices or Drop Prices now shows at once in the results"
         ]
