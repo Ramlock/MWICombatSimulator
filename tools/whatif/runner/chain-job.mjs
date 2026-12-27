@@ -3,11 +3,12 @@
 // job is done, stopped or fails. It goes on with the window closed; the window polls its status and sends Stop (on a stopped job: Resume).
 // What the steps are comes from the job's own pure module, as a `plan` (places-job.mjs, gear-job.mjs). Code doc: docs/codebase/whatif-places.md.
 //
-// One folder per job, <results>/<plan.kind>/<id>/ (id: a hash of the request, so the same request again resumes it or returns it finished):
+// One folder per job, <results>/<plan.kind>/<id>/ (id: a hash of the request and of the simulation's version, so the same request again resumes it
+// or returns it finished, and after an update that changed the simulation it is a new job: one job never holds figures of two versions):
 //   request.json     the request as posted
 //   setups/          the party as it stood (party.txt with it), the looks' base
 //   marketplace.json the window's price snapshot, when it sent one
-//   <kind>.json      the record (the plan's) plus { state, error?, step, updated }
+//   <kind>.json      the record (the plan's) plus { state, error?, step, updated, simVersion }
 //   look-<name>/     each look's own folder: its spec, runs.jsonl, progress.json, look.json, log.txt
 // The searches are ordinary searches in the runner's own folders (<results>/<search id>/); the record names each one's id.
 import path from 'node:path';
@@ -21,7 +22,7 @@ import { searchOutcome, seedsFrom } from '../places.mjs';
 
 const LOOK = fileURLToPath(new URL('../look.mjs', import.meta.url));
 const canonical = (v) => (Array.isArray(v) ? v.map(canonical) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])])) : v);
-export const jobId = (body) => createHash('sha1').update(JSON.stringify(canonical(body))).digest('hex').slice(0, 12);
+export const jobId = (body, version = null) => createHash('sha1').update(JSON.stringify(canonical(body)) + (version ?? '')).digest('hex').slice(0, 12);
 
 // Forks the look at the lowest priority; every log line timestamped into <out>/log.txt. Same handle shape as the runner's forkOptimizer.
 export function forkLook(args, outDir) {
@@ -40,6 +41,7 @@ export function forkLook(args, outDir) {
 
 // runner: { startSearch(body) -> { status, body }, waitSearch(id) -> Promise<{ state, result?, error? }>, stopSearch(id), searchDir(id),
 //           writeSetups(setups, dir), searchPrices(body, dir) -> the prices file a search with that request in that folder uses (null: the optimizer's default) }
+//           simVersion: the version of the simulation the searches run with (simversion.cjs; null: a synthetic scenario's),
 //           busy(own) -> null, or the 409 body naming what runs now (a search, or a job of another kind than `own`) }
 // plan: { kind ('places', 'gear': the folder, the record's file name and the answer's field that names a running job), what (the job in words, for errors),
 //         refuse(body) -> null | why the body is refused (400), newRecord(id, body) -> record, nextStep(record) -> step, foldStep(record, step, outcome) -> record,
@@ -134,7 +136,7 @@ export function createChainJob(runner, plan, opts) {
         if (other) return { status: 409, body: other };
         const why = plan.refuse?.(body);
         if (why) return { status: 400, body: { error: why } };
-        const id = jobId(body), d = dirOf(id);
+        const id = jobId(body, runner.simVersion), d = dirOf(id);
         const old = load(id);
         if (old?.state === 'done') return { status: 200, body: { id } };
         if (!old) {
@@ -142,7 +144,7 @@ export function createChainJob(runner, plan, opts) {
             mkdirSync(d, { recursive: true });
             writeFileSync(path.join(d, 'request.json'), JSON.stringify(body));
             runner.writeSetups(body.request.setups, path.join(d, 'setups'));
-            save(id, { ...rec, state: 'running', step: null });
+            save(id, { ...rec, simVersion: runner.simVersion ?? null, state: 'running', step: null });
         }
         run(id);
         return { status: 200, body: { id, ...(old ? { resumed: true } : {}) } };
@@ -157,20 +159,22 @@ export function createChainJob(runner, plan, opts) {
         return { ...rec, live: { searchId: L.searchId, progress: L.progress, stopping: L.stop } };
     }
 
-    // Stop on a running run: the step running now is stopped (its look or search keeps its runs) and the run is stopped. Stop on a stopped one resumes it.
+    // Stop on a running run: the step running now is stopped (its look or search keeps its runs) and the run is stopped. Stop on a stopped one resumes it;
+    // one of another version of the simulation starts afresh from its request, and the answer names the new run's id.
     function stop(id) {
         const L = live.get(id);
         if (L) { L.stop = true; L.child?.stop(); if (L.searchId) runner.stopSearch(L.searchId); return { status: 200, body: { id, stopping: true } }; }
         const st = status(id);
         if (st?.state !== 'stopped') return { status: 409, body: { error: 'not running', state: st?.state ?? null } };
         const r = start(readJson(path.join(dirOf(id), 'request.json')));
-        return r.status === 200 ? { status: 200, body: { id, resumed: true } } : r;
+        return r.status === 200 ? { status: 200, body: { ...r.body, resumed: true } } : r;
     }
 
     // Changes a job that is not running (`change(record)` gives the new record) and goes on with it when that gave it something to do (Search anyway).
     function change(id, fn) {
         const rec = load(id);
         if (!rec) return { status: 404, body: { error: 'no such job' } };
+        if ((rec.simVersion ?? null) !== (runner.simVersion ?? null)) return { status: 409, body: { error: 'this run was made with another version of the simulation: start it again first', otherVersion: true } };
         const next = fn(rec);
         if (live.has(id)) return { status: 409, body: { error: 'running: stop it first, or wait for it to end', busy: true } };
         if (rec.state === 'done' && plan.nextStep(next).kind !== 'done') next.state = 'stopped';

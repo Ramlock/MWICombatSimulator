@@ -4794,7 +4794,8 @@ async function whatIfStopOrResume() {
         // The runner answers at once ({ stopping } or { resumed }); the change itself shows at the poll that sees it.
         // A resume is a new optimizer process: its report is asked for again from version 0 (the runner may have been restarted since the stop).
         if (resuming) whatIf.partialVersion = 0;
-        if (resuming || !whatIf.watch) whatIfWatch(whatIf.searchId);
+        // The resumed search's id is the runner's word: a search from before a change of the simulation starts afresh under its own.
+        if (resuming || !whatIf.watch) whatIfWatch(body.id ?? whatIf.searchId);
         whatIfPollSoon();
     } catch (err) { failed(whatIfSaid('runnerGone')); }
 }
@@ -4960,7 +4961,7 @@ async function whatIfPlacesStopOrResume() {
     try {
         const { ok, body } = await whatIfRequest(PLACES_API.stop(p.id), { method: 'POST' });
         if (!ok) { failed(whatIfPlacesRefusal(body)); return; }
-        whatIfPlacesFollow(p.id);
+        whatIfPlacesFollow(body.id ?? p.id); // a run from before a change of the simulation resumes as a new one
     } catch (err) { failed(whatIfSaid('runnerGone')); }
 }
 

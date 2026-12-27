@@ -9,7 +9,7 @@ A run of places searches one party over many places (a place is one planet zone 
 | `tools/whatif/runner/places-job.mjs` | The run of places as a plan of the driver below: how its record starts, what is refused, Search anyway. |
 | `tools/whatif/runner/chain-job.mjs` | The runner's driver for a job of several steps, shared with the run in level 95 gear (`whatif-gear.md`): takes the next step from the record, runs it (a look, or an ordinary search through the runner's `start()`), folds the outcome and saves the record. It goes on with the window closed. |
 
-The run key both the search and the look use is `tools/whatif/runkey.mjs` (`runOptions`, `keyOptionsOf`, `runKey`), so a look finds a search's runs. The key holds the version of the combat rules and game data (`RULES_VERSION`, `src/combatsimulator/rulesSetting.mjs`), so no run from before a patch is reused after it; a new patch on the live server gives it a new date. Test: `tools/test/whatif-places.mjs`.
+The run key both the search and the look use is `tools/whatif/runkey.mjs` (`runOptions`, `keyOptionsOf`, `runKey`), so a look finds a search's runs. The key holds the version of the combat rules and game data (`RULES_VERSION`, `src/combatsimulator/rulesSetting.mjs`), so no run from before a patch is reused after it; a new patch on the live server gives it a new date. It also holds the version of the simulation's own code (`whatif-runner.md`, "The simulation's version"); a run of places made with another version resumes as a new run, and Search anyway on it is refused. Test: `tools/test/whatif-places.mjs`.
 
 ## The place list
 

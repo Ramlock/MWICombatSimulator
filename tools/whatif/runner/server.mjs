@@ -12,11 +12,13 @@
 //   POST /api/search               body { setups, options: { zone, tier, comdrop, comexp, prices | marketplace }, goal, budgets,
 //                                  levers, players, stages, keep, export?, ...the optimizer's own flags without the
 //                                  dashes }; answer { id }. One search at a time: 409 { error, running } otherwise.
-//                                  The id is a hash of the request, so the same request again resumes its run store.
+//                                  The id is a hash of the request and of the simulation's version (simversion.cjs), so the same request again resumes its run
+//                                  store, and after an update that changed the simulation it is a new search.
 //   GET  /api/search/<id>[?since=<n>]  { state: running|stopped|done|error, progress, error?, result?, partial?, partialVersion?, round?, roundVersion? }; a running
 //                                  search carries its report so far (partial) and its version only when newer than `since`, and the latest
 //                                  search round (round, roundVersion) the same way (one counter, one `since`)
-//   POST /api/search/<id>/stop     stops it (exit code 3, run store kept); on a stopped search, resumes it
+//   POST /api/search/<id>/stop     stops it (exit code 3, run store kept); on a stopped search, resumes it: { id, resumed }, another id when the stopped
+//                                  search is of another version of the simulation (its request starts afresh, its own folder and report stay)
 //   GET  /api/results              earlier searches, finished and stopped, newest first: [{ id, finished, goal, players, stopped? }]
 //   GET  /api/results/<id>         one result.json, or a stopped search's partial.json, with `request` (requestShown) when its request.json is there
 //   Every status above carries `request` too (requestShown: goal, zone, tier, budgets, players, levers, maxPayback; the window's summary bar)
@@ -44,6 +46,7 @@ import { PAGE_ORIGIN, PAGE_URL, RUNNER_API, RUNNER_PORT } from '../../../src/wha
 import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
 import { createPlacesJob } from './places-job.mjs';
 import { createGearJob } from './gear-job.mjs';
+import { simVersion } from '../simversion.cjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '..', '..', '..');
@@ -65,7 +68,8 @@ const canonical = (v) => (Array.isArray(v) ? v.map(canonical) : v && typeof v ==
 // A search's folder (its runs and result) is named by this id. The foods and drinks levers used to be one lever, `consumables`: a request that
 // ticks both hashes in that old form, so a rerun with both ticked finds the old search's folder, runs and result. Foods alone or drinks alone is its own search.
 const oldLevers = (levers) => { const i = levers.indexOf('foods'); return i < 0 || !levers.includes('drinks') ? levers : levers.flatMap((l, j) => (j === i ? ['consumables'] : l === 'drinks' ? [] : [l])); };
-export const searchId = (body) => createHash('sha1').update(JSON.stringify(canonical(Array.isArray(body?.levers) ? { ...body, levers: oldLevers(body.levers) } : body))).digest('hex').slice(0, 12);
+// `version`: the simulation's (simversion.cjs), so a search made with another version is never resumed or answered as this one's; null (a synthetic scenario) adds nothing.
+export const searchId = (body, version = null) => createHash('sha1').update(JSON.stringify(canonical(Array.isArray(body?.levers) ? { ...body, levers: oldLevers(body.levers) } : body)) + (version ?? '')).digest('hex').slice(0, 12);
 
 // The settings of a request the window's summary bar shows (goal, zone and tier, budgets, payback limit, levers): its own fields, never the setups,
 // prices or exports. The status of a search and a saved report served by /api/results/<id> carry it as `request` (from the search's request.json).
@@ -183,7 +187,7 @@ export function buildEngine(root = ROOT) {
     return read('dist/index.html', /bundle\.([0-9a-f]+)\.js/) ?? 'unknown';
 }
 
-// opts: { resultsDir, engine (default buildEngine), launch(args, outDir) -> handle (default forkOptimizer), lowPriority (default true) }.
+// opts: { resultsDir, engine (default buildEngine), simVersion (default the version of the files here; null with a synthetic scenario), launch(args, outDir) -> handle (default forkOptimizer), lowPriority (default true) }.
 // Returns { server, listen(port, host) -> Promise<url> }.
 export function createRunner(opts = {}) {
     const resultsDir = path.resolve(opts.resultsDir || DEFAULT_RESULTS);
@@ -195,6 +199,7 @@ export function createRunner(opts = {}) {
     if (opts.lowPriority !== false) os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
     const commit = buildCommit();
     const version = { runner: RUNNER_VERSION + (commit ? '+' + commit : ''), engine: opts.engine ?? buildEngine(), api: RUNNER_API };
+    const simNow = opts.simVersion !== undefined ? opts.simVersion : scenario ? null : simVersion();
     const searches = new Map(); // id -> { state, progress, error, handle }
     let running = null;
     let port = null;
@@ -232,7 +237,7 @@ export function createRunner(opts = {}) {
         const body = scenario && !fromJob ? applyScenarioToRequest(body0, scenario) : body0;
         if (running) return { status: 409, body: { error: 'a search is running', id: running, running } }; // the window reads id
         if (!fromJob && jobRunning()) return { status: 409, body: jobRunning() };
-        const id = searchId(body), dir = dirOf(id);
+        const id = searchId(body, simNow), dir = dirOf(id);
         if (existsSync(path.join(dir, 'result.json'))) return { status: 200, body: { id } }; // finished already
         mkdirSync(dir, { recursive: true });
         const args = buildArgs(body, dir, { runs: opts.demoRuns, prices: opts.demoPrices });
@@ -259,7 +264,7 @@ export function createRunner(opts = {}) {
     const endOf = (id) => { const st = status(id); return { state: st?.state ?? 'error', ...(st?.result ? { result: st.result } : {}), ...(st?.error ? { error: st.error } : {}) }; };
     const waitSearch = (id) => { const s = searches.get(id); return s?.state === 'running' ? new Promise((r) => s.waiters.push(r)) : Promise.resolve(endOf(id)); };
     const seams = {
-        startSearch: (b) => start(b, true), waitSearch, stopSearch: (id) => searches.get(id)?.handle.stop(), searchDir: dirOf,
+        simVersion: simNow, startSearch: (b) => start(b, true), waitSearch, stopSearch: (id) => searches.get(id)?.handle.stop(), searchDir: dirOf,
         busy: (own) => jobRunning(own) ?? (running ? { error: 'a search is running', running } : null),
         writeSetups, searchPrices: (b, d) => searchPrices(b, d, { prices: opts.demoPrices }),
     };
@@ -340,7 +345,7 @@ export function createRunner(opts = {}) {
                 // request posted to /api/search again does the same.
                 if ((!s || s.state !== 'running') && status(m[1])?.state === 'stopped') {
                     const r = start(readJson(path.join(dirOf(m[1]), 'request.json')));
-                    return send(res, r.status, r.status === 200 ? { id: m[1], resumed: true } : r.body);
+                    return send(res, r.status, r.status === 200 ? { ...r.body, resumed: true } : r.body);
                 }
                 if (!s || s.state !== 'running') return send(res, 409, { error: 'not running', state: status(m[1])?.state ?? null });
                 s.handle.stop();

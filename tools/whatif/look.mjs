@@ -18,6 +18,7 @@ import { parseFlags, makeArg } from './options.mjs';
 import { readParty } from './variants.mjs';
 import { createNodeStore, createNodePool, sha1 } from './node-shell.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs';
+import { simVersion } from './simversion.cjs';
 import { RULES } from './gameData.mjs';
 import { figureOf } from './places.mjs';
 import { loadScenario, createSyntheticPool } from './synthetic.mjs';
@@ -37,12 +38,13 @@ for (const r of store.load()) {
     cache.set(id, { hours: r.hours, byHours: Object.fromEntries(r.checkpoints.map((cp) => [Math.round(cp.simHours), cp])) });
 }
 const pricesKey = (f) => path.relative(ROOT, path.resolve(f)).split(path.sep).join('/');
+const version = arg('synthetic', null) ? null : simVersion(); // in the run keys, as the search's (optimize.mjs)
 const parties = new Map(); // setupsDir -> setups
 const partyOf = (dir) => { if (!parties.has(dir)) parties.set(dir, readParty(dir)); return parties.get(dir); };
 const want = []; // { item, seed, key, task }
 for (const it of spec.items) {
     const options = runOptions({ comdrop: spec.comdrop ?? 20, comexp: spec.comexp ?? 20, tier: it.tier, zone: it.zone }, it.prices);
-    const key = runKey(sha1, partyOf(it.setupsDir), it.ops ?? [], keyOptionsOf(options, pricesKey(it.prices), RULES));
+    const key = runKey(sha1, partyOf(it.setupsDir), it.ops ?? [], keyOptionsOf(options, pricesKey(it.prices), RULES, version));
     for (const seed of spec.seeds) want.push({ item: it, seed, key, task: { variant: key, ops: it.ops ?? [], seed, options, setupsDir: it.setupsDir, tag: 'look', h: spec.hours, checkpoints: [spec.hours] } });
 }
 const have = (w) => cache.get(w.key + '#' + w.seed)?.byHours[spec.hours];

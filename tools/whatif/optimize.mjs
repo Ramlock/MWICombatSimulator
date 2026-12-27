@@ -86,6 +86,7 @@ import { loadNodeData, createNodeStore, createNodePool, createCountingPool, crea
 const { default: Trigger } = await import(new URL('../../src/combatsimulator/trigger.js', import.meta.url));
 const { main } = await import('./core.mjs');
 import { loadScenario, createSyntheticPool, syntheticSim } from './synthetic.mjs';
+import { simVersion } from './simversion.cjs';
 
 const argv = process.argv.slice(2);
 const flags = parseFlags(argv), arg = makeArg(flags);
@@ -107,6 +108,7 @@ const settings = {
     flags, argsText: argv.join(' '), jobs: Number(arg('jobs', os.availableParallelism())), setupsDir, pricesFile,
     // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
     pricesKey: path.relative(root, path.resolve(pricesFile)).split(path.sep).join('/'),
+    simVersion: scenario ? null : simVersion(),
 };
 const seams = {
     data: loadNodeData(arg, { setupsDir, pricesFile, readParty }),
