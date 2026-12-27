@@ -3,7 +3,8 @@
 // E1 a dead unit attacks no more; E2 a death is counted once per unit and life; E3 and E7 (its first two points)
 // a unit that comes back, by a respawn, a revive or the refill after a completed dungeon, is free of crowd control, keeps its Damage Taken, and its buffs end in time;
 // E4 a promoted pawn's new piece has a time alive of its own;
-// E5 an interrupted charge spends its cooldown, or not, as the unverified setting says.
+// E5 an interrupted charge spends its cooldown, or not, as the unverified setting says;
+// E6 a stunned unit starts no attack before its stun ends.
 // Made-up data only. Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs engine-deaths        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -212,6 +213,20 @@ const dieAndRevive = async (s, p, m, healer) => { doom(s, m, p, 0); await runTo(
 await check('E5 its caster\'s death and a revive, setting off: the charge is ready again', () => withSetting(false, async () => { const r = await nextCharge(dieAndRevive); return [r.charging && r.stopped && r.at === 4, r]; }));
 await check('E5 its caster\'s death and a revive, setting on: the cooldown counts from the charge\'s start', () => withSetting(true, async () => { const r = await nextCharge(dieAndRevive); return [r.charging && r.stopped && r.at >= 20 && r.at < 20 + r.interval + 0.001, r]; }));
 await check('E5 control: a charge that ends spends its cooldown with the setting off too', () => withSetting(false, async () => { const r = await nextCharge(async (s) => { await runTo(s, 5.001); }); return [r.charging && r.stopped && r.at >= 20 && r.at < 20 + r.interval + 0.001, r]; }));
+
+// ---- E6: a stunned unit ----
+await check('E6 a monster whose blind ends during its stun starts its attack when the stun ends, not before', async () => {
+    const p = player(), m = monster(), s = fight([p], [m]);
+    m.isBlinded = true; s.eventQueue.addEvent(new BlindExpirationEvent(5 * SECOND, m)); m.isStunned = true; s.eventQueue.addEvent(new StunExpirationEvent(7 * SECOND, m));
+    await runTo(s, 5); const during = attacks(s, m).length; await runTo(s, 7); const after = attacks(s, m).map((e) => e.time / SECOND), interval = m.combatDetails.combatStats.attackInterval / SECOND;
+    return [during === 0 && after.length === 1 && Math.abs(after[0] - 7 - interval) < 1e-9, { during, after, interval }];
+});
+await check('E6 a stunned player marked out of mana starts no attack when it gains mana', async () => {
+    const p = player(), m = monster(), s = fight([p], [m]);
+    p.isOutOfMana = true; p.isStunned = true; s.eventQueue.addEvent(new StunExpirationEvent(3 * SECOND, p)); s.eventQueue.addEvent(new AwaitCooldownEvent(1 * SECOND, p));
+    await runTo(s, 1); const during = attacks(s, p).length; await runTo(s, 3);
+    return [during === 0 && attacks(s, p).length === 1, { during, after: attacks(s, p).length }];
+});
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);

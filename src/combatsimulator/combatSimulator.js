@@ -840,6 +840,7 @@ class CombatSimulator extends EventTarget {
     addNextAttackEvent(source) {
         // Every attack and cast is queued here: a dead unit gets none (it can die by its own attack: thorns, retaliation, a parry's counter).
         if (source.combatDetails.currentHitpoints <= 0) return;
+        if (source.isStunned) return; // its stun's end comes back here
 
         if (this.eventQueue.getMatching((event) => (event.type == AbilityCastEndEvent.type || event.type == AutoAttackEvent.type)&& event.source == source)) {
             return;
