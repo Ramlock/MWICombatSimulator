@@ -1,6 +1,6 @@
 // Test: the what-if rules on a synthetic simulation (tools/whatif/synthetic.mjs, scenario tools/test/synthetic/scenario.json). Every change the core builds
 // from the scenario's party and prices has a known true gain, cost and noise, so the rule has a known answer in each case: a clear winner, a loser, a tied
-// pair, a change under the 1% bar, a paid change that fails the payback limit, one that passes, a pick that fails the fresh-run check, a player whose profit
+// pair, a change under the smallest gain worth showing, a paid change that fails the payback limit, one that passes, a pick that fails the fresh-run check, a player whose profit
 // is zero or below. Two parts: the elimination rule (rounds.mjs eliminate, pure) on the scenario's true numbers, and the whole search (core.mjs main) on the
 // synthetic pool, with no page. The same scenario drives a real-page run (runner `--synthetic`).
 // Usage: node tools/test/run-tests.mjs whatif-synthetic.mjs        Exit code 0 on pass, 1 on fail.
@@ -13,6 +13,7 @@ const imp = (f) => import(pathToFileURL(path.join(root, f)).href);
 const { loadScenario, runSynthetic, applyScenarioToRequest, checkpointFor, createSyntheticPool } = await imp('tools/whatif/synthetic.mjs');
 const { eliminate } = await imp('tools/whatif/rounds.mjs');
 const { makePricer } = await imp('tools/whatif/prices.mjs');
+const { MIN_GAIN_PCT } = await imp('src/whatif/minGain.mjs');
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
 const scenario = loadScenario(path.join(root, 'tools/test/synthetic/scenario.json'));
@@ -43,17 +44,19 @@ const cand = (player, slot, delta, se = 200) => {
     const cost = pricer.upgrade(item.itemHrid, item.enhancementLevel, item.enhancementLevel + delta).cost, e = eff(player, slot, delta);
     return { id: `${player}:${slot}+${delta}`, player, cost: { cost }, monotone: true, est: { net: e.loot / n, netSe: se } }; // the true buyer's gain per user (no supplies change on a plain enhance)
 };
-const bars = new Map(scenario.players.map((p) => [p.name, 0.01 * (M.lootPerDay / n - M.supplies[p.name])]));
-const outOf = (list, mult = 3) => { eliminate(list, { goal: 'profit', mult, bars, payLimit: PAY }); return Object.fromEntries(list.map((c) => [c.id, c.out])); };
+const shareOf = (fraction) => new Map(scenario.players.map((p) => [p.name, fraction * (M.lootPerDay / n - M.supplies[p.name])]));
+const bars = shareOf(MIN_GAIN_PCT / 100), ties = shareOf(0.01); // the default limit that rules a change out, and the tie width
+const outOf = (list, { mult = 3, limits = bars } = {}) => { eliminate(list, { goal: 'profit', mult, bars: limits, ties, payLimit: PAY }); return Object.fromEntries(list.map((c) => [c.id, c.out])); };
 {
     check('zero-or-below player: Cara spends more than her share of the loot, so her bar is not above 0 (no bar)', M.supplies.Cara > M.lootPerDay / n && !(bars.get('Cara') > 0) && bars.get('Alice') > 0 && bars.get('Bob') > 0);
     const out = outOf([cand('Alice', 'body', 2), cand('Alice', 'head', 1), cand('Alice', 'head', 3), cand('Alice', 'legs', 1), cand('Cara', 'head', 1)]);
     check('rule: a clear winner is not out', out['Alice:body+2'] === undefined);
     check('rule: a loser is out: an enhancement cannot lose (monotone), so it reads 0, below the bar and below the winner lower end', out['Alice:legs+1'] === 'bar');
-    check('rule: a change under the 1% bar (3K a user, bar 8.5K) is cut by the bar', out['Alice:head+1'] === 'bar');
+    check('rule: a small gain above the limit (3K a user, limit about 1K at the default share) is not cut by it: alone it stands, and beside a much better one it is beaten', out['Alice:head+1'] === 'beaten' && outOf([cand('Alice', 'head', 1)])['Alice:head+1'] === undefined);
+    check('rule: the same change is cut when the field is set to 1 % (8.5K)', outOf([cand('Alice', 'head', 1)], { limits: shareOf(0.01) })['Alice:head+1'] === 'bar');
     check('rule: a paid change that cannot pay back in 365 days even at its upper end is cut by the payback limit', out['Alice:head+3'] === 'payback');
     const tie = outOf([cand('Bob', 'head', 1, 1200), cand('Bob', 'head', 2, 1200)]);
-    check('rule: a tied pair (same true gain, ranges 3.6K wide each way, best-case gap under Bob\'s bar) ends on the higher one (shorter payback) and the other is tied', tie['Bob:head+1'] === undefined && tie['Bob:head+2'] === 'tied');
+    check('rule: a tied pair (same true gain, ranges 3.6K wide each way, best-case gap under Bob\'s tie width, 1 % of his profit) ends on the higher one (shorter payback) and the other is tied', tie['Bob:head+1'] === undefined && tie['Bob:head+2'] === 'tied');
     const wide = outOf([cand('Bob', 'head', 1, 8000), cand('Bob', 'head', 2, 8000)]);
     check('rule: the same pair with wide ranges is not a tie (the error margins are inside the ends)', wide['Bob:head+1'] === undefined && wide['Bob:head+2'] === undefined);
     const cara = outOf([cand('Cara', 'head', 1)]);

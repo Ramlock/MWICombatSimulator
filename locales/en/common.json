@@ -227,7 +227,7 @@
         "budgetPlaceholder": "no limit",
         "maxPayback": "Payback limit (days, 0 = no limit)",
         "minGainPct": "Smallest gain worth showing (% of the buyer's own profit per day)",
-        "minGainPctTip": "A change is checked on fresh runs until its range is clear. One whose whole range is under this share of the buyer's own profit per day is left out as too small to matter. Empty = the default.",
+        "minGainPctTip": "The limit that rules a change out: one whose best case is under this share of the buyer's own profit per day leaves the search as too small to matter. Two changes less than 1 % of that profit apart are still treated as tied, whatever is set here. Empty = the default.",
         "intro": "Tries setup changes; weighs each gain against its market cost.",
         "editSetup": "Edit setup",
         "hideSetup": "Hide setup",
@@ -477,8 +477,9 @@
                     "otherStyle": "another style's bonuses only"
                 },
                 "why": {
-                    "bar": "best case under 1 % of the buyer's own profit per day ({{bar}})",
-                    "barExp": "best case under 1 % of the party's EXP per hour ({{bar}})",
+                    "bar": "best case under {{pct}} % of the buyer's own profit per day ({{bar}})",
+                    "barExp": "best case under {{pct}} % of the party's EXP per hour ({{bar}})",
+                    "barField": ", your Smallest gain worth showing",
                     "payback": "cannot pay back within {{days}} days, even at its best",
                     "beaten": "beaten by {{by}}",
                     "tied": "tied with {{by}}",

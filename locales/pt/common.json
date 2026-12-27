@@ -227,7 +227,7 @@
         "budgetPlaceholder": "sem limite",
         "maxPayback": "Limite de retorno (dias, 0 = sem limite)",
         "minGainPct": "Menor ganho que vale mostrar (% do lucro diário do próprio comprador)",
-        "minGainPctTip": "Uma mudança é conferida em execuções novas até sua faixa ficar clara. Aquela cuja faixa inteira fica abaixo desta parcela do lucro diário do próprio comprador fica de fora como pequena demais para importar. Vazio = o padrão.",
+        "minGainPctTip": "O limite que descarta uma mudança: aquela cujo melhor caso fica abaixo desta parcela do lucro diário do próprio comprador sai da busca como pequena demais para importar. Duas mudanças com menos de 1 % desse lucro entre elas ainda contam como empatadas, seja qual for o valor aqui. Vazio = o padrão.",
         "intro": "Testa mudanças no setup; compara cada ganho com o custo no mercado.",
         "editSetup": "Editar setup",
         "hideSetup": "Ocultar setup",
@@ -475,8 +475,9 @@
                     "otherStyle": "só bônus de outro estilo"
                 },
                 "why": {
-                    "bar": "melhor caso abaixo de 1 % do lucro diário do próprio comprador ({{bar}})",
-                    "barExp": "melhor caso abaixo de 1 % do EXP do grupo por hora ({{bar}})",
+                    "bar": "melhor caso abaixo de {{pct}} % do lucro diário do próprio comprador ({{bar}})",
+                    "barExp": "melhor caso abaixo de {{pct}} % do EXP do grupo por hora ({{bar}})",
+                    "barField": ", o seu Menor ganho que vale mostrar",
                     "payback": "não se paga em {{days}} dias, nem no melhor caso",
                     "beaten": "superada por {{by}}",
                     "tied": "empatada com {{by}}",
