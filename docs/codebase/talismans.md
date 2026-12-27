@@ -40,7 +40,7 @@ The calibration and attribution tools build players from setups that carry no ta
 
 ## The unique modifiers
 
-**Smite, Shatter, Fortify and Overkill come from the in-game text and upstream's reading of the 2026-12-23 patch, and are not checked against fights.** (The game's client data holds the grade values only.) **Echo is checked against a test-server recording** (below, "Echo"); its text:
+**Smite and Fortify come from the in-game text and upstream's reading of the 2026-12-23 patch, and are not checked against fights.** (The game's client data holds the grade values only.) **Shatter and Overkill come from the same text, and their basic rule is checked against fights** (below, "Shatter and Overkill against fights"). **Echo is checked against a test-server recording** (below, "Echo"). The texts:
 
 - Smite: before the patch "Deals 3% more damage to bosses." (G1); since the patch it works on any foe, by its max HP
 - Shatter: "Critical hits gain 4% armor and resistance penetration." (G1)
@@ -100,6 +100,20 @@ Readings with no setting: the chance is scaled by Talisman Power (verified at G1
 | `OVERKILL_PARRY_IS_DIRECT` | true | a parry's counterattack is a direct attack |
 
 Readings with no setting: Fortify's share is of the base armor and resistances (the engine's ratio buffs all are); "direct attack" is every `processAttack` call (auto attacks, ability damage, parries), never a damage-over-time tick, thorns or retaliation; "the first target" is the first target the attack lands on; a Fortify stack is gained only while the unit is alive.
+
+### Shatter and Overkill against fights
+
+Checked 2026-12-27 on test-server fights of November 2026, before the patch: one mage, 5257 fights, 11740 crits. The Combat Tracker's own damage formula (`createDamageModel` in `userscript/mwics-exporter.user.js`, the same basic rule as the engine's: Shatter added to a crit's penetration, Overkill's store added whole to a later hit) forecasts each crit from the recorded stats; the table gives the share of crits within 1 point of the forecast, +- its 99 % margin. The engine's own code was not run against these fights.
+
+| Formula | Crits that fit |
+| --- | --- |
+| As it is | 83.8 % +- 0.9 |
+| Without Shatter | 3.7 % +- 0.4 |
+| Without Overkill | 79.7 % +- 1.0 |
+
+Of 503 crits whose store was known from a crit kill, 96.0 % +- 2.2 carry exactly the stored amount (within 1 point).
+
+**Not shown:** whether Shatter adds to the penetration or multiplies it (`SHATTER_ADDS_TO_PENETRATION`); Overkill from area kills and from damage over time, and its store across fights (`OVERKILL_*`); the values since the patch; why the other 16 % of the crits do not fit; anything on Smite and Fortify. To repeat: `userscript/test/damage-recorded.test.mjs --match combat-test-2026-11 --tail-mb 150`, then the same with `shatter` or `overkill` read as 0 in the script.
 
 ## Packing
 
