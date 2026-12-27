@@ -5,7 +5,7 @@
         "consumablePrices": "Preços dos consumíveis",
         "dropPrices": "Preços dos itens",
         "countCowbells": "Contar um Sino solto como um décimo de um Saco de 10 Sinos, menos os 18% de taxa do mercado",
-        "countCowbellsHint": "Desligado, ele conta 0: um Sino solto não pode ser vendido nem colocado em um saco. Os Sinos dos baús do tesouro e a Análise hipotética também seguem esta opção."
+        "countCowbellsHint": "Desativado, ele conta 0: um Sino solto não pode ser vendido nem colocado em um saco. Os Sinos dos baús do tesouro e a Análise hipotética também seguem esta opção."
     },
     "talismans": {
         "title": "Talismãs",
@@ -605,7 +605,7 @@
             "pricesSnapshot": "Preços: retrato do mercado de {{when}} ({{elapsed}} atrás, ao mostrar).",
             "pricesCommitted": "Preços: o retrato salvo do próprio simulador, de {{when}} ({{elapsed}} atrás), não o mercado de agora.",
             "cowbells": "Sinos contados",
-            "cowbellsTip": "Aqui cada Sino solto conta como um décimo de um Saco de 10 Sinos, menos os 18% de taxa do mercado: a opção em Configurações de preço estava ligada quando isto começou.",
+            "cowbellsTip": "Aqui cada Sino solto conta como um décimo de um Saco de 10 Sinos, menos os 18% de taxa do mercado: a opção em Configurações de preço estava ativada quando isto começou.",
             "upperNote": "≤: o custo é só um limite superior (livros de técnica sem a experiência já dentro do nível)."
         },
         "payback": { "under": "< {{n}} dia", "days": "{{n}} dias", "daysOne": "{{n}} dia", "months": "{{n}} meses", "years": "{{n}} anos", "over": "mais de {{n}} anos", "overTip": "Depois de 5 anos, só a variação dos preços do mercado já tira o sentido deste número." },

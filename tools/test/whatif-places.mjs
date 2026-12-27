@@ -308,6 +308,7 @@ try {
     const home = s.rows[k(pB)];
     check(home.search.ops.length > 0 && home.total.runsReused === 16 && home.total.runsMade === 0, 'closing look: the confirmation\'s 16 runs of the result are reused, none run again', JSON.stringify({ reused: home.total.runsReused, made: home.total.runsMade }));
     {   // The Cowbell setting on: the record, each search and each look carry it, and the closing look above found the search's runs under the same key.
+        const { renderPlacesRun } = await mod('src/whatif/placesPanel.mjs');
         const saved = (...f) => JSON.parse(readFileSync(path.join(tmp, 'results', ...f), 'utf8'));
         check(s.cowbells === true && saved(home.search.id, 'result.json').options.cowbells === true && saved('places', id, 'look-first', 'spec.json').cowbells === true, 'Cowbells on: the record, the home search and the first look all count them');
         check(renderPlacesRun(s, (key) => key, (z) => z).includes('data-cowbells') && !renderPlacesRun({ ...s, cowbells: undefined }, (key) => key, (z) => z).includes('data-cowbells'), 'Cowbells on: the run of places says so, and not without it');

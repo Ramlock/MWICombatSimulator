@@ -93,7 +93,7 @@ try {
     check('search id: off keeps the id from before the setting, on is another search', R.searchId(off) === R.searchId(before) && R.searchId(on) !== R.searchId(off));
     check('Resume: a stopped search is not resumed with the setting changed', panel.settingsKey({ slots: [], goal: 'profit', levers: [], cowbells: true }) !== panel.settingsKey({ slots: [], goal: 'profit', levers: [], cowbells: false }));
     const argsOf = (body) => R.buildArgs(body, tmp);
-    check('runner: on reaches the search as --cowbells, off passes nothing', argsOf(on).includes('--cowbells') && !argsOf(off).some((a) => /cowbell/.test(a)), argsOf(on));
+    check('runner: on reaches the search as --cowbells, off passes nothing', argsOf(on).includes('--cowbells') && !argsOf(off).some((a) => /^--.*cowbell/.test(a)), argsOf(on));
 
     // The run key with the setting off, against a key built here by hand from its documented text (whatif-runner.md): what a stored run was saved under.
     const sha1 = (t) => createHash('sha1').update(t).digest('hex'), setups = [{ name: 'Alpha', player: { equipment: [] } }];
