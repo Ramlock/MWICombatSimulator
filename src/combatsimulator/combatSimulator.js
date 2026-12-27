@@ -1900,6 +1900,8 @@ class CombatSimulator extends EventTarget {
         promoted.combatDetails.currentManapoints = Math.floor(promoted.combatDetails.maxManapoints * manapointsShare);
         const index = this.enemies ? this.enemies.indexOf(source) : -1;
         if (index >= 0) this.enemies[index] = promoted;
+        this.simResult.updateTimeSpentAlive(source.hrid, false, this.simulationTime);
+        this.simResult.updateTimeSpentAlive(promoted.hrid, true, this.simulationTime);
         return promoted;
     }
 

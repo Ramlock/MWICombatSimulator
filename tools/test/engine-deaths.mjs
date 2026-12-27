@@ -1,7 +1,8 @@
 // Test: the combat engine around a death, a return to life, an interrupted charge and a crowd control (the engine review of 2026-12-26, its
 // findings E1 to E7). Each section drives the engine's own event loop with made-up units, and its expectations come from the rule, not the code:
 // E1 a dead unit attacks no more; E2 a death is counted once per unit and life; E3 and E7 (its first two points)
-// a unit that comes back, by a respawn, a revive or the refill after a completed dungeon, is free of crowd control, keeps its Damage Taken, and its buffs end in time.
+// a unit that comes back, by a respawn, a revive or the refill after a completed dungeon, is free of crowd control, keeps its Damage Taken, and its buffs end in time;
+// E4 a promoted pawn's new piece has a time alive of its own.
 // Made-up data only. Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs engine-deaths        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -159,6 +160,22 @@ await check('E7 a Curse that ran out while the player was dead is gone at the re
 await check('E7 a Curse still running at a revive counts, and ends 15 s after it was given', async () => {
     const { s, p2 } = await WAYS['a revive'](curse); const during = taken(p2); await runTo(s, 14.9); const late = taken(p2); await runTo(s, 15);
     return [alive(p2) && during === 0.15 && late === 0.15 && taken(p2) === 0.05, { during, late, after: taken(p2) }];
+});
+
+// ---- E4: a promoted pawn ----
+const promote = (s, pawn) => { s.tryUseAbility(pawn, new Ability('/abilities/promote', 1)); return s.enemies[0]; };
+await check('E4 a pawn promoted at 40 s whose new piece, of a kind not seen before, dies at 50 s: the run goes on, 40 s and 10 s alive', async () => {
+    const p = player(), pawn = monster('/monsters/enchanted_pawn'), other = monster(), s = fight([p], [pawn, other]);
+    s.simulationTime = 40 * SECOND; const piece = promote(s, pawn); doom(s, p, piece, 10); await runTo(s, 51);
+    const time = (m) => (s.simResult.timeSpentAlive.find((e) => e.name === m.hrid)?.timeSpentAlive ?? NaN) / SECOND;
+    return [piece !== pawn && !alive(piece) && time(pawn) === 40 && time(piece) === 10 && s.simResult.deaths[piece.hrid] === 1 && !s.simResult.deaths[pawn.hrid], { piece: piece.hrid, pawn: time(pawn), alive: time(piece), deaths: s.simResult.deaths }];
+});
+await check('E4 the same when the kind was there earlier in the run: only its new life counts from the promotion', async () => {
+    const p = player(), pawn = monster('/monsters/enchanted_pawn'), other = monster(), s = fight([p], [pawn, other]);
+    for (const kind of ['rook', 'knight', 'bishop']) { s.simResult.updateTimeSpentAlive('/monsters/enchanted_' + kind, true, 0); s.simResult.updateTimeSpentAlive('/monsters/enchanted_' + kind, false, 5 * SECOND); }
+    s.simulationTime = 40 * SECOND; const piece = promote(s, pawn); doom(s, p, piece, 10); await runTo(s, 51);
+    const time = s.simResult.timeSpentAlive.find((e) => e.name === piece.hrid).timeSpentAlive / SECOND;
+    return [time === 15, time];
 });
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');
