@@ -6,6 +6,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ### 0.17.2 (2026-12-27)
 
+- New: when the recording has stopped, the game page reloads by itself: after 10 minutes of a fight with nothing at all from the game, or when two fights in a row cannot be read. A notice counts down 30 s first; "Not now" keeps the page. The countdown waits while there is unsent text in the chat box. It happens at most once an hour, and what was recorded, the fight under way too, is saved before it. Not when the game has closed the session of this page, as when the server stops. "Reload the game page by itself when the recording has stopped" in Settings turns it off; the notices of 0.17.1 stay.
 - Recorder: a food eaten more than once in the same fight is counted each time. Before, it counted once per fight, so about a tenth of the foods with a steady use was missing from the recording, and what the later ones healed had no source.
 - Damage panel: in a window up to 500 px wide, the buttons "This fight", "Session", "Dealt" and "Credited" are on a second line under the title. Before, they were cut off; in Portuguese, the last one lost its end in a wide window too.
 - Damage panel: the lines of "Session" have a point each 3 s from the start, like those of "This fight". Before, each finished fight was one point, so the first minutes showed only a few. As a session grows, its points are still joined two by two, so there are never more than 60. A session already under way when the script is updated keeps the longer points it has.

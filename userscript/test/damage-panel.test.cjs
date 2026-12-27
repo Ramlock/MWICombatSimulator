@@ -329,6 +329,15 @@ await test('rows sort by damage first, and by each column title', () => {
     assert.deepEqual(rows.map((r) => r.slot), [0, 1, 2], 'the list given is not changed');
 });
 
+await test('stop, before the page is reloaded: the fight under way is in the saved session as far as it came, once', () => {
+    const x = rig(); x.fight([1, 2]); x.wait(3000); x.hit(0, 500); x.wait(2000); x.hit(1, 200); x.wait(600000);
+    x.m.watch.stop(); x.m.watch.stop();
+    assert.deepEqual([x.store[1].dealt, x.store[1].fights, x.store[1].ms], [{ 1: 500, 2: 200 }, 1, 5000], 'up to its last message: the silence after it does not count');
+    const y = rig({ store: x.store }); y.fight([1, 2]); y.wait(1000); y.hit(0, 100);
+    assert.deepEqual(y.view('session').rows.map((r) => r.dealt), [600, 200], 'the loaded page goes on from it');
+    rig().m.watch.stop(); // nothing under way
+});
+
 await test('an error in the watcher drops the watcher and leaves the recording exactly as without it', () => {
     const play = (x) => { x.fight([1, 2]); for (let i = 0; i < 40; i++) { x.wait(300); x.hit(i % 2, 10 + i); } x.raw({}, 9); x.wait(3000); x.fight([1, 2]); return JSON.stringify([x.r.state.encounters, x.r.state.windows, x.r.state.stats, x.r.state.cur.players]); };
     const alone = play(rig({ watch: false }));

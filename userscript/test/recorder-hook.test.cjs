@@ -15,18 +15,18 @@ function boot(store, opts) {
     opts = opts || {};
     class ME { constructor(d, url) { this._d = d; this.currentTarget = { url }; } get data() { return this._d; } }
     const commands = {}, clip = [], toasts = [], reqs = [], tokenReqs = [], removed = [], timers = [], downloads = [], intervals = [], created = [];
-    const el = () => { const e = { style: {}, remove() { removed.push(this._t); }, appendChild(c) { (this.kids = this.kids || []).push(c); }, addEventListener(ev, fn) { this.on = fn; }, click() { downloads.push({ href: this.href, name: this.download }); }, set textContent(v) { this._t = v; toasts.push(v); } }; created.push(e); return e; };
+    const el = () => { const e = { style: {}, remove() { this.gone = true; removed.push(this._t); }, appendChild(c) { (this.kids = this.kids || []).push(c); }, addEventListener(ev, fn) { this.on = fn; }, click() { downloads.push({ href: this.href, name: this.download }); }, set textContent(v) { this._t = v; toasts.push(v); } }; created.push(e); return e; };
     const listeners = {}, listen = (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); };
     const blobs = [], docEl = { lang: opts.lang === undefined ? 'en' : opts.lang };
     const sandbox = {
         console, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, JSON, Date: opts.Date || Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class { constructor(parts) { blobs.push(parts.join('')); } },
         URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
-        unsafeWindow: { MessageEvent: ME, addEventListener: listen, localStorageUtil: opts.client && { getInitClientData: () => opts.client }, prompt: () => opts.prompt, localStorage: opts.local && { getItem: (k) => (k in opts.local ? opts.local[k] : null), setItem: (k, v) => { opts.local[k] = String(v); }, removeItem: (k) => { delete opts.local[k]; } } },
-        document: { documentElement: docEl, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener: listen, getElementById: (id) => (opts.dom && opts.dom[id]) || null, visibilityState: 'visible' }, location: opts.location, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: (i) => { intervals[i - 1] = null; },
+        unsafeWindow: { MessageEvent: ME, navigator: opts.navigator, kongregate: opts.kongregate, addEventListener: listen, localStorageUtil: opts.client && { getInitClientData: () => opts.client }, prompt: () => opts.prompt, localStorage: opts.local && { getItem: (k) => (k in opts.local ? opts.local[k] : null), setItem: (k, v) => { opts.local[k] = String(v); }, removeItem: (k) => { delete opts.local[k]; } } },
+        document: { documentElement: docEl, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener: listen, getElementById: (id) => (opts.dom && opts.dom[id]) || null, querySelector: (s) => (opts.query ? opts.query(s) : null), visibilityState: 'visible' }, location: opts.location, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: (i) => { intervals[i - 1] = null; },
         GM_registerMenuCommand: (n, f) => { commands[n] = f; },
         GM_setClipboard: (t) => clip.push(t),
         GM_getValue: (k, d) => (k in store ? store[k] : d),
-        GM_setValue: (k, v) => { store[k] = v; },
+        GM_setValue: (k, v) => { if (opts.full && opts.full(k)) throw new Error('storage full'); store[k] = v; },
         GM_xmlhttpRequest: (o) => {
             if (o.method === 'GET') {
                 tokenReqs.push(o);
@@ -74,7 +74,7 @@ await test('messages pass through unchanged, other sockets are ignored, the reco
 });
 
 await test('reads that fail two fights in a row show a notice until a fight is read whole; one failure alone shows none', () => {
-    const b = boot({}), bad = (id) => ({ ...NB(id), monsters: [null] }), shown = () => b.toasts.filter((t) => /could not be read/.test(t)).length, gone = () => b.removed.filter((t) => /could not be read/.test(t)).length;
+    const b = boot({ mwicsRecorderToggles: JSON.stringify({ autoReload: false }) }), bad = (id) => ({ ...NB(id), monsters: [null] }), shown = () => b.toasts.filter((t) => /could not be read/.test(t)).length, gone = () => b.removed.filter((t) => /could not be read/.test(t)).length;
     b.send({ type: 'init_character_data', character: { id: 1 } });
     for (const m of [NB(1), bad(2), NB(3), NB(4)]) b.send(m);
     assert.equal(shown(), 0, 'one bad battle start');
@@ -91,12 +91,15 @@ await test('reads that fail two fights in a row show a notice until a fight is r
 });
 
 // A game tab on a clock of its own. pass(min, step): that time goes by, with the page's timers run every step seconds. shown(): the silence notice is on the page.
-function quietTab() {
-    const clock = { t: 1766800000000 };
+// The reload is off unless opts.store says otherwise (reloadTab). count(re), shown(re): the same for another notice.
+function quietTab(opts) {
+    opts = { store: { mwicsRecorderToggles: JSON.stringify({ autoReload: false }) }, ...opts };
+    const clock = opts.clock || { t: 1766800000000 };
     class Clock extends Date { constructor(...a) { super(...(a.length ? a : [clock.t])); } static now() { return clock.t; } }
-    const b = boot({}, { Date: Clock, client: { actionDetailMap: { [DUNGEON]: { category: '/action_categories/combat/dungeons' } } } }), is = (t) => /sent nothing of it/.test(t);
+    const b = boot(opts.store, { ...opts, Date: Clock, client: { actionDetailMap: { [DUNGEON]: { category: '/action_categories/combat/dungeons' } } } }), SILENT = /sent nothing of it/;
     const pass = (min, step = 30) => { for (const end = clock.t + min * 60000; clock.t < end;) { clock.t += step * 1000; for (const fn of b.intervals) if (fn) fn(); } };
-    return { ...b, clock, pass, count: () => b.toasts.filter(is).length, shown: () => b.toasts.filter(is).length > b.removed.filter(is).length };
+    const count = (re = SILENT) => b.toasts.filter((t) => re.test(t)).length;
+    return { ...b, clock, pass, count, shown: (re = SILENT) => count(re) > b.removed.filter((t) => re.test(t)).length };
 }
 const DUNGEON = '/actions/combat/dungeon_d', FIELD = '/actions/combat/zone_a';
 const queued = (id, hrid, o) => ({ id, partyID: 0, ordinal: id, actionHrid: hrid, difficultyTier: 0, isDone: false, ...o });
@@ -181,6 +184,135 @@ await test('no silence notice on a tab that slept in the background; one looked 
     for (let i = 2; i < 60; i++) { slow.pass(2, 60); slow.send(NB(i)); }
     assert.equal(slow.count(), 0, 'fights go on in a slowed tab');
     slow.pass(11, 60); assert.equal(slow.shown(), true);
+});
+
+// A quietTab with the reload on, and what it did. bar(): the countdown on the page { text, no() }, or null. reloads: the times the page was reloaded.
+// opts.chat: the chat box's text { value }; next(): the page as it is loaded again, with the same storage and clock.
+function reloadTab(opts) {
+    opts = { store: {}, clock: { t: 1766800000000 }, chat: { value: '' }, ...opts };
+    const reloads = [], b = quietTab({ ...opts, query: (s) => (/chat_message/.test(s) ? opts.chat : null), location: { hostname: opts.host || 'www.milkywayidle.com', reload: () => { reloads.push(opts.clock.t); } } });
+    const bar = () => { const e = b.created.filter((x) => !x.gone && x.kids && x.kids[1] && x.kids[1]._t === 'Not now').pop(); return e ? { text: e.kids[0]._t, no: () => e.kids[1].on() } : null; };
+    return { ...b, store: opts.store, chat: opts.chat, reloads, bar, next: (o) => reloadTab({ ...opts, ...o }) };
+}
+const PONG = { type: 'pong', serverTimestamp: 'x' }, CLOSED = { type: 'close_session', message: 'some text' };
+// A fight has begun and nothing more comes: time goes by up to the countdown, or a minute past the 10 when none comes.
+const goSilent = (b) => { b.send(loaded(queued(1, FIELD))); b.send(NB(1)); b.pass(9.5, 10); assert.equal(b.bar(), null, 'before 10 minutes'); for (let i = 0; i < 60 && !b.bar(); i++) b.pass(1 / 60, 1); return b; };
+const savedFights = (b) => JSON.parse(b.store.mwicsRecorderEncounters || '[]').map((e) => e.battleId);
+
+await test('reload: nothing at all for 10 minutes in a fight brings a countdown of 30 s, then one reload; the fight under way is saved first', () => {
+    const b = reloadTab();
+    b.send(loaded(queued(1, FIELD))); b.send(NB(1)); b.pass(0.1, 1); b.send(NB(2)); b.pass(0.1, 1);
+    b.send({ type: 'battle_updated', battleId: 2, pMap: { 0: { cHP: 90, mHP: 100, cMP: 10, mMP: 10, atkCounter: 1, dmgCounter: 0, critCounter: 0, isAutoAtk: true } }, mMap: { 0: { cHP: 60, mHP: 100, dmgCounter: 1, critCounter: 0 } } });
+    const last = b.clock.t;
+    b.pass(9.9, 1); assert.equal(b.bar(), null);
+    b.pass(0.1, 1); assert.match(b.bar().text, /sent nothing for 10 minutes.*What was recorded before is kept\. The page reloads by itself in 30 s\.$/);
+    assert.equal(b.count(), 0, 'the countdown stands in place of the notice');
+    b.pass(20 / 60, 1); assert.match(b.bar().text, /in 10 s\.$/); assert.deepEqual([b.reloads.length, savedFights(b)], [0, []]);
+    b.pass(9 / 60, 1); assert.equal(b.reloads.length, 0);
+    b.pass(1 / 60, 1); assert.equal(b.reloads.length, 1); assert.equal(b.bar(), null);
+    assert.deepEqual(savedFights(b), [1, 2]);
+    const cut = JSON.parse(b.store.mwicsRecorderEncounters)[1];
+    assert.equal(cut.endedAt, last, 'it ends at its last message'); assert.equal(cut.diffSkipped, true); assert.match(JSON.stringify(cut.players[0]), /"(total|dmg|damage|dealt)":40\b/, 'with the damage it had');
+    b.pass(5, 1); assert.equal(b.reloads.length, 1);
+});
+
+await test('reload: at most once an hour, over the reload; then only the notice; a character and a server have an hour each', () => {
+    const b = goSilent(reloadTab()); b.pass(0.6, 1); assert.equal(b.reloads.length, 1);
+    const c = b.next(); goSilent(c);
+    assert.equal(c.bar(), null, 'it did not help: no second one'); assert.equal(c.shown(), true);
+    c.pass(47, 10); assert.deepEqual([c.bar(), c.reloads.length], [null, 0]);
+    for (let i = 0; i < 300 && !c.bar(); i++) c.pass(1 / 60, 1);
+    assert.ok(c.bar(), 'after the hour');
+    assert.equal(c.shown(), false, 'the countdown takes the notice\'s place');
+    for (const [who, o, m] of [['another character', {}, { ...loaded(queued(1, FIELD)), character: { id: 2 } }], ['the test server', { host: 'test.milkywayidle.com' }, loaded(queued(1, FIELD))]]) {
+        const d = goSilent(reloadTab()); d.pass(0.6, 1);
+        const e = d.next(o); e.send(m); e.send(NB(1)); e.pass(10.2, 10); assert.ok(e.bar(), who);
+    }
+    const f = goSilent(reloadTab()); f.pass(0.6, 1); f.clock.t -= 20 * 60000; const g = f.next(); goSilent(g); assert.equal(g.bar(), null, 'a clock set back does not open the hour');
+});
+
+await test('reload: "Not now" keeps the page, leaves the notice, and counts as the hour\'s reload', () => {
+    const b = goSilent(reloadTab()); b.bar().no();
+    assert.equal(b.bar(), null); assert.equal(b.shown(), true);
+    b.pass(50, 10); assert.deepEqual([b.bar(), b.reloads.length], [null, 0]);
+    const c = b.next(); goSilent(c); assert.ok(c.bar(), 'an hour later'); // 50 + 10 minutes
+    const d = goSilent(reloadTab()); d.bar().no(); const e = d.next(); goSilent(e); assert.equal(e.bar(), null, 'kept over a reload by hand');
+});
+
+await test('reload: the switch is on at first; off, the notice as before; switched off or the recorder off during a countdown ends it', () => {
+    const row = (b, re) => { b.commands.Settings(); return b.created.filter((e) => e.kids && e.kids[1] && re.test(e.kids[1].text)).pop().kids[0]; };
+    const b = reloadTab(); const cb = row(b, /^Reload the game page by itself/); assert.equal(cb.checked, true);
+    goSilent(b); assert.ok(b.bar());
+    cb.checked = false; cb.on(); b.pass(1 / 60, 1);
+    assert.equal(b.bar(), null); assert.equal(b.shown(), true); b.pass(5, 1); assert.equal(b.reloads.length, 0);
+    assert.equal(JSON.parse(b.store.mwicsRecorderToggles).autoReload, false);
+    const c = b.next(); goSilent(c); assert.deepEqual([c.bar(), c.shown()], [null, true], 'kept over a load');
+    const d = goSilent(reloadTab()), rec = row(d, /^Combat recorder$/); rec.checked = false; rec.on(); d.pass(5, 1); assert.deepEqual([d.bar(), d.shown(), d.reloads.length], [null, false, 0]);
+});
+
+await test('reload: never after the server ended this page\'s session, whatever its text; the character data after the page\'s own reconnect ends that', () => {
+    for (const extra of [{}, { shouldReconnect: true }, { isServerShutdown: true }, { shouldReconnect: true, isServerShutdown: true, messageTranslations: { zh: 'x' } }]) {
+        const b = reloadTab(); b.send(loaded(queued(1, FIELD))); b.send(NB(1)); b.pass(2, 10); b.send({ ...CLOSED, ...extra });
+        b.pass(180, 10); assert.deepEqual([b.bar(), b.reloads.length, b.shown()], [null, 0, true], JSON.stringify(extra));
+        b.send({ type: 'init_client_data' }); b.pass(11, 10); assert.equal(b.bar(), null, 'the client data alone does not');
+        b.send(loaded(queued(1, FIELD))); b.send(NB(2)); assert.equal(b.shown(), false);
+        b.pass(10.2, 10); assert.ok(b.bar(), 'connected again, then silent: a reload');
+    }
+    const c = goSilent(reloadTab()); c.send(CLOSED); c.pass(1 / 60, 1); assert.equal(c.bar(), null, 'it comes during the countdown'); c.pass(180, 10); assert.equal(c.reloads.length, 0);
+    // the type is not at the front of the message; a chat line with the word is no end of a session
+    const d = reloadTab(); d.send(loaded(queued(1, FIELD))); d.send(NB(1)); d.send(JSON.stringify({ message: 'x'.repeat(300), type: 'close_session' })); d.pass(30, 10); assert.equal(d.bar(), null);
+    const e = reloadTab(); e.send(loaded(queued(1, FIELD))); e.send(NB(1)); e.send({ type: 'chat_message_received', message: { m: '"close_session"' } }); e.pass(10.2, 10); assert.ok(e.bar());
+});
+
+await test('reload: not while anything else still comes on the connection, only the notice; the page\'s ping every 10 minutes is enough', () => {
+    const b = reloadTab(); b.send(loaded(queued(1, FIELD))); b.send(NB(1));
+    for (let i = 0; i < 12; i++) { b.pass(10, 1); b.send(PONG); }
+    assert.equal(b.reloads.length, 0); b.pass(1 / 60, 1); assert.deepEqual([b.bar(), b.shown()], [null, true]);
+    const c = reloadTab(); c.send(loaded(queued(1, FIELD))); c.send(NB(1)); c.pass(8, 10); c.send({ type: 'chat_message_received' }); c.pass(9, 10);
+    assert.deepEqual([c.bar(), c.shown()], [null, true]); c.pass(1.2, 10); assert.ok(c.bar(), 'then nothing at all for 10 minutes');
+    c.send(PONG); c.pass(1 / 60, 1); assert.deepEqual([c.bar(), c.shown()], [null, true], 'an answer during the countdown');
+    const d = goSilent(reloadTab()); d.send(NB(2)); assert.deepEqual([d.bar(), d.shown()], [null, false], 'a fight during the countdown'); d.pass(5, 1); assert.equal(d.reloads.length, 0);
+});
+
+await test('reload: a reconnect alone never brings one; the fights on the new socket are read like those before', () => {
+    const b = reloadTab(), url = 'wss://api.milkywayidle.com/ws?hash=1&characterId=1&isSteam=0';
+    for (let i = 1; i <= 40; i++) {
+        b.send(loaded(queued(1, FIELD)), url + '&n=' + i); b.send(NB(i), url + '&n=' + i); b.pass(4, 10); // each round a socket of its own; the fight goes on
+        b.send(NB(i), url + '&n=' + i); b.pass(1, 10);
+    }
+    assert.deepEqual([b.bar(), b.reloads.length, b.count()], [null, 0, 0]);
+    b.commands['Copy combat recording (clipboard)'](); assert.equal(new Set(JSON.parse(b.clip[0]).encounters.map((e) => e.battleId)).size, 40);
+});
+
+await test('reload: fights that cannot be read bring the countdown too, though messages come; a fight read whole ends it', () => {
+    const UNREAD = /Reload the game page to start the recorder again/, bad = (id) => ({ ...NB(id), monsters: [null] }), broken = () => { const b = reloadTab(); b.send(loaded(queued(1, FIELD))); b.send(NB(1)); b.send(bad(2)); b.send(bad(3)); assert.equal(b.bar(), null); b.send(bad(4)); return b; };
+    const b = broken(); assert.match(b.bar().text, /could not be read.*in 30 s\.$/); assert.equal(b.count(UNREAD), 0);
+    for (let i = 5; i < 11; i++) { b.pass(5 / 60, 1); b.send(bad(i)); }
+    assert.equal(b.reloads.length, 1); assert.ok(savedFights(b).includes(1));
+    const again = b.next(); again.send(loaded(queued(1, FIELD))); for (const i of [1, 2, 3]) again.send(bad(i)); assert.deepEqual([again.bar(), again.shown(UNREAD)], [null, true], 'within the hour: the notice');
+    const c = broken(); c.send(NB(5)); c.send(NB(6)); assert.deepEqual([c.bar(), c.shown(UNREAD)], [null, false]); c.pass(5, 1); assert.equal(c.reloads.length, 0);
+    const s = broken(); s.pass(480, 28800); assert.equal(s.reloads.length, 0, 'asleep during the countdown'); assert.match(s.bar().text, /in 30 s\.$/, 'the warning starts over');
+    const d = broken(); d.send(CLOSED); d.pass(1, 1); assert.deepEqual([d.bar(), d.reloads.length], [null, 0], 'the session ended');
+});
+
+await test('reload: the countdown waits for unsent text in the chat box, and while the computer is offline', () => {
+    const b = goSilent(reloadTab()); b.pass(10 / 60, 1);
+    b.chat.value = 'hello'; b.pass(30, 10); assert.equal(b.reloads.length, 0); assert.match(b.bar().text, /reloads by itself once your chat message is sent or cleared\.$/);
+    b.chat.value = ''; b.pass(5 / 60, 1); assert.equal(b.reloads.length, 0); b.pass(30 / 60, 1); assert.equal(b.reloads.length, 1);
+    for (const [text, waits] of [['/w Someone ', false], ['/w Someone', false], ['/w ', false], ['   ', false], ['/w Someone hi', true], ['/x', true], ['/words', true]]) {
+        const c = goSilent(reloadTab({ chat: { value: text } })); c.pass(1, 1); assert.equal(c.reloads.length, waits ? 0 : 1, JSON.stringify(text));
+    }
+    const navigator = { onLine: false }, d = goSilent(reloadTab({ navigator })); d.pass(20, 10); assert.equal(d.reloads.length, 0); assert.match(d.bar().text, /once this computer is online again\.$/);
+    navigator.onLine = true; d.pass(1, 1); assert.equal(d.reloads.length, 1);
+});
+
+await test('reload: not in a frame the game itself does not reload, not when the storage keeps no count or no recording, not right after the computer slept', () => {
+    const k = goSilent(reloadTab({ kongregate: {} })); assert.deepEqual([k.bar(), k.shown()], [null, true]);
+    for (const full of [(key) => /^mwicsReload/.test(key), (key) => /^mwicsRecorderEnc/.test(key)]) {
+        const error = console.error; console.error = () => {};
+        try { const b = goSilent(reloadTab({ full })); b.pass(5, 1); assert.deepEqual([b.reloads.length, b.shown()], [0, true]); } finally { console.error = error; }
+    }
+    const s = goSilent(reloadTab()); s.pass(480, 28800); assert.deepEqual([s.reloads.length, s.bar()], [0, null], 'asleep during the countdown'); s.pass(9, 10); assert.equal(s.bar(), null); s.pass(1.5, 10); assert.ok(s.bar() || s.reloads.length, 'counted anew');
 });
 
 await test('the first fight after a change of zone is recorded under the new zone, solo and in a party; a queued action seen by a late script names no zone', () => {
