@@ -103,7 +103,7 @@ const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ..
 {
     // Alice's body +2 is worth nothing in Coin here and 0.6 runs an hour; her legs +1 is worth Coin and no run: each goal must take its own.
     const effects = [{ match: { op: 'enhance', player: 'Alice', slot: 'body', delta: 2 }, loot: 0, runs: 0.6 }, { match: { op: 'enhance', player: 'Alice', slot: 'legs', delta: 1 }, loot: 900000 }];
-    const sc = withDungeon({ failedShare: 0.02, runsSd50: 0.05 }, { effects }), only = { ...DEN, 'max-payback': 0, 'max-up': 2, players: ['Alice'] };
+    const sc = withDungeon({ failedShare: 0.02, runsSd50: 0.05 }, { effects, budgets: { Alice: scenario.budgets.Alice } }), only = { ...DEN, 'max-payback': 0, 'max-up': 2, players: ['Alice'] };
     const [runs, profit] = [await runSynthetic(sc, { ...only, goal: 'runs' }), await runSynthetic(sc, only)];
     const first = (r) => r.result.steps[0];
     check('goal runs: the change that adds completed runs is chosen, its gain per player in runs an hour', first(runs)?.id === 'Alice:body+2' && Math.abs(first(runs).gainPerUser - 0.6) < 0.1 && !runs.result.refused, JSON.stringify(first(runs) && [first(runs).id, first(runs).gainPerUser]));
@@ -129,7 +129,7 @@ const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ..
 }
 
 // ---- Two short real runs: the counts against a second observer of the same run ----
-for (const [label, level, hours] of [['a strong party that completes runs', 400, 3], ['a weak party that fails them', 40, 2]]) {
+for (const [label, level, hours] of [['a strong party that completes runs', 1000, 3], ['a weak party that fails them', 40, 2]]) {
     const setups = scenario.players.map((p) => { const s = structuredClone(p); for (const k of Object.keys(s.player)) if (/Level$/.test(k)) s.player[k] = level; return s; });
     const done = [], fail = [], starts = [];
     const log = console.log; console.log = () => {}; // the engine prints each wipe
@@ -142,7 +142,7 @@ for (const [label, level, hours] of [['a strong party that completes runs', 400,
         } });
     } finally { console.log = log; }
     const cp = r.checkpoints[0], d = cp.dungeon, per = d.perRun;
-    check(`${label}: ${done.length} completed and ${fail.length} failed, as the second observer counted; runs an hour over the ended runs' time`, (level === 400 ? done.length > 0 : fail.length > 0) && d.completed === done.length && d.failed === fail.length && close(d.completedPerHour, done.length / (starts.at(-1) / HOUR)), JSON.stringify({ d, done: done.length, fail: fail.length }));
+    check(`${label}: ${done.length} completed and ${fail.length} failed, as the second observer counted; runs an hour over the ended runs' time`, (level === 1000 ? done.length > 0 : fail.length > 0) && d.completed === done.length && d.failed === fail.length && close(d.completedPerHour, done.length / (starts.at(-1) / HOUR)), JSON.stringify({ d, done: done.length, fail: fail.length }));
     check(`${label}: the party's profit is its runs' net less its food and drink`, close(cp.party.profitAfterTaxPerDay, d.completedPerHour * 24 * 3 * per.net - cp.party.consumablesPerDay, 1e-6), JSON.stringify(cp.party));
 }
 process.exit(failed ? 1 : 0);
