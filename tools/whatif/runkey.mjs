@@ -4,10 +4,10 @@
 import { applyOps } from '../../src/whatif/applyOps.mjs';
 import { RULES_VERSION } from '../../src/combatsimulator/rulesSetting.mjs';
 
-// The options a run is made with, in the key's own order (comdrop, comexp, tier, zone, prices): a run process reads them as they are.
-// cowbells (the page's setting: a loose Cowbell counts as Coin) is in them only when it is on: a stored run keeps its profit and not its drops, so a run
-// with it on must never match one with it off, and a run with it off keeps the key it had before the setting.
-export const runOptions = ({ comdrop, comexp, tier, zone, cowbells }, prices) => ({ comdrop, comexp, tier, zone, prices, ...(cowbells === true ? { cowbells: true } : {}) });
+// The options a run is made with, in the key's own order (comdrop, comexp, tier, zone, prices): a run process reads them as they are. MooPass is
+// among them only when it is on, so every run stored without it keeps its key. So are cowbells (the page's setting: a loose Cowbell counts as Coin): a stored run keeps its profit and not
+// its drops, so a run with them on must never match one with them off.
+export const runOptions = ({ comdrop, comexp, moopass, tier, zone, cowbells }, prices) => ({ comdrop, comexp, tier, zone, prices, ...(moopass ? { moopass: true } : {}), ...(cowbells === true ? { cowbells: true } : {}) });
 
 // The options inside the key: the prices file relative to the checkout (so runs cached in one worktree match in another), the version
 // of the combat rules and game data (a run from before a patch never matches one after it), and the rules set when it is test (a test-rules run
