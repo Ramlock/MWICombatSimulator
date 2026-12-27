@@ -208,7 +208,8 @@ const spanOf = (c, goal, mult) => (c === CURRENT ? { lo: 0, hi: 0 } : bounds(c, 
 // The upper end in the unit of rankedOf() (not per coin); a monotone lever is floored at 0 as in bounds().
 const rawHi = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) return Infinity; const hi = r.q + halfOf(r, mult); return c.monotone ? Math.max(hi, 0) : hi; };
 // The lower end in the same unit (a monotone lever floored at 0 as in bounds()); -Infinity with no usable estimate.
-const rawLo = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) return -Infinity; const lo = r.q - halfOf(r, mult); return c.monotone ? Math.max(lo, 0) : lo; };
+const lowEnd = (c, goal, mult) => { const r = rankedOf(c.est, goal); return r ? r.q - halfOf(r, mult) : -Infinity; }; // not floored
+const rawLo = (c, goal, mult) => { const lo = lowEnd(c, goal, mult); return c.monotone && Number.isFinite(lo) ? Math.max(lo, 0) : lo; };
 // The tie rule (the owner, 2026-11-12: "your proposal seems fair", "Build it with no time limit"; changed with his approval on 2026-11-14). In a pool with two
 // or more changes still standing, the higher one A (the pool's own order, bounds().v) and each other standing change B are tied when the best-case gap is below
 // the tie width of A's player (`ties`: 1% of his own profit per day, whatever the bar of the cut above is) in both directions: A's upper end minus B's lower end, and B's upper end minus A's lower end. A change far
@@ -272,14 +273,14 @@ export function nearestSeparation(pools, { goal, mult, rounds, cap = 999 }) {
 // The run limit ("about at the bar", approved by the owner, 2026-12-26): a change still standing after `nearRuns` runs (0 = no limit) whose range is on both
 // sides of its player's bar stops being measured ('near'): more runs of this length would not tell it from the bar. It is not picked and not ruled out, and it
 // has left the race: it beats no other change, and what only it had beaten comes back (releaseOut). Judged on the same ends as the bar cut. A player
-// whose own profit is not above 0 has a bar of 0 or less, which counts as 0 here: else nothing would end the measuring of a change of his whose gain is about 0 (a monotone lever's lower end is floored at 0, so an end at the bar is not clear of it). This is the one place that can leave a pool with no change standing for being undecided.
+// whose own profit is not above 0 has a bar of 0 or less, which counts as 0 here: else nothing would end the measuring of a change of his whose gain is about 0 (a monotone lever's lower end is read before its floor at 0, which would never be under that bar). This is the one place that can leave a pool with no change standing for being undecided.
 const nearBar = (bars, player) => { const bar = bars.get(player); return Number.isFinite(bar) ? Math.max(bar, 0) : null; }; // null: no bar is known (a budget group's change)
 function stopNear(list, { goal, mult, bars, nearRuns }) {
     if (!(nearRuns > 0)) return;
     for (const c of list) {
         if (c.out || !((c.est?.seeds?.length ?? 0) >= nearRuns)) continue;
         const bar = nearBar(bars, c.player);
-        if (bar !== null && rawLo(c, goal, mult) <= bar && rawHi(c, goal, mult) >= bar) c.out = 'near';
+        if (bar !== null && lowEnd(c, goal, mult) < bar && rawHi(c, goal, mult) >= bar) c.out = 'near';
     }
 }
 const LEFT_RACE = ['bar', 'payback', 'near']; // the exits that end a change's part in the race for good

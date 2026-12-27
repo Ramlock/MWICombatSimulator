@@ -58,7 +58,7 @@ check('no player with a profit: the same for every one of them, and nothing is p
 const won = await quiet(() => runSynthetic(noGain(LOW, 300_000), { 'max-rounds': CAP }));
 check('no player with a profit: a clear gain is still picked, and the search ends by itself', won.result.steps[0]?.id === headUp('Bob') && stagesOf(won) < CAP, short(won));
 const never = await quiet(() => runSynthetic(noGain(LOW), { 'near-runs': 0, 'max-rounds': CAP }));
-check('with --near-runs 0 that search runs into the round cap, so the run limit is what ends it', stagesOf(never) === CAP, short(never));
+check('with --near-runs 0 the same changes are measured past 8 runs, so the run limit is what stops them', ['Alice', 'Cara'].every((p) => entry(never, headUp(p)).seeds > 8), short(never));
 
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);
