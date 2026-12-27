@@ -137,6 +137,7 @@
     "or": "OR",
     "import": "Import",
     "exportGroupSolo": "Export Group/Solo",
+    "noZoneTicked": "Tick at least one zone to simulate.",
     "noWipeEvents": "No Wipe Events",
     "noWipeEventsDetected": "No Wipe Events Detected",
     "WipeEvents": "Wipe Events",

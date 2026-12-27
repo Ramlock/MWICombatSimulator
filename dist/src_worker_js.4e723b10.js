@@ -640,11 +640,7 @@ class CombatSimulator extends EventTarget {
             }
         }
 
-        // for (let i = 0; i < this.simResult.timeSpentAlive.length; i++) {
-        //     if (this.simResult.timeSpentAlive[i].alive == true) {
-        //         this.simResult.updateTimeSpentAlive(this.simResult.timeSpentAlive[i].name, false, simulationTimeLimit);
-        //     }
-        // }
+        this.simResult.endTimeSpentAlive(this.simulationTime);
 
         this.simResult.isDungeon = this.zone?.isDungeon ?? false;
         if (this.zone && this.simResult.isDungeon) {
@@ -792,15 +788,23 @@ class CombatSimulator extends EventTarget {
     processPlayerRespawnEvent(event) {
         // console.log("Player " + event.hrid + " respawn at " + + (this.simulationTime / 1000000000));
         let respawningPlayer = this.players.find(player => player.hrid === event.hrid);
+        this.bringBack(respawningPlayer);
         respawningPlayer.combatDetails.currentHitpoints = respawningPlayer.combatDetails.maxHitpoints;
-        respawningPlayer.combatDetails.currentManapoints = respawningPlayer.combatDetails.maxManapoints;
-        respawningPlayer.clearCCs(); // its buffs stay
         if (this.allPlayersDead) {
             this.allPlayersDead = false;
             this.startAttacks();
         } else {
             this.addNextAttackEvent(respawningPlayer);
         }
+    }
+
+    // The one way a dead unit comes back (respawn, revive, the refill after a completed dungeon); the caller gives it its HP. Its stun, silence,
+    // blind and charge are gone, since the events that would end them went at its death. Its mana is full and its buffs stay until their own end.
+    bringBack(unit) {
+        unit.deathCounted = false;
+        unit.clearCCs();
+        unit.removeExpiredBuffs(this.simulationTime);
+        unit.combatDetails.currentManapoints = unit.combatDetails.maxManapoints;
     }
 
     processEnemyRespawnEvent(event) {
@@ -811,7 +815,7 @@ class CombatSimulator extends EventTarget {
         if (this.allPlayersDead) {
             this.allPlayersDead = false;
             // A run whose last wave was cleared before the wipe is completed, not failed: getNextWave counts it.
-            if (this.zone && !this.wipeAfterLastWave) {
+            if (this.zone?.isDungeon && !this.wipeAfterLastWave) {
                 this.zone.failWave();
             }
             this.wipeAfterLastWave = false;
@@ -828,6 +832,7 @@ class CombatSimulator extends EventTarget {
                 if (currentDungeonCount > this.tempDungeonCount) {
                     this.tempDungeonCount = currentDungeonCount;
                     for (let i = 0; i < this.players.length; i++) {
+                        if (this.players[i].combatDetails.currentHitpoints <= 0) this.bringBack(this.players[i]);
                         this.players[i].combatDetails.currentHitpoints = this.players[i].combatDetails.maxHitpoints;
                         this.players[i].combatDetails.currentManapoints = this.players[i].combatDetails.maxManapoints;
                         // this.simResult.playerRanOutOfMana[this.players[i].hrid] = false;
@@ -852,7 +857,7 @@ class CombatSimulator extends EventTarget {
         this.eventQueue.addEvent(enrageTickEvent);
         this.enrageBeginTime = this.simulationTime;
 
-        this.eventQueue.clearEventsOfType(_events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"].type);
+        this.clearCasts();
 
         // 提前检查trigger让吃喝先跑
         this.checkTriggers();
@@ -1089,11 +1094,7 @@ class CombatSimulator extends EventTarget {
             }
 
             if (target.combatDetails.currentHitpoints == 0) {
-                this.eventQueue.clearEventsForUnit(target);
-                this.simResult.addDeath(target, this.players);
-                if (!target.isPlayer) {
-                    this.simResult.updateTimeSpentAlive(target.hrid, false, this.simulationTime);
-                }
+                this.processDeath(target);
                 // console.log(target.hrid, "died");
             }
 
@@ -1101,11 +1102,7 @@ class CombatSimulator extends EventTarget {
             if (source.combatDetails.currentHitpoints == 0 && 
                 (attackResult.thornDamageDone != 0 || attackResult.retaliationDamageDone != 0)
             ) {
-                this.eventQueue.clearEventsForUnit(source);
-                this.simResult.addDeath(source, this.players);
-                if (!source.isPlayer) {
-                    this.simResult.updateTimeSpentAlive(source.hrid, false, this.simulationTime);
-                }
+                this.processDeath(source);
                 break;
             }
 
@@ -1121,6 +1118,19 @@ class CombatSimulator extends EventTarget {
         if (!this.checkEncounterEnd()) {
             // console.log("!EncounterEnd " + (this.simulationTime / 1000000000));
             this.addNextAttackEvent(event.source);
+        }
+    }
+
+    // The one place a unit's death is counted, once per life: a caster killed by a parry's counter comes here from the counter and again at its
+    // cast's end. bringBack and CombatUnit.reset start a new life.
+    processDeath(unit) {
+        this.interruptCharge(unit);
+        this.eventQueue.clearEventsForUnit(unit);
+        if (unit.deathCounted) return;
+        unit.deathCounted = true;
+        this.simResult.addDeath(unit, this.players);
+        if (!unit.isPlayer) {
+            this.simResult.updateTimeSpentAlive(unit.hrid, false, this.simulationTime);
         }
     }
 
@@ -1202,7 +1212,7 @@ class CombatSimulator extends EventTarget {
 
                     // 地下城团灭：只清除战斗相关事件，保留buff过期检查和CD事件
                     this.eventQueue.clearEventsOfType(_events_autoAttackEvent__WEBPACK_IMPORTED_MODULE_1__["default"].type);
-                    this.eventQueue.clearEventsOfType(_events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"].type);
+                    this.clearCasts();
                     this.eventQueue.clearEventsOfType(_events_damageOverTimeEvent__WEBPACK_IMPORTED_MODULE_2__["default"].type);
                     this.eventQueue.clearEventsOfType(_events_consumableTickEvent__WEBPACK_IMPORTED_MODULE_5__["default"].type);
                     this.eventQueue.clearEventsOfType(_events_regenTickEvent__WEBPACK_IMPORTED_MODULE_10__["default"].type);
@@ -1215,12 +1225,13 @@ class CombatSimulator extends EventTarget {
                     this.eventQueue.clearEventsOfType(_events_enemyRespawnEvent__WEBPACK_IMPORTED_MODULE_7__["default"].type);
                     this.wipeAfterLastWave = !this.enemies && this.zone.encountersKilled > this.zone.dungeonSpawnInfo.maxWaves;
                     this.enemies = null;
+                    this.simResult.endTimeSpentAlive(this.simulationTime);
 
                     let combatStartEvent = new _events_combatStartEvent__WEBPACK_IMPORTED_MODULE_4__["default"](this.simulationTime + RESTART_INTERVAL);
                     this.eventQueue.addEvent(combatStartEvent);
                 } else {
                     this.eventQueue.clearEventsOfType(_events_autoAttackEvent__WEBPACK_IMPORTED_MODULE_1__["default"].type);
-                    this.eventQueue.clearEventsOfType(_events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"].type);
+                    this.clearCasts();
                 }
             }
 
@@ -1231,6 +1242,7 @@ class CombatSimulator extends EventTarget {
 
         if (this.labyrinth && (this.labyrinth.checkTimeout(this.simulationTime) || encounterEnded)) {
             this.enemies = null;
+            this.simResult.endTimeSpentAlive(this.simulationTime);
             encounterEnded = true;
             this.eventQueue.clear();
             let combatStartEvent = new _events_combatStartEvent__WEBPACK_IMPORTED_MODULE_4__["default"](this.simulationTime);
@@ -1249,6 +1261,10 @@ class CombatSimulator extends EventTarget {
     }
 
     addNextAttackEvent(source) {
+        // Every attack and cast is queued here: a dead unit gets none (it can die by its own attack: thorns, retaliation, a parry's counter).
+        if (source.combatDetails.currentHitpoints <= 0) return;
+        if (source.isStunned) return; // its stun's end comes back here
+
         if (this.eventQueue.getMatching((event) => (event.type == _events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"].type || event.type == _events_autoAttackEvent__WEBPACK_IMPORTED_MODULE_1__["default"].type)&& event.source == source)) {
             return;
         }
@@ -1302,10 +1318,12 @@ class CombatSimulator extends EventTarget {
                     if (!skipNextAbility) {
                         const castDuration = castDurationOf(ability, source);
                         let abilityCastEndEvent = new _events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"](this.simulationTime + castDuration, source, ability);
-                        abilityCastEndEvent.startTime = this.simulationTime;
                         this.eventQueue.addEvent(abilityCastEndEvent);
-                        // A charged ability's cooldown starts with its charge.
-                        if (ability.isCharged) ability.lastUsed = this.simulationTime;
+                        // A charged ability's cooldown starts with its charge; interruptCharge may give it back.
+                        if (ability.isCharged) {
+                            abilityCastEndEvent.lastUsedBefore = ability.lastUsed;
+                            ability.lastUsed = this.simulationTime;
+                        }
                         /*-if (source.isPlayer) {
                             let haste = source.combatDetails.combatStats.abilityHaste;
                             let cooldownDuration = ability.cooldownDuration;
@@ -1420,11 +1438,7 @@ class CombatSimulator extends EventTarget {
         }
 
         if (event.target.combatDetails.currentHitpoints == 0) {
-            this.eventQueue.clearEventsForUnit(event.target);
-            this.simResult.addDeath(event.target, this.players);
-            if (!event.target.isPlayer) {
-                this.simResult.updateTimeSpentAlive(event.target.hrid, false, this.simulationTime);
-            }
+            this.processDeath(event.target);
         }
 
         this.checkEncounterEnd();
@@ -1692,12 +1706,20 @@ class CombatSimulator extends EventTarget {
         return true;
     }
 
-    // A stun or silence ends a pending charge (the caller clears its cast event). Under the unverified setting
-    // INTERRUPTED_CHARGE_SPENDS_COOLDOWN the charged ability's cooldown counts from the charge's start; else it is ready again.
-    interruptCharge(target) {
-        if (!target.isCharged || !_patchRules__WEBPACK_IMPORTED_MODULE_27__.UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN) return;
-        const cast = this.eventQueue.getMatching((event) => event.type == _events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"].type && event.source == target);
-        if (cast?.ability?.isCharged && cast.startTime != null) cast.ability.lastUsed = cast.startTime;
+    // Ends a unit's pending charge: a stun, a silence, its death or clearCasts (the caller clears its cast event). The charged ability's cooldown counts
+    // from the charge's start (addNextAttackEvent); with the unverified setting INTERRUPTED_CHARGE_SPENDS_COOLDOWN off it is ready again.
+    interruptCharge(unit) {
+        if (!unit.isCharged) return;
+        unit.isCharged = false;
+        if (_patchRules__WEBPACK_IMPORTED_MODULE_27__.UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN) return;
+        const cast = this.eventQueue.getMatching((event) => event.type == _events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"].type && event.source == unit);
+        if (cast) cast.ability.lastUsed = cast.lastUsedBefore;
+    }
+
+    // Drops every cast under way: a new fight starts, or the whole party is dead.
+    clearCasts() {
+        [...this.players, ...(this.enemies ?? [])].forEach((unit) => this.interruptCharge(unit));
+        this.eventQueue.clearEventsOfType(_events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"].type);
     }
 
     tryUseAbility(source, ability) {
@@ -1711,6 +1733,8 @@ class CombatSimulator extends EventTarget {
         }
 
         // console.log("Casting:", ability);
+
+        source.lastDamageDone = 0; // a buff given per damage dealt counts this cast's hit only: a parried one gives none
 
         if (source.isPlayer) {
             if (source.abilityManaCosts.has(ability.hrid)) {
@@ -1807,11 +1831,7 @@ class CombatSimulator extends EventTarget {
 
         // Could die from reflect damage
         if (source.combatDetails.currentHitpoints == 0) {
-            this.eventQueue.clearEventsForUnit(source);
-            this.simResult.addDeath(source, this.players);
-            if (!source.isPlayer) {
-                this.simResult.updateTimeSpentAlive(source.hrid, false, this.simulationTime);
-            }
+            this.processDeath(source);
         }
 
         this.checkEncounterEnd();
@@ -1911,11 +1931,7 @@ class CombatSimulator extends EventTarget {
                 }
 
                 if (tempTarget.combatDetails.currentHitpoints == 0) {
-                    this.eventQueue.clearEventsForUnit(tempTarget);
-                    this.simResult.addDeath(tempTarget, this.players);
-                    if (!tempTarget.isPlayer) {
-                        this.simResult.updateTimeSpentAlive(tempTarget.hrid, false, this.simulationTime);
-                    }
+                    this.processDeath(tempTarget);
                     // console.log(tempTarget.hrid, "died");
                 }
 
@@ -1923,11 +1939,7 @@ class CombatSimulator extends EventTarget {
                 if (tempSource.combatDetails.currentHitpoints == 0 && 
                     (attackResult.thornDamageDone != 0 || attackResult.retaliationDamageDone != 0)
                 ) {
-                    this.eventQueue.clearEventsForUnit(tempSource);
-                    this.simResult.addDeath(tempSource, this.players);
-                    if (!tempSource.isPlayer) {
-                        this.simResult.updateTimeSpentAlive(tempSource.hrid, false, this.simulationTime);
-                    }
+                    this.processDeath(tempSource);
                 }
             } else {
                 targets = targets.filter((unit) => unit && !avoidTarget.includes(unit.hrid) && unit.combatDetails.currentHitpoints > 0);
@@ -2022,7 +2034,6 @@ class CombatSimulator extends EventTarget {
         if (parts && attackResult.didHit && abilityEffect.stunChance > 0 && Math.random() < (abilityEffect.stunChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
             target.isStunned = true;
             this.interruptCharge(target);
-            target.isCharged = false;
             target.stunExpireTime = this.simulationTime + abilityEffect.stunDuration;
             this.eventQueue.clearMatching((event) => (event.type == _events_autoAttackEvent__WEBPACK_IMPORTED_MODULE_1__["default"].type || event.type == _events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"].type || event.type == _events_stunExpirationEvent__WEBPACK_IMPORTED_MODULE_11__["default"].type) && event.source == target);
             let stunExpirationEvent = new _events_stunExpirationEvent__WEBPACK_IMPORTED_MODULE_11__["default"](target.stunExpireTime, target);
@@ -2044,7 +2055,6 @@ class CombatSimulator extends EventTarget {
         if (parts && attackResult.didHit && abilityEffect.silenceChance > 0 && Math.random() < (abilityEffect.silenceChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
             target.isSilenced = true;
             this.interruptCharge(target);
-            target.isCharged = false;
             target.silenceExpireTime = this.simulationTime + abilityEffect.silenceDuration;
             this.eventQueue.clearMatching((event) => event.type == _events_silenceExpirationEvent__WEBPACK_IMPORTED_MODULE_13__["default"].type && event.source == target)
             if (this.eventQueue.clearMatching((event) => event.type == _events_abilityCastEndEvent__WEBPACK_IMPORTED_MODULE_20__["default"].type && event.source == target)) {
@@ -2178,11 +2188,7 @@ class CombatSimulator extends EventTarget {
         }
 
         if (target.combatDetails.currentHitpoints == 0) {
-            this.eventQueue.clearEventsForUnit(target);
-            this.simResult.addDeath(target, this.players);
-            if (!target.isPlayer) {
-                this.simResult.updateTimeSpentAlive(target.hrid, false, this.simulationTime);
-            }
+            this.processDeath(target);
             // console.log(target.hrid, "died");
         }
         return attackResult;
@@ -2302,8 +2308,7 @@ class CombatSimulator extends EventTarget {
         if (reviveTarget) {
             this.eventQueue.clearMatching((event) => event.type == _events_playerRespawnEvent__WEBPACK_IMPORTED_MODULE_9__["default"].type && event.hrid == reviveTarget.hrid);
 
-            reviveTarget.removeExpiredBuffs(this.simulationTime);
-
+            this.bringBack(reviveTarget);
             let amountHealed = _combatUtilities__WEBPACK_IMPORTED_MODULE_0__["default"].processRevive(source, abilityEffect, reviveTarget);
 
             this.simResult.addHitpointsGained(reviveTarget, ability.hrid, amountHealed);
@@ -2331,6 +2336,8 @@ class CombatSimulator extends EventTarget {
         promoted.combatDetails.currentManapoints = Math.floor(promoted.combatDetails.maxManapoints * manapointsShare);
         const index = this.enemies ? this.enemies.indexOf(source) : -1;
         if (index >= 0) this.enemies[index] = promoted;
+        this.simResult.updateTimeSpentAlive(source.hrid, false, this.simulationTime);
+        this.simResult.updateTimeSpentAlive(promoted.hrid, true, this.simulationTime);
         return promoted;
     }
 
@@ -2394,6 +2401,7 @@ class CombatUnit {
     isCharged = false;
 
     isOutOfMana = false;
+    deathCounted = false; // this life's death is counted (combatSimulator.js processDeath)
 
     // Base levels which don't change after initialization
     staminaLevel = 1;
@@ -2563,7 +2571,6 @@ class CombatUnit {
         }
         for (const [type, list] of boostsByType) boostsByType.set(type, strongestPerKind(list));
         this.boostsByType = boostsByType;
-        this.statsDirty = false;
 
         if (this.isPlayer) {
             if (this.combatDetails.combatStats.hpRegenPer10 === 0) {
@@ -2891,8 +2898,8 @@ class CombatUnit {
             delete this.combatBuffs[buffKey(buff)];
         });
 
-        // Nothing expired and nothing overrode a rebuilt stat since the last rebuild: the rebuild would change nothing.
-        if (expiredBuffs.length === 0 && !this.statsDirty) {
+        // Nothing expired: a rebuild would change nothing.
+        if (expiredBuffs.length === 0) {
             return;
         }
         this.updateCombatDetails();
@@ -2911,10 +2918,6 @@ class CombatUnit {
         this.isBlinded = false;
         this.blindExpireTime = null;
         this.isCharged = false;
-        if (this.combatDetails?.combatStats && this.combatDetails.combatStats.damageTaken !== 0) {
-            this.statsDirty = true; // a rebuild restores damageTaken from the buffs and the gear
-        }
-        this.combatDetails.combatStats.damageTaken = 0;
     }
 
     getBuffBoosts(type) {
@@ -2948,6 +2951,7 @@ class CombatUnit {
 
     reset(currentTime = 0) {
         this.clearCCs();
+        this.deathCounted = false;
         
         // 只有玩家在地下城团灭重开时保留buff和CD，敌人始终完全重置
         if (currentTime == 0 || !this.isPlayer) {
@@ -3476,11 +3480,6 @@ class CombatUtilities {
         // A revive restores its maximum, no roll.
         let heal = healingAmplify * (baseHealRatio * magicMaxDamage + baseHealFlat);
         let amountHealed = target.addHitpoints(heal);
-        target.combatDetails.currentManapoints = target.combatDetails.maxManapoints;
-        target.clearCCs();
-
-        // target.clearBuffs();
-
         return amountHealed;
     }
 
@@ -4152,10 +4151,21 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   "default": () => (__WEBPACK_DEFAULT_EXPORT__)
 /* harmony export */ });
-/* harmony import */ var heap_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! heap-js */ "../../../node_modules/heap-js/dist/heap-js.es5.js");
+/* harmony import */ var heap_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! heap-js */ "../node_modules/heap-js/dist/heap-js.es5.js");
 /* harmony import */ var _checkBuffExpirationEvent__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./checkBuffExpirationEvent */ "./src/combatsimulator/events/checkBuffExpirationEvent.js");
+/* harmony import */ var _curseExpirationEvent__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./curseExpirationEvent */ "./src/combatsimulator/events/curseExpirationEvent.js");
+/* harmony import */ var _furyExpirationEvent__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./furyExpirationEvent */ "./src/combatsimulator/events/furyExpirationEvent.js");
+/* harmony import */ var _weakenExpirationEvent__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./weakenExpirationEvent */ "./src/combatsimulator/events/weakenExpirationEvent.js");
+/* harmony import */ var _provokeExposeExpirationEvent__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./provokeExposeExpirationEvent */ "./src/combatsimulator/events/provokeExposeExpirationEvent.js");
 
 
+
+
+
+
+
+// The buffs whose end has an event of its own, which also carries their stack count.
+const OWN_END_EVENTS = [_curseExpirationEvent__WEBPACK_IMPORTED_MODULE_2__["default"].type, _furyExpirationEvent__WEBPACK_IMPORTED_MODULE_3__["default"].type, _weakenExpirationEvent__WEBPACK_IMPORTED_MODULE_4__["default"].type, _provokeExposeExpirationEvent__WEBPACK_IMPORTED_MODULE_5__["default"].type];
 
 class EventQueue {
     constructor() {
@@ -4186,8 +4196,11 @@ class EventQueue {
     }
 
     clearEventsForUnit(unit) {
-        // The check that ends a buff stays: a unit that dies keeps its buffs through a revive.
+        // The check that ends a buff stays: a unit that dies keeps its buffs through a revive. A buff whose end has an event of its own gets a
+        // plain check in its place, so the stacks end here and the buff still runs out in time.
+        const buffEnds = this.minHeap.heapArray.filter((event) => event.source == unit && OWN_END_EVENTS.includes(event.type));
         this.clearMatching((event) => (event.source == unit || event.target == unit) && event.type != _checkBuffExpirationEvent__WEBPACK_IMPORTED_MODULE_1__["default"].type);
+        buffEnds.forEach((event) => this.addEvent(new _checkBuffExpirationEvent__WEBPACK_IMPORTED_MODULE_1__["default"](event.time, unit)));
     }
 
     clearEventsOfType(type) {
@@ -5181,20 +5194,35 @@ class SimResult {
         group.deaths[monsterHrid] = (group.deaths[monsterHrid] ?? 0) + 1;
     }
 
+    // Time alive per name: a monster kind, summed over its monsters however many live at once and whenever each came, or a dungeon wave ("#1").
+    // count: its monsters killed, or the times the wave was cleared; spawnedAt: the last spawn.
     updateTimeSpentAlive(name, alive, time) {
-        const i = this.timeSpentAlive.findIndex(e => e.name === name);
+        let entry = this.timeSpentAlive.find(e => e.name === name);
+        if (!entry) {
+            entry = { name: name, timeSpentAlive: 0, countedTo: time, spawnedAt: time, aliveNow: 0, count: 0 };
+            this.timeSpentAlive.push(entry);
+        }
+        this.countTimeAlive(entry, time);
         if (alive) {
-            if (i !== -1) {
-                this.timeSpentAlive[i].alive = true;
-                this.timeSpentAlive[i].spawnedAt = time;
-            } else {
-                this.timeSpentAlive.push({ name: name, timeSpentAlive: 0, spawnedAt: time, alive: true, count: 0 });
-            }
+            entry.aliveNow += 1;
+            entry.spawnedAt = time;
         } else {
-            const timeAlive = time - this.timeSpentAlive[i].spawnedAt;
-            this.timeSpentAlive[i].alive = false;
-            this.timeSpentAlive[i].timeSpentAlive += timeAlive;
-            this.timeSpentAlive[i].count += 1;
+            entry.aliveNow -= 1;
+            entry.count += 1;
+        }
+    }
+
+    countTimeAlive(entry, time) {
+        entry.timeSpentAlive += entry.aliveNow * (time - entry.countedTo);
+        entry.countedTo = time;
+    }
+
+    // The enemies go with some still alive (a dungeon wipe, a Labyrinth attempt lost or out of time, the end of the run): their time so far counts,
+    // as the damage on them does. A wave not cleared does not count: the page shows how long the cleared ones took.
+    endTimeSpentAlive(time) {
+        for (const entry of this.timeSpentAlive) {
+            if (!entry.name.startsWith("#")) this.countTimeAlive(entry, time);
+            entry.aliveNow = 0;
         }
     }
 
@@ -6393,29 +6421,30 @@ __webpack_require__.r(__webpack_exports__);
 onmessage = async function (event) {
     switch (event.data.type) {
         case "start_simulation":
-            (0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.applyRuleSettings)(event.data.extra); // first: the data set and rules the setup reads
-            let playersData = event.data.players;
-            let players = [];
-            let { zone, labyrinth } = (0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.createZoneAndLabyrinth)(event.data.zone, event.data.labyrinth);
-            for (let i = 0; i < playersData.length; i++) {
-                players.push((0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.createSimPlayer)(playersData[i], zone, labyrinth, (0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.buildExtraBuffs)(event.data.extra, playersData[i].hrid)));
-            }
-            let simulationTimeLimit = event.data.simulationTimeLimit;
-            let enableHpMpVisualization = event.data.extra.enableHpMpVisualization || false;
-            let combatSimulator = new _combatsimulator_combatSimulator__WEBPACK_IMPORTED_MODULE_0__["default"](players, zone, labyrinth, { enableHpMpVisualization });
-            combatSimulator.addEventListener("progress", (event) => {
-                this.postMessage({ 
-                    type: "simulation_progress", 
-                    progress: event.detail.progress, 
-                    zone: event.detail.zone, 
-                    difficultyTier: event.detail.difficultyTier,
-                    labyrinth: event.detail.labyrinth,
-                    roomLevel: event.detail.roomLevel,
-                    timeSeriesData: event.detail.timeSeriesData
-                });
-            });
-
+            // The setup is inside the try too: a setup the engine refuses (an unknown talisman line, zone or item) must reach the page as an error.
             try {
+                (0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.applyRuleSettings)(event.data.extra); // first: the data set and rules the setup reads
+                let playersData = event.data.players;
+                let players = [];
+                let { zone, labyrinth } = (0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.createZoneAndLabyrinth)(event.data.zone, event.data.labyrinth);
+                for (let i = 0; i < playersData.length; i++) {
+                    players.push((0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.createSimPlayer)(playersData[i], zone, labyrinth, (0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.buildExtraBuffs)(event.data.extra, playersData[i].hrid)));
+                }
+                let simulationTimeLimit = event.data.simulationTimeLimit;
+                let enableHpMpVisualization = event.data.extra.enableHpMpVisualization || false;
+                let combatSimulator = new _combatsimulator_combatSimulator__WEBPACK_IMPORTED_MODULE_0__["default"](players, zone, labyrinth, { enableHpMpVisualization });
+                combatSimulator.addEventListener("progress", (event) => {
+                    this.postMessage({ 
+                        type: "simulation_progress", 
+                        progress: event.detail.progress, 
+                        zone: event.detail.zone, 
+                        difficultyTier: event.detail.difficultyTier,
+                        labyrinth: event.detail.labyrinth,
+                        roomLevel: event.detail.roomLevel,
+                        timeSeriesData: event.detail.timeSeriesData
+                    });
+                });
+
                 let simResult = await combatSimulator.simulate(simulationTimeLimit);
                 this.postMessage({ type: "simulation_result", simResult: simResult });
             } catch (e) {
@@ -6611,4 +6640,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /***/ })
 
 }]);
-//# sourceMappingURL=src_worker_js.34f369b0.js.map
+//# sourceMappingURL=src_worker_js.4e723b10.js.map

@@ -563,6 +563,7 @@ class CombatUnit {
     isCharged = false;
 
     isOutOfMana = false;
+    deathCounted = false; // this life's death is counted (combatSimulator.js processDeath)
 
     // Base levels which don't change after initialization
     staminaLevel = 1;
@@ -732,7 +733,6 @@ class CombatUnit {
         }
         for (const [type, list] of boostsByType) boostsByType.set(type, strongestPerKind(list));
         this.boostsByType = boostsByType;
-        this.statsDirty = false;
 
         if (this.isPlayer) {
             if (this.combatDetails.combatStats.hpRegenPer10 === 0) {
@@ -1060,8 +1060,8 @@ class CombatUnit {
             delete this.combatBuffs[buffKey(buff)];
         });
 
-        // Nothing expired and nothing overrode a rebuilt stat since the last rebuild: the rebuild would change nothing.
-        if (expiredBuffs.length === 0 && !this.statsDirty) {
+        // Nothing expired: a rebuild would change nothing.
+        if (expiredBuffs.length === 0) {
             return;
         }
         this.updateCombatDetails();
@@ -1080,10 +1080,6 @@ class CombatUnit {
         this.isBlinded = false;
         this.blindExpireTime = null;
         this.isCharged = false;
-        if (this.combatDetails?.combatStats && this.combatDetails.combatStats.damageTaken !== 0) {
-            this.statsDirty = true; // a rebuild restores damageTaken from the buffs and the gear
-        }
-        this.combatDetails.combatStats.damageTaken = 0;
     }
 
     getBuffBoosts(type) {
@@ -1117,6 +1113,7 @@ class CombatUnit {
 
     reset(currentTime = 0) {
         this.clearCCs();
+        this.deathCounted = false;
         
         // 只有玩家在地下城团灭重开时保留buff和CD，敌人始终完全重置
         if (currentTime == 0 || !this.isPlayer) {
@@ -7254,7 +7251,7 @@ function pointsFor(rows, { xKey = XP_KEYS[0], player = PARTY } = {}) {
         y: mean(list, PROFIT_KEY),
         deaths: mean(list, 'Deaths'),
         players: list.map((r) => r.Player),
-    }));
+    })).filter((p) => !Number.isNaN(p.y)); // no price list, no profit: no dot
 }
 
 // The frontier: a dot is on it when no other dot has X at least as high and Y at least as high with one of them strictly higher.
@@ -7545,7 +7542,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"1":"195dbe0a","2":"aab74f94","3":"789d2730","5":"4dda880d","src_multiWorker_js-_004d1":"2ae7f3d6","src_multiWorker_js-_004d2":"2ae7f3d6","src_multiWorker_js-_004d3":"2ae7f3d6","src_multiWorker_js-_004d0":"2ae7f3d6","src_multiWorker_js-_004d4":"2ae7f3d6"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"0":"781ba604","1":"68e77e73","2":"ffdad2ea","4":"edf8ed24","src_multiWorker_js-_004d1":"2d4b4f67","src_multiWorker_js-_004d2":"2d4b4f67","src_multiWorker_js-_004d3":"2d4b4f67","src_multiWorker_js-_004d0":"2d4b4f67","src_multiWorker_js-_004d4":"2d4b4f67"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -7766,7 +7763,7 @@ function setProgressText(percent) {
     progressbar.title = percent + (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.percentSign)() + " (" + (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.exactUnit)(elapsed, "s") + ")";
 }
 
-let worker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u(2), __webpack_require__.b));
+let worker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u(1), __webpack_require__.b));
 let multiWorker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u("src_multiWorker_js-_004d1"), __webpack_require__.b));
 let workerPool = [];
 
@@ -8079,6 +8076,16 @@ function applyLabyrinthUpgradesToState(labyrinth) {
         const level = importMap[upgrade.uniqueHrid] || 0;
         field.value = level ? level : '';
         player.labyrinthUpgrades[upgrade.uniqueHrid] = level;
+    }
+}
+
+// The house rooms of an import, an equipment set or a player: a room it leaves out is 0, one the data does not know is skipped.
+function applyHouseRoomsToState(houseRooms) {
+    player.houseRooms = {};
+    for (const { hrid } of Object.values(_combatsimulator_data_houseRoomDetailMap_json__WEBPACK_IMPORTED_MODULE_7__)) {
+        const level = parseInt(houseRooms?.[hrid]) || 0;
+        document.querySelector('[data-house-hrid="' + hrid + '"]').value = level ? level : '';
+        player.houseRooms[hrid] = level;
     }
 }
 
@@ -8698,7 +8705,7 @@ function triggerModalShownHandler(event) {
 
     let triggerTargetnput = document.getElementById("inputModalTriggerTarget");
     triggerTargetnput.value = triggerTarget;
-    modalTriggers = triggerMap[triggerTarget];
+    modalTriggers = structuredClone(triggerMap[triggerTarget]); // a copy: only Save writes it to the setup
     updateTriggerModal();
 }
 
@@ -9246,11 +9253,11 @@ function showSimulationResult(simResult) {
     showDamageTaken(simResult, playerToDisplay);
     renderWipeEvents(simResult);
     window.profit = window.revenue - window.expenses;
-    (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(document.getElementById('profitSpan'), window.profit);
-    (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(document.getElementById('profitPreview'), window.profit);
+    setMoneyText(document.getElementById('profitSpan'), window.profit);
+    setMoneyText(document.getElementById('profitPreview'), window.profit);
     window.noRngProfit = window.noRngRevenue - window.expenses;
-    (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(document.getElementById('noRngProfitSpan'), window.noRngProfit);
-    (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(document.getElementById('noRngProfitPreview'), window.noRngProfit);
+    setMoneyText(document.getElementById('noRngProfitSpan'), window.noRngProfit);
+    setMoneyText(document.getElementById('noRngProfitPreview'), window.noRngProfit);
     renderUnpricedDrops();
     alignNumbers();
 
@@ -9699,12 +9706,24 @@ function calcDropMaps(simResult, playerToDisplay) {
     return { totalDropMap: (0,_combatsimulator_lootPricing_js__WEBPACK_IMPORTED_MODULE_21__.rolledDrops)(simResult, playerToDisplay), noRngTotalDropMap: (0,_combatsimulator_lootPricing_js__WEBPACK_IMPORTED_MODULE_21__.expectedDrops)(simResult, playerToDisplay) };
 }
 
+// The price of an item for the results. With no price list loaded nothing has a price: the money figures show a dash (setMoneyText), never a sum.
+function marketPrice(itemHrid, setting) {
+    return window.prices ? (0,_unitPrice_mjs__WEBPACK_IMPORTED_MODULE_37__.unitPrice)(window.prices, itemHrid, setting) : 0;
+}
+
+function setMoneyText(element, value) {
+    if (window.prices) return (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(element, value);
+    element.textContent = NO_FIGURE;
+    element.title = '';
+    delete element.dataset.num;
+}
+
 function getDropProfit(simResult, playerToDisplay) {
     let { totalDropMap, noRngTotalDropMap } = calcDropMaps(simResult, playerToDisplay);
 
     let noRngTotal = 0;
     const dropSetting = document.getElementById('selectPrices_drops').value;
-    const priced = (0,_typedDropPrices_mjs__WEBPACK_IMPORTED_MODULE_36__.priceDrops)(noRngTotalDropMap, window.prices, loadTypedDropPrices(), (h) => (0,_unitPrice_mjs__WEBPACK_IMPORTED_MODULE_37__.unitPrice)(window.prices, h, dropSetting));
+    const priced = (0,_typedDropPrices_mjs__WEBPACK_IMPORTED_MODULE_36__.priceDrops)(noRngTotalDropMap, window.prices, loadTypedDropPrices(), (h) => marketPrice(h, dropSetting));
     noRngTotal = priced.marketRevenue + priced.typedRevenue;
 
     let consumablesUsed = simResult.consumablesUsed?.[playerToDisplay];
@@ -9717,10 +9736,11 @@ function getDropProfit(simResult, playerToDisplay) {
 
     let expenses = 0;
     for (const [consumable, amount] of consumablesUsed) {
-        let price = (0,_unitPrice_mjs__WEBPACK_IMPORTED_MODULE_37__.unitPrice)(window.prices, consumable, document.getElementById('selectPrices_consumables').value);
+        let price = marketPrice(consumable, document.getElementById('selectPrices_consumables').value);
         expenses += price * amount;
     }
 
+    if (!window.prices) noRngTotal = expenses = NaN; // shown as a dash
     simResult["noRngRevenue"] = noRngTotal;
     simResult["expenses"] = expenses;
     simResult["noRngProfit"] = noRngTotal - expenses;
@@ -9728,6 +9748,8 @@ function getDropProfit(simResult, playerToDisplay) {
 
 // Keys of a display row that are for the chart only and never a table column.
 const CHART_ONLY_KEYS = new Set(['ProfitPerDay']);
+
+const NO_FIGURE = '—';
 
 let xpChartView = null;
 function getXpChartView() {
@@ -9751,7 +9773,8 @@ function updateAllSimsModal(data) {
             if (CHART_ONLY_KEYS.has(key)) return;
             const cell = document.createElement('td');
             if (typeof item[key] === 'number' && key !== 'DifficultyTier') {
-                (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(cell, item[key]);
+                if (Number.isNaN(item[key])) cell.textContent = NO_FIGURE;
+                else (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(cell, item[key]);
                 cell.dataset.sortValue = item[key];
             } else {
                 cell.textContent = item[key];
@@ -9833,7 +9856,7 @@ document.getElementById('buttonExportResults').addEventListener('click', functio
 
         cols.forEach(function (col) {
             // Numbers export as their exact value, not the display text ("12.3k"); header and text cells export their text.
-            const text = col.dataset.num ?? col.dataset.sortValue ?? col.innerText;
+            const text = col.dataset.num ?? (col.dataset.sortValue === 'NaN' ? '' : col.dataset.sortValue) ?? col.innerText;
             csvRow.push('"' + text.replace(/"/g, '""') + '"');
         });
 
@@ -9944,7 +9967,7 @@ function showKills(simResult, playerToDisplay) {
     let total = 0;
     const typedPrices = loadTypedDropPrices();
     const dropSetting = document.getElementById('selectPrices_drops').value;
-    const rolledPriced = (0,_typedDropPrices_mjs__WEBPACK_IMPORTED_MODULE_36__.priceDrops)(totalDropMap, window.prices, typedPrices, (h) => (0,_unitPrice_mjs__WEBPACK_IMPORTED_MODULE_37__.unitPrice)(window.prices, h, dropSetting));
+    const rolledPriced = (0,_typedDropPrices_mjs__WEBPACK_IMPORTED_MODULE_36__.priceDrops)(totalDropMap, window.prices, typedPrices, (h) => marketPrice(h, dropSetting));
     for (let { itemHrid: name, amount: dropAmount, price } of rolledPriced.rows) {
         let dropRow = createRow(
             ["col-md-6", "col-md-6 text-end"],
@@ -9956,11 +9979,11 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        tableRow += price;
+        tableRow += window.prices ? price : '';
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(dropAmount);
         tableRow += '</td><td data-total="' + price * dropAmount + '">';
-        tableRow += (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(price * dropAmount);
+        tableRow += window.prices ? (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(price * dropAmount) : NO_FIGURE;
         tableRow += '</td></tr>';
         revenueModalTable.innerHTML += tableRow;
         total += price * dropAmount;
@@ -9970,7 +9993,7 @@ function showKills(simResult, playerToDisplay) {
 
     let noRngRevenueModalTable = document.querySelector("#noRngRevenueTable > tbody");
     let noRngTotal = 0;
-    const noRngPriced = (0,_typedDropPrices_mjs__WEBPACK_IMPORTED_MODULE_36__.priceDrops)(noRngTotalDropMap, window.prices, typedPrices, (h) => (0,_unitPrice_mjs__WEBPACK_IMPORTED_MODULE_37__.unitPrice)(window.prices, h, dropSetting));
+    const noRngPriced = (0,_typedDropPrices_mjs__WEBPACK_IMPORTED_MODULE_36__.priceDrops)(noRngTotalDropMap, window.prices, typedPrices, (h) => marketPrice(h, dropSetting));
     for (let { itemHrid: name, amount: dropAmount, price } of noRngPriced.rows) {
         let noRngDropRow = createRow(
             ["col-md-6", "col-md-6 text-end"],
@@ -9982,19 +10005,19 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        tableRow += price;
+        tableRow += window.prices ? price : '';
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(dropAmount);
         tableRow += '</td><td data-total="' + price * dropAmount + '">';
-        tableRow += (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(price * dropAmount);
+        tableRow += window.prices ? (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(price * dropAmount) : NO_FIGURE;
         tableRow += '</td></tr>';
         noRngRevenueModalTable.innerHTML += tableRow;
         noRngTotal += price * dropAmount;
     }
 
-    (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(document.getElementById('revenueSpan'), total);
+    setMoneyText(document.getElementById('revenueSpan'), total);
     window.revenue = total;
-    (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(document.getElementById('noRngRevenueSpan'), noRngTotal);
+    setMoneyText(document.getElementById('noRngRevenueSpan'), noRngTotal);
     window.noRngRevenue = noRngTotal;
     window.noRngTypedRevenue = noRngPriced.typedRevenue;
     window.unpricedDrops = noRngPriced.unpriced;
@@ -10126,13 +10149,7 @@ function showConsumablesUsed(simResult, playerToDisplay) {
 
     let hoursSimulated = simResult.simulatedTime / ONE_HOUR;
 
-    if (!simResult.consumablesUsed[playerToDisplay]) {
-        resultDiv.replaceChildren(...newChildren);
-        window.expenses = 0;
-        return;
-    }
-
-    let consumablesUsed = Object.entries(simResult.consumablesUsed[playerToDisplay]).sort((a, b) => b[1] - a[1]);
+    let consumablesUsed = Object.entries(simResult.consumablesUsed[playerToDisplay] ?? {}).sort((a, b) => b[1] - a[1]);
 
     let expensesModalTable = document.querySelector("#expensesTable > tbody");
     let total = 0;
@@ -10148,18 +10165,18 @@ function showConsumablesUsed(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + consumable + '"><td data-i18n="itemNames.';
         tableRow += consumable;
         tableRow += '"></td><td contenteditable="true">';
-        let price = (0,_unitPrice_mjs__WEBPACK_IMPORTED_MODULE_37__.unitPrice)(window.prices, consumable, document.getElementById('selectPrices_consumables').value);
-        tableRow += price;
+        let price = marketPrice(consumable, document.getElementById('selectPrices_consumables').value);
+        tableRow += window.prices ? price : '';
         tableRow += '</td><td data-amount="' + amount + '">';
         tableRow += (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(amount);
         tableRow += '</td><td data-total="' + price * amount + '">';
-        tableRow += (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(price * amount);
+        tableRow += window.prices ? (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(price * amount) : NO_FIGURE;
         tableRow += '</td></tr>';
         expensesModalTable.innerHTML += tableRow;
         total += price * amount;
     }
 
-    (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(document.getElementById('expensesSpan'), total);
+    setMoneyText(document.getElementById('expensesSpan'), total);
     window.expenses = total;
 
     resultDiv.replaceChildren(...newChildren);
@@ -10749,6 +10766,11 @@ function initSimulationControls() {
             alert("You need to select at least one player to sim.");
             return;
         }
+        const isOn = (id) => document.getElementById(id).checked;
+        if (!isOn("simAllLabyrinthsToggle") && (isOn("simAllZoneToggle") || isOn("simAllSoloToggle")) && zonesToSim().length === 0) {
+            alert(i18next.t("common:noZoneTicked"));
+            return;
+        }
         // buttonStartSimulation.disabled = true;
         buttonStopSimulation.style.display = 'block';
         startSimulation(selectedPlayers);
@@ -10761,7 +10783,7 @@ function initSimulationControls() {
         if (worker) {
             worker.terminate();
         }
-        worker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u(3), __webpack_require__.b));
+        worker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u(2), __webpack_require__.b));
 
         if (multiWorker) {
             multiWorker.terminate();
@@ -10781,7 +10803,11 @@ function initSimulationControls() {
 function buildSimPlayerDTO() {
     let simLabyrinthToggle = document.getElementById("simLabyrinthToggle");
     let simAllLabyrinthsToggle = document.getElementById("simAllLabyrinthsToggle");
-    if (!simLabyrinthToggle.checked && !simAllLabyrinthsToggle.checked) {
+    if (simLabyrinthToggle.checked || simAllLabyrinthsToggle.checked) {
+        // The Labyrinth takes crates only (the game's battle panel shows no food or drinks there): the slots are emptied, since `player` still holds the last zone's.
+        player.food.fill(null);
+        player.drinks.fill(null);
+    } else {
         for (let i = 0; i < 3; i++) {
             if (main_food[i] && i < player.combatDetails.combatStats.foodSlots) {
                 let consumable = new _combatsimulator_consumable_js__WEBPACK_IMPORTED_MODULE_11__["default"](main_food[i], triggerMap[main_food[i]]);
@@ -10860,6 +10886,39 @@ function getSimZoneSpecs() {
         simZone = { zoneHrid: zoneHrid, difficultyTier: difficultyTier };
     }
     return { simZone, simLabyrinth };
+}
+
+// The ticked zones of an all-zones or all-solo run, each at every tier.
+function zonesToSim() {
+    let targetHrids = {};
+
+    if (document.getElementById("simAllZoneToggle").checked) {
+        Object.values(_combatsimulator_data_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_27__)
+            .filter(a => (0,_zones_mjs__WEBPACK_IMPORTED_MODULE_17__.isPlanetZone)(a) && document.getElementById(a.hrid)?.checked)
+            .forEach(a => { targetHrids[a.hrid] = a; });
+    }
+
+    if (document.getElementById("simAllSoloToggle").checked) {
+        Object.values(_combatsimulator_data_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_27__)
+            .filter(a =>
+                a.type === "/action_types/combat" &&
+                a.category !== "/action_categories/combat/dungeons" &&
+                a.combatZoneInfo.fightInfo.randomSpawnInfo.maxSpawnCount === 1 &&
+                document.getElementById(a.hrid)?.checked
+            )
+            .forEach(a => { targetHrids[a.hrid] = a; });
+    }
+
+    return Object.values(targetHrids)
+        .sort((a, b) => a.sortIndex - b.sortIndex)
+        .map(action => {
+            let result = [];
+            for (let difficultyTier = 0; difficultyTier <= action.maxDifficulty; difficultyTier++) {
+                result.push({ zoneHrid: action.hrid, difficultyTier: difficultyTier });
+            }
+            return result;
+        })
+        .flat();
 }
 
 function startSimulation(selectedPlayers) {
@@ -10971,41 +11030,11 @@ function startSimulation(selectedPlayers) {
         multiWorker.onmessage = onMultiWorkerMessage;
         multiWorker.postMessage(workerMessage);
     } else if (simAllZonesToggle.checked || simAllSoloToggle.checked) {
-        let targetHrids = {};
-
-        if (simAllZonesToggle.checked) {
-            Object.values(_combatsimulator_data_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_27__)
-                .filter(a => (0,_zones_mjs__WEBPACK_IMPORTED_MODULE_17__.isPlanetZone)(a) && document.getElementById(a.hrid)?.checked)
-                .forEach(a => { targetHrids[a.hrid] = a; });
-        }
-
-        if (simAllSoloToggle.checked) {
-            Object.values(_combatsimulator_data_actionDetailMap_json__WEBPACK_IMPORTED_MODULE_27__)
-                .filter(a =>
-                    a.type === "/action_types/combat" &&
-                    a.category !== "/action_categories/combat/dungeons" &&
-                    a.combatZoneInfo.fightInfo.randomSpawnInfo.maxSpawnCount === 1 &&
-                    document.getElementById(a.hrid)?.checked
-                )
-                .forEach(a => { targetHrids[a.hrid] = a; });
-        }
-
-        let simHrids = Object.values(targetHrids)
-            .sort((a, b) => a.sortIndex - b.sortIndex)
-            .map(action => {
-                let result = [];
-                for (let difficultyTier = 0; difficultyTier <= action.maxDifficulty; difficultyTier++) {
-                    result.push({ zoneHrid: action.hrid, difficultyTier: difficultyTier });
-                }
-                return result;
-            })
-            .flat();
-
         let workerMessage = {
             type: "start_simulation_all_zones",
             workerId: Math.floor(Math.random() * 1e9).toString(),
             players: playersToSim,
-            zones: simHrids,
+            zones: zonesToSim(),
             simulationTimeLimit: simulationTimeLimit,
             extra: extra
         };
@@ -11160,7 +11189,7 @@ document.getElementById("buttonUploadJSONSimulate").addEventListener("click", (e
                         simulationTimeLimit: simulationTimeLimit,
                         extra : extra
                     };
-                    const worker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u(1), __webpack_require__.b)); 
+                    const worker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u(0), __webpack_require__.b)); 
                     worker.onmessage = mainWorkerOnMessage;
                     worker.postMessage(workerMessage);
                     customAlert("Simulation task Created", "info")
@@ -11179,7 +11208,7 @@ document.getElementById("buttonUploadJSONSimulate").addEventListener("click", (e
                         simulationTimeLimit: simulationTimeLimit,
                         extra : extra
                     };
-                    const worker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u(5), __webpack_require__.b)); 
+                    const worker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u(4), __webpack_require__.b)); 
                     worker.onmessage = mainWorkerOnMessage;
                     worker.postMessage(workerMessage);
                     customAlert("Simulation task Created", "info")
@@ -11233,9 +11262,8 @@ function renderWipeEvents(simResult) {
     selector.value = 0;
     renderSelectedWipeEvent(0, simResult);
 
-    selector.addEventListener('change', () => {
-        renderSelectedWipeEvent(selector.value, simResult);
-    });
+    // Set, not added: the list is filled again at every shown result, and an added listener would keep each older one.
+    selector.onchange = () => renderSelectedWipeEvent(selector.value, simResult);
 }
 
 // 渲染选中的团灭事件
@@ -11624,6 +11652,7 @@ function getEquipmentSetFromUI() {
     equipmentSet.labyrinth = convertLabyrinthUpgradesToExport(player.labyrinthUpgrades);
     equipmentSet.guildBuffs = player.guildBuffs;
     equipmentSet.achievements = player.achievements;
+    equipmentSet.talismans = player.talismans ?? null; // null: saved with none; a set saved before this field has no key
 
     return equipmentSet;
 }
@@ -11713,24 +11742,7 @@ function loadEquipmentSetIntoUI(equipmentSet) {
     triggerMap = equipmentSet.triggerMap;
     fixTriggerMap(triggerMap);
 
-    if (equipmentSet.houseRooms) {
-        for (const room in equipmentSet.houseRooms) {
-            const field = document.querySelector('[data-house-hrid="' + room + '"]');
-            if (equipmentSet.houseRooms[room]) {
-                field.value = equipmentSet.houseRooms[room];
-            } else {
-                field.value = '';
-            }
-        }
-        player.houseRooms = equipmentSet.houseRooms;
-    } else {
-        let houseRooms = Object.values(_combatsimulator_data_houseRoomDetailMap_json__WEBPACK_IMPORTED_MODULE_7__);
-        for (const room of Object.values(houseRooms)) {
-            const field = document.querySelector('[data-house-hrid="' + room.hrid + '"]');
-            field.value = '';
-            player.houseRooms[room.hrid] = 0;
-        }
-    }
+    applyHouseRoomsToState(equipmentSet.houseRooms);
 
     applyLabyrinthUpgradesToState(equipmentSet.labyrinth);
     applyGuildBuffsToState((0,_importGuildBuffs_js__WEBPACK_IMPORTED_MODULE_15__["default"])(equipmentSet));
@@ -11755,6 +11767,8 @@ function loadEquipmentSetIntoUI(equipmentSet) {
         }
     }
     refreshAchievementStatics();
+
+    if (equipmentSet.talismans !== undefined) setPlayerTalismans(equipmentSet.talismans); // an older set leaves the ones on screen
 
     updateState();
     updateUI();
@@ -13044,6 +13058,16 @@ function doSoloExport() {
     }
 }
 
+// Triggers belong to their kind (abilities, food, drinks): of the ones a player has now, those of each kind an import does not carry, which stay.
+function keptTriggers(current, carries) {
+    const kept = {};
+    for (const hrid in (current ?? {})) {
+        const kind = hrid.startsWith("/abilities/") ? "abilities" : _combatsimulator_data_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_6__[hrid]?.categoryHrid == "/item_categories/drink" ? "drinks" : "food";
+        if (!carries[kind]) kept[hrid] = current[hrid];
+    }
+    return kept;
+}
+
 // A party import writes one player's JSON over what that slot already holds, kind by kind. A kind missing from the import is
 // unknown, never empty: the slot keeps its own prior value for it (docs/proposals/what-if.md 4.4 item 2). Not the screen's value:
 // the screen still shows the previous tab's player when updateNextPlayer runs. A kind the slot holds nothing for falls back to
@@ -13063,17 +13087,8 @@ function mergePlayerImport(priorJson, incomingJson) {
     }
     Object.assign(merged.player, incomingPlayer);
 
-    // Triggers belong to their kind (as in doSoloImport): with abilities missing keep the slot's ability triggers; with food and
-    // drinks both missing keep its consumable triggers.
     if (incoming.triggerMap) {
-        const keepPrefixes = [];
-        if (!incoming.abilities) keepPrefixes.push("/abilities/");
-        if (incoming.food == null && incoming.drinks == null) keepPrefixes.push("/items/");
-        const mergedTriggerMap = {};
-        for (const hrid in (merged.triggerMap ?? {})) {
-            if (keepPrefixes.some((prefix) => hrid.startsWith(prefix))) mergedTriggerMap[hrid] = merged.triggerMap[hrid];
-        }
-        merged.triggerMap = Object.assign(mergedTriggerMap, incoming.triggerMap);
+        merged.triggerMap = Object.assign(keptTriggers(merged.triggerMap, { abilities: incoming.abilities, food: incoming.food, drinks: incoming.drinks }), incoming.triggerMap);
     }
 
     // Guild buffs come under either key; whichever the import carries replaces both, and the guild's shrine levels with them.
@@ -13322,32 +13337,13 @@ function doSoloImport() {
     }
 
     if (importSet.triggerMap) {
-        // Triggers belong to their kind: with abilities missing, keep the sim's ability triggers; with food and drinks
-        // missing, keep its consumable triggers.
-        const keepPrefixes = [];
-        if (!importSet.abilities) keepPrefixes.push("/abilities/");
-        if (!hasFood && !hasDrinks) keepPrefixes.push("/items/");
-        const mergedTriggerMap = {};
-        for (const hrid in (triggerMap ?? {})) {
-            if (keepPrefixes.some((prefix) => hrid.startsWith(prefix))) mergedTriggerMap[hrid] = triggerMap[hrid];
-        }
-        triggerMap = Object.assign(mergedTriggerMap, importSet.triggerMap);
+        triggerMap = Object.assign(keptTriggers(triggerMap, { abilities: importSet.abilities, food: hasFood, drinks: hasDrinks }), importSet.triggerMap);
         fixTriggerMap(triggerMap);
     }
 
-    if (importSet.houseRooms) {
-        for (const room in importSet.houseRooms) {
-            const field = document.querySelector('[data-house-hrid="' + room + '"]');
-            if (importSet.houseRooms[room]) {
-                field.value = importSet.houseRooms[room];
-            } else {
-                field.value = '';
-            }
-        }
-        player.houseRooms = importSet.houseRooms;
-    }
+    if (importSet.houseRooms) applyHouseRoomsToState(importSet.houseRooms);
 
-    applyLabyrinthUpgradesToState(importSet.labyrinth);
+    if (importSet.labyrinth) applyLabyrinthUpgradesToState(importSet.labyrinth);
     if (importSet.guildCombatBuffLevels || importSet.guildBuffs) {
         applyGuildBuffsToState((0,_importGuildBuffs_js__WEBPACK_IMPORTED_MODULE_15__["default"])(importSet));
     }
@@ -13531,25 +13527,7 @@ function updateNextPlayer(currentPlayerNumber) {
         fixTriggerMap(triggerMap);
     }
 
-    { // reset all houseRooms
-        let houseRooms = Object.values(_combatsimulator_data_houseRoomDetailMap_json__WEBPACK_IMPORTED_MODULE_7__);
-        for (const room of Object.values(houseRooms)) {
-            const field = document.querySelector('[data-house-hrid="' + room.hrid + '"]');
-            field.value = '';
-            player.houseRooms[room.hrid] = 0;
-        }
-    }
-    if (importSet.houseRooms) {
-        for (const room in importSet.houseRooms) {
-            const field = document.querySelector('[data-house-hrid="' + room + '"]');
-            if (importSet.houseRooms[room]) {
-                field.value = importSet.houseRooms[room];
-            } else {
-                field.value = '';
-            }
-        }
-        player.houseRooms = importSet.houseRooms;
-    }
+    applyHouseRoomsToState(importSet.houseRooms);
 
     applyLabyrinthUpgradesToState(importSet.labyrinth);
     applyGuildBuffsToState((0,_importGuildBuffs_js__WEBPACK_IMPORTED_MODULE_15__["default"])(importSet));
@@ -13649,26 +13627,35 @@ document.getElementById("buttonGetPrices").onclick = async () => {
     await fetchPrices();
 };
 
+// A price cell of the tables under the results. What is typed counts once it is a price (a number, 0 or more, as for a typed drop price); until then
+// the last price stays in use, and a cell left with no price in it shows that one again.
+const isPriceCell = (element) => element.tagName == "TD" && element.parentNode.parentNode.parentNode.classList.value.includes('profit-table');
+const typedPrice = (text) => (0,_typedDropPrices_mjs__WEBPACK_IMPORTED_MODULE_36__.cleanTypedPrices)({ price: text }).price;
+
+document.addEventListener("focusin", (e) => {
+    if (isPriceCell(e.target)) e.target.dataset.price ??= e.target.innerText;
+});
+document.addEventListener("focusout", (e) => {
+    if (isPriceCell(e.target) && typedPrice(e.target.innerText) === undefined) e.target.innerText = e.target.dataset.price;
+});
+
 document.addEventListener("input", (e) => {
     let element = e.target;
-    if (element.tagName == "TD" && element.parentNode.parentNode.parentNode.classList.value.includes('profit-table')) {
+    if (isPriceCell(element)) {
         let tableId = element.parentNode.parentNode.parentNode.id;
         let row = element.parentNode.querySelectorAll('td');
         let item = row[0].getAttribute('data-i18n').split('.')[1];
-        let newPrice = element.innerText;
+        let newPrice = typedPrice(element.innerText);
+        if (newPrice === undefined) return;
 
         let revenueSetting = document.getElementById('selectPrices_drops').value;
         let expensesSetting = document.getElementById('selectPrices_consumables').value;
 
-        let expensesDifference = 0;
-        let revenueDifference = 0;
-        let noRngRevenueDifference = 0;
-
         if (tableId == 'expensesTable') {
-            expensesDifference = updateTable('expensesTable', item, newPrice);
+            updateTable('expensesTable', item, newPrice);
             if (revenueSetting == expensesSetting) {
-                revenueDifference = updateTable('revenueTable', item, newPrice);
-                noRngRevenueDifference = updateTable('noRngRevenueTable', item, newPrice);
+                updateTable('revenueTable', item, newPrice);
+                updateTable('noRngRevenueTable', item, newPrice);
             }
             if (window.prices) {
                 if (!window.prices[item]) window.prices[item] = { "ask": -1, "bid": -1, "vendor": _combatsimulator_data_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_6__[item].sellPrice };
@@ -13679,10 +13666,10 @@ document.addEventListener("input", (e) => {
                 }
             }
         } else {
-            revenueDifference = updateTable('revenueTable', item, newPrice);
-            noRngRevenueDifference = updateTable('noRngRevenueTable', item, newPrice);
+            updateTable('revenueTable', item, newPrice);
+            updateTable('noRngRevenueTable', item, newPrice);
             if (revenueSetting == expensesSetting) {
-                expensesDifference = updateTable('expensesTable', item, newPrice);
+                updateTable('expensesTable', item, newPrice);
             }
             if (window.prices) {
                 if (!window.prices[item]) window.prices[item] = { "ask": -1, "bid": -1, "vendor": _combatsimulator_data_itemDetailMap_json__WEBPACK_IMPORTED_MODULE_6__[item].sellPrice };
@@ -13694,11 +13681,11 @@ document.addEventListener("input", (e) => {
             }
         }
 
-        window.expenses += expensesDifference;
+        window.expenses = tableTotal('expensesTable');
         (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(document.getElementById('expensesSpan'), window.expenses);
-        window.revenue += revenueDifference;
+        window.revenue = tableTotal('revenueTable');
         (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(document.getElementById('revenueSpan'), window.revenue);
-        window.noRngRevenue += noRngRevenueDifference;
+        window.noRngRevenue = tableTotal('noRngRevenueTable');
         (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.setNumberText)(document.getElementById('noRngRevenueSpan'), window.noRngRevenue);
 
         window.profit = window.revenue - window.expenses;
@@ -13714,25 +13701,28 @@ document.addEventListener("input", (e) => {
 function updateTable(tableId, item, price) {
     let row = document.querySelector('#' + tableId + ' .' + CSS.escape(item));
     if (row == null) {
-        return 0;
+        return;
     }
 
     row = row.querySelectorAll('td');
     let priceTd = row[1];
     let amountTd = row[2];
     let totalTd = row[3];
-    // The amount and the old total come from the cells' exact values (data-amount / data-total), never their text.
-    let oldTotal = Number(totalTd.dataset.total);
+    // The amount comes from the cell's exact value (data-amount), never its text.
     let newTotal = price * Number(amountTd.dataset.amount);
 
     if (priceTd.innerText != price) {
         priceTd.innerText = price;
     }
+    priceTd.dataset.price = price;
     // The total shows formatted (numberHtml: exact value on hover, ISO toggle refreshes it); the exact value stays in data-total.
     totalTd.innerHTML = (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(newTotal);
     totalTd.dataset.total = newTotal;
+}
 
-    return newTotal - oldTotal;
+// The sum of a price table's rows, from their exact totals.
+function tableTotal(tableId) {
+    return [...document.querySelectorAll('#' + tableId + ' [data-total]')].reduce((sum, td) => sum + Number(td.dataset.total), 0);
 }
 
 // #endregion
@@ -13788,7 +13778,7 @@ function initExtraBuffSection() {
     let mooPassToggle = document.getElementById("mooPassToggle");
     let mooPass = localStorage.getItem('mooPass');
     if (mooPass) {
-        mooPassToggle.checked = Boolean(mooPass);
+        mooPassToggle.checked = mooPass === 'true';
     }
     mooPassToggle.onchange = () => {
         localStorage.setItem('mooPass', mooPassToggle.checked);
@@ -13995,12 +13985,14 @@ function getPersonalBuffSelection() {
 
 
 // The Combat Stats panel shows the engine's time-0 stats, so every input that feeds a permanent buff
-// (house rooms, labyrinth upgrades, guild buffs, achievements, Moo Pass, community and personal buffs,
+// (house rooms, labyrinth upgrades, guild buffs, achievements, Moo Pass, community and personal buffs, drinks, abilities and their levels,
 // the zone or labyrinth and its crates) refreshes it. Element handlers run first, so the state is current.
 const combatStatsBuffInputs = [
     "#houseRoomsList", "#labyrinthUpgradesList", "#guildBuffsList", "#achievementsList",
     "#mooPassToggle", "#comExpToggle", "#comExpInput", "#comDropToggle", "#comDropInput",
-    "#personalBuffsToggle", "#personalBuffsBox",
+    "#personalBuffsToggle", "#personalBuffsBox", "#personalBuffsByPlayerBox", 'input[name="personalBuffsMode"]',
+    ...[0, 1, 2].map((i) => "#selectDrink_" + i),
+    ...[0, 1, 2, 3, 4].flatMap((i) => ["#selectAbility_" + i, "#inputAbilityLevel_" + i]),
     "#selectZone", "#selectDungeon", "#selectDifficulty", "#simDungeonToggle",
     "#simLabyrinthToggle", "#simAllLabyrinthsToggle", "#selectLabyrinth", "#inputRoomLevel",
     ...Object.keys(LabyrinthSupplyItems).map((categoryKey) => "#select" + categoryKey),
@@ -14166,4 +14158,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.b6732e4b.js.map
+//# sourceMappingURL=bundle.dcfba53a.js.map
