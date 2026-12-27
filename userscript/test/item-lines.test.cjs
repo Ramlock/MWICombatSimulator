@@ -1,9 +1,9 @@
-// Node test for the item lines of userscript/mwics-exporter.user.js: what an item would do to the damage recorded (createItemModel), and the worn gear
-// kept up to date (applyItemUpdates). Made-up items and enemies with round numbers; every expected value is worked out by hand from the game's damage formula.
+// Node test for the item lines of userscript/mwics-exporter.user.js: what an item would do to the damage recorded and how much of it a
+// worn one brings (createItemModel), and the worn gear kept up to date (applyItemUpdates). Made-up items and enemies with round numbers; every expected value is worked out by hand from the game's damage formula.
 // The stat model alone, against totals the game sent: item-stats-recorded.test.mjs. The line on the page: item-lines-page.test.mjs.
 // Run: node userscript/test/item-lines.test.cjs
 const assert = require('node:assert/strict');
-const { createStatModel, createDamageModel, createItemModel, wornOf, furyStacks, curseStacks, applyItemUpdates } = require('../mwics-exporter.user.js');
+const { createStatModel, createDamageModel, createItemModel, createOrderSplit, attributeBonuses, ITEMS, wornOf, furyStacks, curseStacks, applyItemUpdates } = require('../mwics-exporter.user.js');
 const near = (a, b, what, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, (what || '') + ': ' + a + ' is not ' + b);
 
 const gear = (slot, combatStats, combatEnhancementBonuses = {}) => ({ equipmentDetail: { type: '/equipment_types/' + slot, combatStats, combatEnhancementBonuses } });
@@ -14,23 +14,32 @@ const CLIENT = {
         '/items/staff': staff({ magicDamage: 1 }), '/items/good_staff': staff({ magicDamage: 1.2 }), '/items/wand': { equipmentDetail: { ...staff({ magicDamage: 1.2 }).equipmentDetail, type: '/equipment_types/main_hand' } },
         '/items/power_ring': gear('ring', { magicDamage: 0.1 }, { magicDamage: 0.01 }), '/items/haste_ring': gear('ring', { abilityHaste: 25 }), '/items/sharp_ring': gear('ring', { magicAccuracy: 1 }), '/items/heavy_ring': gear('ring', { armor: 50 }),
         '/items/fury_ring': gear('ring', { fury: 0.1 }), '/items/curse_ring': gear('ring', { curse: 0.1 }), '/items/quick_ring': gear('ring', { attackSpeed: 0.1 }),
-        '/items/brush': { equipmentDetail: { type: '/equipment_types/milking_tool' } }, '/items/milk': {},
+        '/items/belt': gear('belt', { talismanSlots: 1 }),
+        '/items/orb': gear('off_hand', { magicDamage: 0.1 }), '/items/brush': { equipmentDetail: { type: '/equipment_types/milking_tool' } }, '/items/milk': {},
     },
-    abilityDetailMap: { '/abilities/bolt': { cooldownDuration: 10e9, castDuration: 1e9, abilityEffects: [{ targetType: 'enemy', effectType: '/ability_effect_types/damage', combatStyleHrid: '/combat_styles/magic', damageType: '/damage_types/water', baseDamageRatio: 1 }] } },
+    talismanModifierDetailMap: { '/talisman_modifiers/might': { groupHrid: '/talisman_modifier_groups/common', targetHrid: '/talisman_modifier_targets/combat_stat', keys: ['MagicDamage'], gradeValues: [0.2] } },
+    abilityDetailMap: { '/abilities/roar': { cooldownDuration: 30e9, castDuration: 1e9, abilityEffects: [{ targetType: 'self', effectType: '/ability_effect_types/buff', buffs: [{ uniqueHrid: '/buff_uniques/roar', typeHrid: '/buff_types/damage', ratioBoost: 0.2, duration: 20e9 }] }] },
+        '/abilities/bolt': { cooldownDuration: 10e9, castDuration: 1e9, abilityEffects: [{ targetType: 'enemy', effectType: '/ability_effect_types/damage', combatStyleHrid: '/combat_styles/magic', damageType: '/damage_types/water', baseDamageRatio: 1 }] } },
 };
 const T0 = 1700000000000, LEVELS = Object.fromEntries(['stamina', 'intelligence', 'attack', 'melee', 'defense', 'ranged', 'magic'].map((k) => [k, 90]));
 const at = (slot, hrid, level = 0) => ({ itemLocationHrid: '/item_locations/' + slot, itemHrid: '/items/' + hrid, enhancementLevel: level, count: 1 });
-const foe = (hrid, evasion) => ({ hrid: '/monsters/' + hrid, currentHitpoints: 1e9, maxHitpoints: 1e9, combatBuffMap: {}, combatDetails: { magicEvasionRating: evasion, totalArmor: 0, totalWaterResistance: 0, totalNatureResistance: 0, totalFireResistance: 0, combatStats: {} } });
+const foe = (hrid, evasion) => ({ hrid: '/monsters/' + hrid, currentHitpoints: 1e9, maxHitpoints: 1e9, combatBuffMap: {}, combatDetails: { magicEvasionRating: evasion, smashEvasionRating: evasion, totalArmor: 0, totalWaterResistance: 0, totalNatureResistance: 0, totalFireResistance: 0, combatStats: {} } });
 
-// One player in a zone. The damage sums and the item model hear the same messages, the item model first, as on the page.
+// One player in a zone. o.mates: the part of the damage that teammates' buffs added.
+// The damage sums and the item model hear the same messages, the item model first, as on the page.
 function rig(o = {}) {
-    const store = o.store || {}, sums = o.sums || {}, x = { t: o.t || T0, worn: o.worn || [at('two_hand', 'staff')], place: 'zone T1', store, sums };
+    const store = o.store || {}, sums = o.sums || {}, tals = o.talismans || [], todo = [], x = { t: o.t || T0, worn: o.worn || [at('two_hand', 'staff')], place: 'zone T1', store, sums };
     const damage = createDamageModel({ place: () => x.place, load: (id) => sums[id], save: (id, s) => { sums[id] = JSON.parse(JSON.stringify(s)); } });
-    const items = createItemModel({ client: () => CLIENT, worn: () => (x.worn ? wornOf(x.worn, []) : null), self: () => 7, view: (now, id) => damage.view('session', now, id), ticking: damage.ticking, place: () => x.place, load: (id) => store[id] || null, save: (id, s) => { store[id] = JSON.parse(JSON.stringify(s)); } });
+    const items = createItemModel({ client: () => CLIENT, worn: () => (x.worn ? wornOf(x.worn, tals) : null), self: () => 7, ticking: damage.ticking,
+        view: (now, id) => { const v = damage.view('session', now, id); if (v && o.mates) for (const r of v.rows) r.own = r.dealt * (1 - o.mates); return v; }, place: () => x.place, load: (id) => store[id] || null, save: (id, s) => { store[id] = JSON.parse(JSON.stringify(s)); }, rand: o.rand, ready: () => { x.told = (x.told || 0) + 1; },
+        idle: (fn) => { todo.push(fn); } });
+    // idle: the page has nothing to do for n evaluations, or for as many as are asked for
+    x.idle = (n = Infinity) => { while (todo.length && n > 0) todo.shift()({ timeRemaining: () => (--n > 0 ? 50 : 0) }); };
+    x.share = (hrid, level = 0) => { let r = items.share('/items/' + hrid, level, x.t); if (r && r.waits) { x.idle(); r = items.share('/items/' + hrid, level, x.t); } return r; };
     // sent: the gear in the stats the game sends, when it is not the worn one
     x.fight = (foes = [foe('a', 100)], { sent = x.worn, buffs = [] } = {}) => {
-        const m = createStatModel(CLIENT), T = m.totals(LEVELS, buffs, m.gear(wornOf(sent, [])));
-        const msg = { battleId: x.t, combatStartTime: 'run', players: [{ character: { id: 7, name: 'P' }, combatAbilities: [{ abilityHrid: '/abilities/bolt', level: 1 }], ...T }], monsters: foes };
+        const m = createStatModel(CLIENT), T = m.totals(LEVELS, buffs, m.gear(wornOf(sent, tals)));
+        const msg = { battleId: x.t, combatStartTime: 'run', players: [{ character: { id: 7, name: 'P' }, combatAbilities: (o.abilities || ['bolt']).map((a) => ({ abilityHrid: '/abilities/' + a, level: 1 })), ...T }], monsters: foes };
         x.foes = foes; items.watch.start(msg, x.t, 7); damage.watch.start(msg, x.t, 7);
     };
     x.hit = (amount, source = 'auto', monster = 0) => damage.watch.hit({ slot: 0, source, amount, t: x.t, monster, left: 1e9, hit: true, crit: false });
@@ -63,6 +72,8 @@ test('the same item at another enhancement is a swap; the very one worn, a tool 
 test('a one-handed weapon takes the place of the two-handed one', () => {
     const r = simple().swap('wand');
     near(r.change, 110.5 / 100.5 - 1); assert.deepEqual(r.instead.map((i) => i.hrid), ['/items/staff']);
+    const back = simple({ worn: [at('main_hand', 'wand'), at('off_hand', 'orb')] }).swap('staff');
+    near(back.change, 100.5 / 115.5 - 1, 'and the other way round it takes the place of both hands'); assert.deepEqual(back.instead.map((i) => i.hrid), ['/items/wand', '/items/orb']);
 });
 test('armor adds no damage: 0, not nothing', () => { const r = simple().swap('heavy_ring'); assert.equal(r.change, 0); assert.equal(r.rate, 0); });
 test('each source is moved by what the item does to it: haste for the ability alone, attack speed for auto attacks alone', () => {
@@ -108,6 +119,64 @@ test('before any fight: the last zone saved, said to be the last one; nothing wi
     assert.equal(rig({ store: { 7: { v: 1, worn: 3 } } }).swap('good_staff'), null, 'a broken saved state is no state');
 });
 test('once a fight is over and no new one starts, the line is about the last fight', () => { const x = simple(); x.t += 60000; assert.equal(x.swap('good_staff').live, false); });
+// With nothing on: a fist of 1 to 100, 50.5 in the mean, every 3 s where the staff hits every 4 s. In the staff's time: 50.5 x 4 / 3.
+const FIST = 50.5 * 4 / 3, ring5 = [at('two_hand', 'staff'), at('ring', 'power_ring', 5)];
+test('a worn weapon: what it adds to the bare fists; an item that is not worn has no share', () => {
+    const x = simple(), r = x.share('staff');
+    near(r.share, 1 - FIST / 100.5, 'share'); near(r.rate, 502.5 * (1 - FIST / 100.5), 'rate', 1e-6); assert.equal(r.live, true); assert.equal(r.place, 'zone T1');
+    assert.equal(x.share('good_staff'), null); assert.equal(x.share('staff', 3), null, 'another enhancement'); assert.equal(x.share('milk'), null);
+});
+test('what two items make together is split evenly, an enhancement counts with its item, and all parts add up to the damage', () => {
+    // the ring does nothing for a fist: with the staff on first it adds 5, and its +5 another 2.5; the other way round the staff adds those too
+    const x = simple({ worn: ring5 }), ring = x.share('power_ring', 5), bow = x.share('staff');
+    near(ring.share, 3.75 / 108, 'ring'); near(bow.share, (104.25 - FIST) / 108, 'staff');
+    const all = x.items.breakdown(x.t);
+    near(all.total, 502.5, 'total', 1e-6); near(all.base, 502.5 * FIST / 108, 'levels', 1e-6); near(all.parts[1].steps[0], 502.5 * 2.5 / 108, 'the ring', 1e-6); near(all.parts[1].steps[1], 502.5 * 1.25 / 108, 'its +5', 1e-6);
+    near(all.base + all.parts.reduce((a, p) => a + p.steps.reduce((b, v) => b + v, 0), 0), all.total, 'sum', 1e-6);
+});
+test('the share follows the damage with nothing worked out again: haste counts for the ability alone', () => {
+    const x = rig({ worn: [at('two_hand', 'staff'), at('ring', 'haste_ring')] }), cast = 1 / 1.045, haste = (1 - (8 + cast) / (10 + cast)) * (1 + 50.5 / 100.5) / 2;
+    x.fight(); x.hit(3000); x.hit(7000, '/abilities/bolt'); x.pass(20000); near(x.share('haste_ring').share, 0.7 * haste, 'share'); assert.equal(x.told, 1);
+    x.hit(10000); near(x.share('haste_ring').share, 0.35 * haste, 'after more auto attacks'); assert.equal(x.told, 1);
+});
+test('the share weighs the enemy types by the damage dealt to them: accuracy is worth nothing on one that is always hit', () => {
+    const x = rig({ worn: [at('two_hand', 'staff'), at('ring', 'sharp_ring')] }), land = 1 / (1 + Math.pow(2, -1.4));
+    for (let i = 0; i < 20; i++) { x.fight([foe('a', 100), foe('b', 0)]); x.hit(900, 'auto', 0); x.hit(100, 'auto', 1); x.pass(5000); }
+    x.share('sharp_ring'); x.idle(); near(x.share('sharp_ring').share, 0.9 * (1 - 0.5 / land) / 2);
+});
+test('a share of fight starts that moves by less than a step asks for no new split', () => {
+    const x = rig({ abilities: ['bolt', 'roar'] }), roar = [{ id: '/buff_uniques/roar', type: 'damage', r: 0.2, f: 0 }];
+    for (let i = 0; i < 40; i++) { x.fight(undefined, { buffs: i % 2 ? [] : roar }); x.hit(5000); x.pass(5000); x.idle(); if (i === 25) x.was = x.told; }
+    assert.equal(x.told, x.was); near(x.share('staff').share, 0.3152, 'near the one at 1 start in 2', 0.002);
+});
+test("an own buff that runs out counts as often as it was on; a teammate's is not in the split", () => {
+    const roar = [{ id: '/buff_uniques/roar', type: 'damage', r: 0.2, f: 0 }], play = (abilities) => { const x = rig({ abilities }); x.fight(undefined, { buffs: roar }); x.hit(5000); x.pass(10000); x.fight(); x.hit(5000); x.pass(10000); return x.share('staff').share; };
+    near(play(['bolt', 'roar']), ((100.5 - FIST) + (110.5 - 55.5 * 4 / 3)) / 2 / 110.5, 'on at 1 start of 2: +10 %'); near(play(['bolt']), 1 - FIST / 100.5, "a teammate's");
+});
+test("what the teammates' buffs added is not shared out: a quarter theirs, three quarters of the share left", () => {
+    const x = simple({ mates: 0.25 }), r = x.share('staff'), all = x.items.breakdown(x.t);
+    near(r.share, 0.75 * (1 - FIST / 100.5), 'share'); near(all.total, 502.5, 'total', 1e-6); near(all.base + all.parts[0].steps[0], 0.75 * 502.5, 'own', 1e-6);
+});
+test('belt and talisman need each other and the staff: a third each of what they add', () => {
+    const orders = ITEMS.ORDERS; ITEMS.ORDERS = 6000; let seed = 7;
+    try {
+        const x = simple({ worn: [at('two_hand', 'staff'), at('belt', 'belt')], talismans: [{ id: 1, slotIndex: 1, modifiers: [{ hrid: '/talisman_modifiers/might', grade: 1 }] }], rand: () => (seed = (seed * 48271) % 2147483647) / 2147483647 });
+        near(x.share('belt').share, 10 / 3 / 110.5, 'belt', 0.002); near(x.share('staff').share, (100.5 - FIST + 10 / 3) / 110.5, 'staff', 0.002);
+    } finally { ITEMS.ORDERS = orders; }
+});
+test('the split is worked out bit by bit when the page has nothing to do; the last one stands while the next is made; other gear waits', () => {
+    const x = simple({ worn: ring5 }), ask = () => x.items.share('/items/staff', 0, x.t);
+    assert.deepEqual(ask(), { waits: true, place: 'zone T1', live: true }); x.idle(10); assert.equal(ask().waits, true); assert.equal(x.told, undefined); x.idle(); const first = ask(); assert.ok(first.share > 0); assert.equal(x.told, 1);
+    x.fight([foe('a', 100), foe('b', 0)]); x.hit(5000); x.pass(5000); assert.ok(ask().share > 0, 'a new enemy: still the old one'); assert.equal(x.told, 1); x.idle(); ask(); x.idle(); assert.ok(x.told > 1);
+    x.worn = [at('two_hand', 'staff')]; assert.equal(ask().waits, true, 'the ring is off'); x.idle(); near(ask().share, 1 - FIST / 100.5, 'without it', 1e-6);
+    x.items.clear(); assert.equal(ask(), null);
+});
+test('the sampled split gives the exact one: a product of five, each of the two numbers for itself', () => {
+    let seed = 3; const by = [1.5, 1.2, 1.1, 2, 0.9], one = (on) => by.reduce((a, b, i) => a * (on[i] ? b : 1), 1), rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const s = createOrderSplit((on) => [one(on), 10 * one(on)], 5, { rand, even: true }), exact = attributeBonuses(one, by.map(String)); while (s.next() < 4000);
+    exact.shapley.forEach((v, i) => { near(s.sums[i][0][0] / 4000, v, 'part ' + i, 0.01); near(s.sums[i][0][1], 10 * s.sums[i][0][0], 'the second number', 1e-6); });
+    near(s.sums.reduce((a, x) => a + x[0][0], 0) / 4000, one([1, 1, 1, 1, 1]) - 1, 'they add up');
+});
 test('the worn gear follows the game: a swap by hash, gone at count 0, one item in a slot; nothing else is changed', () => {
     const it = (loc, hrid, count, level = 0) => ({ ...at(loc, hrid, level), count, hash: '7::/item_locations/' + loc + '::/items/' + hrid + '::' + level });
     const before = [it('two_hand', 'staff', 1), it('inventory', 'good_staff', 1), it('inventory', 'milk', 40)], copy = JSON.stringify(before);

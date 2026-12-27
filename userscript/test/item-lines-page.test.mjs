@@ -39,7 +39,7 @@ const HARNESS = `(() => {
   T.fight = (worn = 'reed_staff', deal = true) => {
     const m = T.model.createStatModel(CLIENT), L = Object.fromEntries(['stamina', 'intelligence', 'attack', 'melee', 'defense', 'ranged', 'magic'].map((k) => [k, 90])), t = m.totals(L, [], m.gear({ items: [{ slot: 'two_hand', hrid: '/items/' + worn, level: 0 }], talismans: [] }));
     T.send({ type: 'new_battle', battleId: ++id, combatStartTime: 'run', players: [unit({ character: { id: 7, name: 'Kestrel' }, currentHitpoints: 1000, maxHitpoints: 1000, ...t })],
-      monsters: [unit({ hrid: '/monsters/reed_crab', currentHitpoints: 1e9, maxHitpoints: 1e9, combatDetails: { magicEvasionRating: 100, totalArmor: 0, totalWaterResistance: 0, totalNatureResistance: 0, totalFireResistance: 0, combatStats: {} } })] });
+      monsters: [unit({ hrid: '/monsters/reed_crab', currentHitpoints: 1e9, maxHitpoints: 1e9, combatDetails: { magicEvasionRating: 100, smashEvasionRating: 100, totalArmor: 0, totalWaterResistance: 0, totalNatureResistance: 0, totalFireResistance: 0, combatStats: {} } })] });
     if (deal) for (let i = 1; i <= 10; i++) { T.off += 2000; T.send({ type: 'battle_updated', battleId: id, pMap: { 0: { atkCounter: i, isAutoAtk: true } }, mMap: { 0: { cHP: 1e9 - 10050 * i, dmgCounter: i, critCounter: 0 } } }); }
   };
   // The game's tooltip: a popper at the end of the page; its component's props are on the element, unless fiber is false. T.other: another script's line, written once the tooltip is there.
@@ -51,6 +51,7 @@ const HARNESS = `(() => {
   T.change = async (hrid, level = 0) => { const text = document.querySelector('[class*=itemTooltipText]'), mine = text.querySelector('.mwics-item-line'); fill(text, hrid, level); if (mine) text.appendChild(mine); await T.wait(5); return T.line(); }; // React changes the text and leaves the added line where it is
   T.leave = () => document.querySelectorAll('.MuiTooltip-popper').forEach((e) => e.remove());
   T.line = () => { const l = [...document.querySelectorAll('.mwics-item-line')]; return l.length === 1 ? { text: [...l[0].children].map((e) => e.textContent), color: l[0].querySelector('span').style.color, kids: [...l[0].parentNode.children].map((e) => e.className) } : l.length; };
+  T.settled = async () => { for (let i = 0; i < 400 && document.querySelector('.mwics-item-line[data-waits]'); i++) await T.wait(25); return T.line(); };
   T.panel = () => !!document.getElementById('mwics-damage-panel');
   T.wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
 })()`;
@@ -81,12 +82,20 @@ try {
         assert.deepEqual(r.line.kids.slice(-2), ['other-script', 'mwics-item-line'], 'the last one, also after a line written later');
         await shot('item-line-better.png');
     });
-    await test('a worse item in red, an enhanced one with its enhancement; an empty slot; no line on the worn item and on what is no combat gear', async () => {
-        const r = await run(`return { worse: await T.hover('twig'), up: await T.hover('reed_staff', 5), ring: await T.hover('plain_ring'), worn: await T.hover('reed_staff'), milk: await T.hover('milk') }`);
+    await test('a worse item in red, an enhanced one with its enhancement; an empty slot; no line on what is no combat gear', async () => {
+        const r = await run(`return { worse: await T.hover('twig'), up: await T.hover('reed_staff', 5), ring: await T.hover('plain_ring'), milk: await T.hover('milk') }`);
         assert.deepEqual([r.worse.text[0], r.worse.color], ['In place of Reed Staff: -24.9\u202f% (-1\u202f250/s)', 'rgb(239, 127, 127)']); // 75.5 / 100.5
         assert.equal(r.up.text[0], 'In place of Reed Staff: +5.0\u202f% (+250/s)'); // 105.5 / 100.5
-        assert.equal(r.ring.text[0], 'In the empty slot: 0.0\u202f% (0/s)'); assert.equal(r.worn, 0); assert.equal(r.milk, 0);
+        assert.equal(r.ring.text[0], 'In the empty slot: 0.0\u202f% (0/s)'); assert.equal(r.milk, 0);
         await run(`await T.hover('twig')`); await shot('item-line-worse.png');
+    });
+    await test('the worn item: worked out while the page is idle, then its share of the damage, on the open tooltip too; the next time at once', async () => {
+        await open(); const r = await run(`T.fight(); const first = await T.hover('reed_staff'), then = await T.settled(); return { first, then, again: await T.hover('reed_staff'), errors: T.errors }`);
+        // with no staff: a hit of 1 to 100 every 3 s for one of 1 to 200 every 4 s, 67.0 % of the damage
+        const want = ['Share of my damage: 33.0\u202f% (1\u202f658/s)', 'vs Reed Marsh T1, this fight'];
+        if (r.first.text[0] !== want[0]) assert.equal(r.first.text[0], 'Share of my damage: working it out');
+        assert.deepEqual(r.then.text, want); assert.equal(r.then.kids.at(-1), 'mwics-item-line'); assert.deepEqual(r.again.text, want); assert.notEqual(r.then.color, GREEN); assert.deepEqual(r.errors, []);
+        await shot('item-line-worn.png');
     });
     await test('the tooltip changes item in place: the line follows, and goes; without the component the name on it is read', async () => {
         const r = await run(`await T.hover('river_staff'); return { twig: await T.change('twig'), milk: await T.change('milk'), back: await T.change('river_staff'), name: await T.hover('river_staff', 5, false) }`);
@@ -99,9 +108,15 @@ try {
     });
     await test('the worn gear follows the game, for the line and for the exported gear', async () => {
         const r = await run(`T.send({ type: 'items_updated', endCharacterItems: [T.item('two_hand', 'reed_staff', 0), T.item('inventory', 'reed_staff'), T.item('inventory', 'river_staff', 0), T.item('two_hand', 'river_staff')] });
-            const now = { river: await T.hover('river_staff'), reed: await T.hover('reed_staff') }; T.fight('river_staff'); return { ...now, next: await T.hover('reed_staff'), snap: T.store.mwicsGroupSnapshot, errors: T.errors, store: T.store }`);
-        assert.equal(r.river, 0); assert.match(r.reed.text[0], /^In place of River Staff: -9\.0/); assert.match(r.next.text[0], /^In place of River Staff: -9\.0/); // 100.5 / 110.5
+            await T.hover('river_staff'); const now = { river: await T.settled(), reed: await T.hover('reed_staff') }; T.fight('river_staff'); return { ...now, next: await T.hover('reed_staff'), snap: T.store.mwicsGroupSnapshot, errors: T.errors, store: T.store }`);
+        assert.equal(r.river.text[0], 'Share of my damage: 39.1\u202f% (2\u202f158/s)', 'of the damage the new staff will do'); assert.match(r.reed.text[0], /^In place of River Staff: -9\.0/); assert.match(r.next.text[0], /^In place of River Staff: -9\.0/); // 100.5 / 110.5
         assert.deepEqual(JSON.parse(r.snap).group[1].player.equipment.map((i) => i.itemHrid), ['/items/river_staff'], 'the exported gear'); assert.deepEqual(r.errors, []); store = r.store;
+    });
+    await test('the exported skill levels follow the game: a new level is published, more experience alone is not', async () => {
+        const r = await run(`T.send({ type: 'skills_updated', endCharacterSkills: [{ skillHrid: '/skills/magic', level: 91, experience: 5 }] }); const one = T.store.mwicsGroupSnapshot; T.off += 1000;
+            T.send({ type: 'action_completed', endCharacterSkills: [{ skillHrid: '/skills/magic', level: 91, experience: 9 }] }); const same = T.store.mwicsGroupSnapshot === one;
+            T.send({ type: 'action_completed', endCharacterSkills: [{ skillHrid: '/skills/magic', level: 92, experience: 10 }] }); return { one, same, two: T.store.mwicsGroupSnapshot, errors: T.errors }`);
+        const level = (t) => JSON.parse(t).group[1].player.magicLevel; assert.deepEqual([level(r.one), r.same, level(r.two)], [91, true, 92]); assert.deepEqual(r.errors, []);
     });
     await test('after a reload and before any fight: the last fight, said so; in Portuguese and Chinese too', async () => {
         await open(store); const en = await run(`return T.hover('twig')`); assert.deepEqual(en.text[1], 'vs Reed Marsh T1 (last fight)');

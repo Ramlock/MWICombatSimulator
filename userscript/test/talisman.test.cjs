@@ -214,6 +214,15 @@ test('an encounter records the equipped talismans: lines, grade, value, locked, 
     assert.equal(t.talismans[1].slotIndex, 2); assert.equal(t.talismans[1].type, '/talisman_types/combat');
 });
 
+test('the belt recorded follows the game: another one put on, a list with no belt in it, taken off', () => {
+    const kept = [], r = mk({ server: 'test', saveTalismans: (id, k) => kept.push(k.belt) }), at = (loc, hrid, count) => ({ itemLocationHrid: '/item_locations/' + loc, itemHrid: '/items/' + hrid, count });
+    const belt = (n) => { r.handle(NB(n, [unit(SELF)], [mon('/monsters/m')]), 1000 * n); close(r, 1000 * n + 500); return lastEnc(r).players[0].talisman.belt; };
+    r.handle(INIT(TALS, 0.2, 3, [at('belt', 'small_belt', 1)]), 500); assert.equal(belt(1), '/items/small_belt');
+    r.handle({ type: 'items_updated', endCharacterItems: [at('belt', 'large_belt', 1), at('belt', 'small_belt', 0), at('inventory', 'small_belt', 1)] }, 1600); assert.equal(belt(2), '/items/large_belt');
+    r.handle({ type: 'action_completed', endCharacterItems: [at('inventory', 'milk', 5)] }, 2600); assert.equal(belt(3), '/items/large_belt');
+    r.handle({ type: 'action_completed', endCharacterItems: [at('belt', 'large_belt', 0)] }, 3600); assert.equal(belt(4), null);
+    assert.deepEqual(kept, ['/items/small_belt', '/items/large_belt', null], 'kept for a page that loads late');
+});
 test('no talismans, no belt, no client data: empty lists and nulls, never a guess', () => {
     const r = mk({ clientData: undefined });
     r.handle(INIT(undefined, undefined, undefined), 500);

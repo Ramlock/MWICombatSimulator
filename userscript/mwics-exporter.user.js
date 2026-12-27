@@ -476,21 +476,42 @@
             }
             return { names, full: val[all], base: val[0], leaveOneOut: loo, shapley: sh, method, samples, stderr, evals };
         }
-        // Sampled orders: every order is an exact efficient split, so the shares still sum to f(all) - f(none).
-        const K = opts.samples || ATTR.SAMPLES, sq = new Array(n).fill(0), perm = names.map((_, i) => i);
-        const base = formula(on);
-        evals = 2 + n;
+        const K = opts.samples || ATTR.SAMPLES;
         for (let i = 0; i < n; i++) { const o = on.map(() => true); o[i] = false; loo[i] = full - formula(o); }
-        for (let k = 0; k < K; k++) {
-            for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
-            on.fill(false);
-            let prev = base;
-            for (const i of perm) { on[i] = true; const v = formula(on); const d = v - prev; sh[i] += d; sq[i] += d * d; prev = v; evals++; }
+        const split = createOrderSplit((got) => [formula(got.map((v) => v > 0))], n, { rand });
+        while (split.next() < K);
+        evals = 2 + n + K * n; samples = K; method = 'sampled';
+        stderr = split.sums.map(([[v]], i) => { const mean = v / K; return Math.sqrt(Math.max(0, split.squares[i][0][0] / K - mean * mean) / K); });
+        return { names, full, base: split.none[0], leaveOneOut: loo, shapley: split.sums.map(([[v]]) => v / K), method, samples, stderr, evals };
+    }
+    // The even split from sampled orders: every order is an exact efficient split, so the shares still sum to f(all) - f(none). One evaluation of the formula
+    // at a time (next), so that a page can do it in its idle time. formula(on) returns a list of numbers, each split by itself. on[i] = how many of part
+    // i's steps are on: a part can have more than one (steps[i]: an item, then its enhancement), which always come right after each other.
+    // even: the orders are not drawn by chance but spread out: each part's place comes from its own evenly spaced sequence (steps of the square root of a prime,
+    // begun at random), and every second order is the one before it backwards. On a made-up full loadout that had a quarter of the error of random orders.
+    // next() returns the number of whole orders so far; sums[part][step][number] / orders is the share, none the formula with nothing on.
+    function createOrderSplit(formula, n, { rand = Math.random, steps = null, even = false } = {}) {
+        const on = new Array(n).fill(0), perm = on.map((_, i) => i), from = on.map(() => (even ? rand() : 0)), primes = [], stride = [], top = (i) => (steps ? steps[i] : 1);
+        const none = formula(on), zeros = () => perm.map((_, i) => Array.from({ length: top(i) }, () => new Array(none.length).fill(0))), sums = zeros(), squares = zeros();
+        let orders = 0, at = 0, prev = none;
+        for (let k = 2; even && stride.length < n; k++) if (!stride.some((_, i) => k % primes[i] === 0)) { primes.push(k); stride.push(Math.sqrt(k)); }
+        function next() {
+            if (at === 0 && prev === none) {
+                if (!even) for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+                else if (orders % 2) perm.reverse();
+                else { const key = from.map((x, i) => (x + orders / 2 * stride[i]) % 1); perm.sort((a, b) => key[a] - key[b]); }
+                on.fill(0);
+            }
+            const i = perm[at], sum = sums[i][on[i]], square = squares[i][on[i]];
+            on[i]++;
+            const v = formula(on);
+            v.forEach((x, k) => { const d = x - prev[k]; sum[k] += d; square[k] += d * d; });
+            prev = v;
+            if (on[i] === top(i)) at++;
+            if (at === n) { at = 0; prev = none; orders++; }
+            return orders;
         }
-        samples = K; method = 'sampled';
-        stderr = sh.map((s, i) => { const mean = s / K; return Math.sqrt(Math.max(0, sq[i] / K - mean * mean) / K); });
-        for (let i = 0; i < n; i++) sh[i] /= K;
-        return { names, full, base, leaveOneOut: loo, shapley: sh, method, samples, stderr, evals };
+        return { next, none, sums, squares };
     }
 
     // ================= Per-hit log (pure) =================
@@ -566,7 +587,7 @@
     // The userscript manager hands a script all of its storage in one browser message at start, and Chrome refuses one past 64 MiB: the script then
     // cannot start at all, and neither can the other scripts of that manager. Live plus test is 16 MiB, the other keys are capped by count well under
     // 1 MiB, so even with the message's own escaping (each quote of the stored JSON text is escaped again) it stays far under the limit. capRecorded.
-    const REC_TYPES = ['new_battle', 'battle_updated', 'action_completed', 'quests_updated', 'init_character_data', 'talismans_updated', 'character_stats_updated'];
+    const REC_TYPES = ['new_battle', 'battle_updated', 'action_completed', 'quests_updated', 'init_character_data', 'talismans_updated', 'character_stats_updated', 'items_updated'];
     // Which game server a tab is on: the test server (test.milkywayidle.com) is told from the live one by host name. Everything the tab records,
     // stores or sends is tagged with it (a record carries `server`), and the test server's storage keys and sink keys carry a suffix or prefix.
     const serverOf = (host) => (/^test\./i.test(String(host || '')) ? 'test' : 'live');
@@ -754,7 +775,8 @@
                 case 'talismans_updated': updateTalismans(msg, t); return;
                 case 'character_stats_updated': setTalismanStats(msg.combatUnit && msg.combatUnit.combatDetails && msg.combatUnit.combatDetails.combatStats); return;
                 case 'quests_updated': setQuests(msg.endCharacterQuests, t); break;
-                case 'action_completed': onAction(msg.endCharacterAction); break;
+                case 'items_updated': updateBelt(msg, t); return;
+                case 'action_completed': updateBelt(msg, t); onAction(msg.endCharacterAction); break;
                 case 'new_battle': gd = gameData(getClient()); onNewBattle(msg, t); break;
                 case 'battle_updated': onUpdate(msg, t); break;
                 default: return;
@@ -796,6 +818,15 @@
             for (const x of Array.isArray(msg.endCharacterTalismans) ? msg.endCharacterTalismans : []) if (x && x.id != null) m.set(x.id, x);
             for (const id of Array.isArray(msg.deletedTalismanIds) ? msg.deletedTalismanIds : []) m.delete(id);
             S.tal.list = [...m.values()];
+            if (S.tal.seen || S.tal.from === 'saved') keepTalismans(t);
+        }
+        // The belt follows the game's own change list; a list with no belt in it changes nothing.
+        function updateBelt(msg, t) {
+            const list = (Array.isArray(msg.endCharacterItems) ? msg.endCharacterItems : []).filter((i) => i && /\/belt$/.test(String(i.itemLocationHrid || '')));
+            if (!list.length) return;
+            const on = list.find((i) => i.count !== 0), belt = on ? on.itemHrid || null : null;
+            if (belt === S.tal.belt) return;
+            S.tal.belt = belt;
             if (S.tal.seen || S.tal.from === 'saved') keepTalismans(t);
         }
         // What an encounter records per player: the talisman power and slot count the game shows in the unit's combat stats (null when it shows none),
@@ -1389,7 +1420,7 @@
             const [crit, high, low] = m.f(null, true), o = m.odds();
             return { hit: o.crit * crit + (1 - o.crit) * (low + high) / 2, land: o.land, pace: m.pace() };
         }
-        return { start, cast, life, split, predict, mean, clock: () => ({ gap, casts: clock.length }) };
+        return { start, cast, life, split, predict, mean, buff: (id) => defs[id] || null, clock: () => ({ gap, casts: clock.length }) };
     }
 
     // ================= Item lines: a player's stats out of gear, talismans, levels and buffs (pure; no DOM) =================
@@ -1724,14 +1755,22 @@
     // What works by chance or by stacks and is no plain stat is put in at its mean: Fury (stacks of a long run at that hit chance), Curse (stacks at the
     // recorded hits per enemy), Pierce and Mayhem (enemies reached), Finisher (half of the damage is dealt under half HP), Echo, Blaze.
     // Not in it: Task Damage, Overkill, thorns and retaliation, mana, Ripple.
+    // Of an item the player wears, the share: the even split (createOrderSplit) of the player's own damage over everything that adds to it: each worn item, its
+    // enhancement, each talisman, each buff of the player's. What is left with all of it off is the levels' part. The teammates' buffs are off in it: their part
+    // is the one the damage panel counts hit by hit (createDamageModel), so the items, the rest and the teammates add up to the recorded damage.
+    // A buff that runs out counts at the share of the fight starts it was on at. The split is kept per source and enemy type, so it only has to be worked out
+    // again when the stats change, not when the damage does; it is done in the page's idle time.
     // Every battle start checks the gear: when the stats built from it are not the ones the game sent, no line is shown for that fight.
-    const ITEMS = { WEIGH_FIGHTS: 20, SAVE_MS: 60000, FURY_MAX: 5, ECHO: 0.5 };
+    const ITEMS = { WEIGH_FIGHTS: 20, SAVE_MS: 60000, FURY_MAX: 5, ECHO: 0.5, ORDERS: 480, UPTIME_STEP: 0.05, SLICE_MS: 3 };
+    // Buffs with no part in the damage.
+    const NO_DAMAGE = /^(hp_regen|mp_regen|wisdom|rare_find|combat_drop_rate|combat_drop_quantity|max_hitpoints|max_manapoints|stamina_level|intelligence_level|life_steal|healing_amplify|threat|tenacity)$/;
     // The Blaze weapon effect, which the game's ability data does not list (the simulator's ability.js).
     const BLAZE = '/abilities/blaze', BLAZE_ACT = { abilityEffects: [{ targetType: 'allEnemies', effectType: '/ability_effect_types/damage', combatStyleHrid: '/combat_styles/magic', damageType: '/damage_types/fire', baseDamageRatio: 0.3 }] };
     // deps: client() = the game's data; worn() = the gear worn now (wornOf), null when not known; self() = the character id; view(now, id) = the damage of the
-    // session (createDamageModel.view); ticking(now) = a fight is under way; place() as createDamageModel's; load(id) / save(id, state).
+    // session (createDamageModel.view); ticking(now) = a fight is under way; place() as createDamageModel's; load(id) / save(id, state);
+    // idle(fn) = call fn(deadline) when the page has nothing to do (requestIdleCallback); ready() = told when a split is done.
     function createItemModel(deps) {
-        let stats = null, acts = null, credit = null, cur = null, prev = null, who = null, savedAt = 0;
+        let stats = null, acts = null, credit = null, cur = null, prev = null, who = null, savedAt = 0, wanted = null, job = null, done = null, asked = false, uptime = {};
         function setup() {
             if (stats) return true;
             const c = deps.client();
@@ -1744,9 +1783,9 @@
         function know(id) { if (id == null || id === who) return; who = id; cur = null; const s = deps.load(id); prev = readable(s) ? s : null; }
         // The recorded damage as it stands: by source and by enemy type, over so many seconds.
         function sumsOf(now) {
-            const v = deps.view(now, String(who)), d = v && v.detail;
+            const v = deps.view(now, String(who)), d = v && v.detail, row = d && v.rows[d.slot];
             if (!d || !d.by.some((x) => x.dealt > 0)) return null;
-            return { by: d.by.map((x) => [x.key, x.dealt]), foes: d.foes.map((x) => [x.key, x.dealt]), landed: d.landed, fights: v.fights, sec: Math.max(1, v.ms / 1000) };
+            return { own: row.dealt > 0 ? row.own / row.dealt : 1, by: d.by.map((x) => [x.key, x.dealt]), foes: d.foes.map((x) => [x.key, x.dealt]), landed: d.landed, fights: v.fights, sec: Math.max(1, v.ms / 1000) };
         }
         function keep(t) { const s = cur && cur.fits ? sumsOf(t) : null; if (s) prev = { ...cur, sums: s }; return !!s; }
         const watch = {
@@ -1760,20 +1799,23 @@
                 if (keep(t) && (t - savedAt >= ITEMS.SAVE_MS || cur.place !== place || cur.party !== party)) { savedAt = t; deps.save(self, prev); }
                 const worn = deps.worn() || (prev && prev.worn), { levels, buffs } = stats.read(p);
                 const fits = !!worn && !stats.differs(p.combatDetails, stats.totals(levels, buffs, stats.gear(worn)).combatDetails).length;
-                if (!cur || cur.party !== party || (place && cur.place && cur.place !== place)) cur = { v: 1, party, place, foes: {}, fights: 0, enemies: 0, casts: {}, ms: 0 };
+                if (!cur || cur.party !== party || (place && cur.place && cur.place !== place)) cur = { v: 1, party, place, foes: {}, fights: 0, enemies: 0, casts: {}, timed: {}, ms: 0 };
                 if (cur.t0) cur.ms += Math.min(t, cur.last + PANEL.IDLE_MS) - cur.t0;
                 Object.assign(cur, { place: cur.place || place, slot, t0: t, last: t, fits, worn, levels, buffs, abilities: (p.combatAbilities || []).filter(Boolean).map((a) => ({ abilityHrid: a.abilityHrid, level: a.level })) });
                 cur.fights++;
+                for (const { id, type, r, f } of buffs) if (credit.buff(id)) cur.timed[id] = { id, type, r, f, n: (cur.timed[id] ? cur.timed[id].n : 0) + 1 };
                 for (const m of msg.monsters || []) if (m.hrid && m.combatDetails) { cur.enemies++; cur.foes[m.hrid] = { combatDetails: m.combatDetails, combatBuffMap: m.combatBuffMap || {}, maxHitpoints: m.maxHitpoints }; }
+                const s = fits ? sumsOf(t) : null;
+                if (s) want({ ...cur, sums: s }, worn);
             },
             cast(c) { if (cur && c.side === 'p' && c.slot === cur.slot) cur.casts[c.ability] = (cur.casts[c.ability] || 0) + 1; },
             update(t) { if (cur) cur.last = t; },
         };
         // Everything the damage formula needs of a state with this gear on: each source's expected damage a second on each enemy type.
-        function outlook(s, worn) {
+        function outlook(s, worn, buffs = s.buffs) {
             const g = stats.gear(worn), sum = (k) => g.sums[k] || 0, foes = Object.entries(s.foes), alive = Math.max(1, s.enemies / s.fights), many = Math.max(1, Math.round(alive)), up = (alive + 1) / 2;
-            const begin = (buffs) => {
-                const T = stats.totals(s.levels, buffs, g);
+            const begin = (list) => {
+                const T = stats.totals(s.levels, list, g);
                 credit.start({ players: [{ character: { id: 'me' }, combatAbilities: s.abilities, maxHitpoints: T.combatDetails.maxHitpoints, currentHitpoints: 1, ...T }], monsters: foes.map(([, m]) => ({ ...m, currentHitpoints: 1 })) }, s.t0);
                 return T.combatDetails;
             };
@@ -1783,10 +1825,10 @@
                 return full && sum('finisher') > 0 ? { ...full, hit: (full.hit + at(0).hit) / 2 } : full;
             };
             // Fury stacks left over from the fight before are in the buffs sent: the mean takes their place.
-            const calm = s.buffs.filter((b) => !/\/fury_/.test(b.id));
+            const calm = buffs.filter((b) => !/\/fury_/.test(b.id));
             let d = begin(calm);
             if (sum('fury') > 0) {
-                const land = foes.reduce((a, _, i) => a + ((mean('auto', i) || { land: 1 }).land), 0) / foes.length, r = furyStacks(land) * sum('fury');
+                const land = foes.reduce((a, _, i) => a + ((mean('auto', i) || { land: 1 }).land), 0) / foes.length, r = furyMean(land) * sum('fury');
                 d = begin([...calm, ...['damage', 'accuracy'].map((type) => ({ id: '/buff_uniques/fury_' + type, type, r, f: 0 }))]);
             }
             const curse = sum('curse') > 0 ? 1 + sum('curse') * curseStacks(s.sums.landed / (s.sums.fights * alive)) : 1;
@@ -1809,15 +1851,21 @@
             const names = Object.keys(s.foes), got = names.map((k) => (s.sums.foes.find((x) => x[0] === k) || [0, 0])[1]), all = got.reduce((a, x) => a + x, 0);
             return names.map((_, i) => (s.sums.fights >= ITEMS.WEIGH_FIGHTS && all > 0 ? got[i] / all : 1 / names.length));
         }
+        // The recorded damage a second: by source, what no formula here says anything about (rest), and how often a cast comes that deals no damage by itself.
+        function recorded(s) {
+            const plain = (k) => k.replace(/:dot$/, ''), by = new Map();
+            for (const [k, v] of s.sums.by) if (k === 'auto' || damageOf(plain(k))) by.set(plain(k), (by.get(plain(k)) || 0) + v / s.sums.sec);
+            return {
+                sources: [...by], rest: s.sums.by.filter(([k]) => k !== 'auto' && !acts[plain(k)]).reduce((a, [, v]) => a + v / s.sums.sec, 0),
+                // Blaze also comes with the casts that deal no damage by themselves: those are counted, so their part is an absolute one.
+                idle: Object.entries(s.casts).filter(([k]) => !damageOf(k)).reduce((a, [, n]) => a + n, 0) / Math.max(1, s.ms / 1000),
+            };
+        }
         // Damage a second with each of the given sets of gear.
         function damageWith(s, list) {
-            const w = weightsOf(s), was = outlook(s, s.worn), plain = (k) => k.replace(/:dot$/, '');
-            const sources = s.sums.by.filter(([k]) => k === 'auto' || damageOf(plain(k))).map(([k, v]) => [plain(k), v / s.sums.sec]);
-            const rest = s.sums.by.filter(([k]) => k !== 'auto' && !acts[plain(k)]).reduce((a, [, v]) => a + v / s.sums.sec, 0);
+            const w = weightsOf(s), was = outlook(s, s.worn), { sources, rest, idle } = recorded(s);
             // was.expected is read before the next outlook: they share one formula, which holds the stats of its last start.
-            const base = new Map([...new Set(sources.map(([k]) => k))].map((k) => [k, w.map((_, i) => was.expected(k, i))]));
-            // Blaze also comes with the casts that deal no damage by themselves: those are counted, so their part is an absolute one.
-            const idle = Object.entries(s.casts).filter(([k]) => !damageOf(k)).reduce((a, [, n]) => a + n, 0) / Math.max(1, s.ms / 1000);
+            const base = new Map(sources.map(([k]) => [k, w.map((_, i) => was.expected(k, i))]));
             return list.map((worn) => {
                 const to = outlook(s, worn);
                 return sources.reduce((a, [k, v]) => a + v * w.reduce((x, y, i) => { const b = base.get(k)[i]; return x + y * (b > 0 ? to.expected(k, i) / b : 1); }, 0), rest) + idle * w.reduce((a, y, i) => a + y * to.blaze[i], 0);
@@ -1841,7 +1889,90 @@
             const [had, has] = damageWith(a.s, [worn, next]);
             return had > 0 && isFinite(has) ? { change: has / had - 1, rate: has - had, instead, place: a.s.place, live: a.live } : null;
         }
-        return { watch, swap, clear() { cur = null; prev = null; if (who != null) deps.save(who, null); } };
+        // ---- the share of a worn item ----
+        const wornKey = (worn) => JSON.stringify([worn.items, worn.talismans]);
+        // The player's own buffs: those that do not run out as sent, those that do at the share of the fight starts they were on at. That share is only taken
+        // anew once it moved by more than a step, or it would ask for a new split at nearly every fight.
+        function ownBuffs(s) {
+            const mine = new Set(s.abilities.map((a) => a.abilityHrid)), use = (b) => !NO_DAMAGE.test(b.type) && !/\/fury_/.test(b.id);
+            return [...s.buffs.filter((b) => use(b) && !credit.buff(b.id)).map(({ id, type, r, f, drink }) => ({ id, type, r, f, drink })),
+                ...Object.values(s.timed || {}).filter((b) => use(b) && mine.has(credit.buff(b.id).ability)).map((b) => { const now = b.n / s.fights; if (!(Math.abs(now - uptime[b.id]) <= ITEMS.UPTIME_STEP)) uptime[b.id] = now; const up = uptime[b.id]; return { id: b.id, type: b.type, r: b.r * up, f: b.f * up, drink: false }; })];
+        }
+        // Asks for the split of this state's damage with this gear on, unless it is there or under way. A split under way is finished first, except for other gear.
+        function want(s, worn) {
+            const buffs = ownBuffs(s), alive = s.enemies / s.fights, { sums } = stats.gear(worn), sources = [...new Set(['auto', ...s.abilities.map((a) => a.abilityHrid).filter(damageOf), ...recorded(s).sources.map(([k]) => k)])];
+            const key = JSON.stringify([wornKey(worn), wornKey(s.worn), s.levels, buffs, s.abilities, sources, s.foes, sums.blaze || sums.pierce || sums.mayhem ? Math.round(alive) : 0, sums.curse ? Math.round(s.sums.landed / (s.sums.fights * Math.max(1, alive))) : 0]);
+            if (done && done.key === key) { wanted = null; return; }
+            wanted = { key, worn: wornKey(worn), make: () => begin(s, worn, buffs, sources) };
+            if (job && job.worn !== wanted.worn) job = null;
+            if (!asked) { asked = true; deps.idle(work); }
+        }
+        // The parts and the formula of one split: numbers[c] = expected damage of one source on one enemy type over the expected one with the gear the damage was
+        // recorded with; after those, per enemy type, the damage of Blaze on a cast.
+        function begin(s, worn, buffs, sources) {
+            const names = Object.keys(s.foes), full = outlook(s, s.worn, buffs);
+            const cells = sources.flatMap((k) => names.map((foe, i) => ({ k, foe, i, base: full.expected(k, i) }))).filter((c) => c.base > 0);
+            const parts = [...worn.items.map((item) => ({ item, steps: item.level > 0 ? 2 : 1 })), ...worn.talismans.map((talisman) => ({ talisman, steps: 1 })), ...buffs.map((buff) => ({ buff, steps: 1 }))];
+            const formula = (on) => {
+                const o = { items: [], talismans: [] }, list = [];
+                parts.forEach((p, i) => { if (!on[i]) return; if (p.item) o.items.push(on[i] === p.steps ? p.item : { ...p.item, level: 0 }); else if (p.talisman) o.talismans.push(p.talisman); else list.push(p.buff); });
+                const to = outlook(s, o, list);
+                return [...cells.map((c) => (to.expected(c.k, c.i) || 0) / c.base), ...to.blaze];
+            };
+            return { cells, names, parts, split: createOrderSplit(formula, parts.length, { steps: parts.map((p) => p.steps), even: true, rand: deps.rand }) };
+        }
+        function work(deadline) {
+            asked = false;
+            do {
+                if (!job) { if (!wanted) return; const { key, worn, make } = wanted; wanted = null; job = { key, worn, ...make() }; }
+                else if (!job.parts.length || job.split.next() >= ITEMS.ORDERS) {
+                    done = job; job = null;
+                    if (wanted && wanted.key === done.key) wanted = null;
+                    if (deps.ready) deps.ready();
+                }
+            } while ((job || wanted) && deadline.timeRemaining() > ITEMS.SLICE_MS);
+            if ((job || wanted) && !asked) { asked = true; deps.idle(work); }
+        }
+        // What the split says of the damage recorded: { total, parts: [{ item | talisman | buff, steps: damage a second of each step }] }, all in damage a second.
+        // null while it is not worked out for this gear; one for the enemies and buffs of a moment ago stands until the next is done.
+        function shares(s, worn) {
+            want(s, worn);
+            if (!done || done.worn !== wornKey(worn)) return null;
+            const { sources, rest, idle } = recorded(s), w = weightsOf(s), foes = Object.keys(s.foes), weight = (foe) => w[foes.indexOf(foe)] || 0, orders = ITEMS.ORDERS, factor = [];
+            let total = rest;
+            for (const [k, v] of sources) {
+                const at = done.cells.map((c, i) => [c, i]).filter(([c]) => c.k === k), all = at.reduce((a, [c]) => a + weight(c.foe), 0);
+                if (!(all > 0)) { total += v; continue; }
+                for (const [c, i] of at) factor[i] = v * weight(c.foe) / all;
+            }
+            done.names.forEach((foe, i) => { factor[done.cells.length + i] = idle * weight(foe); });
+            const sum = (list, by) => list.reduce((a, x, i) => a + x / by * (factor[i] || 0), 0), own = s.sums.own === undefined ? 1 : s.sums.own;
+            const parts = done.parts.map(({ steps, ...p }, i) => ({ ...p, steps: done.split.sums[i].map((x) => own * sum(x, orders)) }));
+            const none = own * sum(done.split.none, 1), mine = none + parts.reduce((a, p) => a + p.steps.reduce((x, y) => x + y, 0), 0);
+            return { total: total + mine / own, base: none, parts };
+        }
+        // An item the player wears: { share (a fraction of the damage), rate (damage a second), place, live }, or { waits: true, place, live } while it is worked out.
+        // null: nothing to say (not worn, no fight known, or gear that does not give the stats the game sent).
+        function share(hrid, level, now) {
+            const a = against(now), worn = a && (deps.worn() || a.s.worn), same = (i) => i.hrid === hrid && i.level === level;
+            if (!worn || !worn.items.some(same)) return null;
+            const r = shares(a.s, worn), at = { place: a.s.place, live: a.live };
+            if (!r) return { waits: true, ...at };
+            const rate = r.parts.find((p) => p.item && same(p.item)).steps.reduce((x, y) => x + y, 0);
+            return r.total > 0 && isFinite(rate) ? { share: rate / r.total, rate, ...at } : null;
+        }
+        // All parts of the damage at once (shares), with place and live as above; null when there is nothing to say, { waits: true } while it is worked out.
+        function breakdown(now) {
+            const a = against(now), worn = a && (deps.worn() || a.s.worn);
+            return worn ? { ...(shares(a.s, worn) || { waits: true }), place: a.s.place, live: a.live } : null;
+        }
+        return { watch, swap, share, breakdown, clear() { cur = null; prev = null; wanted = null; job = null; done = null; uptime = {}; if (who != null) deps.save(who, null); } };
+    }
+    // The mean of Fury stacks at any hit chance, from a table filled as it is needed.
+    const furyTable = [];
+    function furyMean(land) {
+        const x = Math.min(1, Math.max(0, land)) * 100, i = Math.floor(x), at = (k) => (furyTable[k] === undefined ? (furyTable[k] = furyStacks(k / 100)) : furyTable[k]);
+        return x === i ? at(i) : at(i) + (at(i + 1) - at(i)) * (x - i);
     }
     // Fury: a hit adds a stack (FURY_MAX at most), a miss halves them; the mean over a long run. Curse: a hit adds one, the n-th hit on an enemy finds n - 1.
     function furyStacks(land) {
@@ -2250,7 +2381,7 @@
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, curseStacks, applyItemUpdates, attributeBonuses, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
+        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
         return;
     }
 
@@ -2403,6 +2534,21 @@
         latest.characterObj.characterItems = applyItemUpdates(latest.characterObj.characterItems, list);
         if (list.some((i) => i && COMBAT_SLOTS.includes(i.itemLocationHrid))) publishSnapshot();
     }
+    // So do the skill levels; a new level of a combat skill is published.
+    function noteSkills(obj) {
+        const list = obj && obj.endCharacterSkills;
+        if (!latest || !Array.isArray(list) || !list.length) return;
+        const m = new Map((latest.characterObj.characterSkills || []).map((s) => [s.skillHrid, s]));
+        let up = false;
+        for (const u of list) {
+            if (!u || !u.skillHrid) continue;
+            const was = m.get(u.skillHrid) || {}, now = { ...was, ...u };
+            if (now.level !== was.level && COMBAT_SKILLS.includes(lastPart(u.skillHrid))) up = true;
+            m.set(u.skillHrid, now);
+        }
+        latest.characterObj.characterSkills = [...m.values()];
+        if (up) publishSnapshot();
+    }
     function noteFightMsg(type, obj) {
         if (type === 'party_updated') livePartyInfo = (obj && obj.partyInfo) || null;
         else if (type === 'actions_updated') liveActions = applyActionsUpdate(liveActions, obj && obj.endCharacterActions);
@@ -2484,12 +2630,13 @@
                         noteProfile(JSON.parse(message));
                     } else if (type === 'party_updated' || type === 'actions_updated') {
                         noteFightMsg(type, JSON.parse(message));
-                    } else if (type === 'items_updated') {
-                        noteItems(JSON.parse(message));
+                    } else if (type === 'skills_updated') {
+                        noteSkills(JSON.parse(message));
                     } else if (type && REC_TYPES.includes(type)) {
                         const obj = JSON.parse(message);
                         if (type === 'new_battle') noteBattle(obj);
-                        if (type === 'action_completed') { noteAction(obj); noteItems(obj); }
+                        if (type === 'action_completed') { noteAction(obj); noteSkills(obj); }
+                        if (type === 'action_completed' || type === 'items_updated') noteItems(obj);
                         if (recToggles.recorder) {
                             const who = SOCKET_CHARACTER_RE.exec(String(socket.url));
                             if (who) recorder.setSelf(Number(who[1]));
@@ -3006,9 +3153,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     // props on the element), else from the name on the tooltip.
     const LINE_MOVES = 5, ITEM_LINE = 'mwics-item-line', ITEM_TEXT = '[class*="ItemTooltipText_itemTooltipText"]', ITEM_PREFIX = serverKey('mwicsItemLines', SERVER) + '.';
     const ITEM_LABELS = {
-        en: { instead: 'In place of {item}: ', empty: 'In the empty slot: ', and: ' and ', now: 'vs {place}, this fight', last: 'vs {place} (last fight)', labyrinth: 'Labyrinth', combat: 'the last zone' },
-        pt: { instead: 'No lugar de {item}: ', empty: 'No espaço vazio: ', and: ' e ', now: 'contra {place}, esta luta', last: 'contra {place} (última luta)', labyrinth: 'Labirinto', combat: 'a última zona' },
-        zh: { instead: '替换{item}：', empty: '放入空栏位：', and: '和', now: '对比 {place}，本场战斗', last: '对比 {place}（上一场战斗）', labyrinth: '迷宫', combat: '上一个区域' },
+        en: { share: 'Share of my damage: ', waits: 'working it out', instead: 'In place of {item}: ', empty: 'In the empty slot: ', and: ' and ', now: 'vs {place}, this fight', last: 'vs {place} (last fight)', labyrinth: 'Labyrinth', combat: 'the last zone' },
+        pt: { share: 'Parte do meu dano: ', waits: 'calculando', instead: 'No lugar de {item}: ', empty: 'No espaço vazio: ', and: ' e ', now: 'contra {place}, esta luta', last: 'contra {place} (última luta)', labyrinth: 'Labirinto', combat: 'a última zona' },
+        zh: { share: '占我的伤害：', waits: '计算中', instead: '替换{item}：', empty: '放入空栏位：', and: '和', now: '对比 {place}，本场战斗', last: '对比 {place}（上一场战斗）', labyrinth: '迷宫', combat: '上一个区域' },
     };
     function createItemLines(model, onError) {
         const guard = (fn) => (...a) => { try { return fn(...a); } catch (err) { onError(err); } };
@@ -3017,6 +3164,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             worn: () => (latest && latest.characterObj.character && String(latest.characterObj.character.id) === String(recorder.state.selfId) && Array.isArray(latest.characterObj.characterItems) ? wornOf(latest.characterObj.characterItems, recorder.state.tal.list) : null),
             load: (id) => { try { return JSON.parse(GM_getValue(ITEM_PREFIX + id, 'null')); } catch { return null; } },
             save: (id, s) => GM_setValue(ITEM_PREFIX + id, s ? JSON.stringify(s) : ''),
+            idle: (fn) => { const run = guard((d) => { if (!off) fn(d); }); if (typeof page.requestIdleCallback === 'function') page.requestIdleCallback(run); else setTimeout(() => { const end = Date.now() + 8; run({ timeRemaining: () => end - Date.now() }); }, 50); },
+            // a share is there: the tooltips that wait for one are written again
+            ready: () => { for (const e of watched.keys()) { const x = e.querySelector('.' + ITEM_LINE + '[data-waits]'); if (x) { x.remove(); draw(e); } } },
         });
         const watched = new Map(); // a tooltip on the page -> the observer of its content
         let names = null, off = false;
@@ -3046,15 +3196,16 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
                 return;
             }
             if (old) old.remove();
-            const r = items.swap(item.hrid, item.level, Date.now());
+            const now = Date.now(), r = items.share(item.hrid, item.level, now) || items.swap(item.hrid, item.level, now);
             if (!r) return;
             const lang = String(gameLang() || '').toLowerCase().split('-')[0], L = ITEM_LABELS[Object.prototype.hasOwnProperty.call(ITEM_LABELS, lang) ? lang : 'en'];
-            const pct = Math.round(r.change * 1000) / 10, rate = Math.round(r.rate), box = document.createElement('div'), part = (tag, css, t, to) => { const e = document.createElement(tag); e.style.cssText = css; e.textContent = t; to.appendChild(e); return e; };
+            const worn = r.change === undefined, pct = Math.round((worn ? r.share : r.change) * 1000) / 10, rate = Math.round(r.rate), sign = worn ? (v, t) => (v < 0 ? '-' : '') + t : signed, box = document.createElement('div'), part = (tag, css, t, to) => { const e = document.createElement(tag); e.style.cssText = css; e.textContent = t; to.appendChild(e); return e; };
             box.className = ITEM_LINE; box.dataset.item = key; box.style.cssText = 'margin-top:6px;padding-top:6px;border-top:1px solid #4a5a72';
-            const line = part('div', '', r.instead.length ? L.instead.replace('{item}', r.instead.map(itemName).join(L.and)) : L.empty, box);
-            const fig = part('span', 'white-space:nowrap;color:' + (pct > 0 ? '#5fd38d' : pct < 0 ? '#ef7f7f' : 'inherit'), '', line);
-            part('b', '', signed(pct, Math.abs(pct).toFixed(1)) + '\u202f%', fig);
-            fig.append(' (' + signed(rate, String(Math.abs(rate)).replace(/\B(?=(\d{3})+$)/g, '\u202f')) + '/s)');
+            const line = part('div', '', worn ? L.share : r.instead.length ? L.instead.replace('{item}', r.instead.map(itemName).join(L.and)) : L.empty, box);
+            const fig = part('span', 'white-space:nowrap;color:' + (!worn && pct > 0 ? '#5fd38d' : pct < 0 ? '#ef7f7f' : 'inherit'), r.waits ? L.waits : '', line);
+            if (r.waits) box.dataset.waits = '1';
+            else part('b', '', sign(pct, Math.abs(pct).toFixed(1)) + '\u202f%', fig);
+            if (!r.waits) fig.append(' (' + sign(rate, String(Math.abs(rate)).replace(/\B(?=(\d{3})+$)/g, '\u202f')) + '/s)');
             part('div', 'font-size:12px;opacity:.7', (r.live ? L.now : L.last).replace('{place}', placeName(r.place, L)), box);
             text.appendChild(box);
         }

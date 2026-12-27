@@ -84,11 +84,17 @@ function cdpSocket(url, commandTimeoutMs) {
     });
 }
 
-export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, width = 1600, height = 1100, extraArgs = [], timeoutMs = 20000, commandTimeoutMs = 30000,
+// How long launchChrome waits for Chrome's port file: on a full PC (2026-12-26) Chrome took 60 to 150 s and more to write it. A quick start costs nothing, and a Chrome that exits fails at once.
+export const LAUNCH_TIMEOUT_MS = 5 * 60 * 1000;
+
+export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, width = 1600, height = 1100, extraArgs = [], timeoutMs = LAUNCH_TIMEOUT_MS, commandTimeoutMs = 30000,
     onDialog = (p) => console.log(`[chrome-launcher] page dialog accepted (${p.type}): ${p.message}`) } = {}) {
     if (!userDataDir) throw new Error('userDataDir is required (a new folder of your own)');
     if (fs.existsSync(userDataDir) && fs.readdirSync(userDataDir).length) throw new Error(`userDataDir ${userDataDir} is not empty: use a fresh one`);
     fs.mkdirSync(userDataDir, { recursive: true });
+    // A fresh profile makes Chrome try a Windows logon with an empty password, once per profile (Chromium's password_manager_util_win.cc). Ten failed logons in 10 minutes lock the Windows account. This says the check is already done.
+    const checkedUntil = (BigInt(Date.now()) + 11644473600000n + 86400000n) * 1000n;   // microseconds since 1601, a day ahead
+    fs.writeFileSync(path.join(userDataDir, 'Local State'), JSON.stringify({ password_manager: { os_password_blank: false, os_password_last_changed: String(checkedUntil) } }));
     const portFile = path.join(userDataDir, 'DevToolsActivePort');
     const child = spawn(chromePath, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
         '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`, `--window-size=${width},${height}`,
@@ -96,7 +102,7 @@ export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, w
     const kill = () => { try { process.platform === 'win32' ? execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) : child.kill('SIGKILL'); } catch {} };
     try {
         const t0 = Date.now();
-        while (!fs.existsSync(portFile)) { if (Date.now() - t0 > timeoutMs) throw new Error('Chrome wrote no DevToolsActivePort'); if (child.exitCode !== null) throw new Error('Chrome exited, code ' + child.exitCode); await sleep(100); }
+        while (!fs.existsSync(portFile)) { if (Date.now() - t0 > timeoutMs) throw new Error(`Chrome wrote no DevToolsActivePort in ${timeoutMs / 1000} s`); if (child.exitCode !== null) throw new Error('Chrome exited, code ' + child.exitCode); await sleep(100); }
         await sleep(100);
         const { port, browserPath } = parseDevToolsActivePort(fs.readFileSync(portFile, 'utf8'));
         assertListenerIsOurs(netstat(), port, child.pid);
