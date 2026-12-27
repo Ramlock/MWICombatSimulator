@@ -122,7 +122,24 @@ try {
     const up = (s, l) => s.noRngProfit > l.noRngProfit, down = (s, l) => s.noRngProfit < l.noRngProfit;
     await step('Consumable Prices to Bid', 'selectPrices_consumables', 'bid', { consumables: 'bid' }, up);
     await step('Cowbells on, at the bid', 'countCowbellsToggle', true, { cowbells: true }, up);
-    if (shots) { fs.mkdirSync(shots, { recursive: true }); await js(`document.getElementById('countCowbellsToggle').scrollIntoView({ block: 'center', behavior: 'instant' }); true`); const r = await js(`(() => { const b = document.getElementById('countCowbellsToggle').closest('.col-md-4').getBoundingClientRect(), t = document.getElementById('selectPrices_consumables').closest('.row').getBoundingClientRect(), e = document.getElementById('countCowbellsHint').getBoundingClientRect(); return { x: b.x, y: t.y - 40, width: b.width, height: e.bottom - t.y + 56 }; })()`); const p = await page.send('Page.captureScreenshot', { format: 'png', clip: { ...r, scale: 2 } }); fs.writeFileSync(path.join(shots, 'price-settings.png'), Buffer.from(p.data, 'base64')); }
+    if (shots) {
+        fs.mkdirSync(shots, { recursive: true });
+        // The clip counts from the top of the page, a rect from the top of the scrolled window; only what the window shows is painted.
+        const picture = async (name, target, rect) => {
+            await js(`${target}.scrollIntoView({ block: 'center', behavior: 'instant' }); true`);
+            await new Promise((r) => setTimeout(r, 300));
+            const clip = await js(`(() => { const { left, top, right, bottom } = ${rect}; const x = Math.max(0, left), y = Math.max(0, top); return { x: x + scrollX, y: y + scrollY, width: Math.min(innerWidth, right) - x, height: Math.min(innerHeight, bottom) - y, scale: 2 }; })()`);
+            const p = await page.send('Page.captureScreenshot', { format: 'png', clip });
+            fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from(p.data, 'base64'));
+        };
+        // The three Price Settings, then the drops window with the chest's price while Cowbells count.
+        await picture('price-settings', `document.getElementById('countCowbellsToggle')`, `(() => { const b = document.getElementById('countCowbellsToggle').closest('.col-md-4').getBoundingClientRect(), t = document.getElementById('selectPrices_consumables').closest('.row').getBoundingClientRect(), e = document.getElementById('countCowbellsHint').getBoundingClientRect(); return { left: b.left, right: b.right, top: t.top - 40, bottom: e.bottom + 16 }; })()`);
+        await js(`document.querySelector('[data-bs-target="#editPricesModal"]').click(); true`);
+        check('the drops window opens for the picture', await until(`document.getElementById('editPricesModal').classList.contains('show')`, 5000));
+        await picture('chest-price', `[...document.querySelectorAll('#noRngRevenueTable tr')].find((r) => r.className === '${CHEST}')`, `document.getElementById('noRngRevenueTable').parentElement.getBoundingClientRect()`);
+        await js(`document.querySelector('#editPricesModal [data-bs-dismiss="modal"]').click(); true`);
+        check('the drops window closes again', await until(`!document.getElementById('editPricesModal').classList.contains('show')`, 5000));
+    }
     await step('Drop Prices to Ask', 'selectPrices_drops', 'ask', { drops: 'ask' }, up);
     await step('Cowbells off again', 'countCowbellsToggle', false, { cowbells: false }, down);
     await step('Cowbells on, at the ask', 'countCowbellsToggle', true, { cowbells: true }, up);
