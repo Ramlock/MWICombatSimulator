@@ -284,6 +284,16 @@ export function abilityPool(fit, ctx = {}) {
     return out;
 }
 const isNoCooldown = (det) => has(det, 'damage') && !(det.cooldownDuration > 0);
+const hitsSeveral = (det) => damageEffects(det).some((e) => e.targetType === 'allEnemies' || e.pierceChance > 0); // piercing goes on to the next enemy
+
+// What an ability's trigger value is worked out from in the loadout search (triggers.mjs loadoutTriggers): 'enemies' (damage to several enemies: the zone's
+// enemy health), 'hit' (single-target damage with a cooldown: its own mean hit), 'heal' (a heal of the holder or of the whole party: its own mean roll), or
+// null (the game's own trigger: buffs, auras, threat, revive, a heal of the ally lowest in health, a no-cooldown ability).
+export function triggerBasis(hrid) {
+    const det = abilityDetailMap[hrid];
+    if (damageEffects(det).length) return isNoCooldown(det) ? null : hitsSeveral(det) ? 'enemies' : 'hit';
+    return effectsOf(det).some((e) => short(e.effectType) === 'heal' && e.targetType !== 'lowestHpAlly') ? 'heal' : null;
+}
 
 // ctx of one party member from the party's setups. monsters: the zone's (engine.mjs zoneMonsters); learned: the export's learned abilities, when there is one.
 export function poolContext(setups, name, items, { monsters = null, learned = [] } = {}) {
@@ -320,6 +330,6 @@ export function orderPlace(hrid, { filler = false } = {}) {
     const onEnemy = hits.flatMap((e) => e.buffs || []), raises = onEnemy.some(ENEMY_RAISER);
     const debuffs = onEnemy.length > 0 || hits.some((e) => e.stunChance > 0 || e.blindChance > 0 || e.silenceChance > 0);
     const extra = debuffs || hits.some((e) => e.damageOverTimeRatio > 0) || effectsOf(det).some((e) => short(e.effectType) === 'buff');
-    const every = hits.some((e) => e.targetType === 'allEnemies'), pierces = hits.some((e) => e.pierceChance > 0);
-    return place(every && raises ? 1 : every || pierces ? 2 : raises ? 3 : debuffs ? 4 : 5, { extra });
+    const every = hits.some((e) => e.targetType === 'allEnemies');
+    return place(every && raises ? 1 : hitsSeveral(det) ? 2 : raises ? 3 : debuffs ? 4 : 5, { extra });
 }

@@ -311,22 +311,78 @@ export async function measureNeed(opts) {
     return { hours, seeds, perSeed, mean, sources: { hp: [...seen.hp], mp: [...seen.mp] } };
 }
 
-// The monster types of a zone at a tier, as the engine builds them: [{ hrid, boss, rate, maxHp, armor, water, nature, fire }], one row a type.
-// rate: the type's spawn rate in the zone's normal fights (0 for one that only comes in the boss fight); boss: it comes in the boss fight only.
+// How many of each spawn entry a normal fight brings on average, exact: the engine (zone.js getRandomEncounter) draws up to maxSpawnCount times by rate and
+// stops at the first draw that would pass maxTotalStrength, so a strong monster comes less often than its rate says.
+function spawnsPerFight({ spawns, maxSpawnCount, maxTotalStrength }) {
+    const total = spawns.reduce((a, s) => a + s.rate, 0), mean = spawns.map(() => 0);
+    const draw = (left, strength, chance) => {
+        if (left <= 0) return;
+        spawns.forEach((s, i) => {
+            if (strength + s.strength > maxTotalStrength) return;
+            const c = chance * s.rate / total;
+            mean[i] += c;
+            draw(left - 1, strength + s.strength, c);
+        });
+    };
+    draw(maxSpawnCount, 0, 1);
+    return mean;
+}
+
+// The monster types of a zone at a tier, as the engine builds them: [{ hrid, boss, perFight, maxHp, armor, water, nature, fire }], one row a type.
+// perFight: how many a normal fight brings on average (0 for one that only comes in the boss fight); boss: it comes in the boss fight only.
 // maxHp, armor and the resistances are the totals a hit meets, before any buff. A dungeon has no such list (null).
 export function zoneMonsters(zoneHrid, tier = 0) {
     const zone = new Zone(zoneHrid, tier);
     if (zone.isDungeon) return null;
     const rows = new Map();
-    const add = (spawn, boss) => {
+    const add = (spawn, boss, perFight) => {
         const old = rows.get(spawn.combatMonsterHrid);
-        if (old) { if (!boss) old.rate += spawn.rate; return; }
+        if (old) { old.perFight += perFight; return; }
         const m = new Monster(spawn.combatMonsterHrid, (spawn.difficultyTier ?? 0) + tier);
         m.updateCombatDetails();
         const d = m.combatDetails;
-        rows.set(m.hrid, { hrid: m.hrid, boss, rate: boss ? 0 : spawn.rate, maxHp: d.maxHitpoints, armor: d.totalArmor, water: d.totalWaterResistance, nature: d.totalNatureResistance, fire: d.totalFireResistance });
+        rows.set(m.hrid, { hrid: m.hrid, boss, perFight, maxHp: d.maxHitpoints, armor: d.totalArmor, water: d.totalWaterResistance, nature: d.totalNatureResistance, fire: d.totalFireResistance });
     };
-    for (const s of zone.monsterSpawnInfo.randomSpawnInfo.spawns) add(s, false);
-    for (const s of zone.monsterSpawnInfo.bossSpawns || []) add(s, true);
+    const { randomSpawnInfo, bossSpawns } = zone.monsterSpawnInfo, mean = spawnsPerFight(randomSpawnInfo);
+    randomSpawnInfo.spawns.forEach((s, i) => add(s, false, mean[i]));
+    for (const s of bossSpawns || []) add(s, true, 0);
     return [...rows.values()];
+}
+
+// The mean damage of an ability's landed hits in one run's record of attacks ({ target: { ability: { damage or 'miss': count } } }): { mean, n }.
+// A hit's damage is what it took from the target, so one that kills counts for the health that was left. n 0: no hit landed.
+export function landedHits(attacks, ability) {
+    let n = 0, sum = 0;
+    for (const by of Object.values(attacks || {})) for (const [damage, count] of Object.entries(by[ability] || {})) if (damage !== 'miss') { n += count; sum += Number(damage) * count; }
+    return { mean: n ? sum / n : 0, n };
+}
+
+// Counts the heal rolls of one player's ability in a run, each before the cut at the target's maximum health, one per unit healed. It only observes: it
+// changes no decision and draws no random number. Returns { n, sum }, filled as the run goes.
+export function installHealCounter(sim, playerHrid, ability) {
+    const rec = { n: 0, sum: 0 }, heal = sim.processAbilityHealEffect;
+    sim.processAbilityHealEffect = function (source, cast, ...rest) {
+        if (source.hrid !== playerHrid || cast.hrid !== ability) return heal.call(this, source, cast, ...rest);
+        const add = (unit) => { unit.addHitpoints = function (hp) { rec.n++; rec.sum += hp; return Object.getPrototypeOf(this).addHitpoints.call(this, hp); }; };
+        this.players.forEach(add);
+        try { return heal.call(this, source, cast, ...rest); } finally { for (const unit of this.players) delete unit.addHitpoints; }
+    };
+    return rec;
+}
+
+// One ability's inputs for its trigger value (triggers.mjs loadoutTriggers): the mean landed hit and the mean heal roll per unit healed, over runs of the
+// party with that ability in the player's loadout. opts: runParty's options (setups, tier, zone, ...) plus { name, ability, seeds, hours }.
+// Returns { ability, hit: { mean, n }, heal: { mean, n } }.
+export async function measureAbility(opts) {
+    const { name, ability, seeds, hours } = opts, names = opts.names || opts.setups.map((s) => s.name), hrid = 'player' + (names.indexOf(name) + 1);
+    const hit = { n: 0, sum: 0 }, heal = { n: 0, sum: 0 };
+    for (const seed of seeds) {
+        let sim, rolls;
+        await runParty({ ...opts, seed, checkpoints: [hours], onPlayers: (pls, nm, s) => { sim = s; rolls = installHealCounter(s, hrid, ability); } });
+        const h = landedHits(sim.simResult.attacks[hrid], ability);
+        hit.n += h.n; hit.sum += h.mean * h.n;
+        heal.n += rolls.n; heal.sum += rolls.sum;
+    }
+    const out = (r) => ({ mean: r.n ? r.sum / r.n : 0, n: r.n });
+    return { ability, hit: out(hit), heal: out(heal) };
 }

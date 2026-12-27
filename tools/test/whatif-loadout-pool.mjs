@@ -85,7 +85,7 @@ check(zoneWeakTo([{ fire: 1, armor: 2 }, { fire: 2, armor: 2 }], 'fire') === fal
 const archer = poolOf(setup('ranged'), both(), { monsters: jungle });
 check(names(archer.normals).includes('flame_arrow') && names(archer.fillers).join(' ') === 'quick_shot aqua_arrow', 'zone: in Jungle Planet Flame Arrow is a regular ability, the other two stay fillers');
 const t0 = abyss.find((m) => m.hrid.endsWith('abyssal_imp')), t4 = zone('infernal_abyss', 4).find((m) => m.hrid === t0.hrid);
-check(t4.maxHp > t0.maxHp && abyss.every((m) => m.boss ? m.rate === 0 : m.rate > 0), 'zone: health grows with the tier; only the normal fights carry a spawn rate');
+check(t4.maxHp > t0.maxHp && abyss.every((m) => m.boss ? m.perFight === 0 : m.perFight > 0), 'zone: health grows with the tier; a boss is in no normal fight');
 check(zoneMonsters('/actions/combat/chimerical_den', 0) === null, 'zone: a dungeon has no list');
 
 // ---- Sets: the counts of the design, worked out by hand from the pools ----
@@ -99,6 +99,11 @@ check(sets('ranged', both(), { monsters: bothWeak }).length === 210, 'sets: a ra
 check(sets('tank', both()).every((s) => !(s.includes(A('taunt')) && s.includes(A('provoke')))), 'sets: never Taunt and Provoke together');
 check(['nature', 'water', 'fire'].every((c) => sets(c, both()).every((s) => s.includes(A(LAST[c])))), "sets: a mage's no-cooldown ability is in every set");
 check(sets('ranged', both()).every((s) => !s.some((h) => /quick_shot|_arrow$/.test(h))) && sets('stab', both()).every((s) => !s.includes(A('poke'))), 'sets: no filler where the others fill the slots');
+const begun = setup('ranged', [null, 'steady_shot', 'precision', 'berserk', 'frenzy']), stepped = { ...begun, abilities: begun.abilities.map((a, i) => (i === 1 ? { abilityHrid: A('rain_of_arrows'), level: 1 } : a)) };
+const again = loadoutsOf(stepped, poolOf(stepped, both())), slotsOf = (h) => [...new Set(again.filter((l) => l.special === again[0].special && l.abilities.includes(A(h))).flatMap((l) => allowedOrders(l.abilities)).map((o) => o.indexOf(A(h)) + 1))].sort().join();
+const fewer = { ...begun, abilities: begun.abilities.map((a, i) => (i === 2 ? null : a)) };
+check(again.length === loadoutsOf(begun, poolOf(begun, both())).length && loadoutsOf(fewer, poolOf(fewer, both())).length === again.length, 'sets: an ability a step replaced is still in the pool, with as many loadouts as before');
+check(slotsOf('precision') === '1,2,3' && slotsOf('steady_shot') === '4', `sets: it is tried in every slot the order rules allow, a raiser in 1 to 3, plain single-target damage last (${slotsOf('precision')}; ${slotsOf('steady_shot')})`);
 const novice = setup('ranged', [], 40); // Rain of Arrows, Silencing Shot, Precision, Berserk are readable at 40 (4 for 2 slots)
 same(poolOf(novice, both()).normals, 'precision berserk rain_of_arrows silencing_shot', 'sets: a ranged at 40 Intelligence can read four regular abilities');
 const beginner = setup('ranged', [], 20), few = poolOf(beginner, both());

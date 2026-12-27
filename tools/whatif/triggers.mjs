@@ -10,6 +10,7 @@ import dependencyMap from '../../src/combatsimulator/data/combatTriggerDependenc
 import { EN, termWords, listWords, changeWords, termOf } from '../../src/whatif/trigger-words.mjs';
 import { gameMap } from './gameData.mjs'; // the maps of the set the rules setting picks
 const conditionMap = gameMap('combatTriggerConditionDetailMap'), abilityDetailMap = gameMap('abilityDetailMap'), itemDetailMap = gameMap('itemDetailMap');
+import { triggerBasis } from './stylefit.mjs';
 export { conditionMap };
 
 const P = '/combat_trigger_';
@@ -175,6 +176,38 @@ export function localCands(setup, p, probe, hrid) {
         }
     });
     return out;
+}
+
+// ---- The ability loadout search: one trigger value per ability type, worked out, not searched ----
+// The game's triggers compare with a fixed number, so each value is worked out for the zone and tier the search runs.
+export const AOE_SHARE = 2 / 3;  // damage to several enemies: cast when the enemies' health adds up to this share of one enemy's
+export const HIT_SHARE = 1 / 2;  // single-target damage with a cooldown: cast when the target has this share of the ability's mean hit left
+export const HEAL_PERCENT = 50;  // a heal's first candidate: an ally at or below this % of health
+const TERM = (dep, cond, cmp, value) => ({ dependencyHrid: P + 'dependencies/' + dep, conditionHrid: P + 'conditions/' + cond, comparatorHrid: cmp, value: Math.max(1, Math.round(value)) });
+
+// "One enemy" of a zone: the mean maximum health of a monster of its normal fights, each type by how many of it a fight brings (engine.mjs zoneMonsters).
+export function meanEnemyHp(monsters) {
+    const n = monsters.reduce((a, m) => a + m.perFight, 0);
+    return n > 0 ? monsters.reduce((a, m) => a + m.perFight * m.maxHp, 0) / n : 0;
+}
+
+// The triggers a loadout casts an ability with: [{ id, triggers }], two for a heal (the search keeps the better one of each loadout), else one.
+// inputs: { enemyHp: meanEnemyHp(...), measured: { <ability>: measureAbility's answer }, partySize }. An ability whose value cannot be worked out (it never
+// landed a hit, or never healed, in its run) takes the game's own trigger, id 'game'.
+export function loadoutTriggers(hrid, { enemyHp, measured = {}, partySize = 1 }) {
+    const game = [{ id: 'game', triggers: structuredClone(abilityDetailMap[hrid].defaultCombatTriggers || []) }];
+    const basis = triggerBasis(hrid), m = measured[hrid];
+    if (basis === 'enemies') return enemyHp > 0 ? [{ id: 'enemies', triggers: [TERM('all_enemies', 'current_hp', GE, AOE_SHARE * enemyHp)] }] : game;
+    if (basis === 'hit') return m?.hit.n > 0 ? [{ id: 'hit', triggers: [TERM('targeted_enemy', 'current_hp', GE, HIT_SHARE * m.hit.mean)] }] : game;
+    if (basis === 'heal') {
+        if (!(m?.heal.n > 0)) return game;
+        const party = abilityDetailMap[hrid].abilityEffects.some((e) => e.targetType === 'allAllies');
+        return [
+            { id: 'low', triggers: [TERM('all_allies', 'lowest_hp_percentage', LE, HEAL_PERCENT)] },
+            { id: 'missing', triggers: [party ? TERM('all_allies', 'missing_hp', GE, partySize * m.heal.mean) : TERM('self', 'missing_hp', GE, m.heal.mean)] },
+        ];
+    }
+    return game;
 }
 
 // Merges probe stores of several seeds (reservoirs concatenated, counts summed).

@@ -1,6 +1,6 @@
 # What-if: the ability loadout search
 
-The search over whole sets of abilities (one special and one ability in every other unlocked slot), in place of swapping one slot at a time. Planets only. Built so far: which abilities a character may use, the sets, and the cast orders. No box in the window and no search stage uses them yet.
+The search over whole sets of abilities (one special and one ability in every other unlocked slot), in place of swapping one slot at a time. Planets only. Built so far: which abilities a character may use, the sets, the cast orders, and the trigger values. No box in the window and no search stage uses them yet.
 
 ## The pool (`tools/whatif/stylefit.mjs`)
 
@@ -25,4 +25,19 @@ The search over whole sets of abilities (one special and one ability in every ot
 - `firstOrder(set, held, pool)`: the one order the first stage casts a set in. Heals and defences stand right after group 1. What the rules leave open keeps the order the character holds now, else the game's ability order.
 - `allowedOrders(set, pool)`: every order the rules allow, for the later stage that tries them.
 
-Test: `tools/test/whatif-loadout-pool.mjs` (each class against a table written by hand, the counts of sets, the orders).
+## Trigger values (`tools/whatif/triggers.mjs` `loadoutTriggers`)
+
+Triggers are not searched: `triggerBasis` (`stylefit.mjs`) gives each ability one rule, and the value is worked out for the zone and tier.
+
+| Ability | Trigger |
+|---|---|
+| damage to several enemies (piercing counts) | Enemies' Total Current Hp ≥ 2/3 of one enemy's maximum health |
+| single-target damage with a cooldown, debuffs included | Target Enemy's Current Hp ≥ half the ability's mean hit |
+| Rejuvenate, Heal, Minor Heal | two candidates, for the search to keep the better in each loadout: Allies' Lowest HP % ≤ 50; or missing health ≥ one mean heal (Rejuvenate: the allies together, party size × the mean heal of one ally; the other two: the holder's own) |
+| everything else (a no-cooldown ability, Quick Aid, buffs, auras, Revive, Taunt, Provoke) | the game's own |
+
+- One enemy (`meanEnemyHp`): the mean over the monsters of the zone's normal fights, each type by how many of it a fight brings (`zoneMonsters` `perFight`, worked out exactly from the zone's spawn table: a strong monster comes less often than its rate says, since a fight's total strength is capped). The boss is left out.
+- An ability's mean hit and mean heal come from short runs, one per ability (`levers/loadout.mjs` `measureRuns`, `engine.mjs` `measureAbility`): the character's own loadout with every ability at the first look's level, the measured one in its place, or in the first empty slot, else the last one, casting by the game's own trigger. A hit is what it took from the target, misses left out; a heal is the roll before the cut at full health. An ability that never landed or healed there keeps the game's trigger.
+- `firstLookLevel(setup)`: the median level of the abilities the character holds, rounded down; 1 when it holds none.
+
+Tests: `tools/test/whatif-loadout-triggers.mjs` (each ability's rule by name, the values, the measuring runs); `tools/test/whatif-loadout-pool.mjs` (each class against a table written by hand, the counts of sets, the orders).

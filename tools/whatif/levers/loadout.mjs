@@ -4,7 +4,7 @@
 // A loadout is one special and one ability in every other unlocked slot (fewer only when the pool is smaller than the slots). A mage's no-cooldown
 // ability is in every loadout; a threat buff never stands beside another one; fillers come in only for the slots the other abilities cannot fill.
 import { gameMap } from '../gameData.mjs';
-import { abilityKind, orderPlace, FILLERS } from '../stylefit.mjs';
+import { abilityKind, orderPlace, triggerBasis, FILLERS } from '../stylefit.mjs';
 import abilitySlotsLevelRequirementList from '../../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
 const abilityDetailMap = gameMap('abilityDetailMap');
 const indexOf = (h) => abilityDetailMap[h].sortIndex;
@@ -83,4 +83,27 @@ export function loadoutsOf(setup, pool) {
     const open = openAbilitySlots(setup), ab = setup.abilities || [], held = (ab.length === 5 ? ab.slice(1) : ab).map((a) => a?.abilityHrid);
     const specials = open.special && pool.specials.length ? pool.specials : [null];
     return abilitySets(pool, open.normals).map((s) => firstOrder(s, held, pool)).flatMap((abilities) => specials.map((special) => ({ special, abilities })));
+}
+
+// The one level the first look casts every ability at: the median of the abilities the character holds, the mean of the middle two rounded down for an even
+// count; 1, what a first book gives, when it holds none.
+export function firstLookLevel(setup) {
+    const l = (setup.abilities || []).filter((a) => a?.abilityHrid && Number(a.level) > 0).map((a) => Number(a.level)).sort((a, b) => a - b);
+    return l.length ? Math.floor((l[(l.length - 1) >> 1] + l[l.length >> 1]) / 2) : 1;
+}
+
+// The runs that measure what the trigger values need, one per ability of the pool whose value rests on its own hit or heal: [{ ability, ops }]. The character
+// keeps its loadout, every ability at `level`; an ability it does not hold takes the first empty normal slot, else the last one; the measured ability casts by
+// the game's own trigger.
+export function measureRuns(setup, pool, level) {
+    const player = setup.name, held = setup.abilities || [], open = openAbilitySlots(setup).normals, out = [];
+    if (!open) return out;
+    const levels = held.flatMap((a, index) => (a?.abilityHrid ? [{ op: 'ability', player, index, ability: a.abilityHrid, level }] : []));
+    const slots = Array.from({ length: open }, (_, i) => i + 1), free = slots.find((i) => !held[i]?.abilityHrid) ?? open;
+    for (const ability of [...pool.normals, ...pool.fillers]) {
+        if (!['hit', 'heal'].includes(triggerBasis(ability))) continue;
+        const put = held.some((a, i) => i > 0 && i <= open && a?.abilityHrid === ability) ? [] : [{ op: 'ability', player, index: free, ability, level }];
+        out.push({ ability, ops: [...levels.filter((o) => !put.length || o.index !== free), ...put, { op: 'trigger', player, hrid: ability, triggers: structuredClone(abilityDetailMap[ability].defaultCombatTriggers || []) }] });
+    }
+    return out;
 }
