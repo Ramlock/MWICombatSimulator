@@ -13,7 +13,7 @@
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"0":"1e8f5339","4":"af97f07b"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"src_worker_js-_dd004":"483386ee","src_worker_js-_dd000":"ccb62621"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -64,7 +64,7 @@
 /******/ 		// object to store loaded chunks
 /******/ 		// "1" means "already loaded"
 /******/ 		var installedChunks = {
-/******/ 			"src_multiWorker_js-_004d1": 1
+/******/ 			"src_multiWorker_js-_004d2": 1
 /******/ 		};
 /******/ 		
 /******/ 		// no chunk install function needed
@@ -100,7 +100,7 @@ onmessage = async function (event) {
                         const zoneIndex = zoneHrids.length - taskQueue.length;
                         const currentZone = taskQueue.shift();
 
-                        const simulationWorker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u(4), __webpack_require__.b));
+                        const simulationWorker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u("src_worker_js-_dd004"), __webpack_require__.b));
 
                         // Do simulation
                         let workerMessage = {
@@ -164,7 +164,7 @@ onmessage = async function (event) {
                         const labyrinthIndex = labyrinthHrids.length - taskQueue.length;
                         const currentLabyrinth = taskQueue.shift();
 
-                        const simulationWorker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u(0), __webpack_require__.b));
+                        const simulationWorker = new Worker(new URL(/* worker import */ __webpack_require__.p + __webpack_require__.u("src_worker_js-_dd000"), __webpack_require__.b));
 
                         // Do simulation
                         let workerMessage = {
@@ -214,4 +214,4 @@ onmessage = async function (event) {
 };
 /******/ })()
 ;
-//# sourceMappingURL=src_multiWorker_js-_004d1.b115805f.js.map
+//# sourceMappingURL=src_multiWorker_js-_004d2.540ee917.js.map

@@ -1,6 +1,59 @@
 /******/ (() => { // webpackBootstrap
 /******/ 	"use strict";
-/******/ 	var __webpack_modules__ = ({});
+/******/ 	var __webpack_modules__ = ({
+
+/***/ "./src/worker.js":
+/*!***********************!*\
+  !*** ./src/worker.js ***!
+  \***********************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+__webpack_require__.r(__webpack_exports__);
+/* harmony import */ var _combatsimulator_combatSimulator__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./combatsimulator/combatSimulator */ "./src/combatsimulator/combatSimulator.js");
+/* harmony import */ var _simSetup__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./simSetup */ "./src/simSetup.js");
+
+
+
+onmessage = async function (event) {
+    switch (event.data.type) {
+        case "start_simulation":
+            (0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.applyRuleSettings)(event.data.extra); // first: the data set and rules the setup reads
+            let playersData = event.data.players;
+            let players = [];
+            let { zone, labyrinth } = (0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.createZoneAndLabyrinth)(event.data.zone, event.data.labyrinth);
+            for (let i = 0; i < playersData.length; i++) {
+                players.push((0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.createSimPlayer)(playersData[i], zone, labyrinth, (0,_simSetup__WEBPACK_IMPORTED_MODULE_1__.buildExtraBuffs)(event.data.extra, playersData[i].hrid)));
+            }
+            let simulationTimeLimit = event.data.simulationTimeLimit;
+            let enableHpMpVisualization = event.data.extra.enableHpMpVisualization || false;
+            let combatSimulator = new _combatsimulator_combatSimulator__WEBPACK_IMPORTED_MODULE_0__["default"](players, zone, labyrinth, { enableHpMpVisualization });
+            combatSimulator.addEventListener("progress", (event) => {
+                this.postMessage({ 
+                    type: "simulation_progress", 
+                    progress: event.detail.progress, 
+                    zone: event.detail.zone, 
+                    difficultyTier: event.detail.difficultyTier,
+                    labyrinth: event.detail.labyrinth,
+                    roomLevel: event.detail.roomLevel,
+                    timeSeriesData: event.detail.timeSeriesData
+                });
+            });
+
+            try {
+                let simResult = await combatSimulator.simulate(simulationTimeLimit);
+                this.postMessage({ type: "simulation_result", simResult: simResult });
+            } catch (e) {
+                console.log(e);
+                this.postMessage({ type: "simulation_error", error: e });
+            }
+            break;
+    }
+};
+
+
+/***/ })
+
+/******/ 	});
 /************************************************************************/
 /******/ 	// The module cache
 /******/ 	var __webpack_module_cache__ = {};
@@ -33,7 +86,7 @@
 /******/ 	__webpack_require__.x = () => {
 /******/ 		// Load entry module and return exports
 /******/ 		// This entry module depends on other loaded chunks and execution need to be delayed
-/******/ 		var __webpack_exports__ = __webpack_require__.O(undefined, ["vendors-node_modules_heap-js_dist_heap-js_es5_js","src_worker_js"], () => (__webpack_require__("./src/worker.js")))
+/******/ 		var __webpack_exports__ = __webpack_require__.O(undefined, ["vendors-node_modules_heap-js_dist_heap-js_es5_js","src_combatsimulator_combatSimulator_js","src_simSetup_js-src_combatsimulator_data_combatStyleDetailMap_json"], () => (__webpack_require__("./src/worker.js")))
 /******/ 		__webpack_exports__ = __webpack_require__.O(__webpack_exports__);
 /******/ 		return __webpack_exports__;
 /******/ 	};
@@ -101,7 +154,7 @@
 /******/ 		// This function allow to reference async chunks and sibling chunks for the entrypoint
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_worker_js":"8ef26b03"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"a8571a75","src_simSetup_js-src_combatsimulator_data_combatStyleDetailMap_json":"8002a9d3"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -163,7 +216,7 @@
 /******/ 		// object to store loaded chunks
 /******/ 		// "1" means "already loaded"
 /******/ 		var installedChunks = {
-/******/ 			4: 1
+/******/ 			"src_worker_js-_dd004": 1
 /******/ 		};
 /******/ 		
 /******/ 		// importScripts chunk loading
@@ -201,10 +254,7 @@
 /******/ 	(() => {
 /******/ 		var next = __webpack_require__.x;
 /******/ 		__webpack_require__.x = () => {
-/******/ 			return Promise.all([
-/******/ 				__webpack_require__.e("vendors-node_modules_heap-js_dist_heap-js_es5_js"),
-/******/ 				__webpack_require__.e("src_worker_js")
-/******/ 			]).then(next);
+/******/ 			return Promise.all(["vendors-node_modules_heap-js_dist_heap-js_es5_js","src_combatsimulator_combatSimulator_js","src_simSetup_js-src_combatsimulator_data_combatStyleDetailMap_json"].map(__webpack_require__.e, __webpack_require__)).then(next);
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -215,4 +265,4 @@
 /******/ 	
 /******/ })()
 ;
-//# sourceMappingURL=4.af97f07b.js.map
+//# sourceMappingURL=src_worker_js-_dd004.483386ee.js.map
