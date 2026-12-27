@@ -197,10 +197,13 @@ for (const [name, message] of Object.entries(ALL)) {
     });
 }
 
+const PRICE_TEXT = between('const priceText = ', '\n').replace('const', 'var'); // the page's text of a price cell
+
 // ---- M11: the expenses of a run with no consumables ----
 await check('M11 a run with no food or drink used shows expenses of 0, not those of the run before', () => {
     const row = () => ({ firstElementChild: element() });
     const p = page(['showConsumablesUsed', 'marketPrice', 'setMoneyText'], { ONE_HOUR: 3600 * 1e9, prices: { [A]: { ask: 10, bid: 9, vendor: 1 } }, unitPrice: (prices, item) => prices[item].ask, itemDetailMap: { [A]: { name: 'a' } }, createRow: row, numberHtml: String, setNumberText: (e, v) => { e.textContent = String(v); } });
+    p.run(PRICE_TEXT);
     const show = (used) => { p.ctx.showConsumablesUsed({ simulatedTime: 3600 * 1e9, consumablesUsed: used }, 'player1'); return [p.el('expensesSpan').textContent, p.ctx.expenses, p.el('simulationResultConsumablesUsed').children.length]; };
     const some = show({ player1: { [A]: 3 } }), none = show({});
     return [same(some, ['30', 30, 1]) && same(none, ['0', 0, 0]), { some, none }];
@@ -267,7 +270,7 @@ const money = (prices) => {
     const row = () => ({ firstElementChild: element() }), drops = new Map([[A, 3]]);
     const p = page(['showKills', 'showConsumablesUsed', 'getDropProfit', 'updateAllSimsModal', 'marketPrice', 'setMoneyText'], { prices, priceDrops, unitPrice, setNumberText, numberHtml, ONE_HOUR: 3600 * 1e9, ONE_SECOND: 1e9, createRow: row, showElement: nothing, alignNumbers: nothing, renderUnpricedDrops: nothing,
         itemDetailMap: { [A]: { name: 'a' }, [B]: { name: 'b' } }, calcDropMaps: () => ({ totalDropMap: drops, noRngTotalDropMap: drops }), loadTypedDropPrices: () => ({}), CHART_ONLY_KEYS: new Set(['ProfitPerDay']), mapKey: String });
-    p.run(between("const NO_FIGURE = ", '\n').replace('const', 'var'));
+    p.run(between("const NO_FIGURE = ", '\n').replace('const', 'var')); p.run(PRICE_TEXT);
     const result = { simulatedTime: 3600 * 1e9, encounters: 1, deaths: {}, debuffOnLevelGap: { player1: 0 }, consumablesUsed: { player1: { [B]: 2 } } };
     p.ctx.showKills(result, 'player1'); p.ctx.showConsumablesUsed(result, 'player1');
     p.run(between('    window.profit = window.revenue - window.expenses;', "'noRngProfitPreview'), window.noRngProfit);\n"));
