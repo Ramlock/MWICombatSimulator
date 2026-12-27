@@ -151,6 +151,7 @@ Commit documented: `95db2f6` (upstream `testing`). All references are `path:line
 
 ## Death and respawn
 
+- Dragonbreath against the live game (930 recorded fights on Dragon Planet, 2026-12-26 and 27, 13.8 h): it can miss, 26 % recorded over 3,265 breaths against 25 % simulated (margin 2 points), so the usual hit chance with 10 + Attack level against 10 + Defense level stands; and cast speed shortens its 5 s charge: between two recorded casts of the Frostfire Dragon with one breath between them lie 6.2 s (257 times), as 7 s / 1.135 gives, not the 6.8 s of an unshortened charge (4 times).
 - A unit at 0 HP after an attack/ability/DoT goes through `processDeath`, the one place a death is counted: its charge ends, `clearEventsForUnit`, then once per life (`unit.deathCounted`) `addDeath` and (enemies) `updateTimeSpentAlive(false)`. `clearEventsForUnit` removes every event but the check that ends a buff, which a unit keeps through a revive; Curse, Weaken, Fury and Expose, whose end has an event of its own with the stack count, get a plain check in its place.
 - A dead unit comes back by a respawn, a revive or the refill after a completed dungeon, always through `bringBack`: a new life to count, stun, silence, blind and charge gone, buffs past their end removed, full mana; the caller gives the HP. `CombatUnit.reset` does the same at a dungeon wipe's restart.
 - Tests: `tools/test/engine-deaths.mjs` (each rule alone, then all of them after every event of whole runs).

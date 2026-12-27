@@ -1927,9 +1927,8 @@ class CombatSimulator extends EventTarget {
     }
 }
 
-// A cast's duration: cast speed shortens it; a charge (Dragonbreath) only under its unverified setting (patchRules.js).
+// A cast's duration: cast speed shortens it, a charge (Dragonbreath) too, as recorded live fights show (docs/codebase/engine.md).
 export function castDurationOf(ability, source) {
-    if (ability.isCharged && !UNVERIFIED_RULES.CHARGE_USES_CAST_SPEED) return ability.castDuration;
     return ability.castDuration / (1 + source.combatDetails.combatStats.castSpeed);
 }
 

@@ -3,7 +3,7 @@
 // maps and talisman table, and rulesDiffer() is false. The mechanism stays ready for the next test patch: with an invented map pair and an
 // invented flag, a swap moves both, both ways, and runs the hooks; a swap to the other set after a simulation is set up throws. The rules:
 // tier stamina, experience and drop rate, the first-cast window of regular and special abilities (and Labyrinth's unverified setting), Smite on
-// hits and thorns, thorns and retaliation, a charge's cast speed and cooldown (unverified settings). The patch's other rules: patch-rules-1207.mjs.
+// hits and thorns, thorns and retaliation, a charge's cast speed, and its cooldown (an unverified setting). The patch's other rules: patch-rules-1207.mjs.
 // Generic setup, no private data. Each start case runs in its own node process (the set is chosen once per process).
 // Usage: node tools/test/rules-switch.mjs        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -164,15 +164,12 @@ check(smiteThorns(0) > 0 && smiteThorns(0.1) > smiteThorns(0), 'smite: Smite rai
 // An interrupted charge's cooldown (unverified setting): engine-deaths.mjs tests both values through the engine.
 check(UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN === true, 'charge: an interrupted charge spends its cooldown by default');
 
-// Cast speed on a charge (unverified setting): shortens a charge only with the setting on; a regular cast either way.
+// Cast speed shortens a charge like a regular cast.
 const { castDurationOf } = await import(src('combatsimulator/combatSimulator.js'));
-const withUnverified = (key, value, fn) => { const was = UNVERIFIED_RULES[key]; UNVERIFIED_RULES[key] = value; try { return fn(); } finally { UNVERIFIED_RULES[key] = was; } };
 const caster = { combatDetails: { combatStats: { castSpeed: 0.5 } } };
 const chargeCast = { isCharged: true, castDuration: 3e9 }, plainCast = { isCharged: false, castDuration: 3e9 };
-const castOf = (ability, setting) => (typeof castDurationOf === 'function' ? withUnverified('CHARGE_USES_CAST_SPEED', setting, () => castDurationOf(ability, caster)) : NaN);
-check(near(castOf(chargeCast, true), 2e9), 'cast speed: a charge with the setting on is shortened, 3 s / 1.5 = 2 s', String(castOf(chargeCast, true)));
-check(near(castOf(chargeCast, false), 3e9), 'cast speed: a charge with the setting off keeps its 3 s', String(castOf(chargeCast, false)));
-check(near(castOf(plainCast, true), 2e9) && near(castOf(plainCast, false), 2e9), 'cast speed: a regular cast is shortened under either setting');
+const castOf = (ability) => (typeof castDurationOf === 'function' ? castDurationOf(ability, caster) : NaN);
+check(near(castOf(chargeCast), 2e9) && near(castOf(plainCast), 2e9), 'cast speed: a charge is shortened like a regular cast, 3 s / 1.5 = 2 s', `${castOf(chargeCast)} ${castOf(plainCast)}`);
 
 // Thorns and retaliation crit with the owner's critical rate and damage and take the owner's Amplify, and Shatter on a crit. One attack,
 // Math.random fixed at 0.5.
