@@ -1,0 +1,67 @@
+// Test: a run of places (or in level 95 gear) that failed goes on from its record, like one that was stopped: the window's button reads Resume, the runner's
+// stop call resumes it, Search anyway starts it, and the old error is gone. The runner is real, its looks and searches are fakes that fail when told to.
+// Usage: node tools/test/run-tests.mjs whatif-places-error.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const mod = (p) => import(pathToFileURL(path.join(root, p)).href);
+const R = await mod('tools/whatif/runner/server.mjs'), { placesAction } = await mod('src/whatif/placesPanel.mjs');
+
+let fails = 0;
+const check = (ok, what, extra = '') => { if (!ok) { fails++; console.log('FAIL', what, extra); } else console.log('ok  ', what); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- The button ----
+check(placesAction('error', null, null, null) === 'resume' && placesAction('error', null, 'a', 'a') === 'resume', 'button: a run that failed reads Resume, reopened or with the settings it was started with');
+check(placesAction('error', null, 'a', 'b') === 'start' && placesAction('error', 'starting', 'a', 'a') === null && placesAction('done', null, null, null) === 'start', 'button: Start once a setting differs; nothing while a click is pending; a finished run is not resumed');
+
+// ---- The runner ----
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'whatif-places-error-test-'));
+try {
+    const started = [], fake = (args, d) => { const h = { args, dir: d, stop() { setTimeout(() => h.onExit(3, ''), 5); } }; started.push(h); return h; }; // looks and searches alike
+    const open = async () => {
+        const r = R.createRunner({ resultsDir: tmp, engine: 'abcd1234', launch: fake, launchLook: fake, lowPriority: false }), url = await r.listen(0);
+        return { r, call: async (p, body) => { const a = await fetch(url + p.slice(1), body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: a.status, json: await a.json() }; } };
+    };
+    const until = async (call, p, state) => { let s; for (let i = 0; i < 100; i++) { s = (await call(p)).json; if (s.state === state) break; await sleep(10); } return s; };
+    const setup = { name: 'Alpha', guildCombatBuffLevels: {}, achievements: {}, houseRooms: {}, triggerMap: {}, player: { staminaLevel: 40, intelligenceLevel: 40, attackLevel: 100, meleeLevel: 100, defenseLevel: 100, rangedLevel: 40, magicLevel: 40, equipment: [{ itemLocationHrid: '/item_locations/main_hand', itemHrid: '/items/cheese_sword', enhancementLevel: 0 }] }, abilities: [null, null, null, null, null], food: { '/action_types/combat': [] }, drinks: { '/action_types/combat': [] } };
+    const zone = '/actions/combat/fly', request = { setups: [setup], goal: 'profit', budgets: { Alpha: 5 }, levers: ['equip'], options: { zone, tier: 0 } };
+    let { r, call } = await open();
+    for (const [kind, body] of [['places', { request, places: [{ zone, tier: 0 }, { zone, tier: 1 }] }], ['gear', { request }]]) {
+        const id = (await call('/api/' + kind, body)).json.id, at = `/api/${kind}/${id}`, n = started.length;
+        started.at(-1).onExit(1, 'Error: boom');
+        const failed = await until(call, at, 'error');
+        check(failed.state === 'error' && /boom/.test(failed.error), `${kind}: a step that fails ends the run with its error`, JSON.stringify(failed).slice(0, 300));
+        const again = await call(at + '/stop', {}), s = (await call(at)).json;
+        check(again.status === 200 && again.json.resumed && again.json.id === id && started.length === n + 1 && started.at(-1).dir === started.at(-2).dir && s.state === 'running' && !('error' in s), `${kind}: Resume on it runs the step again, in the same folder, and the error is gone`, JSON.stringify([again, started.length - n, s.state, s.error]));
+        started.at(-1).onExit(1, 'Error: boom');
+        await until(call, at, 'error');
+        await r.close();
+        ({ r, call } = await open()); // the state is in the file: a runner started again resumes it too
+        const later = await call(at + '/stop', {});
+        check(later.status === 200 && later.json.resumed && (await call(at)).json.state === 'running', `${kind}: and so after the runner was started again`, JSON.stringify(later));
+        if (kind === 'places') {
+            started.at(-1).onExit(1, 'Error: boom');
+            await until(call, at, 'error');
+            // Search anyway, on a run that failed and on one cut off by the runner's end (its record still says running).
+            const file = path.join(tmp, 'places', id, 'places.json'), key = zone + '#1';
+            for (const state of ['error', 'running']) {
+                const rec = JSON.parse(readFileSync(file, 'utf8')), had = started.length;
+                Object.assign(rec, { state }); Object.assign(rec.rows[key], { status: 'dropped', reason: { bestLo: 1 } }); delete rec.rows[key].forced;
+                writeFileSync(file, JSON.stringify(rec));
+                const any = await call(at + '/anyway', { place: key }), now = (await call(at)).json;
+                check(any.status === 200 && any.json.resumed && started.length === had + 1 && now.state === 'running' && !('error' in now) && now.rows[key].forced, `places: Search anyway on a run whose record says ${state} goes on for the place`, JSON.stringify([any, started.length - had, now.state]));
+                await call(at + '/stop', {}); await until(call, at, 'stopped');
+            }
+        } else { await call(at + '/stop', {}); await until(call, at, 'stopped'); }
+    }
+    await r.close();
+} finally {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+console.log(fails ? `${fails} failed` : 'all passed');
+process.exit(fails ? 1 : 0);

@@ -49,7 +49,7 @@ import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minG
 import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, exportHolds as whatIfExportHolds, noAbilityList as whatIfNoAbilityList, SEARCH_OFF_KEY as WHATIF_SEARCH_OFF_KEY, parseSearchOff as whatIfParseSearchOff, searchOffText as whatIfSearchOffText, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
 import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText, paybackText as whatIfPaybackText } from "./whatif/panel.mjs";
-import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
+import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, placesHalted as whatIfPlacesHalted, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
 import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress } from "./whatif/runnerLink.mjs";
@@ -4910,7 +4910,7 @@ function whatIfPlacesKeyNow() {
 // The one Places button (#buttonWhatIfPlaces): Search places, Starting, Stop, Stopping, Resume (placesAction decides); returns what a click does.
 function whatIfDrawPlacesButton() {
     const b = document.getElementById('buttonWhatIfPlaces'), p = whatIf.pl, state = p.status?.state ?? null;
-    const action = whatIfPlacesAction(state, p.pending, p.sentKey, state === 'stopped' && p.sentKey ? whatIfPlacesKeyNow() : null);
+    const action = whatIfPlacesAction(state, p.pending, p.sentKey, whatIfPlacesHalted(state) && p.sentKey ? whatIfPlacesKeyNow() : null);
     const look = p.pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     b.textContent = p.pending ? whatIfT(p.pending) : whatIfT(action === 'start' ? 'places.start' : action);
     b.disabled = !!p.pending || (whatIf.view === 'old' && action !== 'stop');
@@ -4956,7 +4956,7 @@ async function whatIfPlacesStart() {
 async function whatIfPlacesStopOrResume() {
     const p = whatIf.pl;
     if (!p.id || p.pending) return;
-    p.pending = p.status?.state === 'stopped' ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
+    p.pending = whatIfPlacesHalted(p.status?.state) ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
     const failed = (message) => { p.pending = null; whatIfDrawPlacesButton(); whatIfDrawPlacesRun(); whatIfMessage(message); };
     try {
         const { ok, body } = await whatIfRequest(PLACES_API.stop(p.id), { method: 'POST' });
@@ -5023,7 +5023,7 @@ function whatIfPlaceApplyClick(key) {
     whatIfMessage(whatIfSaid('places.applied', { place: whatIfZoneName(a.zone) + ' T' + a.tier }));
     whatIfShowDiff();
 }
-// [Search anyway]: the runner puts the place back, forced; a finished or stopped run goes on for it, a running one refuses (409 busy).
+// [Search anyway]: the runner puts the place back, forced; a finished, stopped or failed run goes on for it, a running one refuses (409 busy).
 async function whatIfPlaceAnyway(key) {
     const p = whatIf.pl;
     if (!p.id) return;
@@ -5071,7 +5071,7 @@ function whatIfInitPlaces(fold) {
     document.getElementById('buttonWhatIfPlaces').addEventListener('click', whatIfPlacesButton);
     document.getElementById('buttonWhatIfPlacesLoad').addEventListener('click', () => { const id = document.getElementById('selectWhatIfPlacesRun').value; if (id) { whatIf.pl.sentKey = null; whatIfPlacesFollow(id); } });
     // A setting changed in the window: the Places button reads Resume or Start on a stopped run it started.
-    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.pl.status?.state === 'stopped') whatIfDrawPlacesButton(); });
+    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIfPlacesHalted(whatIf.pl.status?.state)) whatIfDrawPlacesButton(); });
 }
 // #endregion
 

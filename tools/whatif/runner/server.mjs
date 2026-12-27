@@ -27,7 +27,7 @@
 //                                  One at a time, and no window search while it runs (409 { error, places }); the same body again resumes it.
 //   GET  /api/places               runs of places, newest first: [{ id, state, goal, home, updated }]
 //   GET  /api/places/<id>          its record (places.mjs) with { state: running|stopped|done|error, step, live: { searchId, progress } | null }
-//   POST /api/places/<id>/stop     stops it (the look or search running now keeps its runs); on a stopped run, resumes it
+//   POST /api/places/<id>/stop     stops it (the look or search running now keeps its runs); on a stopped run, or one that failed, resumes it
 //   POST /api/places/<id>/anyway   body { place: '<zone>#<tier>' }: search a dropped place anyway
 //   POST /api/gear                 body { request, levers? }: a run in level 95 gear (gear-job.mjs); answer { id }. The same rules as a run of places, and one of the two at a time
 //                                  (409 { error, places | gear }); 400 { error, noWeapon: [names] } when a searched player has no weapon.

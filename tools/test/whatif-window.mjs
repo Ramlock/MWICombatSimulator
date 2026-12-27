@@ -1269,6 +1269,12 @@ try {
         check('places: the run stopped by the user: the title bar\'s state chip reads Stopped by you', (await js(headChip)).startsWith('stopped:'), await js(headChip));
         await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
         check('places: Resume continues the same run (the stop endpoint again, no new run posted) and reads Stop', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 2);
+        // A run that failed: its error shows, and the button resumes it as a stopped one.
+        rec = { ...buildRec('running'), state: 'error', error: 'look first exited 1: boom', step: null, live: null };
+        check('places: a run that failed shows its error and reads Resume', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Resume'`) && await js(`document.getElementById('whatIfPlacesRun').textContent.includes('look first exited 1: boom')`), await js(`document.getElementById('buttonWhatIfPlaces').textContent`));
+        placesPosted = null;
+        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
+        check('places: Resume on it goes on with the same run, no new one posted', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 3 && placesPosted === null, String(stopsPosted));
         // Done: Apply sets the changes and the window's and page's Zone and Tier; Open shows the place's search; Search anyway goes through.
         rec = buildRec('done');
         check('places: the done run reads Done and offers Search places again', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done' && document.getElementById('buttonWhatIfPlaces').textContent === 'Search places'`));

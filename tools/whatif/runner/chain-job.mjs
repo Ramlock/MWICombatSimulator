@@ -88,6 +88,7 @@ export function createChainJob(runner, plan, opts) {
         const seqDir = dirOf(id), setupsDir = path.join(seqDir, 'setups'), prices = runner.searchPrices(req, seqDir) ?? opts.defaultPrices;
         const base = { goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), rules: req.rules ?? req.options?.rules ?? null };
         let rec = load(id);
+        delete rec.error; // a run that failed goes on: its error is over
         for (;;) {
             if (L.stop) { rec.state = 'stopped'; rec.step = null; save(id, rec); return; }
             const step = plan.nextStep(rec);
@@ -158,27 +159,30 @@ export function createChainJob(runner, plan, opts) {
         return { ...rec, live: { searchId: L.searchId, progress: L.progress, stopping: L.stop } };
     }
 
-    // Stop on a running run: the step running now is stopped (its look or search keeps its runs) and the run is stopped. Stop on a stopped one resumes it;
+    // Stop on a running run: the step running now is stopped (its look or search keeps its runs) and the run is stopped. Stop on a stopped one, or on one that
+    // failed, resumes it from its record (the step that failed runs again);
     // one of another version of the simulation starts afresh from its request, and the answer names the new run's id.
     function stop(id) {
         const L = live.get(id);
         if (L) { L.stop = true; L.child?.stop(); if (L.searchId) runner.stopSearch(L.searchId); return { status: 200, body: { id, stopping: true } }; }
         const st = status(id);
-        if (st?.state !== 'stopped') return { status: 409, body: { error: 'not running', state: st?.state ?? null } };
+        if (st?.state !== 'stopped' && st?.state !== 'error') return { status: 409, body: { error: 'not running', state: st?.state ?? null } };
         const r = start(readJsonOr(path.join(dirOf(id), 'request.json')));
         return r.status === 200 ? { status: 200, body: { ...r.body, resumed: true } } : r;
     }
 
-    // Changes a job that is not running (`change(record)` gives the new record) and goes on with it when that gave it something to do (Search anyway).
+    // Changes a job that is not running (`change(record)` gives the new record) and goes on with it: a finished one when that gave it something to do (Search
+    // anyway), one that is stopped, failed or was cut off by the runner's end always.
     function change(id, fn) {
         const rec = load(id);
         if (!rec) return { status: 404, body: { error: 'no such job' } };
         if ((rec.simVersion ?? null) !== (runner.simVersion ?? null)) return { status: 409, body: { error: 'this run was made with another version of the simulation: start it again first', otherVersion: true } };
         const next = fn(rec);
         if (live.has(id)) return { status: 409, body: { error: 'running: stop it first, or wait for it to end', busy: true } };
-        if (rec.state === 'done' && plan.nextStep(next).kind !== 'done') next.state = 'stopped';
+        const goesOn = rec.state !== 'done' || plan.nextStep(next).kind !== 'done';
+        if (goesOn) next.state = 'stopped';
         save(id, next);
-        return next.state === 'stopped' ? stop(id) : { status: 200, body: { id } };
+        return goesOn ? stop(id) : { status: 200, body: { id } };
     }
 
     // A folder whose record does not read is left out, the rest is listed.
