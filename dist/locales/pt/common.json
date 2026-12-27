@@ -227,7 +227,7 @@
         "budgetPlaceholder": "sem limite",
         "maxPayback": "Limite de retorno (dias, 0 = sem limite)",
         "minGainPct": "Menor ganho que vale mostrar (% do lucro diário do próprio comprador)",
-        "minGainPctTip": "Uma mudança é conferida em execuções novas até sua faixa ficar clara. Aquela cuja faixa inteira fica abaixo desta parcela do lucro diário do próprio comprador fica de fora como pequena demais para importar. Vazio = o padrão.",
+        "minGainPctTip": "O limite que descarta uma mudança: aquela cujo melhor caso fica abaixo desta parcela do lucro diário do próprio comprador sai da busca como pequena demais para importar. Duas mudanças com menos de 1 % desse lucro entre elas ainda contam como empatadas, seja qual for o valor aqui. Vazio = o padrão.",
         "intro": "Testa mudanças no setup; compara cada ganho com o custo no mercado.",
         "editSetup": "Editar setup",
         "hideSetup": "Ocultar setup",
@@ -273,6 +273,10 @@
             "owned": {
                 "name": "Itens que você tem",
                 "desc": "usar itens do seu inventário (precisa do inventário do exportador)"
+            },
+            "loadout": {
+                "name": "Loadout de técnicas",
+                "desc": "testar todos os conjuntos completos de técnicas que sua classe pode usar, depois as ordens de uso, depois os melhores nos seus próprios níveis com os livros que se pagam; substitui Técnicas, Ordem das técnicas e Novas técnicas"
             },
             "abilities": {
                 "name": "Técnicas",
@@ -337,8 +341,10 @@
             "title": "Progresso da busca",
             "stageAccepting": "Aceitando…",
             "stageSkipping": "Pulando…",
-            "col": { "stage": "Etapa", "state": "Estado", "round": "Rodada", "runs": "Execuções", "hours": "Horas sim.", "contending": "Na disputa", "paused": "Em espera", "dropped": "Descartadas", "part": "Etapa", "progress": "Progresso", "progressTip": "Mudanças descartadas, do total de mudanças desta etapa. Conta mudanças, não tempo.", "detail": "Detalhes" },
+            "col": { "stage": "Etapa", "state": "Estado", "round": "Rodada", "runs": "Execuções", "hours": "Horas sim.", "contending": "Na disputa", "paused": "Em espera", "dropped": "Descartadas", "part": "Etapa", "progress": "Progresso", "progressTip": "Mudanças que não são mais medidas (descartadas, ou bem perto do seu limite), do total de mudanças desta etapa. Conta mudanças, não tempo.", "detail": "Detalhes" },
             "st": { "done": "Concluída", "running": "Rodando", "waiting": "Aguardando", "halted": "Parada", "skipped": "Não rodou", "ended": "Encerrada por você", "searching": "Buscando", "checkingWinner": "Conferindo o vencedor" },
+            "near": "{{n}} bem perto do seu limite",
+            "nearOne": "{{n}} bem perto do seu limite",
             "stage": "etapa",
             "candidatesLeft": "candidatos restantes",
             "runs": "execuções",
@@ -355,6 +361,8 @@
             "partHalving": "Afunilando, rodada {{n}}",
             "partStep": "Mudança {{n}}",
             "partConfirmation": "Conferência final do conjunto",
+            "partBase": "Sua configuração atual, última medição",
+            "partBaseTip": "Nenhuma mudança foi escolhida. Execuções mais longas da sua configuração atual dão um número de lucro preciso; nenhuma mudança é mais testada.",
             "optionsLeft": "{{n}} opções restantes",
             "optionsLeftOne": "{{n}} opção restante",
             "endedByYou": "encerrada por você",
@@ -418,6 +426,7 @@
             "contending": "ainda na disputa",
             "paused": "deixadas de lado por ora",
             "pausedTip": "deixadas de lado por ora; voltam sozinhas se as faixas dos líderes se alargarem",
+            "near": "bem perto do seu limite",
             "refuted": "descartadas",
             "outLoss": "uma perda",
             "outSmall": "pequena demais para importar",
@@ -434,7 +443,7 @@
             "sortedByLater": "ordenado por {{col}} quando houver valores",
             "col": { "candidate": "Mudança", "cost": "Custo", "hours": "Horas simuladas", "payback": "Retorno", "status": "Status" },
             "hoursTitle": "{{search}} h de execuções da busca + {{fresh}} h de execuções novas",
-            "status": { "contending": "ainda medindo", "contendingTip": "na disputa; ainda sem execuções novas suficientes", "paused": "deixada de lado", "pausedTip": "volta sozinha se os intervalos dos líderes se alargarem", "confirmed": "ganho claro", "confirmedTip": "o intervalo fica inteiro acima de 0, conferido em execuções novas", "few": "ainda medindo", "fewTip": "{{n}} execuções novas até agora; faltam {{more}} para o intervalo ficar final", "first": "ainda medindo", "firstTip": "primeiro olhar, execuções até agora: {{n}}", "tooFew": "ainda medindo", "tooFewTip": "ainda sem execuções novas", "refuted": "descartada", "refutedTip": "descartada", "zero": "sem mudança clara ainda", "zeroTip": "ainda não difere de nenhuma mudança", "loses": "o grupo perde loot", "losesTip": "o loot compartilhado por usuário cai, mesmo que o ganho do próprio comprador não seja claramente diferente de 0", "books": "Livros de Técnica", "booksTip": "medida uma vez pela etapa dos livros de técnica, fora da disputa; comprada antes da escolha da disputa quando se paga mais rápido", "bestTip": "Melhor candidato até agora: {{items}} ({{figures}}; execuções novas: {{n}})" },
+            "status": { "contending": "ainda medindo", "contendingTip": "na disputa; ainda sem execuções novas suficientes", "paused": "deixada de lado", "pausedTip": "volta sozinha se os intervalos dos líderes se alargarem", "confirmed": "ganho claro", "confirmedTip": "o intervalo fica inteiro acima de 0, conferido em execuções novas", "few": "ainda medindo", "fewTip": "{{n}} execuções novas até agora; faltam {{more}} para o intervalo ficar final", "first": "ainda medindo", "firstTip": "primeiro olhar, execuções até agora: {{n}}", "tooFew": "ainda medindo", "tooFewTip": "ainda sem execuções novas", "refuted": "descartada", "refutedTip": "descartada", "near": "bem perto do seu limite", "nearTip": "depois de {{n}} execuções a faixa ainda alcança os dois lados do seu Menor ganho que vale mostrar, então ela não é mais medida: não foi escolhida, nem descartada", "zero": "sem mudança clara ainda", "zeroTip": "ainda não difere de nenhuma mudança", "loses": "o grupo perde loot", "losesTip": "o loot compartilhado por usuário cai, mesmo que o ganho do próprio comprador não seja claramente diferente de 0", "books": "Livros de Técnica", "booksTip": "medida uma vez pela etapa dos livros de técnica, fora da disputa; comprada antes da escolha da disputa quando se paga mais rápido", "bestTip": "Melhor candidato até agora: {{items}} ({{figures}}; execuções novas: {{n}})" },
             "tooFew": "ainda sem execuções novas",
             "needsMoreRuns": "Precisa de mais execuções para mostrar um valor",
             "rangeWidth": "largura do intervalo {{now}}",
@@ -467,6 +476,7 @@
                     "leader": "liderando",
                     "paused": "posta de lado",
                     "refuted": "deixada de fora pela verificação",
+                    "near": "bem perto do seu limite",
                     "out": "fora",
                     "overBudget": "acima do orçamento",
                     "overPayback": "se paga devagar demais",
@@ -475,9 +485,11 @@
                     "otherStyle": "só bônus de outro estilo"
                 },
                 "why": {
-                    "bar": "melhor caso abaixo de 1 % do lucro diário do próprio comprador ({{bar}})",
-                    "barExp": "melhor caso abaixo de 1 % do EXP do grupo por hora ({{bar}})",
-                    "payback": "não se paga em {{days}}, nem no melhor caso",
+                    "bar": "melhor caso abaixo de {{pct}} % do lucro diário do próprio comprador ({{bar}})",
+                    "barExp": "melhor caso abaixo de {{pct}} % do EXP do grupo por hora ({{bar}})",
+                    "barField": ", o seu Menor ganho que vale mostrar",
+                    "near": "bem perto do seu Menor ganho que vale mostrar ({{bar}}): ainda sem dar para saber depois de {{n}} execuções, então não é mais medida",
+                    "payback": "não se paga em {{days}} dias, nem no melhor caso",
                     "beaten": "superada por {{by}}",
                     "tied": "empatada com {{by}}",
                     "apart": "custo desconhecido: {{note}}",
@@ -605,6 +617,36 @@
             "upperNote": "≤: o custo é só um limite superior (livros de técnica sem a experiência já dentro do nível)."
         },
         "payback": { "under": "< {{n}} dia", "days": "{{n}} dias", "daysOne": "{{n}} dia", "months": "{{n}} meses", "years": "{{n}} anos", "over": "mais de {{n}} anos", "overTip": "Depois de 5 anos, só a variação dos preços do mercado já tira o sentido deste número." },
+        "loadout": {
+            "noList": "Sem a lista de técnicas aprendidas de {{players}}: toda técnica não equipada conta a partir do nível 0, então os custos aparecem com \"≤\".",
+            "part": {
+                "sets": "{{player}}: todos os loadouts, mesmo nível",
+                "specials": "{{player}}: todas as especiais, melhores conjuntos",
+                "orders": "{{player}}: outras ordens de uso",
+                "final": "{{player}}: nos seus níveis reais, com livros"
+            },
+            "goOn": "{{n}} melhores de {{of}} seguem",
+            "twoPasses": "Um tanque em grupo é buscado em duas passagens, então um conjunto raro pode ficar de fora.",
+            "acceptTip": "Encerra esta etapa agora; as execuções em andamento param e seu trabalho se perde. Os melhores loadouts até aqui seguem para a próxima etapa.",
+            "skipTip": "Encerra esta etapa agora; as execuções em andamento param e seu trabalho se perde. Os loadouts da etapa anterior seguem; sem etapa anterior, a busca de loadouts deste jogador termina.",
+            "noFigure": "Nenhum ganho aparece aqui: todos os loadouts são testados em um mesmo nível, só para ordená-los. Os ganhos vêm com a checagem nos seus níveis reais.",
+            "title": "Melhores loadouts de técnicas, {{player}}",
+            "titleNote": "nos seus níveis reais, cada um checado em execuções novas",
+            "col": {
+                "order": "Ordem de uso",
+                "fresh": "Novo para você",
+                "gain": "Ganho por dia hoje",
+                "gainTip": "O que este jogador ganha por dia no dia em que o loadout é comprado, com os livros, contra o setup depois das comidas e bebidas. Os níveis que o uso traz depois contam no retorno, não aqui.",
+                "books": "Livros"
+            },
+            "nothingNew": "nada, você já sabe todas",
+            "betterToday": "melhor hoje",
+            "inPlan": "no plano",
+            "noSeller": "não medido: ninguém vende o livro de {{ability}}",
+            "castsUnknown": "não medido: usos por dia desconhecidos, inicie uma nova busca",
+            "stepTip": "Loadout de técnicas: comprado antes da escolha da disputa, que se pagava em {{versus}}. Medido uma vez contra o setup depois das comidas e bebidas, não por cima dos passos anteriores.",
+            "stepTipAlone": "Loadout de técnicas: comprado porque nenhuma mudança da disputa se pagava mais rápido. Medido uma vez contra o setup depois das comidas e bebidas, não por cima dos passos anteriores."
+        },
         "books": { "notEven": "o ganho para entre {{from}} e {{to}}", "notEvenTip": "Não uniforme: cada nível até {{from}} soma quase o mesmo ganho, e o ganho para em algum ponto entre os níveis {{from}} e {{to}}; nada além de {{from}} é comprado.", "assumed": "uniformidade presumida", "assumedTip": "O ganho é do tamanho do seu erro, então a verificação de que cada nível soma o mesmo ganho não poderia falhar: ela é presumida.", "upTo": "até {{n}}", "upToTip": "Os níveis comprados são os que se pagam mesmo na ponta baixa do ganho medido; na ponta alta chegariam ao nível {{n}}.", "stepTip": "Livros de técnica: comprados antes da escolha da disputa, que se pagava em {{versus}}. Medidos uma vez contra o setup depois das comidas e bebidas, não por cima dos passos anteriores.", "stepTipAlone": "Livros de técnica: comprados porque nenhuma mudança da disputa se pagava mais rápido. Medidos uma vez contra o setup depois das comidas e bebidas, não por cima dos passos anteriores.", "reason": { "unsettled": "incerto", "unsettledTip": "Nenhum nível com certeza se paga: o intervalo do ganho medido ainda deixa em aberto.", "noPayback": "se paga devagar demais", "noPaybackTip": "Nenhum nível se paga em até {{days}}.", "slotTaken": "espaço ocupado", "slotTakenTip": "Outra mudança nesta técnica ou no seu espaço foi comprada.", "overBudget": "acima do orçamento", "overBudgetTip": "O custo passa do que restava no orçamento do jogador.", "stepLimit": "limite de passos", "stepLimitTip": "O plano chegou antes ao máximo de passos.", "castsUnknown": "não medido", "castsUnknownTip": "Os usos por dia são desconhecidos (execuções gravadas antes de serem contados), então seus níveis não foram medidos." } },
         "col": {
             "player": "Jogador",
