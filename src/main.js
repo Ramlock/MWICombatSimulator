@@ -3090,7 +3090,11 @@ function initSimulationControls() {
 function buildSimPlayerDTO() {
     let simLabyrinthToggle = document.getElementById("simLabyrinthToggle");
     let simAllLabyrinthsToggle = document.getElementById("simAllLabyrinthsToggle");
-    if (!simLabyrinthToggle.checked && !simAllLabyrinthsToggle.checked) {
+    if (simLabyrinthToggle.checked || simAllLabyrinthsToggle.checked) {
+        // The Labyrinth takes crates only (the game's battle panel shows no food or drinks there): the slots are emptied, since `player` still holds the last zone's.
+        player.food.fill(null);
+        player.drinks.fill(null);
+    } else {
         for (let i = 0; i < 3; i++) {
             if (food[i] && i < player.combatDetails.combatStats.foodSlots) {
                 let consumable = new Consumable(food[i], triggerMap[food[i]]);

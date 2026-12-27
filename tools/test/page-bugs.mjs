@@ -97,5 +97,20 @@ for (const [name, edit] of Object.entries(EDITS)) {
     });
 }
 
+// ---- M3: food and drinks in a Labyrinth ----
+const dtoPage = () => page(['buildSimPlayerDTO'], {
+    food: ['/items/f0', '/items/f1', ''], drinks: ['/items/d0', '', ''], abilities: ['', '', '', '', ''], triggerMap: {}, abilitySlotsLevelRequirementList: [0, 1, 1, 1, 1, 1],
+    Consumable: class { constructor(hrid) { this.hrid = hrid; } }, player: { food: [null, null, null], drinks: [null, null, null], abilities: [], intelligenceLevel: 1, labyrinthUpgrades: { u: 2 }, combatDetails: { combatStats: { foodSlots: 3, drinkSlots: 3 } } },
+});
+const eaten = (d) => [...d.food, ...d.drinks].filter(Boolean).map((c) => c.hrid);
+for (const toggle of ['simLabyrinthToggle', 'simAllLabyrinthsToggle']) {
+    await check(`M3 ${toggle}: after a zone run no player eats or drinks in the Labyrinth, and a zone run after it does again`, () => {
+        const p = dtoPage(), zone = eaten(p.ctx.buildSimPlayerDTO());
+        p.el(toggle).checked = true; const labyrinth = eaten(p.ctx.buildSimPlayerDTO());
+        p.el(toggle).checked = false; const again = eaten(p.ctx.buildSimPlayerDTO());
+        return [same(zone, ['/items/f0', '/items/f1', '/items/d0']) && same(labyrinth, []) && same(again, zone), { zone, labyrinth, again }];
+    });
+}
+
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);
