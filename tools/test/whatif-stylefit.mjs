@@ -96,13 +96,14 @@ check(heals.join() === 'heal,minor_heal,quick_aid,rejuvenate', 'the heals, read 
 check(heals.every((n) => [melee, sword, spear, bare, ranger].every((f) => S.abilityMisfit(A(n), f)?.heal === true)), 'a melee or ranged player is not offered a heal');
 check(heals.every((n) => [fire, water, nature].every((f) => S.abilityMisfit(A(n), f) === null)), 'every mage keeps the heals');
 
-// Rule T: a tank buff (threat, thorns, retaliation, evasion only) is for a player who holds one now.
+// Rule T: a tank buff (threat, thorns, retaliation, evasion, expose only) is for a player who holds one now.
 const tanks = Object.keys(abilities).filter((h) => S.isTankBuff(abilities[h])).map((h) => h.split('/').pop()).sort();
 check(tanks.join() === 'elusiveness,provoke,retribution,spike_shell,taunt', 'the tank buffs, read from the data: ' + tanks.join());
 check(['toughness', 'invincible', 'guardian_aura'].every((n) => !S.isTankBuff(abilities[A(n)])), 'Toughness, Invincible and Guardian Aura are no tank buffs (armor and resistances; an aura targets allies)');
 check(tanks.every((n) => everyone.every((f) => f.tank === false && S.abilityMisfit(A(n), f)?.tank?.length > 0)), 'a player holding no tank buff is not offered one, whatever his style');
 const withTaunt = (w) => ({ ...setupOf(w), abilities: [{ abilityHrid: A('fireball'), level: 10 }, { abilityHrid: A('taunt'), level: 5 }] });
 const tankMelee = S.playerFit(withTaunt(weapon('slash')), items), tankMage = S.playerFit(withTaunt(weapon('magic', 'fire')), items);
+check(S.playerFit({ ...setupOf(weapon('slash')), abilities: [{ abilityHrid: A('provoke'), level: 5 }] }, items).tank === true, 'a player whose only tank buff is Provoke (threat and expose) counts as holding one');
 check(tankMelee.tank === true && tanks.every((n) => S.abilityMisfit(A(n), tankMelee) === null), 'a player holding Taunt is offered every tank buff');
 check(tankMage.tank === true && tanks.every((n) => S.abilityMisfit(A(n), tankMage) === null) && S.playerFit({ ...setupOf(weapon('slash')), abilities: [{ abilityHrid: A('toughness'), level: 5 }] }, items).tank === false, 'a mage holding Taunt keeps them too; holding Toughness alone does not count');
 
