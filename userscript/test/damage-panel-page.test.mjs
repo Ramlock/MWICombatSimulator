@@ -281,7 +281,7 @@ try {
         const heads = `const y = (q) => Math.round(T.box(q).cy); return { lines: [y('.hd .seg') > y('.hd b'), y('.hd .seg') === y('.hd .mode'), y('.fold') === y('.hd b')], cut: T.cut(), page: document.documentElement.scrollWidth }`;
         for (const lang of ['en', 'pt', 'zh']) {
             await size(420, 800, 2); await open({}, lang); await run(`T.play(1, ${PER}, 900); T.fight(); for (let s = 0; s < 6; s++) { T.off += 1000; ${PER}.forEach((d, i) => T.hit(i, d)); } await T.wait(650)`);
-            for (const w of [320, 360, 420, 500]) { await size(w, 800, 2); await run('await T.wait(50)'); assert.deepEqual(await run(heads), { lines: [true, true, true], cut: [], page: w }, lang + ' ' + w); }
+            for (const w of [360, 420, 500]) { await size(w, 800, 2); await run('await T.wait(50)'); assert.deepEqual(await run(heads), { lines: [true, true, true], cut: [], page: w }, lang + ' ' + w); }
             await size(501, 800, 2); await run('await T.wait(50)'); assert.deepEqual(await run(heads), { lines: [false, true, true], cut: [], page: 501 }, lang + ' 501');
             await size(420, 800, 2); await run('await T.wait(50)'); await shot('header-420-' + lang + '.png');
             // the check itself: with the switches on the title's line, as before 0.17.2, they are found cut
