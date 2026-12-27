@@ -2,7 +2,8 @@
 // simulations of the invented party (tools/test/synthetic/scenario.json), in Web Workers on every core. Stop and Resume, a reload during the search and its
 // Resume, a second tab, a runner that connects during the search, the finished search in "Earlier searches", and search over places left to the runner.
 // The search itself (its result against Node's) is whatif-page-search.mjs; how the window finds a runner is whatif-get-runner-page.mjs.
-// The search is made short from outside the page: the request's own options (slots, unitHours, ...) are added as the window writes it (inPage below).
+// The search is made short from outside the page: the request's own options (slots, unitHours, ...) are added as the window writes it, and its workers'
+// answers reach the page one every PACE ms, so on any PC it still runs when the test stops or reloads it (inPage below).
 // Needs a built dist/ (npx webpack) and network for the page's CDN scripts.
 // Usage: node tools/test/run-tests.mjs whatif-page-window.mjs -- [--shots <dir>] [--layout]   Exit code 0 on pass, 1 on fail.
 // --shots saves pictures (en, pt, zh). --layout ends before the first Start: nothing is simulated.
@@ -39,9 +40,24 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
-// Runs in the page before its own scripts: the market prices are the scenario's, and a search's request gets the options that make it short.
-const SHORT = { slots: 'head,body', maxUp: 2, swaps: false, unitHours: 2, confirmHours: 2, maxRounds: 4, lockRule: 'reading', readingStep: 8, leaders: 4, z: 0 };
-function inPage(short) {
+// Runs in the page before its own scripts: the market prices are the scenario's, a search's request gets the options that make it short, and the workers'
+// answers are paced (window.__pace, ms between two). The search makes about 700 runs, near a fifth of them before the reload: over a minute at PACE, while
+// unpaced it takes 30 s on 8 threads and a few seconds on a PC with many. After the reload it goes on at PACE_END.
+const SHORT = { slots: 'head,body', maxUp: 2, swaps: false, unitHours: 2, confirmHours: 2, maxRounds: 12, lockRule: 'reading', readingStep: 8, leaders: 4, z: 0 };
+const PACE = 100, PACE_END = 20;
+function inPage(short, pace) {
+    let at = 0; // when the last answer is let through
+    window.__pace = pace;
+    window.Worker = class extends window.Worker {
+        get onmessage() { return this.heard ?? null; }
+        set onmessage(f) {
+            this.heard = f;
+            super.onmessage = f && ((e) => {
+                at = Math.max(performance.now(), at + window.__pace);
+                setTimeout(() => { if (this.heard === f) f.call(this, e); }, at - performance.now()); // a run ended meanwhile is heard no more
+            });
+        }
+    };
     const real = window.fetch.bind(window), stringify = JSON.stringify;
     window.fetch = (u, o) => real(String(u).includes('marketplace.json') ? '/market.json' : u, o);
     JSON.stringify = (v, ...rest) => stringify(v && Array.isArray(v.setups) && Array.isArray(v.levers) && v.options?.marketplace ? { ...v, ...short } : v, ...rest);
@@ -52,7 +68,7 @@ const chrome = await launchChrome({ userDataDir: path.join(prof, 'profile'), wid
 const button = `document.getElementById('buttonWhatIfSearch')`;
 async function tab(lng = 'en') {
     const page = await chrome.newPage();
-    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${inPage})(${JSON.stringify(SHORT)});` });
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${inPage})(${JSON.stringify(SHORT)}, ${PACE});` });
     await linkRunner(page, base, 'prompt');
     const js = async (expression) => {
         const r = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -95,10 +111,10 @@ try {
     check('the strip says where the search runs, with the runner\'s download; its panes are closed', (await t.js(`document.getElementById('whatIfPageStrip').textContent`)).includes(en.link.page) && await t.visible('#whatIfPageStrip a[data-runner-get]') && !(await t.visible('#whatIfGetRunner')));
     check('Start is on; search over places is off, with its reason', await t.label() === en.start && await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`) && await t.visible('#whatIfPlacesNeed') && (await t.js(`document.getElementById('whatIfPlacesNeed').textContent`)) === en.places.needsRunner);
     check('nothing scrolls sideways', await t.js(`(() => { const b = document.querySelector('#whatIfModal .modal-body'); return b.scrollWidth <= b.clientWidth; })()`));
-    // The party's players simulated, the first one searched, equipment only.
+    // The party's players simulated, the first one searched, on equipment, foods and drinks (the best in slot rule leaves this party's low gear no upgrade, so equipment alone has nothing to try).
     await t.js(`(() => { document.querySelectorAll('#whatIfPlayers .whatif-simulate').forEach((c, i) => { if (c.checked !== (i < ${scenario.players.length})) c.click(); }); return true; })()`);
     await t.js(`(() => { [...document.querySelectorAll('#whatIfPlayers .whatif-search')].forEach((c, i) => { if (c.checked !== (i === 0)) c.click(); }); return true; })()`);
-    await t.js(`(() => { for (const c of document.querySelectorAll('#whatIfLevers input')) if (c.checked !== (c.value === 'equip')) c.click(); return true; })()`);
+    await t.js(`(() => { for (const c of document.querySelectorAll('#whatIfLevers input')) if (c.checked !== ['equip', 'foods', 'drinks'].includes(c.value)) c.click(); return true; })()`);
     await t.shotAll('1-before-start');
     await t.click('#buttonWhatIfRunnerSetup');
     check('Set up the runner opens the pane with Connect', await t.visible('#whatIfGetRunner') && await t.visible('#buttonWhatIfConnect'));
@@ -130,6 +146,7 @@ try {
         await second.page.send('Page.close').catch(() => {});
         await t.page.send('Page.bringToFront');
         const midway = await runsMade(total(atStop) + 20);
+        check('its rounds table has changes in it', await t.until(`document.querySelectorAll('#whatIfRounds tr[data-cand]').length > 1`));
         await t.shotAll('2-searching');
         version = TEST_VERSION;
         await t.js(`window.__runnerPermission.state = 'granted', window.__runnerPermission.dispatchEvent(new Event('change')), true`);
@@ -140,15 +157,17 @@ try {
 
         // ---- A reload during the search ----
         version = null; asked = [];
-        check('the search still runs before the reload (else make it longer)', await t.chip() === 'searching', await t.chip());
         await sleep(6000); // its report so far is stored every 5 s
         const beforeReload = await storedRuns(t);
+        check('the search still runs right before the reload (else raise PACE)', await t.chip() === 'searching' && await t.label() === en.stop, `${await t.chip()} ${await t.label()}`);
+        console.log(`     runs stored: ${total(atStop)} at Stop, ${midway} after Resume, ${total(beforeReload)} before the reload`);
         check('after the reload the window shows the cut search, with Resume', await t.load() && await t.open() && await t.reads(en.resume) && await t.chip() === 'stopped' && await t.message() === en.cut, `${await t.label()} ${await t.message()}`);
         const afterReload = await storedRuns(t);
         check('no run was lost', total(afterReload) >= total(beforeReload) && total(beforeReload) >= midway, `${total(beforeReload)} ${total(afterReload)}`);
         await t.shotAll('4-after-a-reload');
         const settingOf = `document.getElementById('inputWhatIfMaxPayback')`;
         const setPayback = (v) => t.js(`(${settingOf}.value = '${v}', ${settingOf}.dispatchEvent(new Event('input', { bubbles: true })), true)`);
+        await t.js(`window.__pace = ${PACE_END}`);
         await setPayback(90);
         check('a changed setting turns Resume into Start, and back', await t.label() === en.start && (await setPayback(0), await t.label() === en.resume), await t.label());
         await t.click('#buttonWhatIfSearch');
@@ -156,7 +175,10 @@ try {
 
         // ---- The end ----
         check('the search ends', await t.until(`['done', 'error'].includes(document.getElementById('whatIfState').dataset.state)`, 1500000) && await t.chip() === 'done', `${await t.chip()} ${await t.message()}`);
-        check('it was one search all along', Object.keys(await storedRuns(t)).length === 1);
+        const atEnd = await storedRuns(t);
+        check('it was one search all along', Object.keys(atEnd).length === 1, JSON.stringify(atEnd));
+        check('it went on after the reload, with runs of its own', total(atEnd) > total(afterReload), `${total(afterReload)} ${total(atEnd)}`);
+        console.log(`     runs stored at the end: ${total(atEnd)}`);
         check('its result is on show', await t.js(`document.getElementById('whatIfResult').textContent.trim().length > 100`));
         check('it is in Earlier searches, finished', await t.until(`document.getElementById('selectWhatIfResult').options.length === 1`) && !(await t.earlier())[0].includes(en.state.stopped), JSON.stringify(await t.earlier()));
         await t.shotAll('3-finished');
