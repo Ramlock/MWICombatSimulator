@@ -52,6 +52,7 @@ class CombatUnit {
     rareDropTable = [];
     abilityManaCosts = new Map();
     lastDamageDone = 0; // the last ability hit's damage, for a buff given per damage dealt (isPerDamageDealt)
+    abilityUses = new Map(); // casts per ability hrid, counted on the same line as abilityManaCosts (combatSimulator.js tryUseAbility)
 
     // Calculated combat stats including temporary buffs
     combatDetails = {
@@ -221,11 +222,12 @@ class CombatUnit {
         let maxHitpointsRatio = this.getBuffBoost("/buff_types/max_hitpoints").ratioBoost;
         let maxManapointsRatio = this.getBuffBoost("/buff_types/max_manapoints").ratioBoost;
 
-        this.combatDetails.maxHitpoints = Math.floor(
+        // Rounded to the nearest, as the game sends them (docs/codebase/toolasha-loot-tracker.md, "Max HP and MP rounding").
+        this.combatDetails.maxHitpoints = Math.round(
             (10 * (10 + this.combatDetails.staminaLevel) + this.combatDetails.combatStats.maxHitpoints)
             * (1 + this.combatDetails.combatStats.maxHitpointsRatio + maxHitpointsRatio)
         );
-        this.combatDetails.maxManapoints = Math.floor(
+        this.combatDetails.maxManapoints = Math.round(
             (10 * (10 + this.combatDetails.intelligenceLevel) + this.combatDetails.combatStats.maxManapoints)
             * (1 + this.combatDetails.combatStats.maxManapointsRatio + maxManapointsRatio)
         );

@@ -22,12 +22,13 @@ const { applyTalismans } = await import(src('simSetup.js'));
 const { importedTalismans } = await import(src('combatsimulator/talismans.js'));
 const { default: itemDetailMap } = await import(src('combatsimulator/data/itemDetailMap.json'));
 const { expectedDrops } = await import(src('combatsimulator/lootPricing.js')); // expected ("No RNG") drops, as the page
+const { addDerivedPrices } = await import(src('unitPrice.mjs'));
 const { priceDrops } = await import(src('typedDropPrices.mjs')); // typed prices for drops with no market price, as the page
 const { default: openableLootDropMap } = await import(src('combatsimulator/data/openableLootDropMap.json'));
 const { default: combatMonsterDetailMap } = await import(src('combatsimulator/data/combatMonsterDetailMap.json'));
 
 export const ONE_HOUR = 3600 * 1e9;
-import { MARKET_TAX } from './prices.mjs';
+import { MARKET_TAX, dropValueOf } from './prices.mjs';
 export { MARKET_TAX };
 export const DEFAULT_PRICES = path.join(root, 'tools', 'calibration', 'marketplace-2026-11-03.json');
 
@@ -109,7 +110,7 @@ function installStreams(sim, zone, seed) {
     };
 }
 
-// Prices as tools/calibration/run.mjs:94-109 (window.prices, src/main.js:4638-4733).
+// Prices as the page's window.prices (src/main.js fetchPrices).
 const priceCache = new Map();
 export function loadPrices(file = DEFAULT_PRICES) {
     if (priceCache.has(file)) return priceCache.get(file);
@@ -121,35 +122,15 @@ export function loadPrices(file = DEFAULT_PRICES) {
             if (market[item.hrid]['0']) { prices[item.hrid].ask = market[item.hrid]['0'].a; prices[item.hrid].bid = market[item.hrid]['0'].b; }
         }
     }
-    prices['/items/coin'] = { ask: 1, bid: 1, vendor: 1 };
-    for (const chest of ['/items/small_treasure_chest', '/items/medium_treasure_chest', '/items/large_treasure_chest']) {
-        const sum = (side) => openableLootDropMap[chest].map((it) => (it.itemHrid in prices ? prices[it.itemHrid][side] * it.dropRate * (it.maxCount + it.minCount) / 2 : 0)).reduce((x, y) => x + y, 0);
-        prices[chest] = { ask: sum('ask'), bid: sum('bid'), vendor: 0 };
-    }
+    addDerivedPrices(prices, openableLootDropMap); // Coin, Cowbells and the treasure chests, as the page
     priceCache.set(file, prices);
     return prices;
 }
 
-// Value of one dropped unit. Pre-tax: Toolasha's panel "hybrid" valuation (tools/calibration/run.mjs:120-136),
-// whose openables already carry 4% tax on their taxable contents. After tax: the same, with 4% off every other
-// market sale; coin is not taxed (design 2.3, 4.1 answer 3). Exported for the recorded side of
-// tools/calibration/profit.mjs, so a recorded drop is priced by this same code.
+// Value of one dropped unit, { pre, post } market tax (prices.mjs dropValueOf). Exported for the recorded side of tools/calibration/profit.mjs, so a
+// recorded drop is priced by this same code.
 export function dropValue(prices, hrid) {
-    if (hrid === '/items/coin') return { pre: 1, post: 1 };
-    if (openableLootDropMap[hrid]) {
-        let ev = 0;
-        for (const d of openableLootDropMap[hrid]) {
-            if (!(d.dropRate > 0)) continue;
-            const v = d.itemHrid === '/items/coin' ? 1 : (prices[d.itemHrid]?.ask ?? -1);
-            if (!(v > 0)) continue;
-            const amt = (d.minCount + d.maxCount) / 2 * d.dropRate * v;
-            ev += d.itemHrid === '/items/coin' ? amt : amt * (1 - MARKET_TAX);
-        }
-        return { pre: ev, post: ev };
-    }
-    const a = prices[hrid]?.ask;
-    const v = a > 0 ? a : 0;
-    return { pre: v, post: v * (1 - MARKET_TAX) };
+    return dropValueOf(prices, hrid, openableLootDropMap);
 }
 
 // Cost of one used food or drink: its ask, 500 when it has none, as the panel.
@@ -198,6 +179,8 @@ export function metrics(snap, names, prices, typed = {}) {
             expPerHour: xp / simHours,
             expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
             deathsPerHour: (snap.deaths[ph] || 0) / simHours,
+            // Casts per day of each ability (hrid -> casts / day), the level clock's uses per day (src/whatif/payback.mjs).
+            abilityUsesPerDay: Object.fromEntries(Object.entries(snap.abilityUses?.[ph] || {}).map(([k, v]) => [k, perDay(v)])),
         };
         players[name] = p;
         for (const k of Object.keys(party)) party[k] += p[k]; // expPerHourBySkill and unpricedDropsPerHour stay per player
@@ -227,8 +210,9 @@ function extraBuffsFor({ comdrop = 0, comexp = 0, moopass = false }) {
 
 function snapshot(sim) {
     const r = sim.simResult;
-    for (const p of sim.players) r.setDropRateMultipliers(p);
+    for (const p of sim.players) { r.setDropRateMultipliers(p); r.setManaUsed(p); }
     return structuredClone({
+        abilityUses: r.abilityUses,
         simulatedTime: sim.simulationTime,
         lastEncounterFinishTime: r.lastEncounterFinishTime,
         encounters: r.encounters,
