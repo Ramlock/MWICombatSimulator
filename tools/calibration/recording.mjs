@@ -76,6 +76,14 @@ export function createSessionEnds() {
     };
 }
 
+// The foods and drinks a player used in a fight. Up to 0.17.1 the Combat Tracker counted one use of an item per fight and stored the others as sold
+// (a negative trade). They are uses again here, up to one more per minute of the fight: no food or drink has a shorter cooldown.
+export function usesOf(p, fightMs) {
+    const used = { ...(p.consumablesUsed || {}) }, more = Math.floor(fightMs / 60e3);
+    for (const [item, d] of Object.entries(p.trades || {})) if (d < 0 && used[item] === 1) used[item] += Math.min(-d, more);
+    return used;
+}
+
 // Streams the recording files once and keeps what the measure needs for the given days (live server only).
 // Returns { encounters: Map key -> enc, windows: Map id -> longest window snapshot, snapshots: [{t, comFlat}], exports: Map id -> {t, party} }.
 export async function readRecording(files, days) {
@@ -100,7 +108,7 @@ export async function readRecording(files, days) {
                 if (!(d.startedAt >= lo && d.startedAt < hi)) continue;
                 encounters.set(o.rec.key, {
                     key: o.rec.key, startedAt: d.startedAt, endedAt: d.endedAt, combatStartTime: d.combatStartTime,
-                    players: (d.players || []).map((p) => ({ slot: p.slot, loot: p.loot || {}, consumablesUsed: p.consumablesUsed || {} })),
+                    players: (d.players || []).map((p) => ({ slot: p.slot, loot: p.loot || {}, consumablesUsed: usesOf(p, d.endedAt - d.startedAt) })),
                 });
                 continue;
             }

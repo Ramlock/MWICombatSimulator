@@ -53,6 +53,12 @@ try {
     // A row of 0.17.1 is right already.
     const now = await read(['2026-12-10'], [fight('s1', a, stop), fight('s1', stop, stop + 20e3, { ...skip, hits: hitsAt(stop, 20e3) }), win('s1', a, stop + 20e3), ...second]);
     check('a recording of 0.17.1 gives the same hours', now.day('2026-12-10').hours === r1.day('2026-12-10').hours);
+
+    // Up to 0.17.1 a food eaten more than once in a fight was stored as one use and the rest as sold.
+    const uses = R.usesOf({ consumablesUsed: { gummy: 1, donut: 1, tea: 1, yogurt: 2 }, trades: { gummy: -1, donut: -7, cake: -3, tea: 4, yogurt: -1 } }, 130e3);
+    check('the uses stored as sold count as uses, up to one more a minute; a sale, a purchase and a row of 0.17.2 stay', JSON.stringify(uses) === '{"gummy":2,"donut":3,"tea":1,"yogurt":2}', uses);
+    const eaten = await read(['2026-12-10'], [fight('s1', a, a + 90e3, { players: [{ slot: 0, loot: {}, consumablesUsed: { gummy: 1 }, trades: { gummy: -1 } }] }), win('s1', a, a + 90e3)]);
+    check('the reader gives them to the measure', eaten.rec.encounters.get('enc:' + a).players[0].consumablesUsed.gummy === 2);
 } finally { rmSync(tmp, { recursive: true, force: true }); }
 console.log(failed ? `${failed} failed` : 'all tests passed');
 process.exit(failed ? 1 : 0);

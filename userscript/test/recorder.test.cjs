@@ -217,6 +217,23 @@ test('a consume is the cooldown restart; the rest of a count change is a trade',
     assert.ok(!JSON.stringify(r.exportData(false)).includes('secret::hash'));
 });
 
+test('a long fight holds several uses of one food: the count tells how many, the cooldown how many at most', () => {
+    const r = fresh();
+    const nbC = (id, c, hp) => NB(id, [unit({ currentHitpoints: hp, combatConsumables: [c] })], [mon('/monsters/m')]);
+    r.handle(nbC(1, donut(10, T1), 200), 1000);
+    r.handle(BU(1, { 0: ent(480, 0, 0, 0) }, {}), 1500);
+    r.handle(BU(1, { 0: ent(760, 0, 0, 0) }, {}), 61600);
+    r.handle(nbC(2, donut(8, '2026-01-01T00:03:00.100Z'), 760), 130000); // two eaten
+    r.handle(nbC(3, donut(3, '2026-01-01T00:05:00.200Z'), 760), 250000); // two eaten, three sold
+    for (let i = 4; i < 9; i++) r.handle(nbC(i, donut(3, '2026-01-01T00:05:00.200Z'), 760), 250000 + i * 1000);
+    const [a, b] = r.state.encounters.map((e) => e.players[0]);
+    assert.equal(a.consumablesUsed['/items/test_donut'], 2);
+    assert.equal(a.trades['/items/test_donut'], undefined);
+    assert.deepEqual(J(a.consumes.map((c) => [c.credited, c.healMismatch, c.consumedAtServer])), [[280, false, null], [280, false, '2026-01-01T00:02:00.100Z']]);
+    assert.equal(b.consumablesUsed['/items/test_donut'], 2);
+    assert.equal(b.trades['/items/test_donut'], -3);
+});
+
 test('the restore only checks the heal: matching rise credited, missing rise sets healMismatch', () => {
     const r = fresh();
     const nbC = (id, c, hp) => NB(id, [unit({ currentHitpoints: hp, combatConsumables: [c] })], [mon('/monsters/m')]);

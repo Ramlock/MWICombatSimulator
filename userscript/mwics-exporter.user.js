@@ -967,6 +967,14 @@
             const ms = nz(d.recoveryDuration, 0) / 1e6;
             return { hp: nz(d.hitpointRestore, 0), mp: nz(d.manapointRestore, 0), n: ms > 0 ? Math.max(1, Math.round(ms / REC.HOT_TICK_MS)) : 1, cdMs: nz(d.cooldownDuration, 0) / 1e6, drink: !!(d.buffs && d.buffs.length) };
         }
+        // How often an item was used between two snapshots. availableTime moves with each use, so it tells that there was one; the count tells how many,
+        // up to one per cooldown between the two times (a long fight holds several). The rest of a count change is a trade.
+        function usesBetween(b, c, sp) {
+            if (!c.avail || !b.avail || c.avail === b.avail) return 0;
+            const from = isoMs(b.avail), to = isoMs(c.avail);
+            const most = sp && sp.cdMs > 0 && from != null && to != null ? Math.floor((to - from) / sp.cdMs + 0.01) : 1;
+            return Math.max(1, Math.min(most, b.count - c.count));
+        }
         const fits = (r, full, s) => (s.n === 1 ? (r === s.expected || (full && r <= s.expected)) : (Math.abs(r - s.per) <= 1.0001 || (full && r < s.per + 1)));
 
         // A fight lasts until the next one of the same combat session begins. A next one of another session (another combatStartTime) came after a stop:
@@ -987,10 +995,9 @@
                         const b = p.cons[item];
                         if (!b) continue;
                         const dc = c.count - b.count;
-                        const used = c.avail && b.avail && c.avail !== b.avail ? 1 : 0;
-                        if (used) {
-                            const sp = foodSpec(item);
-                            const rec = { item, consumedAtServer: sp && isoMs(c.avail) != null ? new Date(isoMs(c.avail) - sp.cdMs).toISOString() : null, expected: sp ? sp.hp : null, credited: 0, healMismatch: false, checked: !!(sp && sp.hp > 0 && !sp.drink) };
+                        const sp = foodSpec(item), used = usesBetween(b, c, sp);
+                        for (let left = used; left > 0; left--) { // only the last use's time is known
+                            const rec = { item, consumedAtServer: left === 1 && sp && isoMs(c.avail) != null ? new Date(isoMs(c.avail) - sp.cdMs).toISOString() : null, expected: sp ? sp.hp : null, credited: 0, healMismatch: false, checked: !!(sp && sp.hp > 0 && !sp.drink) };
                             pr.consumes = pr.consumes || [];
                             pr.consumes.push(rec);
                             bump(pr.consumablesUsed, item, 1);
