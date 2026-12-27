@@ -71,6 +71,23 @@ await test('messages pass through unchanged, other sockets are ignored, the reco
     assert.ok(!b.clip[0].includes('Hidden'));
 });
 
+await test('reads that fail two fights in a row show a notice until a fight is read whole; one failure alone shows none', () => {
+    const b = boot({}), bad = (id) => ({ ...NB(id), monsters: [null] }), shown = () => b.toasts.filter((t) => /could not be read/.test(t)).length, gone = () => b.removed.filter((t) => /could not be read/.test(t)).length;
+    b.send({ type: 'init_character_data', character: { id: 1 } });
+    for (const m of [NB(1), bad(2), NB(3), NB(4)]) b.send(m);
+    assert.equal(shown(), 0, 'one bad battle start');
+    b.send(bad(5)); b.send(bad(6)); b.send(bad(7));
+    assert.equal(shown(), 1, 'fights 5 and 6 failed');
+    b.send(bad(8));
+    assert.equal(shown(), 1, 'one notice, not one per fight');
+    b.send(NB(9));
+    assert.equal(gone(), 0, 'fight 9 is not known to be whole yet');
+    b.send(NB(10)); b.send(NB(11));
+    assert.equal(gone(), 1);
+    b.commands['Copy combat recording (clipboard)']();
+    assert.deepEqual(JSON.parse(b.clip[0]).encounters.map((e) => e.battleId), [1, 3, 4, 9, 10]);
+});
+
 await test('Clear recorded combat data empties the record and the stored keys; the record survives a reload', () => {
     const store = {};
     const b = boot(store);
@@ -139,7 +156,7 @@ await test('with a token the finished encounters go to the helper once, in the w
     assert.ok(!r.data.includes('Hidden'), 'no character name in what is sent');
     // page hidden: the rest goes too, and the sent keys are stored
     b.commands.Status();
-    assert.ok(b.toasts.some((t) => /v0.17.0/.test(t)));
+    assert.ok(b.toasts.some((t) => /v0.17.1/.test(t)));
     assert.ok(store.mwicsSinkSent);
     const sentKeys = JSON.parse(store.mwicsSinkSent);
     const b2 = boot(store, { prompt: 'secret-token' });
@@ -283,8 +300,8 @@ await test('simulator page: the import button is in the page language (en, pt, z
 });
 
 await test('the version in the header, the settings title and the status agree', () => {
-    assert.match(SRC, /@version\s+0.17.0/);
-    assert.ok(SRC.includes("const VERSION = '0.17.0'"));
+    assert.match(SRC, /@version\s+0.17.1/);
+    assert.ok(SRC.includes("const VERSION = '0.17.1'"));
     assert.match(SRC, /@name\s+MWI Combat Tracker\r?\n/);
     assert.match(SRC, /@namespace\s+https:\/\/github.com\/Ramlock\/MWICombatSimulator\r?\n/);
 });

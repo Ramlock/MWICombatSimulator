@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.17.0
+// @version      0.17.1
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server: the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -856,11 +856,16 @@
         function onAction(a) { if (a && a.actionHrid && isFightAction(a.actionHrid)) { S.zone = a.actionHrid; if (S.win && !S.win.zone) S.win.zone = S.zone; } }
 
         // ---- encounter start: close the previous one, pick the window, take the baseline ----
+        // S.cur is let go before anything here can throw, and the new fight opens also when the old one could not be closed: an error costs the fight
+        // it happened in, never the ones after it. The error itself goes on to the caller.
         function onNewBattle(msg, t) {
+            const old = S.cur, gap = old && S.lastT && t - S.lastT > REC.GAP_MS;
+            S.cur = null;
+            const snap = snapOf(msg.players || []);
+            try { if (old) closeEncounter(old, snap, msg, t); } finally { openEncounter(msg, snap, t, gap); }
+        }
+        function openEncounter(msg, snap, t, gap) {
             const players = msg.players || [], monsters = msg.monsters || [];
-            const snap = snapOf(players);
-            const gap = S.cur && S.lastT && t - S.lastT > REC.GAP_MS;
-            if (S.cur) closeEncounter(S.cur, snap, msg, t);
             ensureWindow(msg, players, monsters, snap, t, gap);
             const enc = {
                 server, index: ++S.idx, battleId: msg.battleId, combatStartTime: msg.combatStartTime, startedAt: t, endedAt: null,
@@ -2500,7 +2505,7 @@
         loadTalismans: (id) => { try { return JSON.parse(GM_getValue(TALISMAN_PREFIX + id, 'null')); } catch { return null; } },
         saveTalismans: (id, v) => { try { GM_setValue(TALISMAN_PREFIX + id, JSON.stringify(v)); } catch (err) { console.error('[MWI Combat Tracker] could not save the talismans', err); } },
     });
-    const VERSION = '0.17.0'; // keep equal to @version (a test checks it)
+    const VERSION = '0.17.1'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', HELPER_MARK_KEY = 'mwicsHelperPaired', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
@@ -2735,6 +2740,7 @@
                     } else if (type === 'skills_updated') {
                         noteSkills(JSON.parse(message));
                     } else if (type && REC_TYPES.includes(type)) {
+                        if (type === 'new_battle') noteFightRead();
                         const obj = JSON.parse(message);
                         if (type === 'new_battle') noteBattle(obj);
                         if (type === 'action_completed') { noteAction(obj); noteSkills(obj); }
@@ -2750,23 +2756,36 @@
                     }
                 }
             } catch (e) {
-                console.error('[MWI Combat Tracker] read failed', e);
+                readFailed = true;
+                console.error('[MWI Combat Tracker] ' + new Date().toISOString() + ' read failed', e);
             }
             return message;
         };
         Object.defineProperty(proto, 'data', desc);
     }
 
+    // A read that failed (the hook's catch) costs its fight. READ_FAIL_FIGHTS fights in a row that each had one, with the next beginning, is no single bad
+    // message: the player is told, and the notice stays until a fight is read whole again. The page is not reloaded for them.
+    const READ_FAIL_FIGHTS = 2;
+    let readFailed = false, failedFights = 0, failEl = null;
+    function noteFightRead() {
+        failedFights = readFailed ? failedFights + 1 : 0;
+        readFailed = false;
+        if (!failedFights && failEl) { failEl.remove(); failEl = null; }
+        if (failedFights >= READ_FAIL_FIGHTS && !failEl && document.body) failEl = toast('MWI Combat Tracker: the last fights could not be read, so they are not recorded, or only in part. What was recorded before is kept. Reload the game page to start the recorder again.', 0);
+    }
+
     function clientData() {
         try { return page.localStorageUtil?.getInitClientData?.() || null; } catch { return null; }
     }
 
+    // ms: how long it stays, 3.5 s when not given; 0: until it is removed.
     function toast(text, ms) {
         const el = document.createElement('div');
         el.textContent = text;
         el.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#1e1f24;color:#e6e6e6;border:1px solid #444;border-radius:6px;padding:10px 16px;font:14px sans-serif;box-shadow:0 4px 16px #0008';
         document.body.appendChild(el);
-        setTimeout(() => el.remove(), ms || 3500);
+        if (ms !== 0) setTimeout(() => el.remove(), ms || 3500);
         return el;
     }
 

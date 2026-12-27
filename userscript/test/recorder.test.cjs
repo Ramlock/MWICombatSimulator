@@ -252,6 +252,29 @@ test('regen, a heal ability from another player, and a hidden second action are 
     assert.equal(e.ambiguous[0].reason, 'hidden-action');
 });
 
+test('an error at a battle start costs that fight only: the fights after it are recorded, with their damage', () => {
+    const hitIn = (r, id, t) => r.handle(BU(id, { 0: ent(1000, 1, 0, 0, { isAutoAtk: true }) }, { 0: ent(900, 0, 1, 0) }), t);
+    // the new fight cannot be opened (an enemy that is no object): the old one is closed, the bad one lost, the next ones whole
+    const r = fresh();
+    r.handle(NB(1, [unit()], [mon('/monsters/m')]), 1000);
+    hitIn(r, 1, 1100);
+    assert.throws(() => r.handle(NB(2, [unit()], [null]), 2000));
+    for (const id of [3, 4]) { r.handle(NB(id, [unit()], [mon('/monsters/m')]), id * 1000); hitIn(r, id, id * 1000 + 100); }
+    close(r, 5000);
+    assert.deepEqual(J(r.state.encounters.map((e) => [e.battleId, e.players[0].dealt.total])), [[1, 100], [3, 100], [4, 100]]);
+    // the old fight cannot be closed (reading the message fails once, in the close): the new one is opened all the same
+    const r2 = fresh();
+    r2.handle(NB(1, [unit()], [mon('/monsters/m')]), 1000);
+    const bad = NB(2, [unit()], [mon('/monsters/m')]), at = bad.combatStartTime;
+    let reads = 0;
+    Object.defineProperty(bad, 'combatStartTime', { get() { if (reads++ === 0) throw new Error('once'); return at; } });
+    assert.throws(() => r2.handle(bad, 2000), /once/);
+    hitIn(r2, 2, 2100);
+    r2.handle(NB(3, [unit()], [mon('/monsters/m')]), 3000);
+    close(r2, 4000);
+    assert.deepEqual(J(r2.state.encounters.map((e) => [e.battleId, e.players[0].dealt.total])), [[2, 100], [3, 0]]);
+});
+
 test('windows: same conditions share one window, a changed drop rate or zone opens a new one', () => {
     const r = fresh();
     const nbR = (id, rate) => NB(id, [unit({ combatDetails: { combatStats: { hpRegenPer10: 0.01, combatDropRate: rate } } })], [mon('/monsters/m')]);
