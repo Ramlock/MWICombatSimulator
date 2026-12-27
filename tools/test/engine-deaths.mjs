@@ -1,6 +1,7 @@
 // Test: the combat engine around a death, a return to life, an interrupted charge and a crowd control (the engine review of 2026-12-26, its
 // findings E1 to E7). Each section drives the engine's own event loop with made-up units, and its expectations come from the rule, not the code:
-// E1 a dead unit attacks no more; E2 a death is counted once per unit and life.
+// E1 a dead unit attacks no more; E2 a death is counted once per unit and life; E3 and E7 (its first two points)
+// a unit that comes back, by a respawn, a revive or the refill after a completed dungeon, is free of crowd control, keeps its Damage Taken, and its buffs end in time.
 // Made-up data only. Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs engine-deaths        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -15,6 +16,10 @@ const { default: Player } = await import(src('player.js'));
 const { default: Monster } = await import(src('monster.js'));
 const { default: Zone } = await import(src('zone.js'));
 const { default: Ability } = await import(src('ability.js'));
+const { default: StunExpirationEvent } = await import(src('events/stunExpirationEvent.js'));
+const { default: SilenceExpirationEvent } = await import(src('events/silenceExpirationEvent.js'));
+const { default: BlindExpirationEvent } = await import(src('events/blindExpirationEvent.js'));
+const { default: CurseExpirationEvent } = await import(src('events/curseExpirationEvent.js'));
 const { killGroups } = await import(src('lootPricing.js'));
 const { default: DamageOverTimeEvent } = await import(src('events/damageOverTimeEvent.js'));
 
@@ -117,6 +122,43 @@ await check('E2 a player that dies again in the run after a completed one is cou
     const { s, p, p2 } = await completeDungeon(() => {}); const back = alive(p2) && s.zone.dungeonsCompleted === 1;
     doom(s, p, p2, 0); await runTo(s, 13);
     return [back && !alive(p2) && s.simResult.deaths.player2 === 2, { back, deaths: s.simResult.deaths }];
+});
+
+// ---- E3 and E7, points 1 and 2: every way back to life ----
+// A stun, silence and blind as the engine gives them: the flag, and the event that ends it `seconds` from now.
+const control = (s, u, seconds) => { const t = s.simulationTime + seconds * SECOND; u.isStunned = u.isSilenced = u.isBlinded = true; for (const E of [StunExpirationEvent, SilenceExpirationEvent, BlindExpirationEvent]) s.eventQueue.addEvent(new E(t, u)); };
+const controlled = (u) => u.isStunned || u.isSilenced || u.isBlinded || u.isCharged;
+const DAMAGE_TAKEN = [{ uniqueHrid: '/buff_uniques/t_dt', typeHrid: '/buff_types/damage_taken', flatBoost: 0.05, ratioBoost: 0, flatBoostLevelBonus: 0, ratioBoostLevelBonus: 0, duration: 0 }];
+// Curse (15 s) as the engine gives it at `now`: the buff, and its own end event with the stack count.
+const curse = (s, u) => { u.addBuff({ uniqueHrid: '/buff_uniques/curse', typeHrid: '/buff_types/damage_taken', ratioBoost: 0, flatBoost: 0.1, duration: 15 * SECOND }, s.simulationTime); s.eventQueue.addEvent(new CurseExpirationEvent(s.simulationTime + 15 * SECOND, 0, u)); };
+const taken = (u) => Math.round(u.combatDetails.combatStats.damageTaken * 1e6) / 1e6;
+// Each way: p2, with +0.05 Damage Taken from a line of its own, is controlled at 0 s for 60 s, dies at 5 s and is back at `at` s.
+const WAYS = {
+    'a respawn': async (before) => { const p = player(), p2 = player('player2', { extraBuffs: DAMAGE_TAKEN }), m = monster(), s = fight([p, p2], [m]); before(s, p2); doom(s, m, p2, 5); await runTo(s, 155); return { s, p2 }; },
+    'a revive': async (before) => { const p = player(), p2 = player('player2', { extraBuffs: DAMAGE_TAKEN }), m = monster(), s = fight([p, p2], [m]); before(s, p2); doom(s, m, p2, 5); await runTo(s, 6); s.tryUseAbility(p, revive); return { s, p2 }; },
+    'the refill after a completed dungeon': async (before) => {
+        const p = player(), p2 = player('player2', { extraBuffs: DAMAGE_TAKEN }), m = monster(), s = fight([p, p2], [m], DUNGEON);
+        s.zone.encountersKilled = s.zone.dungeonSpawnInfo.maxWaves + 1; s.simResult.updateTimeSpentAlive('#' + s.zone.dungeonSpawnInfo.maxWaves, true, 0);
+        before(s, p2); doom(s, m, p2, 5); doom(s, p, m, 7); await runTo(s, 10); return { s, p2 };
+    },
+};
+for (const [way, back] of Object.entries(WAYS)) {
+    await check(`E3 ${way}: a player that died stunned, silenced and blinded is free of all three, at full mana, and attacks`, async () => {
+        const { s, p2 } = await back((s, p2) => { control(s, p2, 60); p2.combatDetails.currentManapoints = 0; });
+        const seen = { alive: alive(p2), controlled: controlled(p2), mana: p2.combatDetails.currentManapoints, max: p2.combatDetails.maxManapoints, queued: attacks(s, p2).length };
+        return [seen.alive && !seen.controlled && seen.mana === seen.max && seen.queued === 1, seen];
+    });
+    await check(`E7 ${way}: Damage Taken from the player's own gear or buffs still counts`, async () => { const { p2 } = await back(() => {}); return [alive(p2) && taken(p2) === 0.05, taken(p2)]; });
+}
+await check('E3 control: a living player keeps its stun through the refill, and it ends in time', async () => {
+    const { s, p } = await completeDungeon((s, p) => { control(s, p, 15); });
+    const during = p.isStunned && p.isSilenced && p.isBlinded; await runTo(s, 15);
+    return [during && !controlled(p), { during, after: controlled(p) }];
+});
+await check('E7 a Curse that ran out while the player was dead is gone at the respawn', async () => { const { p2 } = await WAYS['a respawn'](curse); return [alive(p2) && taken(p2) === 0.05, taken(p2)]; });
+await check('E7 a Curse still running at a revive counts, and ends 15 s after it was given', async () => {
+    const { s, p2 } = await WAYS['a revive'](curse); const during = taken(p2); await runTo(s, 14.9); const late = taken(p2); await runTo(s, 15);
+    return [alive(p2) && during === 0.15 && late === 0.15 && taken(p2) === 0.05, { during, late, after: taken(p2) }];
 });
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');

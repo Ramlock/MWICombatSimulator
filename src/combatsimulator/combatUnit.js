@@ -195,7 +195,6 @@ class CombatUnit {
         }
         for (const [type, list] of boostsByType) boostsByType.set(type, strongestPerKind(list));
         this.boostsByType = boostsByType;
-        this.statsDirty = false;
 
         if (this.isPlayer) {
             if (this.combatDetails.combatStats.hpRegenPer10 === 0) {
@@ -522,8 +521,8 @@ class CombatUnit {
             delete this.combatBuffs[buffKey(buff)];
         });
 
-        // Nothing expired and nothing overrode a rebuilt stat since the last rebuild: the rebuild would change nothing.
-        if (expiredBuffs.length === 0 && !this.statsDirty) {
+        // Nothing expired: a rebuild would change nothing.
+        if (expiredBuffs.length === 0) {
             return;
         }
         this.updateCombatDetails();
@@ -542,10 +541,6 @@ class CombatUnit {
         this.isBlinded = false;
         this.blindExpireTime = null;
         this.isCharged = false;
-        if (this.combatDetails?.combatStats && this.combatDetails.combatStats.damageTaken !== 0) {
-            this.statsDirty = true; // a rebuild restores damageTaken from the buffs and the gear
-        }
-        this.combatDetails.combatStats.damageTaken = 0;
     }
 
     getBuffBoosts(type) {

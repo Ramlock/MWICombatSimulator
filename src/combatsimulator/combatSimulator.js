@@ -367,16 +367,23 @@ class CombatSimulator extends EventTarget {
     processPlayerRespawnEvent(event) {
         // console.log("Player " + event.hrid + " respawn at " + + (this.simulationTime / 1000000000));
         let respawningPlayer = this.players.find(player => player.hrid === event.hrid);
+        this.bringBack(respawningPlayer);
         respawningPlayer.combatDetails.currentHitpoints = respawningPlayer.combatDetails.maxHitpoints;
-        respawningPlayer.combatDetails.currentManapoints = respawningPlayer.combatDetails.maxManapoints;
-        respawningPlayer.clearCCs(); // its buffs stay
-        respawningPlayer.deathCounted = false;
         if (this.allPlayersDead) {
             this.allPlayersDead = false;
             this.startAttacks();
         } else {
             this.addNextAttackEvent(respawningPlayer);
         }
+    }
+
+    // The one way a dead unit comes back (respawn, revive, the refill after a completed dungeon); the caller gives it its HP. Its stun, silence,
+    // blind and charge are gone, since the events that would end them went at its death. Its mana is full and its buffs stay until their own end.
+    bringBack(unit) {
+        unit.deathCounted = false;
+        unit.clearCCs();
+        unit.removeExpiredBuffs(this.simulationTime);
+        unit.combatDetails.currentManapoints = unit.combatDetails.maxManapoints;
     }
 
     processEnemyRespawnEvent(event) {
@@ -404,9 +411,9 @@ class CombatSimulator extends EventTarget {
                 if (currentDungeonCount > this.tempDungeonCount) {
                     this.tempDungeonCount = currentDungeonCount;
                     for (let i = 0; i < this.players.length; i++) {
+                        if (this.players[i].combatDetails.currentHitpoints <= 0) this.bringBack(this.players[i]);
                         this.players[i].combatDetails.currentHitpoints = this.players[i].combatDetails.maxHitpoints;
                         this.players[i].combatDetails.currentManapoints = this.players[i].combatDetails.maxManapoints;
-                        this.players[i].deathCounted = false;
                         // this.simResult.playerRanOutOfMana[this.players[i].hrid] = false;
                     }
                 }
@@ -694,7 +701,7 @@ class CombatSimulator extends EventTarget {
     }
 
     // The one place a unit's death is counted, once per life: a caster killed by a parry's counter comes here from the counter and again at its
-    // cast's end. What brings a unit back to life clears deathCounted.
+    // cast's end. bringBack and CombatUnit.reset start a new life.
     processDeath(unit) {
         this.eventQueue.clearEventsForUnit(unit);
         if (unit.deathCounted) return;
@@ -1865,9 +1872,7 @@ class CombatSimulator extends EventTarget {
         if (reviveTarget) {
             this.eventQueue.clearMatching((event) => event.type == PlayerRespawnEvent.type && event.hrid == reviveTarget.hrid);
 
-            reviveTarget.removeExpiredBuffs(this.simulationTime);
-            reviveTarget.deathCounted = false;
-
+            this.bringBack(reviveTarget);
             let amountHealed = CombatUtilities.processRevive(source, abilityEffect, reviveTarget);
 
             this.simResult.addHitpointsGained(reviveTarget, ability.hrid, amountHealed);
