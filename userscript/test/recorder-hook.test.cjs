@@ -20,7 +20,7 @@ function boot(store, opts) {
     const sandbox = {
         console, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, JSON, Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class { constructor(parts) { blobs.push(parts.join('')); } },
         URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
-        unsafeWindow: { MessageEvent: ME, addEventListener() {}, prompt: () => opts.prompt },
+        unsafeWindow: { MessageEvent: ME, addEventListener() {}, prompt: () => opts.prompt, localStorage: opts.local && { getItem: (k) => (k in opts.local ? opts.local[k] : null), setItem: (k, v) => { opts.local[k] = String(v); }, removeItem: (k) => { delete opts.local[k]; } } },
         document: { documentElement: docEl, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener() {}, getElementById: (id) => (opts.dom && opts.dom[id]) || null, visibilityState: 'visible' }, location: opts.location, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: (i) => { intervals[i - 1] = null; },
         GM_registerMenuCommand: (n, f) => { commands[n] = f; },
         GM_setClipboard: (t) => clip.push(t),
@@ -537,6 +537,45 @@ await test('a fresh install (no toggle, no token ever stored) starts with sendin
     await tick(); await tick();
     assert.equal(c.tokenReqs.length, 1);
     assert.equal(store2.mwicsHelperToken, TOK);
+});
+
+await test('a renamed script (its own storage empty, the page storage kept) asks the helper and sends again; the token never goes into the page storage; switched off stays off', async () => {
+    const fights = (b) => { b.send({ type: 'init_character_data', character: { id: 1 } }); for (let id = 1; id <= 8; id++) b.send(NB(id)); };
+    const renamed = async (local) => { const store = {}, b = boot(store, { local, tokenRespond: ok(TOK) }); fights(b); await tick(); await tick(); await tick(); return { store, b }; };
+    const box = (b) => { b.commands.Settings(); return b.created.filter((e) => e.kids && e.kids[1] && /^Send to the helper/.test(e.kids[1].text)).pop().kids[0]; };
+    // every way a script comes to hold a token leaves the mark
+    const byLoad = {}, byAsk = {}, byHand = {};
+    boot({ mwicsHelperToken: 'held' }, { local: byLoad });
+    boot({ ...ON }, { local: byAsk, tokenRespond: ok(TOK) }); await tick(); await tick();
+    boot({}, { local: byHand, prompt: 'pasted' }).commands['Set helper token']();
+    for (const [how, local] of Object.entries({ byLoad, byAsk, byHand })) {
+        assert.deepEqual(local, { mwicsHelperPaired: '1' }, how + ': the mark, and nothing else');
+        const { store, b } = await renamed(local);
+        assert.equal(b.tokenReqs.length, 1, how + ': asks');
+        assert.equal(store.mwicsHelperToken, TOK);
+        assert.ok(b.reqs.length > 0 && b.reqs.every((q) => q.headers['X-MWI-Token'] === TOK), how + ': sends');
+        assert.equal(box(b).checked, true);
+    }
+    // the helper refuses: the renamed script says so
+    const refused = boot({}, { local: { mwicsHelperPaired: '1' } });
+    await tick(); await tick();
+    assert.equal(refused.toasts.filter((t) => t === WARN).length, 1);
+    // a first install leaves no mark and asks nothing
+    const fresh = {}, f = await renamed(fresh);
+    assert.deepEqual(fresh, {});
+    assert.equal(f.b.tokenReqs.length, 0);
+    // switched off in Settings: the mark goes, and a renamed script starts off; switched on again: it is back
+    const local = {}, b = boot({ mwicsHelperToken: 'held' }, { local }), sw = box(b);
+    sw.checked = false; sw.on();
+    assert.deepEqual(local, {});
+    assert.equal((await renamed(local)).b.tokenReqs.length, 0);
+    sw.checked = true; sw.on();
+    assert.deepEqual(local, { mwicsHelperPaired: '1' });
+    // off before this version: the stored choice wins over a mark
+    const off = { mwicsHelperPaired: '1' }, o = boot({ mwicsRecorderToggles: JSON.stringify({ recorder: true, sendToHelper: false }), mwicsHelperToken: 'held' }, { local: off });
+    await tick();
+    assert.deepEqual(off, {});
+    assert.equal(o.tokenReqs.length, 0);
 });
 
 console.log(n + ' tests passed');

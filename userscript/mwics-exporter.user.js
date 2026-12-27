@@ -2501,12 +2501,20 @@
         saveTalismans: (id, v) => { try { GM_setValue(TALISMAN_PREFIX + id, JSON.stringify(v)); } catch (err) { console.error('[MWI Combat Tracker] could not save the talismans', err); } },
     });
     const VERSION = '0.16.3'; // keep equal to @version (a test checks it)
-    const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
+    const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', HELPER_MARK_KEY = 'mwicsHelperPaired', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
     function helperToken() { return String(GM_getValue(HELPER_TOKEN_KEY, '')); }
     // Sending to the helper: the stored toggle when there is one; with none stored (a fresh install) it is on only when a helper token has ever been stored (the key exists, even if emptied by hand), so a fresh install without a helper starts off and asks for nothing.
-    function sendToHelperOn() { return recToggles.sendToHelper !== undefined ? recToggles.sendToHelper !== false : GM_getValue(HELPER_TOKEN_KEY, null) !== null; }
+    // A script manager takes a renamed script for a new one and gives it empty storage. So the game page's own storage keeps a mark that this browser sends to a helper (never the token: any script on the page can read it); a script that finds the mark is on and asks the helper for the token.
+    function sendToHelperOn() { return recToggles.sendToHelper !== undefined ? recToggles.sendToHelper !== false : GM_getValue(HELPER_TOKEN_KEY, null) !== null || helperMarked(); }
+    function helperMarked() { try { return page.localStorage.getItem(HELPER_MARK_KEY) === '1'; } catch { return false; } }
+    function markHelper() {
+        try {
+            if (!sendToHelperOn()) page.localStorage.removeItem(HELPER_MARK_KEY);
+            else if (helperToken() !== '') page.localStorage.setItem(HELPER_MARK_KEY, '1');
+        } catch { /* no page storage: a rename then needs the switch again */ }
+    }
     function loadSent() { try { const a = JSON.parse(GM_getValue(SENT_KEY, '[]')); return Array.isArray(a) ? a : []; } catch { return []; } }
     // Stats of this tab's recorder as of its last load or save: a save adds only what the tab counted since (other tabs share the stored counters).
     let recBase = {};
@@ -2565,6 +2573,7 @@
         tokenAsking = false;
         if (got !== '' && helperToken() === '') {
             GM_setValue(HELPER_TOKEN_KEY, got);
+            markHelper();
             helperToast = false;
             clearNoTokenWarning();
             sink.scan(true);
@@ -2893,7 +2902,7 @@
     }
     function setHelperToken() {
         const v = page.prompt('Paste the token the helper printed:', helperToken());
-        if (v !== null) { GM_setValue(HELPER_TOKEN_KEY, v.trim()); helperToast = false; if (v.trim() !== '') clearNoTokenWarning(); sink.scan(true); sink.flush(); }
+        if (v !== null) { GM_setValue(HELPER_TOKEN_KEY, v.trim()); markHelper(); helperToast = false; if (v.trim() !== '') clearNoTokenWarning(); sink.scan(true); sink.flush(); }
     }
     function setHelperUrl() {
         const v = page.prompt('Helper address:', helperUrl());
@@ -2938,7 +2947,7 @@
             const cb = document.createElement('input');
             cb.type = 'checkbox';
             cb.checked = key === 'sendToHelper' ? sendToHelperOn() : !!recToggles[key];
-            cb.addEventListener('change', () => { recToggles[key] = cb.checked; GM_setValue(RECORDER_KEY, JSON.stringify(recToggles)); if (key === 'sendToHelper' && cb.checked) { sink.scan(true); sink.flush(); askForToken(); } if (key === 'recorder' && cb.checked) askForToken(); if (key === 'recorder' || key === 'damagePanel' || key === 'itemLines') syncPanel(); });
+            cb.addEventListener('change', () => { recToggles[key] = cb.checked; GM_setValue(RECORDER_KEY, JSON.stringify(recToggles)); if (key === 'sendToHelper') markHelper(); if (key === 'sendToHelper' && cb.checked) { sink.scan(true); sink.flush(); askForToken(); } if (key === 'recorder' && cb.checked) askForToken(); if (key === 'recorder' || key === 'damagePanel' || key === 'itemLines') syncPanel(); });
             row.appendChild(cb);
             row.appendChild(document.createTextNode(label));
             box.appendChild(row);
@@ -3415,6 +3424,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     loadRecorded();
     hook();
     syncPanel();
+    markHelper();
     askForToken();
     page.addEventListener('pagehide', () => { saveRecorded(); sink.finish(); });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { saveRecorded(); sink.finish(); } });
