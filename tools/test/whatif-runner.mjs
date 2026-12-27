@@ -579,7 +579,7 @@ else {
         writeFileSync(path.join(inRepo, 'VERSION.txt'), 'node v24.15.0\n');
         check(R.buildCommit(inRepo) === null, 'a stamp that names no commit names none (never the HEAD around it)');
     } finally { rmSync(inRepo, { recursive: true, force: true }); }
-    const head = (await import('node:child_process')).execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+    const head = (await import('node:child_process')).execFileSync('git', ['-C', root, 'rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' }).trim();
     check(R.buildCommit(root) === head, 'a checkout with no stamp names its git HEAD');
     const stamped = mkdtempSync(path.join(root, '.tmp-stamp-'));
     try {

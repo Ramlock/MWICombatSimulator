@@ -168,7 +168,7 @@ export function forkOptimizer(args, outDir) {
 export function buildCommit(root = ROOT) {
     try { const m = /commit ([0-9a-f]{4,40})/.exec(readFileSync(path.join(root, 'VERSION.txt'), 'utf8')); if (m) return m[1]; } catch { /* no stamp */ }
     if (existsSync(path.join(root, 'VERSION.txt'))) return null; // a stamp that names no commit: never fall back to the surrounding repository
-    try { return execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || null; } catch { return null; }
+    try { return execFileSync('git', ['-C', root, 'rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || null; } catch { return null; }
 }
 
 // The simulator this runner was built with, named by its page's bundle hash (bundle.<hash>.js): the build's stamp, written by build-zip.ps1 from
