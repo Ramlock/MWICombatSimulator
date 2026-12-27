@@ -1231,7 +1231,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('a stopped report keeps its stopped mark line', /whatif-context[^]*whatif-st-halted/.test(stoppedLone));
     const btns = panel.renderParts({ state: 'running', progress: { parts: [{ kind: 'screen', state: 'running', round: 2, phase: 'search', contending: 9, paused: 1, dropped: 0, runs: 12, simHours: 80, acceptable: 1 }] } }, t);
     check('stage buttons: live ones drawn as live (btn-outline-light, not the grey of a disabled look), disabled ones dim in the CSS', (btns.match(/btn-outline-light[^"]*whatif-stage-done/g) || []).length === 2 && !/btn-outline-secondary[^"]*whatif-stage-done/.test(btns) && /\.whatif-stage-done:disabled\s*\{\s*opacity:\s*\.35/.test(read('index.html')));
-    check('language switch: the window redraws its badge, button, progress table and rounds on languageChanged', /on\('languageChanged', \(\) => \{[^]*?whatIfDrawSearchButton\(\);[^]*?whatIfDrawProgress\(\);[^]*?whatIfRenderRounds/.test(read('src/main.js')));
+    check('language switch: the window redraws its badge, button, progress table and rounds on languageChanged', /on\('languageChanged', \(\) => \{[^]*?whatIfDrawSearchButton\(\);[^]*?whatIfDrawProgress\(\);[^]*?whatIfDrawRounds\(/.test(read('src/main.js')));
 }
 // ---- Every change, its last figure and why it went out (result.changes) ----
 {

@@ -20,15 +20,15 @@ for (const e of scenario.effects) if (e.match.op === 'enhance') { delete e.searc
 scenario.request = { ...scenario.request, levers: ['equip'] };
 const ID = 'Alice:head+1', runsOf = (run) => Math.max(0, ...run.rounds.flatMap((r) => r.pools.flatMap((p) => p.leaders)).filter((l) => l.id === ID).map((l) => l.seeds));
 
-const baseRows = [];
-const run = await quiet(() => runSynthetic(scenario, {}, { onProgress: (p) => { const r = p.stage === 'base' && p.parts?.find((x) => x.kind === 'base'); if (r) baseRows.push(r); } }));
+const baseRows = [], looks = [];
+const run = await quiet(() => runSynthetic(scenario, {}, { onRound: (r) => { if (r.provisional && r.stage === 'screen' && r.firstLook.have > 0) looks.push(r); }, onProgress: (p) => { const r = p.stage === 'base' && p.parts?.find((x) => x.kind === 'base'); if (r) baseRows.push(r); } }));
 const e = run.result.changes.find((c) => c.id === ID), last = run.rounds.filter((r) => r.stage === 'screen').at(-1), row = last.pools.flatMap((p) => p.leaders).find((l) => l.id === ID);
 check('it stops after 8 runs and is saved as about at the limit, with the limit it was measured against', e?.state === 'near' && e.why.runs === 8 && Math.abs(e.why.bar / limit - 1) < 0.05 && runsOf(run) === 8, JSON.stringify([e, runsOf(run)]));
 check('it is not picked, not in a left-out list, and the search ends by itself', run.outcome.stopped === false && run.result.steps.length === 0 && !run.result.notConfirmed.some((c) => c.id === ID) && !run.result.overPayback.some((c) => c.id === ID), JSON.stringify([run.result.steps.map((s) => s.id), run.result.notConfirmed.map((c) => c.id)]));
 check('the last round still lists it, with the figure and range of its own 8 runs', row?.status === 'near' && Number.isFinite(row.buyerNet) && row.netLow < limit && row.netHigh >= limit && Math.abs(row.buyerNet - e.buyer.v) < 1e-6, JSON.stringify(row));
 // The limit in the record, for the window's chip and line: 0.12 % and what that is a day for Alice, from the first look on; each other player's is there too, from his own supplies.
-const screens = run.rounds.filter((r) => r.stage === 'screen'), looks = screens.filter((r) => r.provisional && r.firstLook.have > 0), own = (p) => 0.0012 * (M.lootPerDay / n - M.supplies[p]);
-check('every round record carries the limit: its share, and its Coin a day per player with changes of their own', screens.filter((r) => !r.provisional).every((r) => r.limit.pct === 0.12 && Object.keys(r.limit.by).length >= 1 && Object.entries(r.limit.by).every(([p, v]) => Math.abs(v / own(p) - 1) < 0.05)) && last.limit.by.Alice > 0, JSON.stringify(last.limit));
+const screens = run.rounds.filter((r) => r.stage === 'screen'), own = (p) => 0.0012 * (M.lootPerDay / n - M.supplies[p]);
+check('every round record carries the limit: its share, and its Coin a day per player with changes of their own', screens.every((r) => r.limit.pct === 0.12 && Object.keys(r.limit.by).length >= 1 && Object.entries(r.limit.by).every(([p, v]) => Math.abs(v / own(p) - 1) < 0.05)) && last.limit.by.Alice > 0, JSON.stringify(last.limit));
 check('the first look carries it too, once the setup as it is has a run', looks.length > 0 && looks.at(-1).limit.pct === 0.12 && Math.abs(looks.at(-1).limit.by.Alice / limit - 1) < 0.1, JSON.stringify(looks.at(-1)?.limit));
 check('every record counts it apart, and the counts add up to the stage\'s changes', run.rounds.filter((r) => r.stage === 'screen').every((r) => { const c = r.candidates; return c.contending + c.paused + c.near + c.refuted + c.out === c.total; }) && last.candidates.near >= 1, JSON.stringify(last.candidates));
 
