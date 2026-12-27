@@ -5,7 +5,7 @@
 import { register } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { page, data, root } from '../page-code.mjs';
+import { page, element, between, data, root } from '../page-code.mjs';
 
 register(pathToFileURL(path.join(root, 'tools/calibration/hooks.mjs')).href);
 const src = (p) => pathToFileURL(path.join(root, 'src', p)).href;
@@ -142,6 +142,43 @@ const CAST = '/buff_uniques/labyrinth_upgrade_cast_speed', CAST_FIELD = `[data-l
 const upgrades = (set) => { const p = soloPage(); p.ctx.player.labyrinthUpgrades = { [CAST]: 4 }; p.el(CAST_FIELD).value = 4; solo(p, set); return [p.ctx.player.labyrinthUpgrades[CAST], p.el(CAST_FIELD).value]; };
 await check('M8 a Solo import with no Labyrinth upgrades leaves the ones typed by hand', () => { const u = upgrades({ player: {} }); return [same(u, [4, 4]), u]; });
 await check('M8 a Solo import that carries them sets them, a level it leaves out to 0', () => { const some = upgrades({ player: {}, labyrinth: { labyrinthCastSpeedLevel: 2 } }), none = upgrades({ player: {}, labyrinth: {} }); return [same(some, [2, 2]) && same(none, [0, '']), { some, none }]; });
+
+// ---- M9: a price typed in a result table ----
+const { cleanTypedPrices } = await import(src('typedDropPrices.mjs'));
+const A = '/items/a', B = '/items/b';
+// The three tables with their rows ({ item: [price, amount] }), the page's listeners on them, and type(table, item, text), which types into a price cell as the browser does.
+const pricePage = (rows, globals = {}) => {
+    const tables = {}, listeners = {};
+    for (const [id, items] of Object.entries(rows)) {
+        const table = element(id); table.classList.value = 'table profit-table'; tables[id] = {};
+        for (const [item, [price, amount]] of Object.entries(items)) {
+            const cells = [0, 1, 2, 3].map(() => Object.assign(element(), { tagName: 'TD' })), row = { parentNode: { parentNode: table }, querySelectorAll: () => cells };
+            cells.forEach((c) => { c.parentNode = row; }); cells[0].setAttribute('data-i18n', 'itemNames.' + item);
+            cells[1].innerText = String(price); cells[2].dataset.amount = String(amount); cells[3].dataset.total = String(price * amount); tables[id][item] = row;
+        }
+    }
+    const sum = (id) => Object.values(rows[id]).reduce((s, [price, amount]) => s + price * amount, 0);
+    const p = page(['updateTable', 'tableTotal', 'setMoneyText'], { CSS: { escape: (t) => t }, cleanTypedPrices, itemDetailMap: { [A]: { sellPrice: 1 }, [B]: { sellPrice: 1 } }, prices: { [A]: { ask: 10, bid: 9, vendor: 1 }, [B]: { ask: 5, bid: 4, vendor: 1 } },
+        expenses: sum('expensesTable'), revenue: sum('revenueTable'), noRngRevenue: sum('noRngRevenueTable'), numberHtml: String, setNumberText: (e, v) => { e.textContent = String(v); }, alignNumbers: nothing, ...globals,
+        document: {
+            querySelector: (q) => { const [, id, item] = q.match(/^#(\w+) \.(.*)$/); return tables[id][item] ?? null; },
+            querySelectorAll: (q) => Object.values(tables[q.match(/^#(\w+) /)[1]]).map((row) => row.querySelectorAll()[3]),
+            addEventListener: (type, f) => (listeners[type] ??= []).push(f),
+        } });
+    p.el('selectPrices_drops').value = 'bid'; p.el('selectPrices_consumables').value = 'ask';
+    p.run(between('const isPriceCell =', '\n\n') + between('document.addEventListener("focusin"', '\n});\n') + between('document.addEventListener("focusout"', '\n});\n') + between('document.addEventListener("input"', '\n});\n'));
+    const cell = (id, item) => tables[id][item].querySelectorAll()[1], fire = (type, target) => (listeners[type] ?? []).forEach((f) => f({ target }));
+    return { ...p, cell, type: (id, item, ...texts) => { const c = cell(id, item); fire('focusin', c); for (const text of texts) { c.innerText = text; fire('input', c); } return { leave: () => fire('focusout', c) }; },
+        figures: () => [p.ctx.expenses, p.ctx.revenue, p.ctx.noRngRevenue, p.ctx.profit, p.ctx.noRngProfit] };
+};
+const ROWS = { expensesTable: { [A]: [10, 3], [B]: [5, 2] }, revenueTable: { [B]: [4, 100] }, noRngRevenueTable: { [B]: [4, 90] } };
+await check('M9 a price typed over: the totals are the sums of the rows', () => { const p = pricePage(ROWS); p.type('expensesTable', A, '20'); return [same(p.figures(), [70, 400, 360, 330, 290]) && p.ctx.prices[A].ask == 20, [p.figures(), p.ctx.prices]]; });
+for (const text of ['1,200', '12k', '', 'abc', '-']) await check(`M9 "${text}" typed as a price: the totals and the price list stay, and the last price is back when the cell is left`, () => {
+    const p = pricePage(ROWS), cell = p.type('expensesTable', A, '20', text), typed = p.cell('expensesTable', A).innerText, figures = p.figures(); cell.leave();
+    return [same(figures, [70, 400, 360, 330, 290]) && p.ctx.prices[A].ask === 20 && typed === text && String(p.cell('expensesTable', A).innerText) === '20', [figures, p.ctx.prices[A], typed, p.cell('expensesTable', A).innerText]];
+});
+await check('M9 a mistyped price corrected gives the right totals', () => { const p = pricePage(ROWS); p.type('revenueTable', B, '', '6x', '6'); return [same(p.figures(), [40, 600, 540, 560, 500]) && p.ctx.prices[B].bid === 6, [p.figures(), p.ctx.prices[B]]]; });
+await check('M9 "12." on the way to "12.5" is not rewritten under the cursor', () => { const p = pricePage(ROWS); p.type('expensesTable', A, '12.'); const kept = p.cell('expensesTable', A).innerText; p.type('expensesTable', A, '12.5'); return [kept === '12.' && p.ctx.expenses === 47.5, [kept, p.ctx.expenses]]; });
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);

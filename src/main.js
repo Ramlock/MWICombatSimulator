@@ -5965,26 +5965,35 @@ document.getElementById("buttonGetPrices").onclick = async () => {
     await fetchPrices();
 };
 
+// A price cell of the tables under the results. What is typed counts once it is a price (a number, 0 or more, as for a typed drop price); until then
+// the last price stays in use, and a cell left with no price in it shows that one again.
+const isPriceCell = (element) => element.tagName == "TD" && element.parentNode.parentNode.parentNode.classList.value.includes('profit-table');
+const typedPrice = (text) => cleanTypedPrices({ price: text }).price;
+
+document.addEventListener("focusin", (e) => {
+    if (isPriceCell(e.target)) e.target.dataset.price ??= e.target.innerText;
+});
+document.addEventListener("focusout", (e) => {
+    if (isPriceCell(e.target) && typedPrice(e.target.innerText) === undefined) e.target.innerText = e.target.dataset.price;
+});
+
 document.addEventListener("input", (e) => {
     let element = e.target;
-    if (element.tagName == "TD" && element.parentNode.parentNode.parentNode.classList.value.includes('profit-table')) {
+    if (isPriceCell(element)) {
         let tableId = element.parentNode.parentNode.parentNode.id;
         let row = element.parentNode.querySelectorAll('td');
         let item = row[0].getAttribute('data-i18n').split('.')[1];
-        let newPrice = element.innerText;
+        let newPrice = typedPrice(element.innerText);
+        if (newPrice === undefined) return;
 
         let revenueSetting = document.getElementById('selectPrices_drops').value;
         let expensesSetting = document.getElementById('selectPrices_consumables').value;
 
-        let expensesDifference = 0;
-        let revenueDifference = 0;
-        let noRngRevenueDifference = 0;
-
         if (tableId == 'expensesTable') {
-            expensesDifference = updateTable('expensesTable', item, newPrice);
+            updateTable('expensesTable', item, newPrice);
             if (revenueSetting == expensesSetting) {
-                revenueDifference = updateTable('revenueTable', item, newPrice);
-                noRngRevenueDifference = updateTable('noRngRevenueTable', item, newPrice);
+                updateTable('revenueTable', item, newPrice);
+                updateTable('noRngRevenueTable', item, newPrice);
             }
             if (window.prices) {
                 if (!window.prices[item]) window.prices[item] = { "ask": -1, "bid": -1, "vendor": itemDetailMap[item].sellPrice };
@@ -5995,10 +6004,10 @@ document.addEventListener("input", (e) => {
                 }
             }
         } else {
-            revenueDifference = updateTable('revenueTable', item, newPrice);
-            noRngRevenueDifference = updateTable('noRngRevenueTable', item, newPrice);
+            updateTable('revenueTable', item, newPrice);
+            updateTable('noRngRevenueTable', item, newPrice);
             if (revenueSetting == expensesSetting) {
-                expensesDifference = updateTable('expensesTable', item, newPrice);
+                updateTable('expensesTable', item, newPrice);
             }
             if (window.prices) {
                 if (!window.prices[item]) window.prices[item] = { "ask": -1, "bid": -1, "vendor": itemDetailMap[item].sellPrice };
@@ -6010,11 +6019,11 @@ document.addEventListener("input", (e) => {
             }
         }
 
-        window.expenses += expensesDifference;
+        window.expenses = tableTotal('expensesTable');
         setNumberText(document.getElementById('expensesSpan'), window.expenses);
-        window.revenue += revenueDifference;
+        window.revenue = tableTotal('revenueTable');
         setNumberText(document.getElementById('revenueSpan'), window.revenue);
-        window.noRngRevenue += noRngRevenueDifference;
+        window.noRngRevenue = tableTotal('noRngRevenueTable');
         setNumberText(document.getElementById('noRngRevenueSpan'), window.noRngRevenue);
 
         window.profit = window.revenue - window.expenses;
@@ -6030,25 +6039,28 @@ document.addEventListener("input", (e) => {
 function updateTable(tableId, item, price) {
     let row = document.querySelector('#' + tableId + ' .' + CSS.escape(item));
     if (row == null) {
-        return 0;
+        return;
     }
 
     row = row.querySelectorAll('td');
     let priceTd = row[1];
     let amountTd = row[2];
     let totalTd = row[3];
-    // The amount and the old total come from the cells' exact values (data-amount / data-total), never their text.
-    let oldTotal = Number(totalTd.dataset.total);
+    // The amount comes from the cell's exact value (data-amount), never its text.
     let newTotal = price * Number(amountTd.dataset.amount);
 
     if (priceTd.innerText != price) {
         priceTd.innerText = price;
     }
+    priceTd.dataset.price = price;
     // The total shows formatted (numberHtml: exact value on hover, ISO toggle refreshes it); the exact value stays in data-total.
     totalTd.innerHTML = numberHtml(newTotal);
     totalTd.dataset.total = newTotal;
+}
 
-    return newTotal - oldTotal;
+// The sum of a price table's rows, from their exact totals.
+function tableTotal(tableId) {
+    return [...document.querySelectorAll('#' + tableId + ' [data-total]')].reduce((sum, td) => sum + Number(td.dataset.total), 0);
 }
 
 // #endregion
