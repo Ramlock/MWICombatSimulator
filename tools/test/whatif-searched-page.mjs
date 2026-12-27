@@ -1,7 +1,7 @@
-// Test: the What-if window's Search ticks and the notice of a missing learned-ability list, in the built page (dist/), in our own headless Chrome against a
+// Test: the What-if window's Simulate and Search toggles and the notice of a missing learned-ability list, in the built page (dist/), in our own headless Chrome against a
 // fake runner. An invented party of five (one with both export lists, one with items only, three with no export).
 // Needs a built dist/ (npx webpack) and network for the page's CDN scripts.
-// Usage: node tools/test/run-tests.mjs whatif-searched-page.mjs [-- --shots <dir>]   Exit code 0 on pass, 1 on fail. --shots saves dark pictures in en, pt and zh.
+// Usage: node tools/test/run-tests.mjs whatif-searched-page.mjs [-- --shots <dir>]   Exit code 0 on pass, 1 on fail. --shots saves dark pictures in en, pt and zh, at 1600 and 1100 px.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -57,15 +57,20 @@ try {
     const until = async (expression, ms = 20000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(expression)) return true; await wait(100); } return false; };
     const size = (width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     const lang = (l) => js(`(async () => { [...document.querySelectorAll('.language-switcher button')].find((b) => b.textContent.trim() === '${{ en: 'English', pt: 'Português', zh: '中文' }[l]}').click(); while (i18next.language !== '${l}') await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => setTimeout(r, 50)); return true; })()`);
-    const shot = async (name) => {
+    const shot = async (state) => {
         if (!shots) return;
+        for (const w of [1600, 1100]) for (const l of ['en', 'pt', 'zh']) { await size(w, 900); await lang(l); await picture(`${state}-${l}-${w}.png`); }
+        await size(1920, 1080);
+        await lang('en');
+    };
+    const picture = async (name) => {
         await wait(400);
         const [x, y, width, height] = await js(`(() => { const b = document.querySelector('#whatIfModal .modal-content').getBoundingClientRect(); return [b.x + scrollX, b.y + scrollY, b.width, b.height]; })()`);
         const s = await page.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 1 }, captureBeyondViewport: true });
         fs.mkdirSync(shots, { recursive: true });
         fs.writeFileSync(path.join(shots, name), Buffer.from(s.data, 'base64'));
     };
-    const ticks = () => js(`[...document.querySelectorAll('#whatIfSearched input')].map((c) => (c.disabled ? '-' : c.checked ? 'x' : 'o')).join('')`);
+    const ticks = () => js(`[...document.querySelectorAll('#whatIfPlayers .whatif-search')].map((c) => (c.disabled ? '-' : c.checked ? 'x' : 'o')).join('')`);
     const budgets = () => js(`[...document.querySelectorAll('#whatIfBudgets input[data-player]')].map((i) => i.dataset.player).join()`);
     const notice = () => js(`(() => { const b = document.getElementById('whatIfNoAbilities'); return b.hidden || !b.getBoundingClientRect().height ? null : b.querySelector('b').textContent; })()`);
     const message = () => js(`document.getElementById('whatIfMessage').textContent`);
@@ -74,7 +79,7 @@ try {
         await page.send('Page.navigate', { url: base });
         await until(`document.getElementById('buttonWhatIf')?.style.display === ''`);
         await js(`document.getElementById('buttonWhatIf').click(), true`);
-        return until(`document.querySelectorAll('#whatIfSearched input').length === 5 && document.getElementById('whatIfModal').classList.contains('show')`);
+        return until(`document.querySelectorAll('#whatIfPlayers .whatif-search').length === 5 && document.getElementById('whatIfModal').classList.contains('show')`);
     };
 
     await page.send('Page.navigate', { url: base });
@@ -85,24 +90,32 @@ try {
     // The default: everyone searched, as before the ticks.
     check('the window opens', await openWindow());
     check('every player starts searched, with a budget each', (await ticks()) === 'xxxxx' && (await budgets()) === 'Ayla,Bram,Cora,Dorian,Elva', await ticks());
-    check('each Search tick sits under its own player\'s name, in the same column', await js(`[1, 2, 3, 4, 5].every((i) => { const a = document.getElementById('whatIfPlayer_' + i).getBoundingClientRect(), b = document.getElementById('whatIfSearch_' + i).getBoundingClientRect(); return Math.abs(a.left - b.left) < 1 && b.top >= a.bottom; })`));
-    check('each Search tick says whose it is (aria-label)', await js(`document.getElementById('whatIfSearch_2').getAttribute('aria-label') === 'Search changes for Bram'`));
+    check('each player has one line: the name, then Simulate, then Search', await js("(() => { const rows = [...document.querySelectorAll('#whatIfPlayers .whatif-player')].map((r) => [...r.children].map((e) => e.getBoundingClientRect())); const mid = (b) => (b.top + b.bottom) / 2; return rows.length === 5 && rows.every(([n, a, b], i) => Math.abs(mid(n) - mid(a)) < 2 && Math.abs(mid(a) - mid(b)) < 2 && n.right <= a.left && a.right <= b.left && Math.abs(a.left - rows[0][1].left) < 1 && Math.abs(b.left - rows[0][2].left) < 1 && (!i || a.top >= rows[i - 1][1].bottom)) && [...document.querySelectorAll('#whatIfPlayers .whatif-player-name')].every((e) => e.scrollWidth <= e.clientWidth); })()"));
+    check('the two toggles are switches', await js(`[...document.querySelectorAll('#whatIfPlayers input')].length === 10 && [...document.querySelectorAll('#whatIfPlayers input')].every((i) => i.getAttribute('role') === 'switch' && i.parentElement.classList.contains('form-switch'))`));
+    check('each toggle says whose it is (aria-label)', await js(`document.getElementById('whatIfPlayer_2').getAttribute('aria-label') === 'Simulate Bram' && document.getElementById('whatIfSearch_2').getAttribute('aria-label') === 'Search changes for Bram'`));
     check('the notice names everyone with no learned-ability list: no export (Cora, Dorian, Elva), and an export with items only (Bram)', (await notice()) === 'Bram, Cora, Dorian, Elva', await notice());
     check('the notice is right above the Start row, in a warning colour', await js(`(() => { const n = document.getElementById('whatIfNoAbilities'), s = document.getElementById('whatIfStartRow'); return n.nextElementSibling === s && n.getBoundingClientRect().bottom <= s.getBoundingClientRect().top + 0.5 && getComputedStyle(n).color === 'rgb(240, 192, 96)'; })()`));
     check('the mark of an export with items only says so', (await js(`document.querySelector('#whatIfBudgets [data-export-status="Bram"]').textContent`)) === 'items: Tracker import; abilities: none');
     for (const l of ['en', 'pt', 'zh']) {
         await lang(l);
         const text = JSON.parse(fs.readFileSync(path.join(root, 'locales', l, 'common.json'), 'utf8')).whatIf;
-        check(`${l}: the ticks and the notice are in the language`, await js(`document.querySelector('#whatIfSearched label').textContent === ${JSON.stringify(text.searchTick)} && document.getElementById('whatIfNoAbilities').textContent === ${JSON.stringify(text.noAbilities.replace('{{players}}', 'Bram, Cora, Dorian, Elva'))}`));
+        check(`${l}: the toggles and the notice are in the language`, await js(`document.querySelector('label[for="whatIfPlayer_1"]').textContent === ${JSON.stringify(text.simulateTick)} && document.querySelector('label[for="whatIfSearch_1"]').textContent === ${JSON.stringify(text.searchTick)} && document.getElementById('whatIfNoAbilities').textContent === ${JSON.stringify(text.noAbilities.replace('{{players}}', 'Bram, Cora, Dorian, Elva'))}`));
         for (const [w, h] of [[1920, 1080], [1500, 900], [1100, 900]]) {
             await size(w, h); await wait(150);
-            const m = JSON.parse(await js(`(() => { const b = document.querySelector('#whatIfModal .modal-body'), s = document.getElementById('buttonWhatIfSearch').getBoundingClientRect(); return JSON.stringify({ cut: [...document.querySelectorAll('#whatIfSearched label')].filter((x) => x.scrollWidth > x.clientWidth).length, sideways: b.scrollWidth - b.clientWidth, ours: [...b.querySelectorAll('#whatIfPlayers *, #whatIfSearched *, #whatIfNoAbilities')].filter((x) => x.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5).length, past: [...b.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5 && !(x.parentElement.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5)).slice(0, 4).map((x) => x.parentElement.closest('[id]').id + ' > ' + x.tagName + '.' + x.className + ' "' + x.textContent.trim() + '" ' + Math.round(x.getBoundingClientRect().width) + 'px'), startBottom: Math.round(s.bottom), screen: innerHeight }); })()`));
+            const m = JSON.parse(await js(`(() => { const b = document.querySelector('#whatIfModal .modal-body'), s = document.getElementById('buttonWhatIfSearch').getBoundingClientRect(); return JSON.stringify({ cut: [...document.querySelectorAll('#whatIfPlayers label, #whatIfPlayers .whatif-player-name')].filter((x) => x.scrollWidth > x.clientWidth).length, sideways: b.scrollWidth - b.clientWidth, ours: [...b.querySelectorAll('#whatIfPlayers *, #whatIfNoAbilities')].filter((x) => x.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5).length, past: [...b.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5 && !(x.parentElement.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5)).slice(0, 4).map((x) => x.parentElement.closest('[id]').id + ' > ' + x.tagName + '.' + x.className + ' "' + x.textContent.trim() + '" ' + Math.round(x.getBoundingClientRect().width) + 'px'), startBottom: Math.round(s.bottom), screen: innerHeight }); })()`));
             // Only the parts this change adds are held to the width: in pt at 1100 px the What to search grid (#whatIfLevers) is already wider than the window.
-            check(`${l} at ${w}x${h}: no tick's label is cut, neither the players, the ticks nor the notice stick out sideways, and Start is inside the screen`, !m.cut && !m.ours && m.startBottom <= m.screen, JSON.stringify(m));
+            check(`${l} at ${w}x${h}: no name or label is cut, neither the players nor the notice stick out sideways, and Start is inside the screen`, !m.cut && !m.ours && m.startBottom <= m.screen, JSON.stringify(m));
         }
         await size(1920, 1080);
-        await shot(`all-searched-${l}.png`);
     }
+    await shot('all-on');
+
+    // One player not simulated.
+    await click('whatIfPlayer_2');
+    check('Simulate off: Search is off and disabled, and the player has no budget', (await ticks()) === 'x-xxx' && (await budgets()) === 'Ayla,Cora,Dorian,Elva', await ticks());
+    await shot('one-not-simulated');
+    await click('whatIfPlayer_2');
+    check('Simulate on again: Search is on as it was', (await ticks()) === 'xxxxx', await ticks());
     await lang('en');
 
     // One player searched: the case of a user who can only change their own loadout.
@@ -113,19 +126,18 @@ try {
     await click('whatIfSearch_3', 'whatIfSearch_4', 'whatIfSearch_5');
     check('one player searched: their budget alone, and no notice, since they have the list', (await ticks()) === 'xoooo' && (await budgets()) === 'Ayla' && (await notice()) === null, await ticks());
     check('the names taken off are kept in the browser', (await js(`localStorage.getItem('whatIfNotSearched')`)) === '["Bram","Cora","Dorian","Elva"]');
-    for (const l of ['en', 'pt', 'zh']) { await lang(l); await shot(`one-searched-${l}.png`); }
-    await lang('en');
+    await shot('one-searched');
 
     // Nobody searched, and a player out of the party.
     await click('whatIfSearch_1');
-    check('nobody searched: a message, and no budget', (await message()) === 'Tick Search for at least one player.' && (await budgets()) === '', await message());
+    check('nobody searched: a message, and no budget', (await message()) === 'Turn on Search for at least one player.' && (await budgets()) === '', await message());
     await click('buttonWhatIfSearch');
     await wait(300);
-    check('nobody searched: Start sends nothing', posts.length === 0 && (await message()) === 'Tick Search for at least one player.');
+    check('nobody searched: Start sends nothing', posts.length === 0 && (await message()) === 'Turn on Search for at least one player.');
     await click('whatIfSearch_1');
     check('searching someone again clears the message', (await message()) === '' && (await budgets()) === 'Ayla');
     await click('whatIfPlayer_2', 'whatIfPlayer_1');
-    check('a player out of the party has a greyed, empty Search tick; one put out and in again keeps their choice', (await ticks()) === '--ooo', await ticks());
+    check('a player not simulated has Search off and disabled', (await ticks()) === '--ooo', await ticks());
     await click('whatIfPlayer_2', 'whatIfPlayer_1');
     check('back in the party, each has the choice they had', (await ticks()) === 'xoooo', await ticks());
 
@@ -148,9 +160,10 @@ try {
     check('the request sends the whole party, and searches the one ticked', body.setups?.map((s) => s.name).join() === 'Ayla,Bram,Cora,Dorian,Elva' && body.players?.join() === 'Ayla' && Object.keys(body.budgets ?? {}).join() === 'Ayla' && Object.keys(body.export ?? {}).join() === 'Ayla', JSON.stringify([body.players, body.budgets, Object.keys(body.export ?? {})]));
     const chips = `[...document.querySelectorAll('#whatIfSummaryChips .whatif-chip')].map((c) => c.textContent)`;
     check('the running search\'s bar names those who are simulated only', await until(`${chips}.filter((x) => / simulated only$/.test(x)).join() === 'Bram simulated only,Cora simulated only,Dorian simulated only,Elva simulated only' && ${chips}.includes('Ayla no limit')`), JSON.stringify(await js(chips)));
-    for (const l of ['en', 'pt', 'zh']) { await lang(l); await shot(`running-${l}.png`); }
-    await lang('en');
-    await click('buttonWhatIfEditSetup', 'whatIfSearch_3');
+    await shot('running');
+    await click('buttonWhatIfEditSetup');
+    await shot('running-setup-open');
+    await click('whatIfSearch_3');
     check('while a search runs the notice is not shown', await js(`document.getElementById('buttonWhatIfSearch').textContent === 'Stop'`) && (await notice()) === null);
     state = 'stopped';
     check('once it stopped, the notice for the next one shows', await until(`!document.getElementById('whatIfNoAbilities').hidden`) && (await notice()) === 'Cora');
