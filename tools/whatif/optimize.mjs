@@ -22,7 +22,10 @@
 //                                --shrine-cap, the guild's level of each shrine ("tempo=5,force=0"; a shrine left out, or
 //                                empty = the game's maximum; one plain number = every shrine); per player also all
 //                                five +1 and all five up to the cap; cost in Coin from the price snapshot, the split in
-//                                shrineSplit; tools/whatif/levers/shrines.mjs); all
+//                                shrineSplit; tools/whatif/levers/shrines.mjs); all (every lever but loadout);
+//                                loadout (whole ability sets, planets only; tools/whatif/loadoutsearch.mjs)
+//   --loadout-keep 10  --loadout-runs 4  --loadout-tank-sets 20   the loadout search: loadouts that go on from a stage, the most runs each gets in the
+//                                search, and the sets a tank in a party takes to its second pass
 //   --skill-up 2  --skill-left P1:stamina=300.5K,magic=1.2M;P2:...   experience left to the next level (levers/skills.mjs)
 //   --charms                     keep charm candidates on a profit goal (left out by default: they change only EXP)
 //   --goal profit|exp            party profit per day after tax, or party EXP per hour (1.8)

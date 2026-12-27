@@ -1,6 +1,6 @@
 # What-if: the ability loadout search
 
-The search over whole sets of abilities (one special and one ability in every other unlocked slot), in place of swapping one slot at a time. Planets only. Built so far: which abilities a character may use, the sets, the cast orders, and the trigger values. No box in the window and no search stage uses them yet.
+The search over whole sets of abilities (one special and one ability in every other unlocked slot), in place of swapping one slot at a time. Planets only. Built so far: which abilities a character may use, the sets, the cast orders, the trigger values, and the search over them (`--levers loadout` on the command line). No box in the window yet, no final check at real levels, and `--levers all` leaves it out.
 
 ## The pool (`tools/whatif/stylefit.mjs`)
 
@@ -40,4 +40,26 @@ Triggers are not searched: `triggerBasis` (`stylefit.mjs`) gives each ability on
 - An ability's mean hit and mean heal come from short runs, one per ability (`levers/loadout.mjs` `measureRuns`, `engine.mjs` `measureAbility`): the character's own loadout with every ability at the first look's level, the measured one in its place, or in the first empty slot, else the last one, casting by the game's own trigger. A hit is what it took from the target, misses left out; a heal is the roll before the cut at full health. An ability that never landed or healed there keeps the game's trigger.
 - `firstLookLevel(setup)`: the median level of the abilities the character holds, rounded down; 1 when it holds none.
 
-Tests: `tools/test/whatif-loadout-triggers.mjs` (each ability's rule by name, the values, the measuring runs); `tools/test/whatif-loadout-pool.mjs` (each class against a table written by hand, the counts of sets, the orders).
+## The search (`tools/whatif/loadoutsearch.mjs` `searchLoadout`)
+
+`core.mjs` runs it for each searched character, after the foods and drinks stages and on their baseline, the other characters held. It runs nothing itself: the race is `core.mjs` `race()` with `several`, so rounds, run store, stop, resume, runs ahead and the stage buttons are the ones every stage has.
+
+- **A candidate** (`levers/loadout.mjs` `loadoutCands`) is a whole loadout: the special, the other slots in order, every ability at `firstLookLevel`, and each ability's trigger. A heal has two trigger candidates, so a loadout with heals has one row per combination of them.
+- **Stages**, each a race of its own:
+
+| Stage name | Races | Goes on |
+|---|---|---|
+| `loadout sets N` | every set with every special, in its first order | the 10 best loadouts |
+| `loadout specials N` | a tank in a party only: its first stage has every set with one special (the one held, else the pool's first), and its 20 best sets race here with every special | the 10 best loadouts |
+| `loadout orders N` | the survivors in every allowed order, with the heal triggers they won with | the 10 best loadouts, each in its best order |
+
+  N is the character's number in the search. A tank playing alone gets the full count in one stage; `TANK_ALONE_TWO_PASSES` is the one switch that would give it the tank's two passes. The two passes can miss a set that is only good with one special.
+- **The cut:** a loadout leaves only when its best case is under another loadout's worst case. The setup as it is is no candidate (its abilities stand at their real levels, the loadouts at one common level), and there is no bar, tie rule, payback limit, run limit, accept together or fresh seed check. `eliminate()` takes this as `current: false` and `oneBeater: true` (a beaten one names only the best that beat it).
+- **A stage ends** (`rounds.mjs` `severalEnd`) when 10 loadouts or fewer stand, or when each one standing has 4 runs of 50 h; no loadout ever gets a fifth. `severalBest` then takes the 10 best standing. Fewer than 10 go on when fewer stand. Both trigger rows of a heal count as one loadout; in the orders stage each order counts.
+- **The buttons:** Accept current winner ends the stage with the best 10 as they stand; Skip leaves the stage out, so what stood before it goes on (nothing, for the first).
+- **What it leaves:** `result.loadout[<player>]` = `{ role, level, loadouts, stages, inputs, best }`, a section in `result.md`, every row a stage tried with what beat it in `<out>/loadouts.json`, and the measured hits and heals in `<out>/loadout-inputs.json`. **The gains of these stages are no figure to show or judge:** they compare a loadout at the common level with the setup at its real levels, and only their order counts.
+- **Options:** `--loadout-keep` 10, `--loadout-runs` 4 (at least `--first-seeds`), `--loadout-tank-sets` 20.
+
+Tests of the search, on the synthetic pool with gains written by the test (`tools/test/synthetic/loadout-scenario.mjs`): `tools/test/whatif-loadout-search.mjs` (the cut, the candidates, a melee, the orders), `whatif-loadout-classes.mjs` (a mage, a tank in a party and alone), `whatif-loadout-stop.mjs` (stop, resume, the buttons).
+
+Tests of the parts: `tools/test/whatif-loadout-triggers.mjs` (each ability's rule by name, the values, the measuring runs); `tools/test/whatif-loadout-pool.mjs` (each class against a table written by hand, the counts of sets, the orders).
