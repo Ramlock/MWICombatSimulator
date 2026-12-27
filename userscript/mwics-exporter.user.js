@@ -871,7 +871,7 @@
                 server, index: ++S.idx, battleId: msg.battleId, combatStartTime: msg.combatStartTime, startedAt: t, endedAt: null,
                 monsters: monsters.map((m) => ({ hrid: m.hrid, isBoss: !!m.isBoss, tier: m.difficultyTier, maxHP: nz(m.maxHitpoints, 0), killMs: null })),
                 players: players.map((p, i) => { const self = isSelf(p); const pr = newPlayerRec(i, self); pr.talisman = talismanOf(p, self); return pr; }),
-                pU: {}, mU: {}, pending: [], ambiguous: [], casts: [], unattributed: { dealt: 0, taken: 0 }, hl: createHitLog(t), ...(trace ? { tr: { src: [], idx: new Map(), rows: [], dropped: 0, n: 0 } } : {}),
+                lastAt: t, pU: {}, mU: {}, pending: [], ambiguous: [], casts: [], unattributed: { dealt: 0, taken: 0 }, hl: createHitLog(t), ...(trace ? { tr: { src: [], idx: new Map(), rows: [], dropped: 0, n: 0 } } : {}),
             };
             players.forEach((p, i) => { enc.pU[i] = unitFrom(p, gd); });
             monsters.forEach((m, i) => { enc.mU[i] = unitFrom(m, gd); });
@@ -897,7 +897,7 @@
                 diffBuffs(w, snap, t, msg.battleId);
                 return;
             }
-            if (w) { w.endedAt = S.lastT || t; delete w.open; }
+            if (w) delete w.open; // its end is its last fight's (closeEncounter)
             const nw = {
                 open: true, server, key, zone: S.zone, difficultyTier: (monsters[0] && monsters[0].difficultyTier) || 0, combatStartTime: msg.combatStartTime,
                 numberOfPlayers: players.length, startedAt: t, endedAt: t, battles: 0, kills: {}, fragments: [{ startedAt: t, endedAt: t, encounters: 0 }],
@@ -937,9 +937,12 @@
         }
         const fits = (r, full, s) => (s.n === 1 ? (r === s.expected || (full && r <= s.expected)) : (Math.abs(r - s.per) <= 1.0001 || (full && r < s.per + 1)));
 
-        function closeEncounter(enc, snap, msg, t) {
+        // A fight lasts until the next one of the same combat session begins. A next one of another session (another combatStartTime) came after a stop:
+        // the fight then ended with its last battle_updated (lastAt), however long the pause was.
+        function closeEncounter(enc, snap, msg, now) {
+            const same = enc.combatStartTime === msg.combatStartTime, t = same ? now : enc.lastAt;
             enc.endedAt = t;
-            const ok = S.prev && S.prev.length === snap.length && enc.combatStartTime === msg.combatStartTime && snap.length === enc.players.length;
+            const ok = S.prev && S.prev.length === snap.length && same && snap.length === enc.players.length;
             const consumes = [];
             if (ok) {
                 snap.forEach((s, slot) => {
@@ -982,7 +985,7 @@
             }
             if (enc.hl && enc.hl.n) enc.hits = enc.hl.finish();
             if (enc.tr && enc.tr.rows.length) enc.trace = { fields: TRACE_FIELDS, src: enc.tr.src, rows: enc.tr.rows, ...(enc.tr.dropped ? { dropped: enc.tr.dropped } : {}) };
-            delete enc.tr; delete enc.hl; delete enc.pU; delete enc.mU; delete enc.lastUp; delete enc.pending; delete enc.index;
+            delete enc.tr; delete enc.hl; delete enc.lastAt; delete enc.pU; delete enc.mU; delete enc.lastUp; delete enc.pending; delete enc.index;
             S.encounters.push(enc);
             if (S.encounters.length > REC.MAX_ENCOUNTERS) S.encounters.shift();
             S.stats.closed++;
@@ -1044,6 +1047,7 @@
             const enc = S.cur;
             if (!enc) { S.stats.skippedUpdates++; tell('update', t); return; }
             if (msg.battleId !== enc.battleId) { S.stats.lateUpdates++; return; }
+            enc.lastAt = t;
             const pe = [], me = [];
             const msgN = enc.tr ? enc.tr.n++ : 0;
             enc.lastUp = Object.keys(enc.mU).reduce((a, k) => (enc.mU[k].hp > 0 ? Math.max(a, +k) : a), -1); // the last enemy up before this message

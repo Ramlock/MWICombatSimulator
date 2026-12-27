@@ -7,6 +7,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 ### 0.17.1 (2026-12-27)
 
 - Recorder: an error while a battle start is read costs that fight only. Before, one such error stopped the recording, the damage panel and the sending until the page was reloaded, and nothing said so.
+- Recorder: when combat is stopped, the last fight ends at its last update. Before, it lasted until combat was started again, so a pause of hours counted as recorded time with no loot.
 - New: when two fights in a row cannot be read, a notice says so and stays until a fight is read whole again.
 
 ### 0.17.0 (2026-12-27)

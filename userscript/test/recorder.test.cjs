@@ -275,6 +275,25 @@ test('an error at a battle start costs that fight only: the fights after it are 
     assert.deepEqual(J(r2.state.encounters.map((e) => [e.battleId, e.players[0].dealt.total])), [[2, 100], [3, 0]]);
 });
 
+test('a stop of combat ends the last fight at its last update, with its window and a stun still open; within a session a fight lasts until the next begins', () => {
+    const at = (s) => ({ combatStartTime: s }), stunned = ent(1000, 0, 0, 0, { isStunned: true }), later = 4 * 3600e3;
+    for (const pause of [2000, 70000, later]) {
+        const r = fresh();
+        r.handle(NB(1, [unit()], [mon('/monsters/m')], at('2026-01-01T00:00:00Z')), 1000);
+        r.handle(NB(2, [unit()], [mon('/monsters/m')], at('2026-01-01T00:00:00Z')), 11000);
+        r.handle(BU(2, { 0: stunned }, {}), 12000);
+        r.handle(BU(2, {}, { 0: ent(900, 0, 1, 0) }), 15000);
+        r.handle({ type: 'quests_updated', endCharacterQuests: [] }, 16000); // no message of the fight
+        r.handle(NB(1, [unit()], [mon('/monsters/m')], at('2026-01-01T09:00:00Z')), 15000 + pause);
+        const [a, b] = r.state.encounters, w = r.state.windows[0];
+        assert.deepEqual([a.startedAt, a.endedAt, b.startedAt, b.endedAt], [1000, 11000, 11000, 15000], 'pause ' + pause);
+        assert.equal(b.players[0].status.stunnedMs, 3000);
+        assert.deepEqual([w.endedAt, w.fragments[w.fragments.length - 1].endedAt], [15000, 15000]);
+        assert.equal(r.state.windows[1].startedAt, 15000 + pause);
+        assert.ok(!('lastAt' in b));
+    }
+});
+
 test('windows: same conditions share one window, a changed drop rate or zone opens a new one', () => {
     const r = fresh();
     const nbR = (id, rate) => NB(id, [unit({ combatDetails: { combatStats: { hpRegenPer10: 0.01, combatDropRate: rate } } })], [mon('/monsters/m')]);
