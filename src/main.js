@@ -1,5 +1,5 @@
 // First: the saved "Rules: live / test server" set is swapped in before any other module reads the game maps (dataSet.js).
-import { currentRules, RULES_STORAGE_KEY } from "./combatsimulator/dataSet.js";
+import { currentRules, rulesDiffer, RULES_STORAGE_KEY } from "./combatsimulator/dataSet.js";
 import { UNVERIFIED_RULES, UNVERIFIED_NOTES } from "./combatsimulator/patchRules.js";
 import { UNIQUE_SETTINGS } from "./combatsimulator/talismans.js";
 import Equipment from "./combatsimulator/equipment.js";
@@ -43,15 +43,18 @@ import { createXpChartView } from "./xpChartView.js";
 import { splitGroupImport, applyGroupSelection } from "./groupSelection.mjs";
 import { withSlotName, shownNames, uniqueSlotNames } from "./slotNames.mjs";
 import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
+import { renameOldItems } from "./renamedItems.mjs";
+import { setupInRules } from "./setupInRules.mjs";
 import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minGain.mjs';
-import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
+import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, exportHolds as whatIfExportHolds, noAbilityList as whatIfNoAbilityList, SEARCH_OFF_KEY as WHATIF_SEARCH_OFF_KEY, parseSearchOff as whatIfParseSearchOff, searchOffText as whatIfSearchOffText, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
 import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText } from "./whatif/panel.mjs";
 import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
+import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress } from "./whatif/runnerLink.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
-import { talismansFromSlotted } from "./combatsimulator/talismans";
+import { importedTalismans } from "./combatsimulator/talismans";
 import { morphInto as whatIfMorphInto } from "./whatif/morph.mjs";
 import { attachTips as whatIfAttachTips } from "./whatif/tip.mjs";
 import patchNote from "../patchNote.json";
@@ -2543,6 +2546,10 @@ function showHitpointsGained(simResult, playerToDisplay) {
                 sourceText = "Bloom";
                 sourceFullHrid = "combatStats.bloom";
                 break;
+            case "parry":
+                sourceText = "Parry";
+                sourceFullHrid = "combatStats.parry";
+                break;
             default:
                 if (itemDetailMap[source]) {
                     sourceText = itemDetailMap[source].name;
@@ -3865,7 +3872,7 @@ function deleteEquipmentSetHandler(name) {
 }
 
 function loadEquipmentSets() {
-    return JSON.parse(localStorage.getItem("equipmentSets")) ?? {};
+    return JSON.parse(renameOldItems(localStorage.getItem("equipmentSets"))) ?? {};
 }
 
 function saveEquipmentSets(equipmentSets) {
@@ -4080,14 +4087,14 @@ function initErrorHandling() {
     });
 }
 
-// #region What-if window. Shown only when the page is served by the local what-if runner (its /api/version answers);
+// #region What-if window. It talks to the local what-if runner at RUNNER_URL (how it is reached: whatIfCheckRunner; the rules: src/whatif/runnerLink.mjs);
 // the logic is in src/whatif/panel.mjs, the interface in docs/codebase/whatif-window.md. Every figure shown is the
 // runner's or the result's own; the window computes none.
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
-const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, budgets: {} };
+const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
 // text typed in each player's budget box (by player name), kept the same way, also across an untick and a tick again; a box nobody typed in shows
-// whatIfBudgetDefault (that player's kept liquid Coin, else empty).
+// whatIfBudgetDefault (that player's kept liquid Coin, else empty). whatIf.searchOff: the names whose Search toggle is off (whatIfSearchOff).
 
 // The search chart (src/whatif/chartView.mjs): one block per stage and pool, above the rounds tables. Its history is the search's round records: the status' `rounds` while the
 // search runs (kept in whatIf.rounds), GET /api/results/<id>/rounds for a finished or an earlier one; both go through buildHistory, so a finished search draws what the live one drew.
@@ -4134,17 +4141,65 @@ async function whatIfLoadRounds(id) {
 }
 
 // The page's player slots, one per real player tab; the current tab is saved first, so the slots hold what the screen
-// shows. With onlySelected, the players ticked in the window's own tick boxes (never the page's).
+// shows. With onlySelected, the players whose Simulate toggle is on in the window (never the page's ticks).
 function whatIfSlots(onlySelected) {
     savePreviousPlayer(currentPlayerTabId);
     const names = whatIfPlayerNames();
-    const selected = new Set([...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value));
+    const selected = new Set([...document.querySelectorAll('#whatIfPlayers .whatif-simulate:checked')].map((c) => c.value));
     const slots = [];
     for (let i = 1; i <= names.length; i++) {
         if (onlySelected && !selected.has(String(i))) continue;
         slots.push({ id: String(i), name: names[i - 1], json: playerDataMap[i] });
     }
     return slots;
+}
+// The slots as a search takes them: an item or ability the rules on show lack is an empty slot on every tab, as it is on the one on screen
+// (src/setupInRules.mjs). whatIfSlots itself keeps them: Apply writes its slots back into the page.
+const whatIfSearchSlots = (onlySelected) => whatIfSlots(onlySelected).map((s) => ({ ...s, json: setupInRules(s.json, itemDetailMap, abilityDetailMap) }));
+
+// The names whose Search toggle is off (a Set): read from the browser's storage once, then the window's own; a name that is only a tab's ("Player 2") is
+// kept for the page load and not stored (searchOffText). Every other player in the simulation is searched.
+function whatIfSearchOff() {
+    if (!whatIf.searchOff) {
+        let text = null;
+        try { text = localStorage.getItem(WHATIF_SEARCH_OFF_KEY); } catch (e) { /* storage blocked: every player is searched */ }
+        whatIf.searchOff = new Set(whatIfParseSearchOff(text));
+    }
+    return whatIf.searchOff;
+}
+function whatIfSetSearched(name, on) {
+    const off = whatIfSearchOff();
+    if (on) off.delete(name); else off.add(name);
+    try { localStorage.setItem(WHATIF_SEARCH_OFF_KEY, whatIfSearchOffText(off)); } catch (e) { /* storage full or blocked: kept for the page load */ }
+}
+// The slots the search tries changes on: their Simulate and Search toggles both on.
+function whatIfSearchedSlots() { return whatIfSlots(true).filter((s) => !whatIfSearchOff().has(s.name)); }
+
+// The state of each player's Search toggle: whether changes are searched for that player. Off and disabled while the player is not simulated; it comes
+// back as it was with Simulate, since only a click on it changes what is remembered. Updated in place, so the toggle just clicked keeps the focus.
+function whatIfDrawSearched() {
+    const off = whatIfSearchOff(), names = whatIfPlayerNames();
+    for (const [i, row] of document.querySelectorAll('#whatIfPlayers .whatif-player').entries()) {
+        const search = row.querySelector('.whatif-search'), simulated = row.querySelector('.whatif-simulate').checked;
+        search.dataset.player = names[i];
+        search.disabled = !simulated;
+        search.checked = simulated && !off.has(search.dataset.player);
+    }
+}
+
+// The notice above Start: the searched players with no learned-ability list, for whom the search tries no other ability (noAbilityList). Hidden while a
+// search runs (whatIfShowNotice), since it is about the next one.
+function whatIfDrawNoAbilities() {
+    const box = document.getElementById('whatIfNoAbilities');
+    const names = whatIfNoAbilityList(whatIfSearchedSlots().map((s) => ({ name: s.name, kept: whatIfKeptExport(s.name) })), document.getElementById('whatIfLever_abilities'));
+    const [before, after] = whatIfT('noAbilities', { players: '|' }).split('|'), who = document.createElement('b');
+    who.textContent = names.join(', ');
+    box.replaceChildren(...(names.length ? [before, who, after] : []));
+    whatIfShowNotice();
+}
+function whatIfShowNotice() {
+    const box = document.getElementById('whatIfNoAbilities');
+    box.hidden = !box.childNodes.length || whatIf.state === 'running' || !!whatIf.pending;
 }
 
 // The name each player tab is shown under in the window and in the search: the character name the slot's import carried
@@ -4168,25 +4223,32 @@ function whatIfRenderChoices(fromPage) {
     if (fromPage || !whatIf.picks) whatIf.picks = whatIfOpenTicks(tabs.map((_, i) => whatIfSlotHasData(playerDataMap[i + 1])), whatIf.picks);
     const ticked = new Set(whatIf.picks.ticked);
     players.replaceChildren();
-    // One row of equal columns, one per player (a long name is cut with an ellipsis, its title holds the whole name).
-    players.style.setProperty('--whatif-n', String(Math.max(tabs.length, 1)));
-    tabs.forEach((tab, index) => {
-        const row = document.createElement('div');
-        row.className = 'form-check';
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.className = 'form-check-input';
-        input.id = 'whatIfPlayer_' + (index + 1);
-        input.value = String(index + 1);
-        input.checked = ticked.has(input.value);
-        const label = document.createElement('label');
+    // One line per player: the name (a long one is cut with an ellipsis, its title holds the whole name), then the two toggles.
+    const toggle = (kind, id, text, says) => {
+        const box = document.createElement('div'), input = document.createElement('input'), label = document.createElement('label');
+        box.className = 'form-check form-switch';
+        Object.assign(input, { type: 'checkbox', className: 'form-check-input whatif-' + kind, id });
+        input.setAttribute('role', 'switch');
+        input.setAttribute('aria-label', says);
         label.className = 'form-check-label';
-        label.htmlFor = input.id;
-        label.textContent = shownNames[index];
-        label.title = label.textContent;
-        row.append(input, label);
+        label.htmlFor = id;
+        label.textContent = text;
+        box.append(input, label);
+        return { box, input };
+    };
+    tabs.forEach((tab, index) => {
+        const n = index + 1, player = shownNames[index], row = document.createElement('div'), name = document.createElement('span');
+        row.className = 'whatif-player';
+        name.className = 'whatif-player-name';
+        name.textContent = name.title = player;
+        const simulate = toggle('simulate', 'whatIfPlayer_' + n, whatIfT('simulateTick'), whatIfT('simulateTickFor', { player }));
+        simulate.input.value = String(n);
+        simulate.input.checked = ticked.has(simulate.input.value);
+        const search = toggle('search', 'whatIfSearch_' + n, whatIfT('searchTick'), whatIfT('searchTickFor', { player }));
+        row.append(name, simulate.box, search.box);
         players.append(row);
     });
+    whatIfDrawSearched();
     const copySelect = (id, pageId) => {
         const select = document.getElementById(id);
         const keep = fromPage ? document.getElementById(pageId).value : select.value;
@@ -4242,18 +4304,21 @@ function whatIfShowExportStatus() {
     }
 }
 
-// Shown while no player is ticked in the window; cleared again once one is (only its own text).
+// Shown while no player is ticked in the window, or none of them is searched; cleared again once one is (only its own texts).
 function whatIfCheckPlayers() {
-    const none = !document.querySelector('#whatIfPlayers input:checked');
-    if (none) whatIfMessage(whatIfSaid('noPlayers'));
-    else if (whatIf.message?.key === 'noPlayers') whatIfMessage('');
+    const none = !document.querySelector('#whatIfPlayers .whatif-simulate:checked') ? 'noPlayers' : !whatIfSearchedSlots().length ? 'noSearched' : null;
+    if (none) whatIfMessage(whatIfSaid(none));
+    else if (['noPlayers', 'noSearched'].includes(whatIf.message?.key)) whatIfMessage('');
 }
 
+// The one request to the runner. It throws when the runner does not answer (within RUNNER_TIMEOUT_MS, unless `options` brings its own signal); a body that is not JSON reads {}.
 async function whatIfRequest(url, options) {
-    const response = await fetch(url, options);
-    const body = await response.json().catch(() => ({}));
+    const response = await fetch(RUNNER_URL + url, { signal: AbortSignal.timeout(RUNNER_TIMEOUT_MS), ...options, targetAddressSpace: 'loopback' });
+    const body = await response.json().catch((err) => { if (err?.name !== 'SyntaxError') throw err; return {}; });
     return { ok: response.ok, body };
 }
+// A poll's request that timed out (the PC is busy with the search) is asked again; only a refused one reads as "the runner is gone".
+const whatIfTimedOut = (err) => err?.name === 'TimeoutError';
 
 // The window's message line: '' (none), a text as it came (the runner's own error) or a window string (whatIfSaid: its key and params),
 // kept so that a language change words it again (whatIfDrawMessage).
@@ -4276,10 +4341,11 @@ function whatIfMarkBudget(input) {
 }
 
 function whatIfRenderSetup() {
+    whatIfDrawSearched();
     const budgets = document.getElementById('whatIfBudgets');
     budgets.replaceChildren();
-    for (const slot of whatIfSlots(true)) {
-        // One cell per player, side by side: name, budget, the mark saying where owned items and abilities come from.
+    for (const slot of whatIfSearchedSlots()) {
+        // One cell per searched player, side by side: name, budget, the mark saying where owned items and abilities come from.
         const player = document.createElement('div');
         player.className = 'whatif-pcell';
         const label = document.createElement('span');
@@ -4388,20 +4454,21 @@ function whatIfShowShrineCaps() {
     document.getElementById('whatIfShrineCaps').hidden = !document.getElementById('whatIfLever_shrines')?.checked;
 }
 
-// "Items you own" and "Abilities" need the character export: off (unticked, not interactable, tooltip saying why) while no ticked player has a kept
-// export, on and ticked as soon as one has (a later tick of the reader is kept). `prevDisabled`: the ids that were off before a redraw (none
+// "Items you own" and "Abilities" need the character export: off (unticked, not interactable, tooltip saying why) while no searched player's
+// kept export holds what the lever reads, on and ticked as soon as one does (a later tick of the reader is kept). `prevDisabled`: the ids that were off before a redraw (none
 // given: read from the boxes as they are now).
 function whatIfApplyExportLevers(prevDisabled = null) {
-    const hasExport = whatIfSlots(true).some((s) => whatIfKeptExport(s.name));
+    const exports = whatIfSearchedSlots().map((s) => whatIfKeptExport(s.name));
     for (const id of WHATIF_EXPORT_LEVERS) {
         const input = document.getElementById('whatIfLever_' + id);
         if (!input) continue;
-        const view = whatIfExportLeverView({ hasExport, wasDisabled: prevDisabled ? prevDisabled.has(id) : input.disabled, wasChecked: input.checked }, whatIfT);
+        const view = whatIfExportLeverView({ hasExport: exports.some((kept) => whatIfExportHolds(kept, id)), wasDisabled: prevDisabled ? prevDisabled.has(id) : input.disabled, wasChecked: input.checked }, whatIfT);
         input.disabled = view.disabled;
         input.checked = view.checked;
         input.title = view.title;
         input.closest('.form-check').title = view.title;
     }
+    whatIfDrawNoAbilities();
 }
 
 // The game's names in the shown language, from the same bundles the page's data-i18n lookups read (output only).
@@ -4457,6 +4524,7 @@ function whatIfShowSetup() {
     const budgetInputs = [...document.querySelectorAll('#whatIfBudgets input[data-player]')];
     const s = req ?? { goal: document.getElementById('selectWhatIfGoal').value, zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value,
         budgets: Object.fromEntries(budgetInputs.map((i) => [i.dataset.player, whatIfBudgetValue(i)])), players: budgetInputs.map((i) => i.dataset.player),
+        simulatedOnly: whatIfSlots(true).map((p) => p.name).filter((n) => whatIfSearchOff().has(n)),
         maxPayback: Number(document.getElementById('inputWhatIfMaxPayback').value), levers: [...document.querySelectorAll('#whatIfLevers input:checked')].map((i) => i.value) };
     const tierText = (v) => (v === null || v === undefined || v === '' ? '—' : [...document.getElementById('selectWhatIfTier').options].find((o) => o.value === String(v))?.textContent ?? 'T' + v);
     document.getElementById('whatIfSummaryChips').replaceChildren(
@@ -4464,6 +4532,7 @@ function whatIfShowSetup() {
         chip(whatIfT('goalLabel'), whatIfT('goal.' + s.goal)),
         chip(whatIfT('zone'), (s.zone ? i18next.t('actionNames.' + s.zone) : '—') + ' · ' + tierText(s.tier)),
         ...(s.players || []).map((p) => chip(p, s.budgets?.[p] ? formatNumber(s.budgets[p]) : whatIfT('budgetPlaceholder'))),
+        ...(s.simulatedOnly || []).map((p) => chip(p, whatIfT('simulatedOnly'))),
         chip(whatIfT('paybackChip'), s.maxPayback > 0 ? whatIfT('days', { n: s.maxPayback }) : whatIfT('budgetPlaceholder')),
         chip(whatIfT('levers'), (s.levers || []).map((id) => whatIfT('lever.' + id + '.name')).join(', ')));
 }
@@ -4479,7 +4548,7 @@ function whatIfShowDiff() {
     const box = document.getElementById('whatIfDiff');
     if (!result?.setups) { box.innerHTML = ''; return; }
     const names = new Set(result.setups.map((s) => s.name));
-    const page = whatIfPageSetups(whatIfSlots(false).filter((s) => names.has(s.name)));
+    const page = whatIfPageSetups(whatIfSearchSlots(false).filter((s) => names.has(s.name)));
     // The list behind the warning's one line stays open when a redraw replaces it (each running report redraws the warning).
     const open = document.getElementById('whatIfDiffList')?.hidden === false;
     box.innerHTML = whatIfRenderDiff(whatIfDiffSetups(page, result.setups), whatIfT, whatIfNames());
@@ -4563,9 +4632,10 @@ function whatIfDrawSearchButton() {
     const action = pending ? null : state === 'running' ? 'stop' : state === 'stopped' && whatIf.sentKey && whatIf.sentKey === whatIfSettingsKeyNow() ? 'resume' : 'start';
     const look = pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     button.textContent = whatIfT(pending || action);
-    button.disabled = !!pending;
+    button.disabled = !!pending || (whatIf.view === 'old' && action !== 'stop'); // a runner too old for this page starts nothing
     button.classList.toggle('btn-primary', look === 'start');
     button.classList.toggle('btn-outline-danger', look === 'stop');
+    whatIfShowNotice();
     whatIfDrawState();
     return action;
 }
@@ -4629,7 +4699,7 @@ async function whatIfPoll(w) {
         if (w !== whatIf.watch) return;
         if (ok) whatIfShowStatus(body); // a state other than running ends the watch
         else { whatIfMessage(body.error || whatIfSaid('runnerError')); whatIfStopWatching(); }
-    } catch (err) { if (w === whatIf.watch) { whatIfMessage(whatIfSaid('runnerGone')); whatIfStopWatching(); } }
+    } catch (err) { if (w === whatIf.watch && !whatIfTimedOut(err)) { whatIfMessage(whatIfSaid('runnerGone')); whatIfStopWatching(); } }
     finally { w.busy = false; }
     if (w !== whatIf.watch) return;
     const delay = w.again ? 0 : whatIfPollDelay(whatIf.status, whatIf.pressed, Date.now(), w.fastUntil);
@@ -4649,8 +4719,10 @@ async function whatIfStart() {
 // The window's settings for a start: { params } (searchBody's input, without the prices), or { message } when a start must refuse them.
 // mark: the budget fields are marked valid or not (a start does; the button's draw only reads).
 function whatIfReadSettings(mark) {
-    const slots = whatIfSlots(true);
+    const slots = whatIfSearchSlots(true);
     if (!slots.length) return { message: whatIfSaid('noPlayers') };
+    const searched = whatIfSearchedSlots();
+    if (!searched.length) return { message: whatIfSaid('noSearched') };
     const budgets = {};
     let badBudget = null;
     for (const input of document.querySelectorAll('#whatIfBudgets input')) {
@@ -4675,10 +4747,10 @@ function whatIfReadSettings(mark) {
     const levers = [...document.querySelectorAll('#whatIfLevers input:checked')].map((i) => i.value);
     if (!levers.length) return { message: whatIfSaid('noLevers') };
     const exports = {};
-    for (const slot of slots) { const kept = whatIfKeptExport(slot.name); if (kept) exports[slot.name] = kept; }
+    for (const slot of searched) { const kept = whatIfKeptExport(slot.name); if (kept) exports[slot.name] = kept; }
     const names = slots.map((s) => s.name);
     if (new Set(names).size !== names.length) return { message: whatIfSaid('sameNames') };
-    return { params: { slots, goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct,
+    return { params: { slots, players: searched.map((s) => s.name), goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct,
         zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules() } };
 }
 
@@ -4840,7 +4912,7 @@ function whatIfDrawPlacesButton() {
     const action = whatIfPlacesAction(state, p.pending, p.sentKey, state === 'stopped' && p.sentKey ? whatIfPlacesKeyNow() : null);
     const look = p.pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     b.textContent = p.pending ? whatIfT(p.pending) : whatIfT(action === 'start' ? 'places.start' : action);
-    b.disabled = !!p.pending;
+    b.disabled = !!p.pending || (whatIf.view === 'old' && action !== 'stop');
     b.classList.toggle('btn-primary', look === 'start');
     b.classList.toggle('btn-outline-danger', look === 'stop');
     whatIfDrawState();
@@ -4908,9 +4980,9 @@ async function whatIfPlacesPoll(w) {
         if (w !== whatIf.pl.watch) return;
         if (!ok || !body || typeof body !== 'object') { whatIfMessage(body?.error || whatIfSaid('runnerError')); whatIfPlacesStopWatching(); return; }
         whatIfPlacesShow(body);
-    } catch (err) { if (w === whatIf.pl.watch) { whatIfMessage(whatIfSaid('runnerGone')); whatIfPlacesStopWatching(); } return; }
+    } catch (err) { if (w === whatIf.pl.watch && !whatIfTimedOut(err)) { whatIfMessage(whatIfSaid('runnerGone')); whatIfPlacesStopWatching(); } }
     if (w !== whatIf.pl.watch) return;
-    if (whatIf.pl.status.state !== 'running') { whatIfPlacesStopWatching(); whatIfLoadPlacesList(); return; }
+    if (whatIf.pl.status && whatIf.pl.status.state !== 'running') { whatIfPlacesStopWatching(); whatIfLoadPlacesList(); return; }
     w.timer = setTimeout(() => whatIfPlacesPoll(w), whatIf.pl.pending ? WHATIF_FAST_POLL_MS : WHATIF_POLL_MS);
 }
 function whatIfPlacesShow(status) {
@@ -4954,6 +5026,7 @@ function whatIfPlaceApplyClick(key) {
 async function whatIfPlaceAnyway(key) {
     const p = whatIf.pl;
     if (!p.id) return;
+    if (whatIf.view === 'old') { whatIfMessage(whatIfSaid('link.old')); return; }
     try {
         const { ok, body } = await whatIfRequest(PLACES_API.anyway(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ place: key }) });
         if (!ok) { whatIfMessage(whatIfPlacesRefusal(body)); return; }
@@ -5001,13 +5074,90 @@ function whatIfInitPlaces(fold) {
 }
 // #endregion
 
-// No runner answers: the same button opens the same window in its "get the runner" state (the CSS in index.html shows
-// that pane and hides the search). Its strings are data-i18n like the rest of the page; the links are the two constants of runnerDownload.mjs.
-function whatIfShowGetRunner() {
+// How the window finds the runner (docs/codebase/whatif-window.md, "Reaching the runner"). whatIf.view: the view on show (runnerLink.mjs lists them);
+// index.html's data-on-view panes and its CSS follow the modal's data-runner-view. Nothing is asked before the window opens, and nothing that could
+// raise the browser's prompt before a click on Connect.
+const WHATIF_SEARCH_VIEWS = ['search', 'old'];
+function whatIfSetView(view) {
+    whatIf.view = view;
+    const modal = document.getElementById('whatIfModal'), shown = WHATIF_SEARCH_VIEWS.includes(modal.dataset.runnerView);
+    modal.dataset.runnerView = view;
+    for (const part of modal.querySelectorAll('[data-on-view]')) part.hidden = !part.dataset.onView.split(' ').includes(view) || (part.dataset.onBrave !== undefined && (part.dataset.onBrave === 'yes') !== !!navigator.brave);
+    document.getElementById('whatIfEngineNote').hidden = view !== 'search' || !runnerEngineDiffers(whatIf.version, runnerEngineOf([...document.scripts].map((s) => s.src)));
+    whatIfDrawSearchButton();
+    whatIfDrawPlacesButton();
+    if (!shown && WHATIF_SEARCH_VIEWS.includes(view)) whatIfDrawCharts(); // a chart is as wide as its box, which had no width until now
+}
+
+// 'prompt', 'granted', 'denied', or null when this browser does not know the permission. The first status object is kept: its change (the prompt
+// answered, or the site settings) is the one sign the page gets.
+async function whatIfPermission() {
+    for (const name of RUNNER_PERMISSION_NAMES) {
+        try {
+            const status = await navigator.permissions.query({ name });
+            if (!whatIf.permission) { whatIf.permission = status; status.addEventListener('change', whatIfPermissionChanged); }
+            return status.state;
+        } catch (err) { /* a name this browser does not know */ }
+    }
+    return null;
+}
+function whatIfPermissionChanged() {
+    if (whatIf.asking) whatIf.asking.limit(); // the prompt was answered: the request waiting behind it has its time from now
+    else if (whatIf.open) whatIfCheckRunner();
+}
+
+// /api/version's body, {} for an answer that is an error, null when the request failed. While the browser's prompt is open the request waits behind it,
+// so its time limit starts only when the prompt is answered.
+async function whatIfAskVersion(permission) {
+    const abort = new AbortController();
+    let timer = null;
+    const asking = { limit: () => { timer ??= setTimeout(() => abort.abort(), RUNNER_TIMEOUT_MS); } };
+    if (permission !== 'prompt') asking.limit();
+    whatIf.asking = asking;
+    try { const { ok, body } = await whatIfRequest(WHATIF_API.version, { signal: abort.signal }); return ok ? body ?? {} : {}; }
+    catch (err) { return null; }
+    finally { clearTimeout(timer); if (whatIf.asking === asking) whatIf.asking = null; }
+}
+
+// Asks the runner for its version, when the rules let it, and puts the view it calls for on show. Runs when the window opens, on a click on Connect
+// (connect: the one that may raise the browser's prompt), when the permission changes, and every RUNNER_RETRY_MS while the runner does not answer.
+async function whatIfCheckRunner(connect = false) {
+    const turn = ++whatIf.turn, current = () => turn === whatIf.turn; // a newer check, or the window closed: this one's answer is dropped
+    clearTimeout(whatIf.retry);
+    const framed = window.top !== window;
+    const permission = framed ? null : await whatIfPermission();
+    if (!current()) return;
+    const first = runnerOnOpen({ framed, permission });
+    if (!first.probe && !(connect && first.view === 'connect')) { whatIfSetView(first.view); return; }
+    // What is on show stays while the answer comes, but for a first look (nothing known yet).
+    if (first.probe && (!whatIf.view || whatIf.view === 'blocked')) whatIfSetView('checking');
+    const buttons = document.querySelectorAll('#whatIfModal [data-runner-connect]');
+    for (const b of buttons) b.disabled = true;
+    const answer = await whatIfAskVersion(permission);
+    for (const b of buttons) b.disabled = false;
+    if (!current()) return;
+    const after = await whatIfPermission();
+    if (!current()) return;
+    const view = runnerAfterProbe({ permission: after, answer });
+    whatIf.version = WHATIF_SEARCH_VIEWS.includes(view) ? answer : null;
+    whatIfSetView(view);
+    if (WHATIF_SEARCH_VIEWS.includes(view)) {
+        if (whatIf.message?.key === 'runnerGone') whatIfMessage('');
+        whatIfDrawVersion(); whatIfLoadList(); whatIfLoadPlacesList();
+    } else if (view === 'waiting') whatIf.retry = setTimeout(whatIfCheckRunner, RUNNER_RETRY_MS);
+}
+
+// The panes' links and buttons, once. The download links are the two constants of runnerDownload.mjs.
+function whatIfInitRunnerPanes() {
+    const modal = document.getElementById('whatIfModal');
     document.getElementById('linkWhatIfRunner').href = RUNNER_DOWNLOAD_URL;
     document.getElementById('linkWhatIfRunnerLinux').href = RUNNER_ZIP_URL;
-    document.getElementById('whatIfModal').classList.add('whatif-norunner');
-    whatIfShowButton();
+    for (const a of modal.querySelectorAll('[data-runner-get]')) a.href = /Linux/.test(navigator.userAgent) ? RUNNER_ZIP_URL : RUNNER_DOWNLOAD_URL;
+    document.getElementById('linkWhatIfPage').href = document.getElementById('linkWhatIfPage').textContent = PAGE_URL;
+    document.getElementById('whatIfSiteSettings').textContent = runnerSiteSettingsAddress(navigator.userAgent);
+    for (const b of modal.querySelectorAll('[data-runner-connect]')) b.addEventListener('click', () => whatIfCheckRunner(true));
+    document.getElementById('buttonWhatIfReload').addEventListener('click', () => location.reload());
+    modal.addEventListener('hide.bs.modal', () => { whatIf.open = false; whatIf.turn++; clearTimeout(whatIf.retry); });
 }
 
 // The window's strings are i18next's common namespace, fetched after the page starts (js/i18n.js): the What-if button shows
@@ -5022,26 +5172,24 @@ function whatIfShowButton() {
 }
 
 // The header's version line in the page's language (drawn when the window opens and again on a language change).
-function whatIfDrawVersion() { if (whatIf.version) document.getElementById('whatIfVersion').textContent = whatIfT('version', { runner: whatIf.version.runner, engine: whatIf.version.engine }); }
+function whatIfDrawVersion() { document.getElementById('whatIfVersion').textContent = whatIf.version ? whatIfT('version', { runner: whatIf.version.runner, engine: whatIf.version.engine }) : ''; }
 
-async function initWhatIf() {
-    try {
-        const { ok, body } = await whatIfRequest(WHATIF_API.version);
-        if (!ok || !body || body.runner === undefined) { whatIfShowGetRunner(); return; }
-        whatIf.version = body;
-    } catch (err) { whatIfShowGetRunner(); return; } // not served by the runner (the public page): the window offers the download
+function initWhatIf() {
+    whatIfInitRunnerPanes();
     whatIfShowButton();
     { const g = document.getElementById('inputWhatIfMinGain'); if (g.value === '') g.value = String(WHATIF_MIN_GAIN_PCT); } // the default lives in minGain.mjs only
     whatIfAttachTips(document.getElementById('whatIfModal')); // every help mark of the window: one tooltip over everything (tip.mjs)
     // Strings are read when the window opens (the button shows only once they are loaded: whatIfShowButton).
     document.getElementById('whatIfModal').addEventListener('show.bs.modal', () => {
-        whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfLoadList(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); whatIfDrawPlacesSetup(); whatIfLoadPlacesList(); });
+        whatIfDrawVersion(); whatIfRenderChoices(true); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfShowDiff(); whatIfTips(); whatIfShowSetup(); whatIfDrawSearchButton(); whatIfDrawPlacesSetup();
+        whatIf.open = true; whatIfCheckRunner(); }); // the runner's lists are read once it answers
     document.getElementById('buttonWhatIfEditSetup').addEventListener('click', () => { whatIf.setupOpen = !whatIf.setupOpen; whatIfShowSetup(); });
-    document.getElementById('whatIfPlayers').addEventListener('change', () => {
-        if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers input:checked')].map((c) => c.value);
+    document.getElementById('whatIfPlayers').addEventListener('change', (event) => {
+        if (event.target.classList.contains('whatif-search')) whatIfSetSearched(event.target.dataset.player, event.target.checked);
+        if (whatIf.picks) whatIf.picks.ticked = [...document.querySelectorAll('#whatIfPlayers .whatif-simulate:checked')].map((c) => c.value);
         whatIfRenderSetup(); whatIfCheckPlayers(); });
     document.getElementById('buttonWhatIfSearch').addEventListener('click', whatIfSearchButton);
-    document.getElementById('whatIfLevers').addEventListener('change', whatIfShowShrineCaps);
+    document.getElementById('whatIfLevers').addEventListener('change', () => { whatIfShowShrineCaps(); whatIfDrawNoAbilities(); });
     // Zone and tier go both ways: a change in the window sets the page's select at once, with the page's own change event (its Combat Stats and
     // the rest follow); the window takes the page's at each open (whatIfRenderChoices).
     for (const [id, pageId] of [['selectWhatIfZone', 'selectZone'], ['selectWhatIfTier', 'selectDifficulty']]) {
@@ -5086,6 +5234,7 @@ async function initWhatIf() {
     // Every part of the window is drawn again in the new language: the state badge and the Start / Stop button, the progress table, the rounds, the result, the charts.
     i18next.on('languageChanged', () => {
         whatIfDrawVersion(); whatIfDrawMessage(); whatIfTips(); whatIfRenderChoices(false); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfDrawList(); whatIfDrawSearchButton(); whatIfDrawProgress();
+        whatIfShowSetup(); // not only through whatIfShowResult: a search with no report yet has none to draw
         if (whatIf.round) whatIfMorphInto(document.getElementById('whatIfRounds'), whatIfRenderRounds(whatIf.round, whatIfT, whatIfNames()));
         if (whatIf.result) whatIfShowResult(whatIf.result, whatIf.resultRunning, whatIf.resultLoaded);
         whatIfDrawCharts();
@@ -5243,6 +5392,13 @@ function mergePlayerImport(priorJson, incomingJson) {
         delete merged.guildShrineLevels;
     }
 
+    // Talismans have three places (talismans.js importedTalismans); whichever the import carries replaces them all.
+    if (importedTalismans(incoming) !== undefined) {
+        delete merged.talismans;
+        delete merged.slottedTalismans;
+        if (!incoming.player?.slottedTalismans) delete merged.player.slottedTalismans;
+    }
+
     // Every other key present in the import replaces the slot's: food, drinks, abilities, house rooms, achievements, guild buffs,
     // and zone, simulation time, labyrinth, name.
     for (const key of Object.keys(incoming)) {
@@ -5258,7 +5414,7 @@ function mergePlayerImport(priorJson, incomingJson) {
 function importGroupSlots(importMap) {
     savePreviousPlayer(currentPlayerTabId);
     for (const id of Object.keys(importMap)) {
-        const slotJson = typeof importMap[id] === "string" ? importMap[id] : JSON.stringify(importMap[id]);
+        const slotJson = renameOldItems(typeof importMap[id] === "string" ? importMap[id] : JSON.stringify(importMap[id]));
         playerDataMap[id] = mergePlayerImport(playerDataMap[id], slotJson);
     }
     if (currentPlayerTabId in importMap) {
@@ -5402,7 +5558,7 @@ function applyAbilitySlots(abilities) {
 
 function doSoloImport() {
     let importSet = document.getElementById("inputSetSolo").value;
-    importSet = JSON.parse(importSet);
+    importSet = JSON.parse(renameOldItems(importSet));
     // The character's name goes with the slot (the what-if window and search show it instead of "Player N").
     playerDataMap[currentPlayerTabId] = withSlotName(playerDataMap[currentPlayerTabId], importSet.name);
     // A kind missing from the import is unknown, never empty: it leaves what the sim already holds for it
@@ -5508,9 +5664,9 @@ function doSoloImport() {
     if (importSet.guildCombatBuffLevels || importSet.guildBuffs || importSet.guildShrineLevels) setPlayerShrineLevels(importSet.guildShrineLevels);
 
     // Talismans: a kind missing from the import is unknown, so the slot keeps its own (the Tracker leaves the field out with no talisman data).
-    // Talismans in this fork's shape ({ power, lines }), or upstream's (player.slottedTalismans), converted by talismans.js.
-    if ("talismans" in importSet) setPlayerTalismans(importSet.talismans);
-    else if (importSet.player?.slottedTalismans) setPlayerTalismans(talismansFromSlotted(importSet.player.slottedTalismans));
+    // Talismans in this fork's shape ({ power, lines }) or upstream's (slottedTalismans, at the top level or under player): talismans.js.
+    const talismans = importedTalismans(importSet);
+    if (talismans !== undefined) setPlayerTalismans(talismans);
     if (importSet.achievements) {
         for (const achievement in importSet.achievements) {
             const field = document.querySelector('[data-achievement-hrid="' + achievement + '"]');
@@ -5622,7 +5778,7 @@ function savePreviousPlayer(playerId) {
 function updateNextPlayer(currentPlayerNumber) {
     let playerImportData = playerDataMap[currentPlayerNumber];
     let importSet = JSON.parse(playerImportData);
-    setPlayerTalismans("talismans" in importSet || !importSet.player?.slottedTalismans ? importSet.talismans : talismansFromSlotted(importSet.player.slottedTalismans));
+    setPlayerTalismans(importedTalismans(importSet));
     setPlayerShrineLevels(importSet.guildShrineLevels);
     ["stamina", "intelligence", "attack", "melee", "defense", "ranged", "magic"].forEach((skill) => {
         let levelInput = document.getElementById("inputLevel_" + skill);
@@ -6242,8 +6398,10 @@ setNumberFormatSettings({ iso: isoNumbersToggle.checked });
 // Rules: live / test server (dataSet.js): the page loads with the saved set; a change saves it and reloads the page.
 const rulesSetSelect = document.getElementById('rulesSetSelect');
 rulesSetSelect.value = currentRules();
+// While no test patch is out, both choices give the same results: the switch says so.
+document.getElementById('rulesSameNote').hidden = rulesDiffer();
 rulesSetSelect.addEventListener('change', () => { localStorage.setItem(RULES_STORAGE_KEY, rulesSetSelect.value); location.reload(); });
-// The test server's unverified rules: toggles (upstream's reading as default, kept in the browser) and notes, shown under the test set.
+// The unverified rules: toggles (upstream's reading as default, kept in the browser) and notes. They apply under both sets, so they always show.
 const UNVERIFIED_STORAGE_KEY = 'unverifiedRules';
 const UNVERIFIED_DEFAULTS = { ...UNVERIFIED_RULES, SPECIAL_ONCE_AT_BEST_GRADE: UNIQUE_SETTINGS.SPECIAL_ONCE_AT_BEST_GRADE };
 function getUnverifiedSelection() {
@@ -6261,7 +6419,6 @@ function getUnverifiedSelection() {
     });
     const notes = document.getElementById('unverifiedRulesNotes');
     notes.innerHTML = UNVERIFIED_NOTES.map((key) => `<li data-i18n="common:rulesSwitch.notes.${key}"></li>`).join('');
-    document.getElementById('unverifiedRulesBlock').hidden = currentRules() !== 'test';
 })();
 
 isoNumbersToggle.addEventListener('change', () => {

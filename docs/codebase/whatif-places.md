@@ -8,11 +8,11 @@ A run of places searches one party over many places (a place is one planet zone 
 | `tools/whatif/look.mjs` | The Node shell of a look: the base party with given changes, at each of a list of places, on given seeds and hours; one figure per place. Runs through the search's own run processes (`createNodePool`, `batch.mjs`), every core, lowest priority. |
 | `tools/whatif/runner/places-job.mjs` | The runner's job: takes the next step from the record, runs it (a look, or an ordinary search through the runner's `start()`), folds the outcome and saves the record. It goes on with the window closed. |
 
-The run key both the search and the look use is `tools/whatif/runkey.mjs` (`runOptions`, `keyOptionsOf`, `runKey`), so a look finds a search's runs. Test: `tools/test/whatif-places.mjs`.
+The run key both the search and the look use is `tools/whatif/runkey.mjs` (`runOptions`, `keyOptionsOf`, `runKey`), so a look finds a search's runs. The key holds the version of the combat rules and game data (`RULES_VERSION`, `src/combatsimulator/rulesSetting.mjs`), so no run from before a patch is reused after it; a new patch on the live server gives it a new date. Test: `tools/test/whatif-places.mjs`.
 
 ## The place list
 
-`placeList(actionDetailMap)`: every planet (`isPlanetZone`, `src/zones.mjs`) in the game's own order (`sortIndex`), at T0 to T5. The caller passes the map that the request's Rules switch picks (`gameMapFor('actionDetailMap', rules)`, `tools/whatif/gameData.mjs`). That gives 66 places on live rules and 72 on test rules (Dragon Planet). A request may name its own `places`.
+`placeList(actionDetailMap)`: every planet (`isPlanetZone`, `src/zones.mjs`) in the game's own order (`sortIndex`), at T0 to T5. The caller passes the map that the request's Rules switch picks (`gameMapFor('actionDetailMap', rules)`, `tools/whatif/gameData.mjs`). That gives 72 places (12 planets, the Dragon Planet included) under either choice while both sets are the same. A request may name its own `places`.
 
 ## The order of a run
 

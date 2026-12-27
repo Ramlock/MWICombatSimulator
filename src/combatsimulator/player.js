@@ -173,6 +173,7 @@ class Player extends CombatUnit {
             "ripple",
             "bloom",
             "blaze",
+            "finisher",
             "attackSpeed",
             "foodHaste",
             "drinkConcentration",

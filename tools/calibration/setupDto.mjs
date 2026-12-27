@@ -50,7 +50,7 @@ export function buildDto(setup, j, { legacyImport = false } = {}) {
         achievements: setup.achievements || {},
     };
     // Equipment selects exist for these locations only (doSoloImport); trinket has no UI slot.
-    for (const loc of ['head', 'body', 'legs', 'feet', 'hands', 'off_hand', 'pouch', 'neck', 'earrings', 'ring', 'back', 'charm', 'main_hand', 'two_hand']) {
+    for (const loc of ['head', 'body', 'legs', 'feet', 'hands', 'off_hand', 'pouch', 'neck', 'earrings', 'ring', 'back', 'belt', 'charm', 'main_hand', 'two_hand']) {
         const it = p.equipment.find((e) => e.itemLocationHrid === '/item_locations/' + loc);
         if (!it) continue;
         const type = itemDetailMap[it.itemHrid].equipmentDetail.type;

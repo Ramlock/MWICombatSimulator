@@ -100,7 +100,24 @@ function Get-Download([string]$Name, [string]$Out) {
     curl.exe -s -f -L -o $Out "https://github.com/$Repo/releases/latest/download/$Name"; if ($LASTEXITCODE -ne 0) { throw "download of $Name failed" }
 }
 function Get-RemoteMain { ((git -C $Root ls-remote origin refs/heads/main) -split '\s+')[0] }
-function Push-Main([string]$Sha) { git -C $Root push origin "${Sha}:refs/heads/main"; if ($LASTEXITCODE -ne 0) { throw 'push to main failed (not a fast-forward?)' } }
+function Push-Main([string]$Sha) {
+    # The pre-push guard (tools/release/pre-push) lets this one push to main through: the variable names the commit, for this push only.
+    $env:MWI_RELEASE_PUSH = $Sha
+    try { git -C $Root push origin "${Sha}:refs/heads/main"; if ($LASTEXITCODE -ne 0) { throw 'push to main failed (not a fast-forward?)' } }
+    finally { Remove-Item Env:MWI_RELEASE_PUSH -ErrorAction SilentlyContinue }
+}
+function Get-HookPath {
+    # The hook goes in the common git dir, so every worktree of the repo has it; a core.hooksPath setting would bypass it, so it fails.
+    $hp = (git -C $Root config --get core.hooksPath)
+    if ($hp) { throw "core.hooksPath is set ($hp): the pre-push guard in the common git dir would not run" }
+    $common = (git -C $Root rev-parse --path-format=absolute --git-common-dir).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $common) { throw 'git rev-parse --git-common-dir failed' }
+    Join-Path $common 'hooks\pre-push'
+}
+function Install-PushGuard([string]$Dest) {
+    New-Item -ItemType Directory -Force (Split-Path $Dest) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Root 'tools\release\pre-push') -Destination $Dest -Force
+}
 function Get-PagesRun([string]$Sha) {
     $r = Invoke-Api GET "actions/workflows/pages.yml/runs?head_sha=$Sha&event=push&per_page=5"
     if ($r -and $r.workflow_runs) { return @($r.workflow_runs)[0] }
@@ -148,6 +165,14 @@ $steps = @(
         $w = Get-WorktreeState
         if ($w.Head -ne $Commit) { throw "this worktree is at $($w.Head), not $Commit" }
         if (-not $w.Clean) { throw 'this worktree has uncommitted changes' }
+        $src = Join-Path $Root 'tools\release\pre-push'
+        if (-not (Test-Path -LiteralPath $src)) { throw "the pre-push guard's source $src is missing" }
+        $dest = Get-HookPath
+        if ((Test-Path -LiteralPath $dest) -and ((Get-FileHash -LiteralPath $dest).Hash -eq (Get-FileHash -LiteralPath $src).Hash)) { Write-Log "  pre-push guard in $dest is current: kept" }
+        else {
+            Invoke-Outward "install the pre-push guard into $dest" { Install-PushGuard $dest }
+            if (-not $DryRun -and (Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath $src).Hash) { throw "the pre-push guard in $dest does not match its source after the install" }
+        }
     },
     { # 2
         if ((Test-Path $R.Exe) -and (Test-Path $R.Zip) -and (Test-Mark $R.BuiltMark)) { Write-Log "  already built in $($R.Out): kept"; return }

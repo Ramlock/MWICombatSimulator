@@ -158,18 +158,31 @@ try {
         check('hover shows the translated map name, tier, X per hour, Y per day and deaths per hour', tip.opacity > 0 && tip.title.length === 1 && tip.title[0] !== '' && !tip.title[0].startsWith('/') && tip.lines.length === 4 && tip.lines[0] === `Difficulty: ${tip.tier}` && / per hour: /.test(tip.lines[1]) && /^Profit per day: /.test(tip.lines[2]) && /^Deaths Per Hour: /.test(tip.lines[3]), JSON.stringify(tip));
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
 
-    // Layout, at two sizes: no horizontal bar, the chart inside the dialog, 360 px high.
-    for (const [w, h] of [[1920, 1080], [1366, 768]]) {
-        await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
-        await js(`document.getElementById('buttonShowAllSimData').click(); true`);
-        await until(`document.getElementById('allSimsModal').classList.contains('show')`, 5000);
-        await sleep(700);
-        const m = await js(`(() => { const body = document.querySelector('#allSimsModal .modal-body'), dlg = document.querySelector('#allSimsModal .modal-content').getBoundingClientRect(), cv = document.getElementById('xpChartCanvas').getBoundingClientRect(), panel = document.getElementById('xpChartPanel'), tbl = document.getElementById('allZonesData').getBoundingClientRect(), modal = document.getElementById('allSimsModal'); return { hBar: Math.max(body.scrollWidth - body.clientWidth, modal.scrollWidth - modal.clientWidth, document.documentElement.scrollWidth - document.documentElement.clientWidth), panelOverflow: panel.scrollWidth - panel.clientWidth, tableWiderThanBody: Math.round(tbl.width - body.clientWidth), chartInside: cv.left >= dlg.left && cv.right <= dlg.right, chartHeight: Math.round(cv.height), chartWidth: Math.round(cv.width) }; })()`);
-        console.log('measure ' + w + 'x' + h + ' ' + JSON.stringify(m));
-        // The chart panel never adds width. A bar that remains is the table's own: its 16 columns have a 90 px minimum, wider than the body at 1366.
-        check(`${w}x${h}: the chart panel adds no width, the chart is inside the dialog and 360 px high; a horizontal bar exists only if the table alone is wider than the body`, m.panelOverflow <= 0 && m.chartInside && m.chartHeight === 360 && (m.hBar === 0 || m.tableWiderThanBody > 0), JSON.stringify(m));
-        await js(`bootstrap.Modal.getInstance(document.getElementById('allSimsModal')).hide(); true`);
-        await sleep(500);
+    // Layout: from a 1280 wide window up, in each language, the dialog has no horizontal bar (its only bar is the dialog's own vertical one), the chart
+    // is inside the dialog and 360 px high. Every number cell holds the widest text the number format makes (a sign, a 4-digit mantissa, a suffix),
+    // and a numeric column is sorted, so its header carries the arrow. From 1560 px up the columns keep their 90 px minimum.
+    for (const lang of ['en', 'pt', 'zh']) {
+        await js(`(() => { const label = { en: 'English', pt: 'Português', zh: '中文' }['${lang}']; [...document.querySelectorAll('button')].find((b) => b.textContent === label).click(); return true; })()`); // the page's own switch
+        check(`${lang}: the table's headers are in the language`, await until(`document.querySelectorAll('#allZonesData th')[13].textContent.trim() === i18next.getResource('${lang}', 'common', 'noRNGRevenue')`, 3000));
+        await js(`document.querySelectorAll('#allZonesData tbody td[data-sort-value]').forEach((c) => { if (c.cellIndex > 2) c.textContent = '-9,999M'; }); document.querySelectorAll('#allZonesData th')[13].click(); true`);
+        for (const [w, h] of [[1920, 1080], [1560, 900], [1550, 900], [1440, 900], [1366, 768], [1280, 720]]) {
+            await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+            await js(`document.getElementById('buttonShowAllSimData').click(); true`);
+            await until(`document.getElementById('allSimsModal').classList.contains('show')`, 5000);
+            await sleep(500);
+            const m = await js(`(() => { const body = document.querySelector('#allSimsModal .modal-body'), dlg = document.querySelector('#allSimsModal .modal-content').getBoundingClientRect(), cv = document.getElementById('xpChartCanvas').getBoundingClientRect(), panel = document.getElementById('xpChartPanel'), tbl = document.getElementById('allZonesData').getBoundingClientRect(), modal = document.getElementById('allSimsModal'); return { hBar: Math.max(body.scrollWidth - body.clientWidth, modal.scrollWidth - modal.clientWidth, document.documentElement.scrollWidth - document.documentElement.clientWidth), bodyVBar: body.scrollHeight - body.clientHeight, panelOverflow: panel.scrollWidth - panel.clientWidth, tableWidth: Math.round(tbl.width), bodyWidth: body.clientWidth, narrowest: Math.round(Math.min(...[...document.querySelectorAll('#allZonesData th')].map((t) => t.getBoundingClientRect().width))), chartInside: cv.left >= dlg.left && cv.right <= dlg.right, chartHeight: Math.round(cv.height) }; })()`);
+            console.log('measure ' + lang + ' ' + w + 'x' + h + ' ' + JSON.stringify(m));
+            check(`${lang} ${w}x${h}: one scroll bar at most (no horizontal one, none inside the dialog's body)`, m.hBar === 0 && m.bodyVBar <= 0, JSON.stringify(m));
+            check(`${lang} ${w}x${h}: the chart panel adds no width, the chart is inside the dialog and 360 px high`, m.panelOverflow <= 0 && m.chartInside && m.chartHeight === 360, JSON.stringify(m));
+            if (w >= 1560) check(`${lang} ${w}x${h}: every column keeps its 90 px minimum`, m.narrowest >= 90, JSON.stringify(m));
+            if (process.env.PICTURES) {
+                await js(`document.getElementById('allZonesData').scrollIntoView({ block: 'start' }); true`);
+                const shot = await page.send('Page.captureScreenshot', { format: 'png' });
+                fs.writeFileSync(path.join(process.env.PICTURES, `all-zones-${lang}-${w}.png`), Buffer.from(shot.data, 'base64'));
+            }
+            await js(`bootstrap.Modal.getInstance(document.getElementById('allSimsModal')).hide(); true`);
+            await sleep(400);
+        }
     }
     page.close();
 } finally {

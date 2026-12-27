@@ -60,7 +60,7 @@ const HARNESS = `(() => {
   T.box = (s) => { const r = T.q(s).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom, cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; };
   T.rows = () => T.qa('.row:not(.h)').map((r) => ({ name: r.children[0].textContent, w: [...r.querySelectorAll('.bar i')].reduce((a, i) => a + parseFloat(i.style.width), 0), parts: [...r.querySelectorAll('.bar i')].map((i) => ({ w: parseFloat(i.style.width), color: i.style.backgroundColor, avg: getComputedStyle(i).backgroundImage !== 'none' })), gave: r.children[4].textContent, color: r.querySelector('i').style.backgroundColor, rate: r.children[2].textContent, share: r.children[3].textContent, tip: r.title }));
   T.shown = (s) => { const e = T.q(s); return !!e && e.getClientRects().length > 0; };
-  T.cut = () => T.qa('.hd,.row,.ft,.row>*:not(.nm),.ft>*').filter((e) => e.scrollWidth > e.clientWidth + 1 && e.getClientRects().length).map((e) => e.className + ':' + e.textContent);
+  T.cut = () => T.qa('.hd,.row,.ft,.row>*:not(.nm),.ft>*,.dr>.r').filter((e) => e.scrollWidth > e.clientWidth + 1 && e.getClientRects().length).map((e) => e.className + ':' + e.textContent);
   T.wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
 })()`;
 
@@ -153,14 +153,28 @@ try {
         const giver = cr.rows.findIndex((x) => x.name === 'Brisa'); await click(row(giver)); await run('await T.wait(50)');
         const cd = await run(`return { heads: T.qa('.info > div').filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), cut: T.cut() }`);
         assert.deepEqual(cd.heads, ['Brisa: by ability, damage a second', 'By enemy', 'Added to teammates']); assert.deepEqual(cd.cut, []);
-        const marks = await run(`return [...T.qa('.info > div')[0].querySelectorAll('.dr')].map((d) => [d.children[0].textContent, d.children[2].textContent, d.querySelector('.bar i').classList.contains('avg')])`);
-        assert.ok(marks.filter((x) => x[0] !== 'Mystic Aura').every((x) => x[1].includes('≈') && x[2]), 'a received part was taken out: each own figure is an estimate: ' + JSON.stringify(marks));
-        assert.ok(marks.some((x) => x[0] === 'Mystic Aura' && !x[1].includes('≈') && !x[2]), 'an aura with only what it added, exact, stays plain: ' + JSON.stringify(marks));
+        // Only the estimated part of an ability is striped and marked ≈; its exact part is solid and plain.
+        const marks = await run(`const on = (i) => !i.hidden && parseFloat(i.style.width) > 0; return [...T.qa('.info > div')[0].querySelectorAll('.dr')].map((d) => { const [a, b] = d.querySelectorAll('.bar i'); return [d.children[0].textContent, d.children[2].textContent, on(a) && getComputedStyle(a).backgroundImage === 'none', on(b) && getComputedStyle(b).backgroundImage !== 'none'] })`);
+        for (const [name, text, solid, striped] of marks) assert.deepEqual([text.includes('≈'), / \+ ≈/.test(text)], [striped, solid && striped], 'the figure says what the bar shows: ' + JSON.stringify([name, text, solid, striped]));
+        assert.ok(marks.some((x) => x[0] === 'Mystic Aura' && !x[1].includes('≈') && x[2] && !x[3]), 'an aura with only what it added, exact, stays plain: ' + JSON.stringify(marks));
+        // An ability's own hits are the hit less the teammates' parts, solid and plain like the own part of a player's bar, also where a teammate's part was an average
+        assert.ok(['Entangle', 'Auto attack', 'Toxic Pollen'].every((n) => marks.some((x) => x[0] === n && x[2] && !x[3] && !x[1].includes('≈'))), 'own hits are exact: ' + JSON.stringify(marks));
+        // Every figure fits on one line
+        assert.deepEqual(await run(`return T.qa('.dr > .r').filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.offsetHeight > 24)).map((e) => e.textContent)`), [], 'no figure wraps or is cut');
+        // By enemy is folded until opened, and stays as it was left
+        let fo;
+        const foes = () => run(`const s = T.qa('.info > div')[1]; return { open: s.querySelector('.tg').getAttribute('aria-expanded'), shown: [...s.querySelectorAll('.dr')].filter((d) => d.offsetParent).length, pref: JSON.parse(T.store.mwicsDamagePanel).foes }`);
+        fo = await foes(); assert.deepEqual([fo.open, fo.shown, fo.pref], ['false', 0, undefined], 'By enemy starts folded');
+        await click('.tg'); fo = await foes(); assert.equal(fo.open, 'true'); assert.ok(fo.shown > 0); assert.equal(fo.pref, true);
+        await click('.tg'); fo = await foes(); assert.deepEqual([fo.open, fo.shown, fo.pref], ['false', 0, false]);
         assert.ok(cd.lists[0].some((x) => x[0] === 'Toxic Pollen'), 'Toxic Pollen is in its caster\'s abilities: ' + JSON.stringify(cd.lists[0])); assert.ok(cd.lists[2].every((x) => x[0] !== 'Brisa'), JSON.stringify(cd.lists[2]));
-        await shot('credited-details.png'); await click(row(giver)); await run('await T.wait(50)');
+        await shot('credited-details.png');
+        await size(620, 900, 1.5); await run('await T.wait(50)'); assert.deepEqual(await run('return T.cut()'), [], 'narrow: no figure cut'); await shot('credited-details-narrow.png'); await size(1600, 900); await run('await T.wait(50)'); await click(row(giver)); await run('await T.wait(50)');
         const ks = cr.rows.findIndex((x) => x.name === 'Kestrel'); await click(row(ks)); await run('await T.wait(50)');
         const kd = await run(`return T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent)))`);
         assert.ok(kd[0].some((x) => x[0] === 'Critical Aura' && / \+ ≈\u202f/.test(x[2])) && kd[2].some((x) => x[1] === 'Critical Aura' && / \+ ≈\u202f/.test(x[2])), 'an exact and an average part show both: ' + JSON.stringify(kd));
+        for (const [w, name] of [[1600, 'credited-details-both.png'], [620, 'credited-details-both-narrow.png']]) { await size(w, 900, 1.5); await run('await T.wait(50)'); assert.deepEqual(await run('return T.cut()'), [], w + ': `exact + ≈ avg` fits on one line'); await shot(name); }
+        await size(1600, 900); await run('await T.wait(50)');
         await click(row(ks)); await click(DEALT); await run('await T.wait(50)');
         assert.deepEqual((await run('return T.rows()')).map((x) => x.rate), dealtRows.map((x) => x.rate), 'Dealt: as before');
         const info = () => run(`return { lines: T.shown('.chart'), on: T.shown('.info'), heads: T.qa('.info > div').filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), hits: T.q('.info .sh').textContent, tips: T.qa('.dr').map((d) => d.title), sel: T.qa('.sel').map((e) => e.children[0].textContent), rate: T.rows()[0].rate, cut: T.cut(), wide: T.q('.bd').scrollWidth > T.q('.bd').clientWidth }`);

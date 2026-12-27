@@ -1,4 +1,5 @@
 import Heap from "heap-js";
+import CheckBuffExpirationEvent from "./checkBuffExpirationEvent";
 
 class EventQueue {
     constructor() {
@@ -29,7 +30,8 @@ class EventQueue {
     }
 
     clearEventsForUnit(unit) {
-        this.clearMatching((event) => event.source == unit || event.target == unit);
+        // The check that ends a buff stays: a unit that dies keeps its buffs through a revive.
+        this.clearMatching((event) => (event.source == unit || event.target == unit) && event.type != CheckBuffExpirationEvent.type);
     }
 
     clearEventsOfType(type) {

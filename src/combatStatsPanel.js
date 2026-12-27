@@ -74,6 +74,7 @@ export const percentCombatStats = [
     "ripple",
     "bloom",
     "blaze",
+    "finisher",
     "attackSpeed",
     "autoAttackDamage",
     "abilityDamage",

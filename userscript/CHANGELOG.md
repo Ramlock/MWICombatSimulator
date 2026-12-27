@@ -4,6 +4,25 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.16.3 (2026-12-24)
+
+- The belt is in the exported gear, yours and that of a teammate whose profile you opened. Before, it was left out, so the simulator showed no belt. Open a teammate's profile once more to get their belt.
+- Damage panel: the talismans Overkill, Shatter and Smite are known. The damage Overkill stores from a kill and adds to the next hit is its wearer's own; before, a part of it went to the teammates whose buffs were on. After a killing hit that was no crit the stored amount is an estimate, so that next hit's teammate parts are marked ≈.
+- Damage panel: Mayhem's and Pierce's new bonus against the last enemy is its owner's own.
+
+### 0.16.2 (2026-12-19)
+
+- Recorder: your own character is known even when the script starts after the game has sent the character data (the game's own connection names it). Before, such a session marked no player as you until the game reconnected or the page was reloaded, so its fights carried no talisman list.
+- Recorder: in such a session your talismans and belt are the ones last seen for that character, with the time they were seen (`savedAt`). When none were ever seen, the talisman list is null, not empty.
+- Damage panel: a fight the game sends again after a reconnect counts once in the session, with the damage and the time of both parts. The time away counts for 6 s at most, as any pause does. The recording is unchanged: it still has a row for each part.
+- A token the helper gives is accepted whatever its letters are: one with an "s" in it was refused, and one with a space in it could be taken.
+
+### 0.16.1 (2026-12-15)
+
+- Damage panel, Credited: the lines now follow the switch also for a session begun before 0.16.0 (its earlier points get their credited part from the session's own sums), so each line ends at its bar.
+- A player's details in Credited: each ability's figure is split into its exact part (plain, solid bar) and its estimated part (≈, striped bar); an ability's own hits are exact (the hit less the teammates' parts, as in the player's bar), so the figures add up against "Added to teammates". The figure column is wide enough for both parts on one line.
+- "By enemy" in a player's details folds, closed at first; the panel remembers it.
+
 ### 0.16.0 (2026-12-15)
 
 - Damage panel: a new switch, Dealt / Credited, beside This fight / Session. Credited moves what a player's buffs and debuffs added to teammates' damage (an aura, Toxic Pollen's debuff) from the teammates' bars into that player's bar, in the teammate's colour; the bars add up to the same party total. "a second", "share", the sort and the lines follow the switch, and a player's details list what each ability added to teammates. The panel remembers the choice.

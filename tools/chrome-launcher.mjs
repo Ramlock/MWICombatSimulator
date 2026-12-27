@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
+import { RUNNER_PORT } from '../src/whatif/runnerLink.mjs';
 
 const DEFAULT_CHROME = process.platform === 'win32'
     ? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
@@ -24,6 +25,35 @@ const ownedPorts = new Map(); // port -> pid
 export function assertOwnedPort(port) {
     if (!ownedPorts.has(Number(port))) throw new Error(`refused: port ${port} was not opened by a browser this process launched`);
     return ownedPorts.get(Number(port));
+}
+
+// Requests a page made to a port it may not reach (launchChrome's refusePorts): each was refused before it left Chrome. The page asks the real What-if
+// runner's port unless the test swaps the address (linkRunner in page-link.mjs), and a test that forgets to would talk to the runner the user has
+// open. So any such request makes this process exit with 1, whatever code it asks for.
+export const refusedRequests = [];
+process.on('exit', () => { if (refusedRequests.length) process.exitCode = 1; });
+
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost'];
+export const isRefused = (url, ports) => { try { const u = new URL(url); return LOCAL_HOSTS.includes(u.hostname) && ports.includes(Number(u.port)); } catch { return false; } };
+
+// Refuses the page's requests to `ports`, and only those. A test may use the Fetch domain itself: its own requestPaused handler gets every other
+// request and never a refused one, and its Fetch.enable (which replaces the patterns set before) and Fetch.disable keep the refused ports watched.
+export async function guardPorts(page, ports) {
+    if (!ports.length) return;
+    const { send, on } = page, own = ports.flatMap((p) => LOCAL_HOSTS.map((h) => ({ urlPattern: `http://${h}:${p}/*` })));
+    on('Fetch.requestPaused', (p) => {
+        if (!isRefused(p.request.url, ports)) return;
+        refusedRequests.push(p.request.url);
+        console.log('FAIL [chrome-launcher] the page asked a port no test may reach, refused: ' + p.request.url);
+        send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionRefused' }).catch(() => {});
+    });
+    page.on = (method, handler) => on(method, method === 'Fetch.requestPaused' ? (p) => { if (!isRefused(p.request.url, ports)) handler(p); } : handler);
+    page.send = (method, params, timeoutMs) => {
+        if (method === 'Fetch.enable' && params?.patterns) return send(method, { ...params, patterns: [...own, ...params.patterns] }, timeoutMs); // no patterns: every request pauses
+        if (method === 'Fetch.disable') return send('Fetch.enable', { patterns: own }, timeoutMs);
+        return send(method, params, timeoutMs);
+    };
+    await send('Fetch.enable', { patterns: own });
 }
 
 // DevToolsActivePort: line 1 the port, line 2 the browser target path (/devtools/browser/<id>).
@@ -84,11 +114,18 @@ function cdpSocket(url, commandTimeoutMs) {
     });
 }
 
-export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, width = 1600, height = 1100, extraArgs = [], timeoutMs = 20000, commandTimeoutMs = 30000,
+// How long launchChrome waits for Chrome's port file: on a full PC (2026-12-26) Chrome took 60 to 150 s and more to write it. A quick start costs nothing, and a Chrome that exits fails at once.
+export const LAUNCH_TIMEOUT_MS = 5 * 60 * 1000;
+
+export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, width = 1600, height = 1100, extraArgs = [], timeoutMs = LAUNCH_TIMEOUT_MS, commandTimeoutMs = 30000,
+    refusePorts = [RUNNER_PORT],
     onDialog = (p) => console.log(`[chrome-launcher] page dialog accepted (${p.type}): ${p.message}`) } = {}) {
     if (!userDataDir) throw new Error('userDataDir is required (a new folder of your own)');
     if (fs.existsSync(userDataDir) && fs.readdirSync(userDataDir).length) throw new Error(`userDataDir ${userDataDir} is not empty: use a fresh one`);
     fs.mkdirSync(userDataDir, { recursive: true });
+    // A fresh profile makes Chrome try a Windows logon with an empty password, once per profile (Chromium's password_manager_util_win.cc). Ten failed logons in 10 minutes lock the Windows account. This says the check is already done.
+    const checkedUntil = (BigInt(Date.now()) + 11644473600000n + 86400000n) * 1000n;   // microseconds since 1601, a day ahead
+    fs.writeFileSync(path.join(userDataDir, 'Local State'), JSON.stringify({ password_manager: { os_password_blank: false, os_password_last_changed: String(checkedUntil) } }));
     const portFile = path.join(userDataDir, 'DevToolsActivePort');
     const child = spawn(chromePath, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
         '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`, `--window-size=${width},${height}`,
@@ -96,7 +133,7 @@ export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, w
     const kill = () => { try { process.platform === 'win32' ? execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) : child.kill('SIGKILL'); } catch {} };
     try {
         const t0 = Date.now();
-        while (!fs.existsSync(portFile)) { if (Date.now() - t0 > timeoutMs) throw new Error('Chrome wrote no DevToolsActivePort'); if (child.exitCode !== null) throw new Error('Chrome exited, code ' + child.exitCode); await sleep(100); }
+        while (!fs.existsSync(portFile)) { if (Date.now() - t0 > timeoutMs) throw new Error(`Chrome wrote no DevToolsActivePort in ${timeoutMs / 1000} s`); if (child.exitCode !== null) throw new Error('Chrome exited, code ' + child.exitCode); await sleep(100); }
         await sleep(100);
         const { port, browserPath } = parseDevToolsActivePort(fs.readFileSync(portFile, 'utf8'));
         assertListenerIsOurs(netstat(), port, child.pid);
@@ -118,6 +155,7 @@ export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, w
                     page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
                 });
                 await page.send('Page.enable');
+                await guardPorts(page, refusePorts);
                 await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
                 return page;
             },

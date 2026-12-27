@@ -42,8 +42,8 @@ function rig(o = {}) {
         r, m, s, store,
         wait: (ms) => { s.t += ms; },
         fight: (players, foes = [{}]) => {
-            s.id++; s.t0 = s.t; s.atk = players.map(() => 0); s.hp = foes.map(() => BIG); s.dmg = foes.map(() => 0); s.crit = foes.map(() => 0);
-            r.handle({ type: 'new_battle', battleId: s.id, combatStartTime: 'run', players: players.map(player), monsters: foes.map((f) => ({ ...unit({ currentHitpoints: BIG, maxHitpoints: BIG, combatDetails: { ...FOE, ...f.d, combatStats: { ...f.cs } }, combatAbilities: Object.entries(f.ab || {}).map(([k, level]) => ({ abilityHrid: ab(k), level })), combatBuffMap: f.buffs || {} }), hrid: '/monsters/m' })) }, s.t);
+            s.id++; s.t0 = s.t; s.atk = players.map(() => 0); s.hp = foes.map((f) => f.hp || BIG); s.dmg = foes.map(() => 0); s.crit = foes.map(() => 0);
+            r.handle({ type: 'new_battle', battleId: s.id, combatStartTime: 'run', players: players.map(player), monsters: foes.map((f) => ({ ...unit({ currentHitpoints: f.hp || BIG, maxHitpoints: f.hp || BIG, combatDetails: { ...FOE, ...f.d, combatStats: { ...f.cs } }, combatAbilities: Object.entries(f.ab || {}).map(([k, level]) => ({ abilityHrid: ab(k), level })), combatBuffMap: f.buffs || {} }), hrid: '/monsters/m' })) }, s.t);
         },
         // the game names the ability a unit prepares before it acts: one update prepares it, the next one is the act
         use: (slot, a, drops, opt = {}) => {
@@ -415,6 +415,69 @@ test('in the details a tick of damage over time is its own row and no blow; a bu
     const y = rig(); y.fight([{ id: 1, ab: { maim: 1 } }]); y.wait(1000); y.use(0, 'maim', [900]); for (let i = 0; i < 3; i++) { y.wait(3000); y.tick([300]); }
     const e = y.view('fight', '1');
     assert.equal(e.rows[0].dealt, 1800); assert.deepEqual(e.detail.by.map((b) => [b.key, b.dealt, b.blows, b.landed]), [[ab('maim'), 900, 1, 1], [ab('maim') + ':dot', 900, 0, 0]]); assert.equal(e.detail.blows, 1);
+});
+
+// ---- the talismans that change damage ----
+// Player 1's hits: 100 base, player 2's Fierce Aura x1.2, no armor, crits x1: a crit is 120 (20 of it the aura's), any other hit 1.2 to 120.
+const okFight = (cs, foes) => { const x = rig(); x.fight([{ id: 1, cs: { physicalAmplify: 0.2, ...cs }, buffs: fierce(0.2, T0 - 9000) }, { id: 2, ab: { fierce_aura: 1 } }], foes); x.wait(1000); return x; };
+const mateGot = (x) => { const r = x.row(0); addsUp(r); return from(r, 1); };
+const step = (x, drops, opt) => { const was = mateGot(x); x.wait(1000); x.use(0, 'auto', drops, opt); const now = mateGot(x); return { exact: now.exact - was.exact, avg: now.avg - was.avg }; };
+const CRIT = { crit: true };
+
+test("Overkill: a crit of 120 on an enemy with 20 HP stores half of the 100 beyond it; the next hit's 50 more are the wearer's own", () => {
+    const x = okFight({ overkill: 0.5 }, [{ hp: 20 }, {}]);
+    near(step(x, [20], CRIT).exact, 20 / 6, 'the killing hit');
+    const next = step(x, [null, 170], CRIT); near(next.exact, 20, 'the aura adds 20 to the 120, nothing to the 50'); near(next.avg, 0);
+    near(step(x, [null, 120], CRIT).exact, 20, 'the store is used once');
+});
+
+test('Overkill: a miss keeps the store, only the first target gets it, and it goes on into the next fight', () => {
+    const x = okFight({ overkill: 0.5 }, [{ hp: 20 }, {}, {}]);
+    step(x, [20], CRIT);
+    near(step(x, [null, 0, 120], CRIT).exact, 20, 'the first target missed: the second one gets nothing of it');
+    x.wait(3000); x.fight([{ id: 1, cs: { overkill: 0.5, physicalAmplify: 0.2 }, buffs: fierce(0.2, T0 - 9000) }, { id: 2, ab: { fierce_aura: 1 } }], [{}, {}]);
+    x.wait(1000); x.use(0, 'auto', [170, 120], CRIT); x.wait(3000); near(mateGot(x).exact, 40, 'in the next fight: 20 of each target');
+});
+
+test('Overkill: after a crit kill the store is known, so a plain hit is split exactly too; after a plain kill it is an average, until a crit shows it', () => {
+    const a = okFight({ overkill: 0.5 }, [{ hp: 20 }, {}]);
+    step(a, [20], CRIT); const p = step(a, [null, 110]); near(p.exact, 10, '110 less 50 is 60, a sixth of it from the aura'); near(p.avg, 0);
+    // a plain kill: the hit was 20 to 120, 70 in the middle, so 50 beyond and 25 stored
+    const b = okFight({ overkill: 0.5 }, [{ hp: 20 }, {}]);
+    step(b, [20]); const q = step(b, [null, 85]); near(q.avg, 10); near(q.exact, 0);
+    const c = okFight({ overkill: 0.5 }, [{ hp: 20 }, {}]);
+    step(c, [20]); const r = step(c, [null, 153], CRIT); near(r.exact, 20, 'the crit is 120, so 33 were stored'); near(r.avg, 0);
+});
+
+test("Overkill: a hit with no store in it stays as it was: another player's, one without the talisman, a crit with nothing on top", () => {
+    const x = rig(), team = [{ id: 1, cs: { overkill: 0.5, physicalAmplify: 0.2 }, buffs: fierce(0.2, T0 - 9000) }, { id: 2, ab: { fierce_aura: 1 } }, { id: 3, cs: { physicalAmplify: 0.2 }, buffs: fierce(0.2, T0 - 9000) }];
+    x.fight(team, [{ hp: 20 }, {}]); x.wait(1000); x.use(0, 'auto', [20], CRIT); x.wait(1000); x.use(2, 'auto', [null, 120], CRIT);
+    near(from(x.row(2), 1).exact, 20, 'the third player has no store');
+    const y = okFight({}, [{ hp: 20 }, {}]); step(y, [20], CRIT); near(step(y, [null, 120], CRIT).exact, 20);
+    const z = okFight({ overkill: 0.5 }, [{ hp: 20 }, {}]); step(z, [20], CRIT); near(step(z, [null, 120], CRIT).exact, 20, 'nothing is taken out');
+});
+
+test("Shatter: a crit's armor penetration counts in that crit, and not in other hits", () => {
+    // armor 100, player 2's Toxic Pollen -12; Shatter 0.5
+    const go = (opt, drop) => { const x = rig(); x.fight([{ id: 1, cs: { shatter: 0.5 } }, { id: 2, ab: { toxic_pollen: 1 } }], [{ d: { totalArmor: 100 } }]); x.wait(1000); x.use(1, 'toxic_pollen', [5]); x.wait(100); x.use(0, 'auto', [drop], opt); return mateGot(x).exact; };
+    near(go(CRIT, 1000), 1000 * (1 - (100 / (100 + 100 / 1.5)) / (100 / (100 + 88 / 1.5))), 'crit');
+    near(go({}, 1000), 1000 * (1 - (100 / 200) / (100 / 188)), 'no crit');
+});
+
+test("Smite, Mayhem and Pierce against the last enemy are their owner's: a teammate's share of the hit stays as it is, and Overkill's part is right", () => {
+    // Smite 0.5 on an enemy of 10,000 max HP: a crit is 180, 30 of it the aura's. The killed one has 20 max HP: 120.12, so 121, and 50.5 stored.
+    const x = okFight({ overkill: 0.5, smite: 0.5 }, [{ hp: 20 }, { hp: 10000 }, { hp: 10000 }]);
+    step(x, [20], CRIT); near(step(x, [null, 230], CRIT).exact, 30);
+    // Finisher 0.5 on an enemy at half its HP or less: 180 again, and the killed one (20 of 100 HP left) took a crit of 180: 80 stored
+    const f = okFight({ overkill: 0.5, finisher: 0.5 }, [{ hp: 100 }, {}, {}]);
+    step(f, [80]); step(f, [20], CRIT); near(step(f, [null, 200], CRIT).exact, 20, '120 and the 80 stored');
+    // Mayhem: the enemy left alone takes 126 from a crit, 21 of it the aura's
+    const y = okFight({ overkill: 0.5, mayhem: 0.1 }, [{ hp: 20 }, {}]);
+    step(y, [20], CRIT); near(step(y, [null, 176], CRIT).exact, 21);
+    // Pierce: 0.1 more penetration on the last enemy only
+    const go = (...foes) => { const z = rig(); z.fight([{ id: 1, cs: { pierce: 0.27 } }, { id: 2, ab: { toxic_pollen: 1 } }], foes.map(() => ({ d: { totalArmor: 100 } }))); z.wait(1000); z.use(1, 'toxic_pollen', foes.map(() => 5)); z.wait(100); z.use(0, 'auto', foes); return mateGot(z).exact; };
+    const last = 1000 * (1 - (100 / (100 + 100 / 1.1)) / (100 / (100 + 88 / 1.1))), other = 1000 * (1 - 188 / 200);
+    near(go(1000), last, 'the only enemy'); near(go(1000, null), other, 'the first of two'); near(go(1000, 1000), other + last, 'an attack that goes on to the last one');
 });
 
 console.log(n + ' tests passed');

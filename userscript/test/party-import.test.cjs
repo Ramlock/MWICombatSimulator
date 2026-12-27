@@ -24,6 +24,7 @@ const cut = (from, to) => {
 const emptyDecl = cut('const EMPTY_PLAYER_DATA', '\n') + '\n';
 const importSrc = cut('function mergePlayerImport', 'function doSoloImport()');
 const updateSrc = cut('function updateNextPlayer', '\nfunction showErrorModal');
+const renamedSrc = fs.readFileSync(path.join(ROOT, 'src', 'renamedItems.mjs'), 'utf8').replace(/^export /gm, '');
 const EMPTY = JSON.parse(vm.runInNewContext(emptyDecl + 'EMPTY_PLAYER_DATA'));
 
 // A made-up character; every value depends on the seed, so no two seeds share a value in any kind.
@@ -90,6 +91,8 @@ function makePage(map, { screenSave } = {}) {
         player: { houseRooms: {}, achievements: {} },
         houseRoomDetailMap: { a: { hrid: '/house_rooms/dojo' }, b: { hrid: '/house_rooms/gym' } },
         achievementDetailMap: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, { hrid: '/achievements/a' + n }])),
+        // Where an import keeps its talismans is covered by tools/test/talismans.mjs and talismans-page.mjs.
+        importedTalismans: (s) => ('talismans' in s ? s.talismans : undefined),
         triggerMap: {}, playerDataMap: { ...map }, currentPlayerTabId: '1', saved: [], guildSeen: undefined,
         fixTriggerMap: () => {}, setPlayerTalismans: () => {}, setPlayerShrineLevels: (l) => { ctx.shrineLevels = l; }, applyLabyrinthUpgradesToState: () => {}, refreshAchievementStatics: () => {}, applyGuildBuffsToState: () => {},
         JSON, Object, Array, String, Boolean, console,
@@ -99,7 +102,7 @@ function makePage(map, { screenSave } = {}) {
     ctx.getImportedGuildBuffs = (s) => { ctx.guildSeen = s.guildCombatBuffLevels ?? s.guildBuffs; return {}; };
     ctx.savePreviousPlayer = (id) => { ctx.saved.push(id); if (screenSave) ctx.playerDataMap[id] = screenSave; };
     vm.createContext(ctx);
-    vm.runInContext(emptyDecl + importSrc + updateSrc, ctx);
+    vm.runInContext(renamedSrc + emptyDecl + importSrc + updateSrc, ctx);
     return { els, ctx, el };
 }
 const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));

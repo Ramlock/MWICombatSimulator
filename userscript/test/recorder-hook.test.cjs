@@ -139,7 +139,7 @@ await test('with a token the finished encounters go to the helper once, in the w
     assert.ok(!r.data.includes('Hidden'), 'no character name in what is sent');
     // page hidden: the rest goes too, and the sent keys are stored
     b.commands.Status();
-    assert.ok(b.toasts.some((t) => /v0.16.0/.test(t)));
+    assert.ok(b.toasts.some((t) => /v0.16.3/.test(t)));
     assert.ok(store.mwicsSinkSent);
     const sentKeys = JSON.parse(store.mwicsSinkSent);
     const b2 = boot(store, { prompt: 'secret-token' });
@@ -283,8 +283,8 @@ await test('simulator page: the import button is in the page language (en, pt, z
 });
 
 await test('the version in the header, the settings title and the status agree', () => {
-    assert.match(SRC, /@version\s+0.16.0/);
-    assert.ok(SRC.includes("const VERSION = '0.16.0'"));
+    assert.match(SRC, /@version\s+0.16.3/);
+    assert.ok(SRC.includes("const VERSION = '0.16.3'"));
     assert.match(SRC, /@name\s+MWI Combat Tracker\r?\n/);
     assert.match(SRC, /@namespace\s+https:\/\/github.com\/Ramlock\/MWICombatSimulator\r?\n/);
 });
@@ -451,6 +451,12 @@ await test('an unreachable helper, a 404 from an older helper and a 200 with no 
         assert.ok(b.timers.some((t) => t.ms === 2000), 'a retry is scheduled');
         assert.equal(b.reqs.length, 0);
     }
+});
+
+await test('a fetched token may hold any letter, "s" too; one with white space in it is refused', async () => {
+    const given = async (token) => { const store = { ...ON }; boot(store, { tokenRespond: ok(token) }); await tick(); await tick(); return store.mwicsHelperToken; };
+    for (const good of ['s', 'has-letters-Ss', 'a1b2']) assert.equal(await given(good), good);
+    for (const bad of ['a b', ' ab', 'ab\n', 'a\tb']) assert.equal(await given(bad), undefined, JSON.stringify(bad));
 });
 
 await test('turning the recorder on in Settings asks the helper when no token is held', async () => {
