@@ -101,6 +101,7 @@ try {
     const sc = JSON.parse(readFileSync(path.join(root, 'tools/test/synthetic/scenario.json'), 'utf8'));
     sc.model.msPerRun = 0;
     sc.players = sc.players.slice(0, 1); // one player and drinks only: short searches
+    sc.budgets = Object.fromEntries(sc.players.map((p) => [p.name, sc.budgets[p.name]])); // the optimizer refuses a budget of a player who is not there
     const scFile = path.join(tmp, 'scenario.json');
     writeFileSync(scFile, JSON.stringify(sc));
     const runner = R.createRunner({ resultsDir: path.join(tmp, 'results'), synthetic: scFile, lowPriority: false });
