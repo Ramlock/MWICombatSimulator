@@ -1,5 +1,5 @@
 // What one pool's chart draws, as plain data (no canvas, no Chart.js): from a pool of the history (`buildHistory`, history.mjs) to the datasets, the right-edge column
-// of the latest round's ± bars, the axis fit and the two reference levels. Pure, tested in Node (`tools/test/whatif-chart-model.mjs`); the view (chartView.mjs) turns it into
+// of the latest round's ± bars, the axis fit and the reference levels. Pure, tested in Node (`tools/test/whatif-chart-model.mjs`); the view (chartView.mjs) turns it into
 // canvas calls. Every figure is a field of the history; the only numbers made here are the axis fit and the colours.
 import { THEME } from '../charts/base.mjs';
 
@@ -18,7 +18,7 @@ export function rankColor(rank, total) {
 // The axis of a chart that has nothing to draw yet: its frame stands from the stage's start, with 0 in the middle as its only level.
 export const EMPTY_AXIS = Object.freeze({ min: -1, max: 1 });
 
-// The axis range that fits the latest round: the ends of every latest bar (a payback range open above has no upper end: it runs off the edge), with 0 and the to-beat level
+// The axis range that fits the latest round: the ends of every latest bar (a payback range open above has no upper end: it runs off the edge), with 0, the to-beat level and the player's limit
 // included when they are within one span of the bars (a level far away would flatten the bars, so it stays off the chart), plus a margin. A rough figure counts with its value alone: its range is
 // many times wider than what the chart is about, and is cut at the edge (an arrow there). While every figure is rough 0 is always included. null when no leader has a figure yet.
 export function fitAxis(pool) {
@@ -36,7 +36,7 @@ export function fitAxis(pool) {
     if (!firm) ends.push(0);
     let lo = Math.min(...ends), hi = Math.max(...ends);
     const span = Math.max(hi - lo, Math.abs(hi) * 1e-6, 1e-9);
-    const levels = [0, toBeatNow(pool)].filter((v) => Number.isFinite(v) && v >= lo - span && v <= hi + span);
+    const levels = [0, toBeatNow(pool), pool.limit?.low, pool.limit?.high].filter((v) => Number.isFinite(v) && v >= lo - span && v <= hi + span);
     if (levels.length) { lo = Math.min(lo, ...levels); hi = Math.max(hi, ...levels); }
     const pad = Math.max(hi - lo, 1e-9) * 0.06;
     return { min: lo - pad, max: hi + pad };
@@ -68,7 +68,7 @@ export function columnLayout(count, plotPx, xMin, xMax) {
 export function poolModel(pool, opts = {}) {
     const hover = opts.hover ?? null, flying = opts.flying instanceof Set ? opts.flying : new Set(opts.flying || []);
     const axis = fitAxis(pool), total = (pool.latest || []).length;
-    const base = { key: pool.key, player: pool.player, kind: pool.kind, better: pool.better, reverse: pool.better === 'lower', col: pool.col, latestRound: pool.latestRound, hover, axis, zero: 0, toBeat: toBeatNow(pool), xMin: 0, xMax: 0, datasets: [], column: [] };
+    const base = { key: pool.key, player: pool.player, kind: pool.kind, better: pool.better, reverse: pool.better === 'lower', col: pool.col, latestRound: pool.latestRound, hover, axis, zero: 0, toBeat: toBeatNow(pool), limit: pool.limit ?? null, xMin: 0, xMax: 0, datasets: [], column: [] };
     if (!axis) return { ...base, mode: 'empty' };
     const first = Math.min(...(pool.lines.length ? pool.lines.map((l) => l.points[0].round) : [pool.latestRound ?? 1])), last = Math.max(pool.latestRound ?? first, first);
     base.xMin = first; base.xMax = last > first ? last : first + 1;

@@ -19,6 +19,15 @@ const poolOf = (recs, opts) => buildHistory(recs, opts).stages[0].pools[0];
     check('rankColor: a lone leader is the best colour; a rank past the total is clamped', rankColor(1, 1) === rankColor(1, 10) && rankColor(30, 10) === rankColor(10, 10));
 }
 
+// ---- the player's limit ----
+{
+    const at = (v, rows = [row('a', 1000, 20, 8), row('b', 960, 30, 8)]) => poolOf([rec('foods', 1, [pool('Alice:free', rows)], { goal: 'profit', limit: { pct: 0.12, by: { Alice: v } } })]);
+    const near = at(900), far = at(100), m = poolModel(near);
+    check('limit: the model carries it, and the axis reaches down to a limit near the bars', m.limit.low === 900 && m.limit.high === 900 && fitAxis(near).min < 900 && fitAxis(near).min > 800, JSON.stringify([m.limit, fitAxis(near)]));
+    check('limit: one far from the bars does not flatten them', fitAxis(far).min > 900, JSON.stringify(fitAxis(far)));
+    check('limit: none in the record, none in the model', poolModel(poolOf([rec('foods', 1, [pool('Alice:free', [row('a', 1000, 20, 8)])])])).limit === null);
+}
+
 // ---- the axis fit ----
 {
     const pl = poolOf([rec('foods', 4, [pool('Alice:free', [row('a', 1000, 20, 8), row('b', 960, 30, 8), row('c', 940, 10, 8)])])]);
@@ -32,7 +41,7 @@ const poolOf = (recs, opts) => buildHistory(recs, opts).stages[0].pools[0];
     check('only rough figures: the fit holds their values and 0, not their ranges (many times wider)', rough.min < 0 && rough.min > -100 && rough.max > 100 && rough.max < 200, JSON.stringify(rough));
     const mixed = fitAxis(poolOf([rec('foods', 1, [pool('Alice:free', [row('a', 1000, 20, 8), row('b', 900, 5000, 2)])])]));
     check('a rough figure beside a firm one counts with its value alone', mixed.min < 900 && mixed.min > 800 && mixed.max > 1020 && mixed.max < 1100, JSON.stringify(mixed));
-    const pay = poolOf([rec('greedy step 1', 3, [pool('paid', [{ ...row('p', 50, 10, 8), payback: 40, paybackLow: 30, paybackHigh: 55 }, { ...row('q', 50, 10, 8), payback: 80, paybackLow: 50, paybackHigh: null }], { sortedBy: 'payback' })])]);
+    const pay = poolOf([rec('greedy step 1', 3, [pool('paid', [{ ...row('p', 50, 10, 8), payback: 40, paybackLow: 30, paybackHigh: 55 }, { ...row('q', 50, 10, 8), payback: 80, paybackLow: 50, paybackHigh: null }], { sortedBy: 'payback' })])], { paidCol: 'payback' });
     const pa = fitAxis(pay);
     check('a payback range open above adds no upper end to the fit (its bar runs off the chart)', pa.max < 90 && pa.min < 31, JSON.stringify(pa));
 }
@@ -103,9 +112,10 @@ const poolOf = (recs, opts) => buildHistory(recs, opts).stages[0].pools[0];
         rec('greedy step 1', 1, [pool('paid', [paid('p', 40, 30, 55), paid('q', 80, 50, null)], { sortedBy: 'payback' })]),
         rec('greedy step 1', 2, [pool('paid', [paid('p', 42, 35, 52), paid('q', 78, 55, 120)], { sortedBy: 'payback' })]),
     ];
-    const m = poolModel(poolOf(recs));
+    const m = poolModel(poolOf(recs, { paidCol: 'payback' })), g = poolModel(poolOf(recs));
+    check('a paid pool by gain (the default): not reversed, the colours still by the table\'s order, whose first row need not be the highest mark', g.reverse === false && g.col === 'buyerNet' && g.toBeat === null && g.column.map((c) => c.id).join() === 'p,q' && g.column[0].color === rankColor(1, 2) && g.column[1].color === rankColor(2, 2));
     check('a paid pool: the axis is reversed (shorter payback at the top: up is better) and the column keeps the open upper end flagged', m.reverse === true && m.better === 'lower' && m.col === 'payback' && m.mode === 'lines' && m.column.every((c) => c.openHigh === false));
-    const open = poolModel(poolOf([recs[0]]));
+    const open = poolModel(poolOf([recs[0]], { paidCol: 'payback' }));
     check('an open payback range is flagged on the column bar (the view runs it off the edge)', open.column.find((c) => c.id === 'q').openHigh === true);
     const qBand = (m.lines || m.datasets || []).find((l) => l.id === 'q')?.band;
     check('an open payback range has a band too: its open end is Infinity (drawn to the edge and faded), the closed round a plain range', qBand?.[0]?.high === Infinity && Number.isFinite(qBand?.[0]?.low) && Number.isFinite(qBand?.[1]?.high), JSON.stringify(qBand));

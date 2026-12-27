@@ -20,14 +20,14 @@ class El {
     append(...kids) { for (let k of kids) { if (typeof k === 'string') { const s = new El('#text'); s.text = k; k = s; } k.remove(); k.parent = this; this.childNodes.push(k); } }
     replaceChildren(...kids) { this.textContent = ''; this.append(...kids); }
     remove() { if (this.parent) { this.parent.childNodes = this.parent.childNodes.filter((x) => x !== this); this.parent = null; } }
-    addEventListener() {}
+    addEventListener(type, f) { (this.on ??= {})[type] = f; }
     getContext() { return { canvas: this }; }
 }
 globalThis.document = { createElement: (tag) => new El(tag) };
 let built = [];
 class FakeChart { constructor(ctx, cfg) { this.canvas = ctx.canvas; this.options = cfg.options; this.data = cfg.data; built.push(this); } update() {} draw() {} destroy() {} }
 
-const { createChartHost, endedStages, shownCharts } = await import(pathToFileURL(path.join(root, 'src/whatif/chartView.mjs')).href);
+const { createChartHost, endedStages, shownCharts, limitLevels } = await import(pathToFileURL(path.join(root, 'src/whatif/chartView.mjs')).href);
 const { buildHistory } = await import(pathToFileURL(path.join(root, 'src/whatif/history.mjs')).href);
 const en = JSON.parse(fs.readFileSync(path.join(root, 'locales/en/common.json'), 'utf8')).whatIf.chart;
 const t = (key, o = {}) => { const s = en[key.replace(/^chart\./, '')]; return s == null ? key : s.replace(/\{\{(\w+)\}\}/g, (_, k) => o[k]); };
@@ -57,6 +57,37 @@ n = draw(null, false, false);
 check('stopped search: its last stage (it may run on after Resume) reads the note of figures yet to come, the stage before it the ended note', n.screen === stillToCome && n.foods === noneCame, JSON.stringify(n));
 n = draw(null, false, true);
 check('finished search: every stage reads the ended note', n.screen === noneCame && n.foods === noneCame, JSON.stringify(n));
+
+// The player's limit: a dashed line with its value, on the chart it is a level of; two lines, named once, where players of one pool have different limits.
+{
+    built = [];
+    const c3 = new El('div'), h3 = createChartHost(c3, { t, format: (v) => String(v), stageLabel: (s) => s, Chart: FakeChart });
+    const fig = { status: 'contending', tooFew: false, seeds: 8, readingSeeds: 8, reading: 100, low: 50, high: 150, buyerNet: 50, netLow: 25, netHigh: 75 };
+    const levels = (limit) => { h3.update(buildHistory([{ ...rec('screen', 'free'), goal: 'profit', limit, pools: [{ key: 'free', size: 1, contending: 1, paused: 0, sortedBy: 'buyerNet', leaders: [row('a', fig)] }] }]), { running: 'screen' }); return built[0].$view.levels; };
+    const one = levels({ pct: 0.12, by: { 'Player 1': 20.04 } });
+    check('the limit line stands beside 0 and the to-beat line, dashed, named, in a colour of its own', one.length === 3 && one[2].value === 20.04 && one[2].text === 'your limit 20' && one[2].dash.length === 2 && new Set(one.map((l) => l.color)).size === 3, JSON.stringify(one));
+    const two = levels({ pct: 0.12, by: { 'Player 1': 20, 'Player 2': 30 } }).slice(2);
+    check('two players with different limits: a line at each end, one of them named', two.map((l) => l.value).join() === '30,20' && two[0].text === "the players' limits 20 – 30" && two[1].text === '', JSON.stringify(two));
+    check('no limit in the record: no line', levels(undefined).length === 2 && limitLevels(null, t, String).length === 0);
+}
+
+// The switch over a paid pool's chart: the buyer's gain (first) or the payback days, on one chart; a free pool has none.
+{
+    built = [];
+    const c4 = new El('div'), pressed = [], h4 = createChartHost(c4, { t, format: (v) => String(v), stageLabel: (s) => s, Chart: FakeChart, onPaidCol: (col) => { pressed.push(col); show(col); } });
+    const fig = (net, pay) => ({ status: 'contending', tooFew: false, seeds: 8, readingSeeds: 8, reading: net, low: net - 5, high: net + 5, buyerNet: net, netLow: net - 5, netHigh: net + 5, payback: pay, paybackLow: pay, paybackHigh: pay });
+    const recs = [{ ...rec('screen', 'paid'), goal: 'profit', limit: { pct: 0.12, by: { 'Player 1': 20 } }, pools: [{ key: 'paid', size: 3, contending: 3, paused: 0, sortedBy: 'payback', leaders: [row('a', fig(50, 30)), row('b', fig(-40, null))] }, { key: 'free', size: 1, contending: 1, paused: 0, sortedBy: 'buyerNet', leaders: [row('f', fig(50, null))] }] }];
+    const show = (paidCol) => h4.update(buildHistory(recs, { paidCol }), { running: 'screen' });
+    show();
+    const find = (el, cls) => (String(el.className).split(' ').includes(cls) ? el : el.childNodes.map((k) => find(k, cls)).find(Boolean)), [paid, free] = c4.childNodes[0].childNodes.filter((x) => x.className === 'whatif-chart');
+    const sw = find(paid, 'whatif-chart-switch'), note = find(paid, 'whatif-chart-note'), state = () => sw.childNodes.map((b) => b.ariaPressed).join(), chart = built[0], levels = () => chart.$view.levels.map((l) => l.value).join();
+    check('a paid chart has the switch, on the gain at first; a free one has none', sw.hidden === false && state() === 'true,false' && find(free, 'whatif-chart-switch').hidden === true);
+    check('by gain: the change under 0 is drawn, the limit is a line, no to-beat line and no note', chart.data.datasets.length === 2 && levels() === '0,20' && chart.options.scales.y.reverse === false && note.hidden === true, JSON.stringify([chart.data.datasets.length, levels(), note.textContent]));
+    sw.childNodes[1].on.click();
+    check('by payback, after a press: the same chart, reversed, the to-beat line back, no limit line, and a note counting the change it cannot draw', pressed.join() === 'payback' && state() === 'false,true' && built.length === 2 && chart.data.datasets.length === 1 && levels() === '0,30' && chart.options.scales.y.reverse === true && note.hidden === false && note.textContent === t('chart.noPaybackOne', { n: 1 }), JSON.stringify([pressed, state(), built.length, levels(), note.textContent]));
+    sw.childNodes[0].on.click();
+    check('a second press goes back to the gain', state() === 'true,false' && levels() === '0,20' && note.hidden === true);
+}
 
 // The first runs: rough figures (hollow marks, arrows at a cut end) and a change stopped at the run limit (an outlined mark), each with its line in the note.
 {

@@ -20,6 +20,7 @@ ZH = {
         "假设分析：运行 8 次后仍与你的界限太接近、无法判断的改动不再继续测量；它仍会列出，标为“接近你的界限”",
         "假设分析：没有选中任何改动时，对你当前配置的最后一次测量现在在“搜索进度”中有自己的一行，不再是几分钟屏幕上毫无显示",
         "假设分析：表格和图表现在从第一次运行起就显示每个改动；不足 4 次运行的数值为灰色，图上为空心标记；每行说明该改动是等待中、测量中、领先还是已搁置；已结束阶段的图表可从“搜索进度”中的对应行打开",
+        "假设分析：图表上方的标签显示你设定的值得显示的最小收益相当于每天多少金币，以及测量中、接近你的界限和已排除的改动各有多少；图表用一条线画出你的界限，付费改动的图表可显示买家收益或回本天数",
     ],
     "2026-12-13": [
         "假设分析：仅因回本太慢而被拒绝的改动，现在始终列在超出回本上限的列表中，并显示其回本天数；在之后选定其他改动后，它可以再次被尝试，若随后被选中则从该列表移除",
@@ -331,6 +332,7 @@ PT = [
         "Análise hipotética: uma mudança que depois de 8 execuções ainda está perto demais do seu limite para decidir não é mais medida; ela continua na lista como bem perto do seu limite",
         "Análise hipotética: quando nada é escolhido, a última medição da sua configuração atual agora tem sua própria linha em Progresso da busca, em vez de minutos sem nada na tela",
         "Análise hipotética: as tabelas e o gráfico mostram cada mudança desde a primeira execução; um valor com menos de 4 execuções aparece em cinza, com marca vazada, e cada linha diz se a mudança está esperando, sendo medida, na liderança ou deixada de lado; o gráfico de uma etapa concluída abre pela linha dela em Progresso da busca",
+        "Análise hipotética: etiquetas acima do gráfico mostram o seu menor ganho que vale mostrar em moedas por dia, e quantas mudanças estão sendo medidas, bem perto do seu limite e descartadas; o gráfico desenha o seu limite como uma linha, e o das mudanças pagas pode mostrar o ganho do comprador ou os dias de retorno",
     ],
     [
         "Análise hipotética: uma mudança recusada só porque demora demais para se pagar agora fica sempre na lista acima do limite de retorno, com os seus dias; ela pode ser testada de novo depois que outra mudança for escolhida, e sai da lista se for escolhida então",

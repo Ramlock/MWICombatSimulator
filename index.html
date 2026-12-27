@@ -53,6 +53,7 @@
         .whatif-dim { color: #888; }
         .whatif-table tr.whatif-rough > td { color: #888; } /* a rough figure: few runs, or none yet */
         .whatif-chart-stage { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .5rem; }
+        .whatif-chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .15rem; }
         .whatif-chart-box { position: relative; width: 100%; background-color: #16181c; border: 1px solid #343a40; border-radius: 4px; }
         .whatif-table tr.whatif-hot td { background-color: rgba(255, 226, 122, 0.14); }
         .talisman-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding-top: calc(0.375rem + 1px); }
@@ -137,6 +138,7 @@
         .whatif-chips > .whatif-running { display: inline-flex; }
         .whatif-chip { display: inline-flex; align-items: center; gap: .3em; padding: .05rem .55rem; border-radius: 1rem; background: #343a40; border: 1px solid #495057; color: #dee2e6; font-size: .8rem; font-weight: 500; line-height: 1.45; white-space: nowrap; }
         .whatif-chip-k { color: #9aa4ae; font-weight: 400; }
+        .whatif-chip-wrap { white-space: normal; }
         button.whatif-chip { cursor: pointer; font-family: inherit; } button.whatif-chip:hover { border-color: #adb5bd; }
         .whatif-chip-warn { background: rgba(240, 192, 96, .12); border-color: #b07800; color: #f0c060; }
         .whatif-chip-n { background: #495057; margin-left: .4rem; font-variant-numeric: tabular-nums; }
@@ -2135,6 +2137,7 @@
                     <div id="whatIfMessage" class="whatif-warn"></div>
                     <div id="whatIfDiff"></div>
                     <div id="whatIfResult"></div>
+                    <div id="whatIfChips"></div>
                     <div id="whatIfCharts"></div>
                     <div id="whatIfRounds"></div>
                 </div>

@@ -46,7 +46,7 @@ const rec = (stage, round, pools, extra = {}) => ({ round, stage, simHours: roun
 // ---- a paid pool: the payback, lower is better, an open upper end ----
 {
     const paid = (id, pay, lo, hi, seeds = 8) => ({ ...row(id, 50, 10, seeds), payback: pay, paybackLow: lo, paybackHigh: hi });
-    const h = buildHistory([rec('greedy step 1', 1, [pool('paid', [paid('p', 40, 30, 55), paid('q', 80, 50, null)], { sortedBy: 'payback' })]), rec('greedy step 1', 2, [pool('paid', [paid('p', 42, 35, 52), paid('q', 78, 55, 120)], { sortedBy: 'payback' })])]);
+    const h = buildHistory([rec('greedy step 1', 1, [pool('paid', [paid('p', 40, 30, 55), paid('q', 80, 50, null)], { sortedBy: 'payback' })]), rec('greedy step 1', 2, [pool('paid', [paid('p', 42, 35, 52), paid('q', 78, 55, 120)], { sortedBy: 'payback' })])], { paidCol: 'payback' });
     const p = h.stages[0].pools[0];
     check('a paid pool reads the payback and its range, lower is better', p.col === 'payback' && p.better === 'lower' && p.kind === 'paid' && p.player === null && p.lines[0].points[0].value === 40 && p.lines[0].points[0].low === 30 && p.lines[0].points[0].high === 55);
     check('a payback range with no upper end is open-ended', p.lines[1].points[0].openHigh === true && p.lines[1].points[0].high === null && p.lines[1].points[1].openHigh === false);
@@ -82,6 +82,27 @@ const rec = (stage, round, pools, extra = {}) => ({ round, stage, simHours: roun
     check('a provisional first look and records without a stage, a round or pools are ignored', buildHistory([{ ...rec('foods', 1, [pool('free', [row('a', 1, 1, 8)])]), provisional: true }, { round: 1 }, { stage: 'x', pools: [] }, null, 7]).stages.length === 0);
     check('a pool with no leaders gives a pool with no lines and nothing to beat', (() => { const p = buildHistory([rec('screen', 1, [pool('free', [])])]).stages[0].pools[0]; return p.lines.length === 0 && p.toBeat.length === 0 && p.latest.length === 0; })());
     check('an older record (no sortedBy, no figure fields) reads without throwing and draws no point', (() => { try { const p = buildHistory([rec('screen', 1, [{ key: 'free', leaders: [{ id: 'z', desc: 'old', status: 'contending' }] }])]).stages[0].pools[0]; return p.lines.length === 0 && p.latest.length === 1 && p.latest[0].value === null; } catch { return false; } })());
+}
+
+// ---- the player's limit as a level of the chart ----
+{
+    const limit = { pct: 0.12, by: { Alice: 3000, Bob: 2000 } }, one = (key, sortedBy, extra, paidCol = 'payback') => buildHistory([rec('screen', 1, [pool(key, [row('a', 100, 80, 2)], { sortedBy })], { goal: 'profit', limit, ...extra })], { paidCol }).stages[0].pools[0].limit;
+    check('limit: a player\'s own pool has that player\'s limit', JSON.stringify(one('Bob:free', 'buyerNet')) === '{"low":2000,"high":2000}');
+    check('limit: a pool the players share runs from the lowest to the highest of their limits', JSON.stringify(one('free', 'buyerNet')) === '{"low":2000,"high":3000}');
+    check('limit: none on an axis it is not measured in (payback days; the party figure on the profit goal), for a player with none, or in an older record', one('paid', 'payback') === null && one('free', 'reading') === null && one('Cara:free', 'buyerNet') === null && one('free', 'buyerNet', { limit: undefined }) === null);
+    check('limit: a paid pool drawn by gain has it', JSON.stringify(one('Alice:paid', 'payback', {}, 'buyerNet')) === '{"low":3000,"high":3000}');
+    check('limit: on another goal it is a level of the figure', JSON.stringify(one('Alice:free', 'reading', { goal: 'exp' })) === '{"low":3000,"high":3000}');
+}
+
+// ---- a paid pool's two charts: the gain (the default) or the payback; the table's order in both ----
+{
+    const paid = (id, net, pay) => ({ ...row(id, net, 30, 8), payback: pay, paybackLow: pay, paybackHigh: pay });
+    const recs = [rec('screen', 1, [pool('paid', [paid('cheap', 40, 20), paid('big', 90, 60), paid('loses', -25, null), paid('zero', 0, null), row('waits', 0, 0, 0, { seeds: 0 })], { sortedBy: 'payback' }), pool('free', [row('f', 10, 5, 8)])], { goal: 'profit' })];
+    const at = (opts) => Object.fromEntries(buildHistory(recs, opts).stages[0].pools.map((p) => [p.key, p])), gain = at({}), days = at({ paidCol: 'payback' });
+    check('by gain, the default: every change with a figure, one under 0 too, the higher the better, ranks as the table\'s order', gain.paid.col === 'buyerNet' && gain.paid.better === 'higher' && gain.paid.latest.map((l) => `${l.id}:${l.rank}:${l.value}`).slice(0, 4).join() === 'cheap:1:40,big:2:90,loses:3:-25,zero:4:0', JSON.stringify(gain.paid.latest));
+    check('by gain: no to-beat line, since that race ranks by gain per Coin; none counted as missing', gain.paid.toBeat.length === 0 && gain.paid.noPayback === 0);
+    check('by payback: a gain of 0 or less has none, and those changes are counted; a change with no run yet is not', days.paid.col === 'payback' && days.paid.lines.map((l) => l.id).join() === 'cheap,big' && days.paid.noPayback === 2 && days.paid.toBeat.length === 1, JSON.stringify(days.paid));
+    check('a free pool is drawn by gain in both, with its to-beat line, and has no switch', JSON.stringify(gain.free) === JSON.stringify(days.free) && gain.free.paid === false && gain.paid.paid === true && gain.free.toBeat.length === 1);
 }
 
 console.log(failed ? `${failed} failed` : 'all passed');

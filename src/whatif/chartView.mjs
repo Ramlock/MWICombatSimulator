@@ -1,15 +1,16 @@
 // The What-if window's live chart: one block per stage and pool, drawn with Chart.js (the page's global, or `opts.Chart`) from the history (history.mjs) through the pure model
-// (chartModel.mjs). The ± bars, the bands and the faded ends are the shared base's plugin (src/charts/base.mjs); this file adds the two reference levels, the pulse on a bar whose
+// (chartModel.mjs). The ± bars, the bands and the faded ends are the shared base's plugin (src/charts/base.mjs); this file adds the reference levels, the pulse on a bar whose
 // candidate has a run in flight, the slide of the axis, the hover (one line isolated, its table row marked through `onHover`) and the click (`onPick`). Output only.
 import { THEME, darkAxis, errorBarsPlugin, withAlpha } from '../charts/base.mjs';
 import { poolModel, columnLayout, EMPTY_AXIS } from './chartModel.mjs';
 import { FIGURE_MIN_SEEDS } from './figure.mjs';
+import { PAID_COLS } from './history.mjs';
 
 const SLIDE_MS = 350, PULSE_MS = 1300, CHART_HEIGHT = 280;
 // The column marks: a rough figure (few runs) is a ring filled with the chart's own background (.whatif-chart-box), a change stopped at the run limit a dot with an amber outline.
 const BACK = '#16181c', AMBER = '#f0c060';
 
-// The two reference levels (0 and the round's to-beat level), drawn under the lines, each with a small label on its left; and the separator before the right-edge column.
+// The reference levels (0, the round's to-beat level and the player's limit), drawn under the lines, each with a small label on its left; and the separator before the right-edge column.
 // A level's label baseline (text drawn upward from it, 11 px font): over its line, or under it when that would overlap a label already drawn (within 13 px) or leave the area.
 export const LABEL_H = 13;
 export function levelLabelY(py, taken, area) {
@@ -30,6 +31,7 @@ const levelsPlugin = {
             const py = y.getPixelForValue(lv.value);
             if (!(py >= area.top && py <= area.bottom)) continue;
             ctx.strokeStyle = lv.color; ctx.lineWidth = 1; ctx.setLineDash(lv.dash); ctx.beginPath(); ctx.moveTo(area.left, py); ctx.lineTo(area.right, py); ctx.stroke();
+            if (!lv.text) continue;
             const ly = levelLabelY(py, labels, area);
             labels.push(ly);
             ctx.setLineDash([]); ctx.fillStyle = lv.color; ctx.fillText(lv.text, area.left + 4, ly);
@@ -58,6 +60,14 @@ const levelsPlugin = {
 // A caption for a figure with its range (the tooltip text): the page's number writer `format`.
 const tipOf = (t, format, round, value, low, high) => (Number.isFinite(low) && Number.isFinite(high)
     ? t('chart.tipFigure', { value: format(value), low: format(low), high: format(high), round }) : t('chart.tipFigureOne', { value: format(value), round }));
+
+// The player's limit as levels: one amber dashed line with its value; in a pool of several players whose limits differ, one at the lowest and one at the highest, named once.
+const LIMIT_LINE = 'rgba(255, 193, 7, 0.9)', TO_BEAT_LINE = 'rgba(222, 226, 230, 0.6)';
+export function limitLevels(limit, t, format) {
+    if (!limit) return [];
+    const line = (value, text) => ({ value, text, color: LIMIT_LINE, dash: [5, 4] }), short = (v) => format(Number(v.toPrecision(3)));
+    return limit.low === limit.high ? [line(limit.high, t('chart.limit') + ' ' + short(limit.high))] : [line(limit.high, t('chart.limits') + ' ' + short(limit.low) + ' – ' + short(limit.high)), line(limit.low, '')];
+}
 
 // The Chart.js datasets of a model: the lines (worst first), then one single-point dataset per column bar (its ± is the bar). `plotPx`: the plot's width estimate.
 export function datasetsOf(model, { t, format, labelOf, layout }) {
@@ -109,7 +119,8 @@ export function shownCharts(history, { running = null, open = new Set(), all = f
 const setChildren = (parent, kids) => { if (parent.childNodes.length !== kids.length || kids.some((k, i) => parent.childNodes[i] !== k)) parent.replaceChildren(...kids); };
 
 // The host: `container` gets one block per stage and pool, kept across updates (a canvas is never recreated while its pool is shown).
-// opts: { t, format, stageLabel(stage), labelOf({ id, label (the candidate's desc), player }) (the shown text), onHover(id|null), onPick(id), Chart (default: the global) }.
+// opts: { t, format, stageLabel(stage), labelOf({ id, label (the candidate's desc), player }) (the shown text), onHover(id|null), onPick(id), onPaidCol(col) (a press of the switch over a paid
+// pool's chart: the caller builds the history again with that column), Chart (default: the global) }.
 export function createChartHost(container, opts) {
     const { t, format } = opts, stages = new Map(), blocks = new Map();
     const ChartCtor = () => opts.Chart || globalThis.Chart;
@@ -149,8 +160,9 @@ export function createChartHost(container, opts) {
         // Nothing to draw yet: the bare frame (axes, the 0 level) while figures are still to come, no chart at all once the stage has ended.
         const empty = model.mode === 'empty';
         box.hidden = empty && block.ended;
-        note.textContent = [empty ? t(block.ended ? 'chart.noFiguresEnded' : 'chart.noFigures') : block.firstLook ? t('chart.firstLook') : '',
-            model.column.some((c) => c.rough) ? t('chart.legendRough', { n: FIGURE_MIN_SEEDS }) : '', model.column.some((c) => c.near && Number.isFinite(c.value)) ? t('chart.legendNear') : ''].filter(Boolean).join(' ');
+        note.textContent = [empty && !pool.noPayback ? t(block.ended ? 'chart.noFiguresEnded' : 'chart.noFigures') : block.firstLook ? t('chart.firstLook') : '',
+            model.column.some((c) => c.rough) ? t('chart.legendRough', { n: FIGURE_MIN_SEEDS }) : '', model.column.some((c) => c.near && Number.isFinite(c.value)) ? t('chart.legendNear') : '',
+            pool.noPayback ? t(pool.noPayback === 1 ? 'chart.noPaybackOne' : 'chart.noPayback', { n: pool.noPayback }) : ''].filter(Boolean).join(' ');
         note.hidden = note.textContent === '';
         if (box.hidden) { block.pulseOff(); return; }
         if (empty) Object.assign(model, { axis: EMPTY_AXIS, xMin: 1, xMax: 2 });
@@ -162,7 +174,8 @@ export function createChartHost(container, opts) {
             xMax: model.xMax, sepX: colored ? layout.sepX : NaN, pulse: new Set(model.column.filter((c) => c.pulse).map((c) => c.id)),
             levels: [
                 { value: 0, text: format(0), color: THEME.zero, dash: [] },
-                ...(Number.isFinite(model.toBeat) ? [{ value: model.toBeat, text: t('chart.toBeat') + ' ' + format(model.toBeat), color: 'rgba(255, 190, 90, 0.8)', dash: [6, 4] }] : []),
+                ...(Number.isFinite(model.toBeat) ? [{ value: model.toBeat, text: t('chart.toBeat') + ' ' + format(model.toBeat), color: TO_BEAT_LINE, dash: [2, 4] }] : []),
+                ...limitLevels(model.limit, t, format),
             ],
         };
         chart.data.datasets = datasetsOf(model, { t, format, labelOf, layout });
@@ -192,6 +205,16 @@ export function createChartHost(container, opts) {
         else if (!chart.$view.pulse.size) block.pulseOff();
     }
 
+    // The switch over a paid pool's chart: one button per column (PAID_COLS), named as the table's columns are. Drawn again in place, so a button keeps its hover.
+    const PAID_LABEL = { buyerNet: 'col.buyerGain', payback: 'rounds.col.payback' };
+    function drawSwitch(block) {
+        block.sw.hidden = !block.pool.paid;
+        for (const b of block.sw.childNodes) {
+            const on = b.dataset.whatifPaid === block.pool.col;
+            b.textContent = t(PAID_LABEL[b.dataset.whatifPaid]); b.ariaPressed = String(on); b.className = 'btn btn-sm py-0 ' + (on ? 'btn-secondary' : 'btn-outline-secondary');
+        }
+    }
+
     function blockFor(stageEl, stage, pool) {
         const id = stage + '|' + pool.key;
         let block = blocks.get(id);
@@ -199,11 +222,14 @@ export function createChartHost(container, opts) {
         const el = document.createElement('div');
         el.className = 'whatif-chart'; el.dataset.stage = stage; el.dataset.pool = pool.key;
         const title = document.createElement('div'); title.className = 'small whatif-chart-title';
+        const sw = document.createElement('div'); sw.className = 'btn-group whatif-chart-switch';
+        for (const col of PAID_COLS) { const b = document.createElement('button'); b.type = 'button'; b.dataset.whatifPaid = col; b.addEventListener('click', () => opts.onPaidCol?.(col)); sw.append(b); }
+        const head = document.createElement('div'); head.className = 'whatif-chart-head'; head.append(title, sw);
         const box = document.createElement('div'); box.className = 'whatif-chart-box'; box.style.height = CHART_HEIGHT + 'px';
         const canvas = document.createElement('canvas'); box.append(canvas);
         const note = document.createElement('div'); note.className = 'whatif-dim small whatif-chart-note'; note.hidden = true;
-        el.append(title, box, note);
-        block = { id, stage, key: pool.key, el, title, box, canvas, note, chart: null, hover: null, flying: new Set(), axis: null, slideFrame: 0, pulseTimer: 0, pool, firstLook: false, pulseOff() { if (this.pulseTimer) { clearInterval(this.pulseTimer); this.pulseTimer = 0; } } };
+        el.append(head, box, note);
+        block = { id, stage, key: pool.key, el, title, sw, box, canvas, note, chart: null, hover: null, flying: new Set(), axis: null, slideFrame: 0, pulseTimer: 0, pool, firstLook: false, pulseOff() { if (this.pulseTimer) { clearInterval(this.pulseTimer); this.pulseTimer = 0; } } };
         blocks.set(id, block);
         return block;
     }
@@ -232,8 +258,10 @@ export function createChartHost(container, opts) {
                 const kids = [head];
                 for (const pool of s.pools) {
                     const block = blockFor(stageEl, s.stage, pool);
+                    if (block.pool.col !== pool.col) block.axis = null; // another column: its axis does not slide from the old one's
                     block.pool = pool; block.flying = running ? flying : new Set(); block.firstLook = s.firstLook; block.ended = !running && !!ctx.ended?.(s.stage);
                     block.title.textContent = (pool.player ? pool.player + ' · ' : '') + t('rounds.pool.' + pool.kind);
+                    drawSwitch(block);
                     const hadChart = !!block.chart;
                     draw(block, hadChart);
                     kids.push(block.el); wanted.add(block.id);

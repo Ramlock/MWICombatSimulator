@@ -96,7 +96,7 @@ let live = null;
 const sinces = [];
 // The search rounds: what the runner would serve as `round` (with its version, on the same counter).
 let rounds = null;
-const roundRec = (n, contending, lo, hi) => ({ round: n, stage: 'main', simHours: 450 * n, coverage: 0.99, candidates: { total: 60, contending, paused: 60 - contending, refuted: 0, locked: 0 },
+const roundRec = (n, contending, lo, hi) => ({ round: n, stage: 'main', goal: 'profit', nearRuns: 8, limit: { pct: 0.12, by: { 'Player 1': 1200 } }, simHours: 450 * n, coverage: 0.99, candidates: { total: 70, contending, paused: 60 - contending, near: 3, refuted: 1, out: 6, locked: 0 },
     pools: [{ key: 'free', size: 30, contending: Math.ceil(contending / 2), paused: 30 - Math.ceil(contending / 2), leaders: [
         { id: 'a', player: 'Player 1', desc: 'Magic 1 -> 2', cost: 0, seeds: 4 * n, readingSeeds: 16, tooFew: false, status: 'contending', reading: 1000, low: lo, high: hi, buyerNet: 800, payback: null },
         { id: 'b', player: 'Player 1', desc: 'Stamina 1 -> 2', cost: 500000, seeds: 0, readingSeeds: 0, tooFew: true, status: 'waiting', reading: null, low: null, high: null, buyerNet: null, payback: null }] }] });
@@ -465,6 +465,8 @@ try {
     check('rounds: the section shows the round counter, the contention counts and the leaders with their range', await until(`document.querySelector('#whatIfRounds [data-rounds="round"]')?.textContent === '3'`) && await js(`(() => { const e = document.getElementById('whatIfRounds'); const t = e.textContent; return e.querySelector('[data-rounds="contending"]').textContent === '40' && e.querySelector('[data-rounds="paused"]').textContent === '20' && t.includes('Search rounds') && t.includes('Magic 1→2') &&t.includes('1,000 ± 100') && t.includes('leader') && t.includes('waiting'); })()`), (await roundsText()).slice(0, 500));
     check('rounds: the section sits under the live report', await js(`(() => { const r = document.getElementById('whatIfResult'), s = document.getElementById('whatIfRounds'); return !!(r.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
     check('rounds: the window asks for what is newer than the round it drew', await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 8000 && !sinces.includes(3)) await new Promise((r) => setTimeout(r, 200)); return sinces.includes(3); })());
+    const chipRow = () => js(`(() => { const e = document.getElementById('whatIfChips'), c = [...e.querySelectorAll('.whatif-chip')]; return { texts: c.map((x) => x.textContent.replace(/\\s+/g, ' ').trim()), above: !!(e.compareDocumentPosition(document.getElementById('whatIfCharts')) & Node.DOCUMENT_POSITION_FOLLOWING), wide: e.scrollWidth <= e.clientWidth }; })()`);
+    { const c = await chipRow(); check('chips: over the chart, the limit as a share and a day\'s Coin, then measuring, about at the limit and ruled out with their counts', c.above && c.wide && c.texts.join('|') === 'Smallest gain worth showing 0.12 % = 1,200 a day|Measuring 60|About at your limit 3|Ruled out 7', JSON.stringify(c)); }
     rounds = { round: roundRec(4, 25, 950, 1050), version: 4 };
     check('rounds: a newer round replaces the counter, the counts and the range', await until(`document.querySelector('#whatIfRounds [data-rounds="round"]')?.textContent === '4'`) && await js(`(() => { const e = document.getElementById('whatIfRounds'); return e.querySelector('[data-rounds="contending"]').textContent === '25' && e.textContent.includes('1,000 ± 50') && !e.textContent.includes('1,000 ± 100'); })()`), (await roundsText()).slice(0, 500));
     check('rounds: dark mode (no white table), no scroll axis of its own, one table per pool', await js(`(() => { const e = document.getElementById('whatIfRounds'); const lum = (c) => c.match(/[0-9]+/g).slice(0, 3).reduce((a, x) => a + Number(x), 0); const cs = getComputedStyle(e.querySelector('table')); const ov = [e, ...e.querySelectorAll('*')].every((x) => { const o = getComputedStyle(x); return !/(auto|scroll)/.test(o.overflowX + o.overflowY); }); return ov && lum(getComputedStyle(e.querySelector('table td')).color) > 300 && e.querySelectorAll('table').length === 1 && cs.backgroundColor !== 'rgb(255, 255, 255)'; })()`));
@@ -527,8 +529,17 @@ try {
             check('chart button: a press opens that stage\'s chart beside the running one, drawn, and the button reads Hide chart', await until(`${blocks} === 'foods,screen' && ${button}?.textContent === 'Hide chart' && ${button}.getAttribute('aria-pressed') === 'true'`) && (await canvasInk('foods', 'Player 1:free')) > 2000, await js(blocks));
             await js(`${button}.click(), true`);
             check('chart button: a second press closes it', await until(`${blocks} === 'screen' && ${button}?.textContent === 'Show chart'`), await js(blocks));
+            // The switch over a paid chart (a screen stage started again, whose changes cost Coin): by gain at first, the change under 0 drawn; by payback after a press, with the note.
+            const paidRec = rec('screen', 1, [row('p', 900, 100, 8, { cost: 5e6, payback: 5.5, paybackLow: 5, paybackHigh: 6.3 }), row('q', -300, 100, 8, { cost: 1e6 })], 'paid'); paidRec.goal = 'profit'; paidRec.limit = { pct: 0.12, by: { 'Player 1': 400 } }; paidRec.pools[0].sortedBy = 'payback';
+            pendingRounds = [paidRec];
+            const paidView = `(() => { const b = document.querySelector('#whatIfCharts .whatif-chart[data-pool="paid"]'); if (!b) return ''; const ch = Chart.getChart(b.querySelector('canvas')), n = b.querySelector('.whatif-chart-note'); return [[...b.querySelectorAll('.whatif-chart-switch button')].map((x) => x.textContent + (x.getAttribute('aria-pressed') === 'true' ? '*' : '')).join('/'), ch.options.scales.y.reverse, ch.data.datasets.length, n.hidden ? '' : n.textContent].join('|'); })()`;
+            check('paid chart: by gain at first, with the change under 0 and no note', await until(`${paidView} === "Buyer's gain*/Payback days|false|2|"`), await js(paidView));
+            await js(`document.querySelector('#whatIfCharts [data-whatif-paid="payback"]').click(), true`);
+            check('paid chart: a press shows the payback days, and a note counts the change that has none', await until(`${paidView} === "Buyer's gain/Payback days*|true|1|1 change is not drawn: with a gain of 0 or less it has no payback."`), await js(paidView));
+            await js(`document.querySelector('#whatIfCharts [data-whatif-paid="buyerNet"]').click(), true`);
+            pendingRounds = [...screenRecs];
             chartParts = null;
-            await until(`${blocks} === 'foods,screen'`);
+            await until(`${blocks} === 'foods,screen' && !document.querySelector('#whatIfCharts [data-pool="paid"]')`);
         }
         // A stage the user ended before its first round finished (result.endedByUser 0) has a note where its chart would be, and no canvas.
         live = { partial: { ...foodsOnly, setups: result.setups, endedByUser: { 'greedy step 2': 0, foods: 5 } }, version: 4.05 }; // (above the version the window has seen, below the later ones: the later live reports and rounds still arrive)

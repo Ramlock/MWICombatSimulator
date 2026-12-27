@@ -360,8 +360,22 @@ const result = {
             { key: 'Player 2:paid', size: 80, contending: 21, paused: 50, leaders: [] },
         ] };
     const html = panel.renderRounds(rec, t);
+    // The chips over the chart: the counts of the approved picture (431 measured, 6 about at the limit, 125 ruled out, of 562) and the limit, 0.12 % of a profit whose share is 100,234 a day.
+    {
+        const chipsOf = (h) => Object.fromEntries([...h.matchAll(/<span data-round-chip="(\w+)">([^]*?<\/b><\/span>)<\/span>/g)].map((m) => [m[1], txt(m[2])]));
+        const cr = { ...rec, goal: 'profit', nearRuns: 8, candidates: { total: 562, contending: 400, paused: 31, near: 6, refuted: 5, out: 120, locked: 0 }, limit: { pct: 0.12, by: { 'Player <1>': 100234 } } };
+        const live = panel.renderRoundChips(cr, t, true), got = chipsOf(live);
+        check('chips: the limit as its share and as Coin a day (3 digits), then measuring, about at the limit and ruled out, which add up to every change', JSON.stringify(Object.keys(got)) === '["limit","measuring","near","out"]' && /^Smallest gain worth showing 0\.12 % = \S+ a day$/.test(got.limit) && live.includes('data-num="100000"') && got.measuring === 'Measuring 431' && got.near === 'About at your limit 6' && got.out === 'Ruled out 125', JSON.stringify(got));
+        check('chips: measuring says in its tooltip how many are in the running and set aside', live.includes('title="400 still in the running, 31 set aside for now"'));
+        check('chips: a search that no longer runs measures nothing, so that chip goes', JSON.stringify(Object.keys(chipsOf(panel.renderRoundChips(cr, t)))) === '["limit","near","out"]');
+        const two = panel.renderRoundChips({ ...cr, limit: { pct: 0.5, by: { 'Player <1>': 100234, Bob: 98765 } } }, t, true);
+        check('chips: two players have a limit each, named and escaped', two.includes('Player &lt;1&gt; <span data-num="100000"') && two.includes('Bob <span data-num="98800"') && !two.includes('<1>'), two.slice(0, 400));
+        const none = chipsOf(panel.renderRoundChips({ ...cr, limit: { pct: 0.12, by: {} } }, t, true)), old = chipsOf(panel.renderRoundChips(rec, t, true));
+        check('chips: with no limit in Coin yet the share stands alone; a record from before the limit draws only what it holds', none.limit === 'Smallest gain worth showing 0.12 %' && JSON.stringify(old) === JSON.stringify({ measuring: 'Measuring 111', out: 'Ruled out 2' }), JSON.stringify([none, old]));
+        check('chips: nothing without a record', panel.renderRoundChips(null, t, true) === '' && panel.renderRoundChips({}, t, true) === '');
+    }
     check('rounds: nothing without a record', panel.renderRounds(null, t) === '' && panel.renderRounds({}, t) === '');
-    check('rounds: the round counter, the contention counts and the dropped count', html.includes('data-rounds="round"><span data-num="7"') && html.includes('data-rounds="contending"><span data-num="31"') && html.includes('data-rounds="paused"><span data-num="80"') && html.includes('data-num="2"') && html.includes(`<span class="whatif-fig-k">${t('rounds.coverageK')}</span> <span class="whatif-fig-v">99%</span>`));
+    check('rounds: the round counter, the contention counts and the coverage; what was ruled out is a chip over the chart', html.includes('data-rounds="round"><span data-num="7"') && html.includes('data-rounds="contending"><span data-num="31"') && html.includes('data-rounds="paused"><span data-num="80"') && !html.includes(t('rounds.refuted')) && html.includes(`<span class="whatif-fig-k">${t('rounds.coverageK')}</span> <span class="whatif-fig-v">99%</span>`));
     check('rounds: a leader shows its figure ± half its range, cut to the precision of the ± (1234, 1100-1368 -> 1230 ± 134: the margin is written in the unit of the figure, rounded up, and keeps its exact half range)', html.includes('data-num="1230"') && /data-num="134"[^>]*data-scale="1"/.test(html) && html.includes(' ± ') && !html.includes('data-num="1234"') && !html.includes('data-num="1100"') && !html.includes(' – '));
     check('rounds: a change with no run yet says it is waiting, with no figure', html.includes('data-row-state="waiting"') && html.includes(t('rounds.state.waiting')) && !html.includes('data-num="999"'));
     check('rounds: a pool per key, the player named in a per-player pool, the empty pool is ONE grey "None." line with no title and no table', !html.includes('Player 2 · ') && html.includes('data-none>None.</div>') && (html.match(/<table class="whatif-table"/g) || []).length === 1 && (html.match(/data-none/g) || []).length === 1);

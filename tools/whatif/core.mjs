@@ -877,7 +877,8 @@ export async function main(settings, seams) {
             pool.rows.push(rowShape(base, c, e && raceFigure(c, e), { seeds: k, readingSeeds: 0, few: false, status: k ? 'first' : 'waiting', screen: e ? screenOf(e) : null, built }));
         }
         return { provisional: true, round, stage, simHours: wallLog.reduce((a, r) => a + r.h, 0), unitHours: unitH, coverage, pauseMult, leadersK, goal, readingMin: readMin, firstLook: { have, total },
-            candidates: { total, contending: total, paused: 0, refuted: 0, locked: 0 },
+            candidates: { total: cands.length, contending: total, paused: 0, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => !c.refuted && c.out && c.out !== 'near').length, near: cands.filter((c) => !c.refuted && c.out === 'near').length, locked: 0 },
+            nearRuns, limit: limitOf(barsOn(base, baseRan.slice(0, Math.max(firstK, ...cands.map((c) => c.k || 0)) * baseMult)).bars, cands),
             pools: [...pools].sort(poolSorter(players)).map(([key, p]) => { const order = sortRows(p.rows, key); return { key, size: p.size, contending: p.size, paused: 0, line: null, rangeWidth: null, ...order, leaders: p.rows.slice(0, leadersK) }; }) };
     }
     // Two shares of each player's own profit per day under the unchanged setup. `bars`: the limit that rules a change out, the smallest gain worth
@@ -886,9 +887,17 @@ export async function main(settings, seams) {
     // gain is measured in: the party's loot per user minus his own supplies; on another goal the party figure, as rankedOf() reads it. A player
     // whose figure is zero or negative has no bar above 0 (eliminate() applies no cut to him).
     const TIE_FRACTION = 0.01;
-    function barsOf(base, count) {
-        const cps = pick(base, unitH, count).map((s) => cpOf(base, s, unitH)), at = (fraction) => barsFrom(cps, { players, n: setups0.length, goal, metric, fraction });
+    const barsOf = (base, count) => barsOn(base, pick(base, unitH, count));
+    function barsOn(base, seeds) {
+        const cps = seeds.map((s) => cpOf(base, s, unitH)), at = (fraction) => barsFrom(cps, { players, n: setups0.length, goal, metric, fraction });
         return { bars: at(minGainPct / 100), ties: at(TIE_FRACTION) };
+    }
+    // The limit as a round record carries it (`limit`), for the window's chip and the chart's line: the share in % and, per player with a change of his own in
+    // this race, its value in the unit of a row's deciding figure (the buyer's gain per day; on another goal the figure per user). A player with no limit above 0
+    // is not in `by`, and a race over budget groups has none (eliminate() applies no such cut to a group). Display only.
+    function limitOf(bars, cands) {
+        const own = new Set(cands.map((c) => c.player));
+        return { pct: minGainPct, by: Object.fromEntries([...bars].filter(([p, v]) => own.has(p) && v > 0).map(([p, v]) => [p, goal === 'profit' ? v : v / setups0.length])) };
     }
     // The item a change puts in its slot and its level (rounds.mjs togetherOf's same-slot rule: two levels of one item take the higher): an enhance step
     // names the held item at its new level, a swap its own item and level; anything else has none.
@@ -1100,6 +1109,7 @@ export async function main(settings, seams) {
             const wallH = wallLog.reduce((a, r) => a + r.h, 0);
             const rec = { round: stageRound, stage, simHours: wallH, simHoursAll: [...cache.values()].reduce((a, r) => a + r.hours, 0), unitHours: H, coverage, pauseMult, leadersK, goal, readingMin: readMin,
                 candidates: { total: cands.length, contending: counts.contending, paused: counts.paused, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => c.out && c.out !== 'near').length, near: counts.near, locked: lockedBy.size, leftOut: { ...leftOutBy } },
+                nearRuns, limit: limitOf(barsNow.bars, cands),
                 // rangeWidth: the width (high minus low, per user per day) of the pool's top leader's range (none while its figure is a rough one); rangeWidthPrev: the same pool's width one round
                 // earlier of this race (absent on the stage's first round, or when that round had no range). Computed here once; the panel only prints them.
                 pools: poolsNow.map((p) => {

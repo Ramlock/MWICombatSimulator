@@ -506,6 +506,26 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
 // per pool, the table of its current leaders. Output only: every figure is a field of the record (the figure and its range are the leader's
 // reading seeds', the runner/optimizer computed them); a leader with too few reading seeds says so. `names`: the game names (namesFrom), or null.
 // `state` of a row, the one word of its State cell: about at the limit (stopped), waiting (no run yet), set aside, measuring n of 4 (a rough figure), leader, or measuring.
+// The chips over the chart (#whatIfChips), from the same round record: the player's limit as its share and what that is in Coin a day (the record's `limit`), how many changes are being
+// measured (in the running or set aside; only while the search runs, `live`), about at the limit, and ruled out (by the cut or by the leaders' check: the progress row's count). A record
+// from before a figure existed leaves its chip out.
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+export function renderRoundChips(round, t, live = false) {
+    if (!round || !Array.isArray(round.pools)) return '';
+    const c = round.candidates || {}, limit = round.limit, unit = round.goal === 'profit' ? 'rounds.limitDay' : 'rounds.limitHour';
+    const one = (name, k, v, cls = '', tip = '') => `<span data-round-chip="${name}">${chip(`<span class="whatif-chip-k">${esc(k)}</span> <b>${v}</b>`, cls, esc(tip))}</span>`;
+    const chips = [];
+    if (Number.isFinite(limit?.pct)) {
+        const by = Object.entries(limit.by || {}), short = (v) => num(Number(v.toPrecision(3)));
+        const value = by.length ? ' = ' + t(unit, { v: by.length === 1 ? short(by[0][1]) : by.map(([p, v]) => `${esc(p)} ${short(v)}`).join(' · ') }) : '';
+        chips.push(one('limit', t('rounds.limitK'), `${num(limit.pct)} %${value}`, 'whatif-chip-wrap', t('rounds.limitTip', { n: plainNum(round.nearRuns ?? 8) })));
+    }
+    if (live && Number.isFinite(c.contending)) chips.push(one('measuring', cap(t('rounds.state.measuring')), num(c.contending + (c.paused || 0)), '', t('rounds.poolCounts', { contending: plainNum(c.contending), paused: plainNum(c.paused || 0) })));
+    if (Number.isFinite(c.near)) chips.push(one('near', cap(t('rounds.near')), num(c.near), '', t('rounds.status.nearTip', { n: plainNum(round.nearRuns ?? 8) })));
+    if (Number.isFinite(c.refuted) || Number.isFinite(c.out)) chips.push(one('out', cap(t('rounds.refuted')), num((c.refuted || 0) + (c.out || 0)), 'whatif-chip-warn'));
+    return chips.length ? `<div class="whatif-chips mb-2">${chips.join('')}</div>` : '';
+}
+
 const CLEAR = ['confirmed', 'few', 'contending']; // the statuses of a figure that is neither 'zero' (its range reaches 0) nor 'loses'
 const rowState = (l, isLead) => (l.status === 'near' ? 'near' : !hasFigure(l) ? 'waiting' : l.status === 'paused' ? 'paused' : isRough(l) ? 'measuringOf' : isLead ? 'leader' : 'measuring');
 export function renderRounds(round, t, names = null) {
@@ -524,8 +544,6 @@ export function renderRounds(round, t, names = null) {
         ...(prov ? [`<span data-rounds="firstLook">${chip(esc(plural(t, 'rounds.firstLook', round.firstLook?.total ?? 0, { have: round.firstLook?.have ?? 0, total: round.firstLook?.total ?? 0 })))}</span>`] : [
             fig(t('rounds.contending'), `<span data-rounds="contending">${num(c.contending)}</span>`),
             fig(t('rounds.paused'), `<span data-rounds="paused">${num(c.paused)}</span>`) + help(esc(t('rounds.pausedTip'))),
-            ...(c.near ? [`<span data-rounds="near">${fig(t('rounds.near'), num(c.near))}</span>` + help(esc(t('rounds.status.nearTip', { n: plainNum(round.nearRuns ?? 8) })))] : []),
-            ...(c.refuted ? [fig(t('rounds.refuted'), num(c.refuted))] : []),
             // The leaders this race's check left out, by ending (round.candidates.leftOut), each count only when above 0.
             ...[['loss', 'outLoss'], ['small', 'outSmall'], ['unsure', 'outUnsure']].filter(([e]) => c.leftOut?.[e] > 0).map(([e, k]) => `<span data-rounds="out-${e}">${fig(t('rounds.' + k), num(c.leftOut[e]))}</span>` + help(esc(t('rounds.outTip')))),
             fig(t('rounds.coverageK'), `${Math.round((round.coverage ?? 0) * 100)}%`),
