@@ -11,7 +11,9 @@
             "Dungeons: a party wiped just after a wave is cleared no longer stops the simulation",
             "Achievements: the seven the patch added are in; the Elite tier's +2% damage now needs its three new ones too, so import again once you have them",
             "Buffs: a buff on a player who dies now ends on time after the revive",
-            "What-if: See details now says what a dropped change was measured against: under 1% of the buyer's own profit per day (of the party's EXP per hour on the EXP goal), not the Smallest gain worth showing field; the limit itself is unchanged"
+            "What-if: See details now says what a dropped change was measured against: under 1% of the buyer's own profit per day (of the party's EXP per hour on the EXP goal), not the Smallest gain worth showing field; the limit itself is unchanged",
+            "Price Settings: a switch to count loose Cowbells as Coin, off by default; the What-if follows it",
+            "Price Settings: a change of Consumable Prices or Drop Prices now shows at once in the results"
         ]
     },
     "2026-12-13":

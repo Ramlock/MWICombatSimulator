@@ -28,6 +28,7 @@ if (!setups.length) { console.log('SKIP: no setups in docs/ground-truth/setups (
 const S = await import(toUrl(path.join(root, 'tools/whatif/node-shell.mjs')));
 const { pageSettings } = await import(toUrl(path.join(root, 'src/whatif/pageSearch.mjs')));
 const { main } = await import(toUrl(path.join(root, 'tools/whatif/core.mjs')));
+const { simVersion } = createRequire(import.meta.url)('../whatif/simversion.cjs'); // the page's bundle gets the same from the repo's webpack config
 
 // The short search: the first player's head +1, that player's food fillings and one food's trigger (so the sim calls run in a worker), 1 sim hour per run.
 const p0 = setups[0], food0 = (p0.food?.['/action_types/combat'] || []).find((f) => f && f.itemHrid)?.itemHrid;
@@ -42,7 +43,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'page-search-'));
 // ---- Node: the core on the Node seams, in this process (the optimizer's own seams; the prices file holds the same snapshot, the run keys the page's name for it)
 const out = path.join(tmp, 'node');
 fs.mkdirSync(out, { recursive: true });
-const { settings, data } = pageSettings(body, os.availableParallelism());
+const { settings, data } = pageSettings(body, os.availableParallelism(), simVersion());
 settings.pricesFile = path.join(out, 'marketplace.json');
 settings.flags = { ...settings.flags, ahead: '0' };
 fs.writeFileSync(settings.pricesFile, JSON.stringify(marketplace));
@@ -76,7 +77,7 @@ function diff(a, b, skip = [], p = '', acc = []) {
 // ---- The page
 const bundleDir = path.join(tmp, 'bundle');
 const base = createRequire(import.meta.url)('../../webpack.config.js');
-const compiler = webpack({ ...base, entry: path.join(root, 'tools/test/page-search/entry.mjs'), output: { ...base.output, path: bundleDir, clean: true }, plugins: [], devtool: false });
+const compiler = webpack({ ...base, entry: path.join(root, 'tools/test/page-search/entry.mjs'), output: { ...base.output, path: bundleDir, clean: true }, plugins: base.plugins.filter((p) => p.definitions), devtool: false });
 const stats = await new Promise((res, rej) => compiler.run((e, s) => { compiler.close(() => {}); if (e) rej(e); else if (s.hasErrors()) rej(new Error(s.toString({ all: false, errors: true }))); else res(s); }));
 const mainFile = stats.toJson({ all: false, assets: true, chunks: true }).assetsByChunkName.main.find((f) => f.endsWith('.js'));
 const html = `<!doctype html><meta charset=utf-8><title>search</title><script src="/${mainFile}"></script>`, bodyText = JSON.stringify(body);

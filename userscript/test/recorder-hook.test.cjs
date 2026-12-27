@@ -16,12 +16,13 @@ function boot(store, opts) {
     class ME { constructor(d, url) { this._d = d; this.currentTarget = { url }; } get data() { return this._d; } }
     const commands = {}, clip = [], toasts = [], reqs = [], tokenReqs = [], removed = [], timers = [], downloads = [], intervals = [], created = [];
     const el = () => { const e = { style: {}, remove() { removed.push(this._t); }, appendChild(c) { (this.kids = this.kids || []).push(c); }, addEventListener(ev, fn) { this.on = fn; }, click() { downloads.push({ href: this.href, name: this.download }); }, set textContent(v) { this._t = v; toasts.push(v); } }; created.push(e); return e; };
+    const listeners = {}, listen = (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); };
     const blobs = [], docEl = { lang: opts.lang === undefined ? 'en' : opts.lang };
     const sandbox = {
-        console, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, JSON, Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class { constructor(parts) { blobs.push(parts.join('')); } },
+        console, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, JSON, Date: opts.Date || Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class { constructor(parts) { blobs.push(parts.join('')); } },
         URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
-        unsafeWindow: { MessageEvent: ME, addEventListener() {}, prompt: () => opts.prompt },
-        document: { documentElement: docEl, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener() {}, getElementById: (id) => (opts.dom && opts.dom[id]) || null, visibilityState: 'visible' }, location: opts.location, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: (i) => { intervals[i - 1] = null; },
+        unsafeWindow: { MessageEvent: ME, addEventListener: listen, localStorageUtil: opts.client && { getInitClientData: () => opts.client }, prompt: () => opts.prompt, localStorage: opts.local && { getItem: (k) => (k in opts.local ? opts.local[k] : null), setItem: (k, v) => { opts.local[k] = String(v); }, removeItem: (k) => { delete opts.local[k]; } } },
+        document: { documentElement: docEl, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener: listen, getElementById: (id) => (opts.dom && opts.dom[id]) || null, visibilityState: 'visible' }, location: opts.location, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: (i) => { intervals[i - 1] = null; },
         GM_registerMenuCommand: (n, f) => { commands[n] = f; },
         GM_setClipboard: (t) => clip.push(t),
         GM_getValue: (k, d) => (k in store ? store[k] : d),
@@ -41,7 +42,8 @@ function boot(store, opts) {
     };
     vm.runInNewContext(SRC, sandbox);
     const send = (msg, url) => new ME(typeof msg === 'string' ? msg : JSON.stringify(msg), url || 'wss://api.milkywayidle.com/ws').data;
-    return { commands, clip, toasts, send, reqs, tokenReqs, removed, timers, downloads, blobs, intervals, created, docEl };
+    const fire = (ev, state) => { if (state) sandbox.document.visibilityState = state; for (const fn of listeners[ev] || []) fn({}); };
+    return { commands, clip, toasts, send, reqs, tokenReqs, removed, timers, downloads, blobs, intervals, created, docEl, fire };
 }
 const tick = () => new Promise((r) => setImmediate(r));
 
@@ -69,6 +71,194 @@ await test('messages pass through unchanged, other sockets are ignored, the reco
     assert.equal(file.format, 'mwics-loot');
     assert.deepEqual(file.encounters.map((e) => e.battleId), [1, 3]);
     assert.ok(!b.clip[0].includes('Hidden'));
+});
+
+await test('reads that fail two fights in a row show a notice until a fight is read whole; one failure alone shows none', () => {
+    const b = boot({}), bad = (id) => ({ ...NB(id), monsters: [null] }), shown = () => b.toasts.filter((t) => /could not be read/.test(t)).length, gone = () => b.removed.filter((t) => /could not be read/.test(t)).length;
+    b.send({ type: 'init_character_data', character: { id: 1 } });
+    for (const m of [NB(1), bad(2), NB(3), NB(4)]) b.send(m);
+    assert.equal(shown(), 0, 'one bad battle start');
+    b.send(bad(5)); b.send(bad(6)); b.send(bad(7));
+    assert.equal(shown(), 1, 'fights 5 and 6 failed');
+    b.send(bad(8));
+    assert.equal(shown(), 1, 'one notice, not one per fight');
+    b.send(NB(9));
+    assert.equal(gone(), 0, 'fight 9 is not known to be whole yet');
+    b.send(NB(10)); b.send(NB(11));
+    assert.equal(gone(), 1);
+    b.commands['Copy combat recording (clipboard)']();
+    assert.deepEqual(JSON.parse(b.clip[0]).encounters.map((e) => e.battleId), [1, 3, 4, 9, 10]);
+});
+
+// A game tab on a clock of its own. pass(min, step): that time goes by, with the page's timers run every step seconds. shown(): the silence notice is on the page.
+function quietTab() {
+    const clock = { t: 1766800000000 };
+    class Clock extends Date { constructor(...a) { super(...(a.length ? a : [clock.t])); } static now() { return clock.t; } }
+    const b = boot({}, { Date: Clock, client: { actionDetailMap: { [DUNGEON]: { category: '/action_categories/combat/dungeons' } } } }), is = (t) => /sent nothing of it/.test(t);
+    const pass = (min, step = 30) => { for (const end = clock.t + min * 60000; clock.t < end;) { clock.t += step * 1000; for (const fn of b.intervals) if (fn) fn(); } };
+    return { ...b, clock, pass, count: () => b.toasts.filter(is).length, shown: () => b.toasts.filter(is).length > b.removed.filter(is).length };
+}
+const DUNGEON = '/actions/combat/dungeon_d', FIELD = '/actions/combat/zone_a';
+const queued = (id, hrid, o) => ({ id, partyID: 0, ordinal: id, actionHrid: hrid, difficultyTier: 0, isDone: false, ...o });
+const loaded = (...actions) => ({ type: 'init_character_data', character: { id: 1 }, characterActions: actions });
+const partyOf = (status, hrid) => ({ type: 'party_updated', partyInfo: { party: { status, actionHrid: hrid, difficultyTier: 0 }, partySlotMap: {} } });
+
+await test('a silent connection in a fight: a notice after 10 minutes, one only, gone at the next battle message', () => {
+    for (const next of [NB(2), { type: 'battle_updated', battleId: 1, pMap: {}, mMap: {} }]) {
+        const b = quietTab();
+        b.send(loaded(queued(1, FIELD))); b.send(NB(1));
+        b.pass(9.5);
+        assert.equal(b.shown(), false, 'the longest wait seen in a recording, 253 s, is far below it');
+        b.pass(1);
+        assert.equal(b.shown(), true);
+        b.pass(30);
+        assert.equal(b.count(), 1);
+        b.send(next);
+        assert.equal(b.shown(), false, next.type);
+        b.pass(9.5); assert.equal(b.shown(), false, 'counted anew');
+        b.pass(1); assert.equal(b.shown(), true);
+    }
+    const p = quietTab();
+    p.send(loaded()); p.send(partyOf('battling', FIELD)); p.send(NB(1)); p.pass(11);
+    assert.equal(p.shown(), true, 'in a party');
+    const fights = quietTab();
+    fights.send(loaded(queued(1, FIELD)));
+    for (let i = 1; i < 20; i++) { fights.send(NB(i)); fights.pass(4.5); }
+    assert.equal(fights.count(), 0, 'slow fights, 85 minutes of them');
+});
+
+await test('no silence notice after combat is stopped, nor right after a new start', () => {
+    const b = quietTab();
+    b.send(loaded(queued(1, FIELD))); b.send(NB(1)); b.pass(2);
+    b.send({ type: 'actions_updated', endCharacterActions: [queued(1, FIELD, { isDone: true })] });
+    b.pass(300); assert.equal(b.count(), 0, 'nothing in the queue');
+    b.send({ type: 'actions_updated', endCharacterActions: [queued(2, '/actions/foraging/cow')] });
+    b.pass(300); assert.equal(b.count(), 0, 'another skill');
+    b.send({ type: 'actions_updated', endCharacterActions: [queued(2, '', { isDone: true }), queued(3, FIELD)] });
+    b.pass(9); assert.equal(b.count(), 0, 'the hours before the start are no silence');
+    const p = quietTab();
+    p.send(loaded()); p.send(partyOf('battling', FIELD)); p.send(NB(1)); p.pass(2); p.send(partyOf('recruiting', FIELD)); p.pass(300);
+    assert.equal(p.count(), 0, 'a party that stopped');
+    const s = quietTab();
+    s.send(loaded(queued(1, FIELD))); s.send(NB(1)); s.pass(11); assert.equal(s.shown(), true);
+    s.send({ type: 'actions_updated', endCharacterActions: [queued(1, FIELD, { isDone: true })] }); s.pass(0.5);
+    assert.equal(s.shown(), false, 'one that stands goes when combat is stopped');
+});
+
+await test('no silence notice while the party action at the head of the queue waits for the party', () => {
+    const b = quietTab();
+    b.send(loaded(queued(1, FIELD, { partyID: 7 }))); b.send(partyOf('battling', FIELD)); b.send(NB(1)); b.pass(1);
+    b.send(partyOf('recruiting', FIELD)); b.pass(60);
+    assert.equal(b.count(), 0);
+    b.send(partyOf('battling', FIELD)); b.pass(11);
+    assert.equal(b.shown(), true, 'battling again, and nothing comes');
+    const solo = quietTab();
+    solo.send(loaded(queued(1, FIELD))); solo.send(partyOf('recruiting', DUNGEON)); solo.send(NB(1)); solo.pass(11);
+    assert.equal(solo.shown(), true, 'a fight of one\'s own while the party is recruiting');
+});
+
+await test('no silence notice between two dungeon runs; none in the Labyrinth, which has rooms with no fight', () => {
+    const b = quietTab();
+    b.send(loaded(queued(1, DUNGEON)));
+    for (let run = 0; run < 5; run++) { for (let w = 1; w < 4; w++) { b.send(NB(w)); b.pass(3); } b.send({ type: 'action_completed', endCharacterAction: queued(1, DUNGEON) }); b.pass(5); }
+    assert.equal(b.count(), 0);
+    b.pass(6); assert.equal(b.shown(), true, 'a dungeon that went silent');
+    const l = quietTab();
+    l.send(loaded(queued(1, '/actions/labyrinth/explore'))); l.send(NB(1)); l.pass(60);
+    assert.equal(l.count(), 0);
+});
+
+await test('no silence notice on a tab that slept in the background; one looked at once a minute still tells of a silence', () => {
+    const b = quietTab();
+    b.send(loaded(queued(1, FIELD))); b.send(NB(1)); b.fire('visibilitychange', 'hidden');
+    b.pass(60, 600); // the timers run every 10 minutes, and the messages wait with them
+    assert.equal(b.count(), 0);
+    b.pass(480, 28800); b.fire('visibilitychange', 'visible'); b.pass(9);
+    assert.equal(b.count(), 0, 'awake again after 8 hours, before its messages are handed over');
+    b.send(NB(2)); b.pass(9); assert.equal(b.count(), 0);
+    const slow = quietTab();
+    slow.send(loaded(queued(1, FIELD))); slow.send(NB(1)); slow.fire('visibilitychange', 'hidden');
+    for (let i = 2; i < 60; i++) { slow.pass(2, 60); slow.send(NB(i)); }
+    assert.equal(slow.count(), 0, 'fights go on in a slowed tab');
+    slow.pass(11, 60); assert.equal(slow.shown(), true);
+});
+
+await test('the first fight after a change of zone is recorded under the new zone, solo and in a party; a queued action seen by a late script names no zone', () => {
+    const act = (id, zone, o) => ({ id, partyID: 0, ordinal: id, actionHrid: zone, difficultyTier: 0, isDone: false, ...o }), A = '/actions/combat/zone_a', B = '/actions/combat/zone_b', LAB = '/actions/labyrinth/explore';
+    const zones = (b) => { b.commands['Copy combat recording (clipboard)'](); return JSON.parse(b.clip[b.clip.length - 1]).windows.map((w) => [w.zone, w.battles]); };
+    const fight = (id, s) => ({ ...NB(id), combatStartTime: s }), ended = (id, zone) => ({ type: 'action_completed', endCharacterAction: act(id, zone) });
+    // solo: zone A, then the player goes to B, to the labyrinth, and back to A
+    const b = boot({});
+    b.send({ type: 'init_character_data', character: { id: 1 }, characterActions: [act(1, A)] });
+    b.send(fight(1, 's1')); b.send(ended(1, A)); b.send(fight(2, 's1')); b.send(ended(1, A));
+    let id = 1;
+    for (const zone of [B, LAB, A]) {
+        b.send({ type: 'actions_updated', endCharacterActions: [act(id, '', { isDone: true }), act(++id, zone)] });
+        b.send(fight(1, 's' + id)); b.send(ended(id, zone)); b.send(fight(2, 's' + id));
+    }
+    b.send(fight(3, 's' + id));
+    assert.deepEqual(zones(b), [[A, 2], [B, 2], [LAB, 2], [A, 2]]);
+    // a party goes from A to B
+    const p = boot({}), party = (zone) => ({ party: { status: 'battling', actionHrid: zone, difficultyTier: 0 }, partySlotMap: {} });
+    p.send({ type: 'init_character_data', character: { id: 1 }, characterActions: [], partyInfo: party(A) });
+    p.send(fight(1, 's1')); p.send(ended(1, A));
+    p.send({ type: 'party_updated', partyInfo: party(B) });
+    p.send(fight(1, 's2')); p.send(ended(2, B)); p.send(fight(2, 's2'));
+    assert.deepEqual(zones(p), [[A, 1], [B, 1]]);
+    // the script started after init_character_data: the list knows only the newly queued B while the fights are in A
+    const late = boot({});
+    late.send({ type: 'actions_updated', endCharacterActions: [act(2, B)] });
+    for (const n of [1, 2, 3]) { late.send(fight(n, 's1')); late.send(ended(1, A)); }
+    late.send(fight(4, 's1'));
+    assert.deepEqual(zones(late), [[A, 3]]);
+});
+
+await test('the party snapshot is the character\'s own: not that of another character of this browser, nor of a party just left', () => {
+    const store = {}, chr = (id, o) => ({ type: 'init_character_data', character: { id, name: 'C' + id }, characterSkills: [], characterItems: [], partyInfo: null, ...o });
+    const fight = (...ids) => ({ ...NB(1), players: ids.map((id) => unit({ character: { id, name: 'C' + id } })) }), who = () => { const s = JSON.parse(store.mwicsGroupSnapshot); return s.slots.map((x) => x.name + (x.self ? '*' : '')); };
+    const a = boot(store);
+    a.send(chr(1)); a.send(fight(5, 1, 6));
+    assert.deepEqual(who(), ['C5', 'C1*', 'C6']);
+    // the page is loaded with another character, then the character is switched in the tab
+    const b = boot(store);
+    b.send(chr(2));
+    assert.deepEqual(who(), ['C2*']);
+    b.send(fight(2, 7));
+    assert.deepEqual(who(), ['C2*', 'C7']);
+    b.send(chr(3));
+    assert.deepEqual(who(), ['C3*']);
+    b.send(fight(3, 8));
+    b.send({ type: 'party_updated', partyInfo: null });
+    assert.deepEqual(who(), ['C3*'], 'left the party, no fight since');
+    b.send(fight(3, 8));
+    assert.deepEqual(who(), ['C3*', 'C8'], 'a battle start after it is the newer');
+});
+
+await test('hiding the tab saves but does not send the last fights: food credited to a fight afterwards reaches the helper; closing the page sends them', async () => {
+    const client = { itemDetailMap: { '/items/cake': { consumableDetail: { hitpointRestore: 300, manapointRestore: 0, recoveryDuration: 30e9, cooldownDuration: 60e9, buffs: null } } } };
+    const store = { mwicsRecorderToggles: JSON.stringify({ recorder: true, sendToHelper: true }), mwicsHelperToken: 'secret-token' };
+    const b = boot(store, { client }), rows = () => b.reqs.flatMap((q) => JSON.parse(q.data).records).filter((r) => r.type === 'encounter').map((r) => r.data);
+    const fight = (id, avail) => ({ ...NB(id), players: [unit({ character: { id: 1 }, currentHitpoints: 10, maxHitpoints: 1000, combatConsumables: [{ itemHrid: '/items/cake', count: 9, availableTime: avail }] })] });
+    const heal = (id, hp) => ({ type: 'battle_updated', battleId: id, pMap: { 0: { cHP: hp, mHP: 1000, cMP: 10, mMP: 10, atkCounter: 0, dmgCounter: 0, critCounter: 0 } }, mMap: {} });
+    b.send({ type: 'init_character_data', character: { id: 1 } });
+    b.send(fight(1, '2026-01-01T00:01:00Z')); b.send(fight(2, '2026-01-01T00:02:00Z')); // the cake eaten in fight 1, known now
+    b.fire('visibilitychange', 'hidden'); await tick();
+    assert.equal(rows().length, 0, 'hidden: fight 1 may still be corrected');
+    assert.equal(JSON.parse(store.mwicsRecorderEncounters).length, 1, 'but it is saved');
+    b.send(heal(2, 60)); b.send(heal(2, 110));
+    for (const id of [3, 4, 5, 6]) b.send(fight(id, '2026-01-01T00:02:00Z'));
+    await tick();
+    const sent = rows();
+    assert.deepEqual(sent.map((e) => e.battleId), [1]);
+    assert.equal(sent[0].players[0].consumes[0].credited, 100);
+    b.fire('pagehide'); await tick();
+    assert.deepEqual(rows().map((e) => e.battleId), [1, 2, 3, 4, 5]);
+    // a tab that ended while hidden, with no pagehide: the next load sends what it saved
+    const store2 = { ...store, mwicsSinkSent: '[]' };
+    const c = boot(store2, { client });
+    c.send({ type: 'init_character_data', character: { id: 1 } });
+    c.fire('pagehide'); await tick();
+    assert.ok(c.reqs.flatMap((q) => JSON.parse(q.data).records).some((r) => r.type === 'encounter' && r.data.battleId === 5));
 });
 
 await test('Clear recorded combat data empties the record and the stored keys; the record survives a reload', () => {
@@ -139,7 +329,7 @@ await test('with a token the finished encounters go to the helper once, in the w
     assert.ok(!r.data.includes('Hidden'), 'no character name in what is sent');
     // page hidden: the rest goes too, and the sent keys are stored
     b.commands.Status();
-    assert.ok(b.toasts.some((t) => /v0.16.3/.test(t)));
+    assert.ok(b.toasts.some((t) => /v0.17.2/.test(t)));
     assert.ok(store.mwicsSinkSent);
     const sentKeys = JSON.parse(store.mwicsSinkSent);
     const b2 = boot(store, { prompt: 'secret-token' });
@@ -283,8 +473,8 @@ await test('simulator page: the import button is in the page language (en, pt, z
 });
 
 await test('the version in the header, the settings title and the status agree', () => {
-    assert.match(SRC, /@version\s+0.16.3/);
-    assert.ok(SRC.includes("const VERSION = '0.16.3'"));
+    assert.match(SRC, /@version\s+0.17.2/);
+    assert.ok(SRC.includes("const VERSION = '0.17.2'"));
     assert.match(SRC, /@name\s+MWI Combat Tracker\r?\n/);
     assert.match(SRC, /@namespace\s+https:\/\/github.com\/Ramlock\/MWICombatSimulator\r?\n/);
 });
@@ -537,6 +727,45 @@ await test('a fresh install (no toggle, no token ever stored) starts with sendin
     await tick(); await tick();
     assert.equal(c.tokenReqs.length, 1);
     assert.equal(store2.mwicsHelperToken, TOK);
+});
+
+await test('a renamed script (its own storage empty, the page storage kept) asks the helper and sends again; the token never goes into the page storage; switched off stays off', async () => {
+    const fights = (b) => { b.send({ type: 'init_character_data', character: { id: 1 } }); for (let id = 1; id <= 8; id++) b.send(NB(id)); };
+    const renamed = async (local) => { const store = {}, b = boot(store, { local, tokenRespond: ok(TOK) }); fights(b); await tick(); await tick(); await tick(); return { store, b }; };
+    const box = (b) => { b.commands.Settings(); return b.created.filter((e) => e.kids && e.kids[1] && /^Send to the helper/.test(e.kids[1].text)).pop().kids[0]; };
+    // every way a script comes to hold a token leaves the mark
+    const byLoad = {}, byAsk = {}, byHand = {};
+    boot({ mwicsHelperToken: 'held' }, { local: byLoad });
+    boot({ ...ON }, { local: byAsk, tokenRespond: ok(TOK) }); await tick(); await tick();
+    boot({}, { local: byHand, prompt: 'pasted' }).commands['Set helper token']();
+    for (const [how, local] of Object.entries({ byLoad, byAsk, byHand })) {
+        assert.deepEqual(local, { mwicsHelperPaired: '1' }, how + ': the mark, and nothing else');
+        const { store, b } = await renamed(local);
+        assert.equal(b.tokenReqs.length, 1, how + ': asks');
+        assert.equal(store.mwicsHelperToken, TOK);
+        assert.ok(b.reqs.length > 0 && b.reqs.every((q) => q.headers['X-MWI-Token'] === TOK), how + ': sends');
+        assert.equal(box(b).checked, true);
+    }
+    // the helper refuses: the renamed script says so
+    const refused = boot({}, { local: { mwicsHelperPaired: '1' } });
+    await tick(); await tick();
+    assert.equal(refused.toasts.filter((t) => t === WARN).length, 1);
+    // a first install leaves no mark and asks nothing
+    const fresh = {}, f = await renamed(fresh);
+    assert.deepEqual(fresh, {});
+    assert.equal(f.b.tokenReqs.length, 0);
+    // switched off in Settings: the mark goes, and a renamed script starts off; switched on again: it is back
+    const local = {}, b = boot({ mwicsHelperToken: 'held' }, { local }), sw = box(b);
+    sw.checked = false; sw.on();
+    assert.deepEqual(local, {});
+    assert.equal((await renamed(local)).b.tokenReqs.length, 0);
+    sw.checked = true; sw.on();
+    assert.deepEqual(local, { mwicsHelperPaired: '1' });
+    // off before this version: the stored choice wins over a mark
+    const off = { mwicsHelperPaired: '1' }, o = boot({ mwicsRecorderToggles: JSON.stringify({ recorder: true, sendToHelper: false }), mwicsHelperToken: 'held' }, { local: off });
+    await tick();
+    assert.deepEqual(off, {});
+    assert.equal(o.tokenReqs.length, 0);
 });
 
 console.log(n + ' tests passed');

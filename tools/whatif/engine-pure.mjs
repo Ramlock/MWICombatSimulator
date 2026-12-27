@@ -14,11 +14,12 @@ import Zone from '../../src/combatsimulator/zone.js';
 import { applyTalismans } from '../../src/simSetup.js';
 import { importedTalismans } from '../../src/combatsimulator/talismans.js';
 import { expectedDrops } from '../../src/combatsimulator/lootPricing.js'; // expected ("No RNG") drops, as the page
+import { addDerivedPrices } from '../../src/unitPrice.mjs';
 import { priceDrops } from '../../src/typedDropPrices.mjs'; // typed prices for drops with no market price, as the page
 import itemDetailMap from '../../src/combatsimulator/data/itemDetailMap.json';
 import combatMonsterDetailMap from '../../src/combatsimulator/data/combatMonsterDetailMap.json';
 import openableLootDropMap from '../../src/combatsimulator/data/openableLootDropMap.json';
-import { MARKET_TAX } from './prices.mjs';
+import { MARKET_TAX, dropValueOf } from './prices.mjs';
 
 export const ONE_HOUR = 3600 * 1e9;
 export { MARKET_TAX };
@@ -69,7 +70,7 @@ function cyrb128(str) {
     h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213); h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
     return [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
 }
-function installStreams(sim, zone, seed) {
+export function installStreams(sim, zone, seed) {
     let encounter = 0;
     let streams = new Map();
     const stream = (key) => {
@@ -90,7 +91,7 @@ function installStreams(sim, zone, seed) {
     }
     const keyOf = (u) => {
         if (!u) return 'world';
-        if (/^playerd$/.test(u.hrid)) return u.hrid;
+        if (/^player\d$/.test(u.hrid)) return u.hrid;
         const i = sim.enemies ? sim.enemies.indexOf(u) : -1;
         return i >= 0 ? 'enemy' + i : 'world';
     };
@@ -101,9 +102,9 @@ function installStreams(sim, zone, seed) {
     };
 }
 
-// Prices as tools/calibration/run.mjs:94-109 (window.prices, src/main.js:4638-4733), from the market table (the marketplace file's
-// marketData, item hrid -> { '0': { a, b } }).
-export function buildPrices(market) {
+// Prices as the page's window.prices (src/main.js fetchPrices), from the market table (the marketplace file's marketData, item hrid -> { '0': { a, b } }).
+// cowbells: whether a loose Cowbell counts (src/unitPrice.mjs addDerivedPrices).
+export function buildPrices(market, { cowbells = false } = {}) {
     const prices = {};
     for (const item of Object.values(itemDetailMap)) {
         if (item.hrid in market) {
@@ -111,34 +112,14 @@ export function buildPrices(market) {
             if (market[item.hrid]['0']) { prices[item.hrid].ask = market[item.hrid]['0'].a; prices[item.hrid].bid = market[item.hrid]['0'].b; }
         }
     }
-    prices['/items/coin'] = { ask: 1, bid: 1, vendor: 1 };
-    for (const chest of ['/items/small_treasure_chest', '/items/medium_treasure_chest', '/items/large_treasure_chest']) {
-        const sum = (side) => openableLootDropMap[chest].map((it) => (it.itemHrid in prices ? prices[it.itemHrid][side] * it.dropRate * (it.maxCount + it.minCount) / 2 : 0)).reduce((x, y) => x + y, 0);
-        prices[chest] = { ask: sum('ask'), bid: sum('bid'), vendor: 0 };
-    }
+    addDerivedPrices(prices, openableLootDropMap, { cowbells }); // Coin, Cowbells and the treasure chests, as the page
     return prices;
 }
 
-// Value of one dropped unit. Pre-tax: Toolasha's panel "hybrid" valuation (tools/calibration/run.mjs:120-136),
-// whose openables already carry 4% tax on their taxable contents. After tax: the same, with 4% off every other
-// market sale; coin is not taxed (design 2.3, 4.1 answer 3). Exported for the recorded side of
-// tools/calibration/profit.mjs, so a recorded drop is priced by this same code.
+// Value of one dropped unit, { pre, post } market tax (prices.mjs dropValueOf). Exported for the recorded side of tools/calibration/profit.mjs, so a
+// recorded drop is priced by this same code.
 export function dropValue(prices, hrid) {
-    if (hrid === '/items/coin') return { pre: 1, post: 1 };
-    if (openableLootDropMap[hrid]) {
-        let ev = 0;
-        for (const d of openableLootDropMap[hrid]) {
-            if (!(d.dropRate > 0)) continue;
-            const v = d.itemHrid === '/items/coin' ? 1 : (prices[d.itemHrid]?.ask ?? -1);
-            if (!(v > 0)) continue;
-            const amt = (d.minCount + d.maxCount) / 2 * d.dropRate * v;
-            ev += d.itemHrid === '/items/coin' ? amt : amt * (1 - MARKET_TAX);
-        }
-        return { pre: ev, post: ev };
-    }
-    const a = prices[hrid]?.ask;
-    const v = a > 0 ? a : 0;
-    return { pre: v, post: v * (1 - MARKET_TAX) };
+    return dropValueOf(prices, hrid, openableLootDropMap);
 }
 
 // Cost of one used food or drink: its ask, 500 when it has none, as the panel.
@@ -187,6 +168,8 @@ export function metrics(snap, names, prices, typed = {}) {
             expPerHour: xp / simHours,
             expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
             deathsPerHour: (snap.deaths[ph] || 0) / simHours,
+            // Casts per day of each ability (hrid -> casts / day), the level clock's uses per day (src/whatif/payback.mjs).
+            abilityUsesPerDay: Object.fromEntries(Object.entries(snap.abilityUses?.[ph] || {}).map(([k, v]) => [k, perDay(v)])),
         };
         players[name] = p;
         for (const k of Object.keys(party)) party[k] += p[k]; // expPerHourBySkill and unpricedDropsPerHour stay per player
@@ -216,8 +199,9 @@ function extraBuffsFor({ comdrop = 0, comexp = 0, moopass = false }) {
 
 function snapshot(sim) {
     const r = sim.simResult;
-    for (const p of sim.players) r.setDropRateMultipliers(p);
+    for (const p of sim.players) { r.setDropRateMultipliers(p); r.setManaUsed(p); }
     return structuredClone({
+        abilityUses: r.abilityUses,
         simulatedTime: sim.simulationTime,
         lastEncounterFinishTime: r.lastEncounterFinishTime,
         encounters: r.encounters,
@@ -234,7 +218,7 @@ function snapshot(sim) {
     });
 }
 
-// opts: { setups: [setup JSON], names, seed, streams (bool, the RNG-stream prototype above), checkpoints: [hours ascending], tier, zone, comdrop, comexp, moopass, priceTable (buildPrices' result), dropPrices ({ itemHrid: price } for drops with no market price), legacyImport, onPlayers(players, names, sim) }
+// opts: { setups: [setup JSON], names, seed, streams (bool, the RNG-stream prototype above), checkpoints: [hours ascending], tier, zone, comdrop, comexp, moopass, priceTable (buildPrices' result, made with the `cowbells` of the run's options), dropPrices ({ itemHrid: price } for drops with no market price), legacyImport, onPlayers(players, names, sim) }
 // Returns { wallSeconds, checkpoints: [metrics at each checkpoint] }.
 export async function runParty(opts) {
     const { setups, seed, checkpoints, tier = 4, zone: zoneHrid = '/actions/combat/infernal_abyss' } = opts;

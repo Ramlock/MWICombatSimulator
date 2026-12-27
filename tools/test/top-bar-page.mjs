@@ -61,7 +61,7 @@ try {
             const note = await js(`(() => { const e = document.getElementById('rulesSameNote'), r = e.getBoundingClientRect(); return { text: e.textContent.trim(), shown: r.width > 0, lines: e.getClientRects().length }; })()`);
             check(`${lang}, ${rules}: the Rules switch says on one line that both servers have the same rules`, note.text === words.same && note.shown && note.lines === 1, JSON.stringify(note));
             const block = await js(`(() => { const b = document.getElementById('unverifiedRulesBlock'); return { shown: b.getBoundingClientRect().height > 0, title: b.querySelector('.fw-bold').textContent.trim(), boxes: b.querySelectorAll('input').length }; })()`);
-            check(`${lang}, ${rules}: the unverified rules are shown`, block.shown && block.title === words.unverifiedTitle && block.boxes === 3, JSON.stringify(block));
+            check(`${lang}, ${rules}: the unverified rules are shown`, block.shown && block.title === words.unverifiedTitle && block.boxes === 2, JSON.stringify(block));
         }
         check(`${lang}: the bar scrolls with the page (not fixed)`, await js(`getComputedStyle(document.getElementById('topRightControls')).position`) !== 'fixed');
         let o = await overlaps();

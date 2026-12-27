@@ -8,13 +8,14 @@
 //   sim    probeRun and measureNeed in a worker (pool.call), buildDtos on the main thread (it runs no simulation)
 //   hash   the page's sha1 (sha1.mjs)
 //   sink   kept in memory for status(), and the reports written to the store as the runner writes them to the search's folder
-// The search's id is the runner's (request.mjs searchIdWith with the same sha1 hex), so the same request starts the same search: Start on a stopped
+// The search's id is the runner's (request.mjs searchIdWith with the same sha1 hex and the simulation's version), so the same request starts the same search: Start on a stopped
 // one resumes it from its stored runs, as does stop() on it (the window's Resume). One search runs at a time, over every tab of the page (a Web Lock,
 // which the browser frees when a tab closes). A tab that closes or reloads runs no code of ours, so the report and the rounds are stored while the search
 // goes, every SAVE_MS, and running.json stays true: cut() finds that search again.
 //   start(body)            { id } | { error, id, running } (one running already) | { error, otherTab } (in another tab) | { error }
 //   status(id, since)      { state, progress, request, error?, result?, partial?, partialVersion?, round?, roundVersion?, rounds? } | null
-//   stop(id)               { id, stopping: true } | { id, resumed: true } | { error, state }
+//   stop(id)               { id, stopping: true } | { id, resumed: true } | { error, state }; on a stopped search, or one that failed, it resumes it: another id
+//                          when the page's simulation changed since (the request starts afresh, the old search keeps its report)
 //   done(id, mode)         { id, done: mode } | { error, ... }: the stage buttons, 'accept' or 'skip'
 //   results()              [{ id, finished, goal, players, stopped? }] newest first;  result(id): its result, or a stopped one's partial | null
 //   rounds(id)             its finished round records, in order (a resumed search's hold the replayed ones after the first run's, as the runner's file)
@@ -64,7 +65,8 @@ function createPageBreather(everyMs = 12) {
 }
 
 // The core's settings and data for a request (the runner's buildArgs and the optimizer's loadNodeData, without the files).
-export function pageSettings(body, jobs) {
+// simVersion: the version of the simulation this page was built with (webpack.config.js), in the run keys as the runner's.
+export function pageSettings(body, jobs, simVersion = __SIM_VERSION__) {
     checkRequest(body);
     const market = body.options?.marketplace;
     if (body.options?.prices != null) throw new Error('options.prices: the page search takes options.marketplace');
@@ -73,7 +75,7 @@ export function pageSettings(body, jobs) {
     if (normalizeRules(body.options?.rules ?? body.rules) !== currentRules()) throw new Error(`rules: this search is for the ${normalizeRules(body.options?.rules ?? body.rules)} server, the page is on ${currentRules()}`);
     const argv = [...budgetArgs(body), ...flagArgs(body)];
     return {
-        settings: { flags: parseFlags(argv), argsText: argv.join(' '), jobs, setupsDir: undefined, pricesFile: 'marketplace.json', pricesKey: pricesKeyOf(market) },
+        settings: { flags: parseFlags(argv), argsText: argv.join(' '), jobs, setupsDir: undefined, pricesFile: 'marketplace.json', pricesKey: pricesKeyOf(market), simVersion },
         data: { setups: body.setups, market: market.marketData, pricesTimestamp: market.timestamp, exportData: body.export ?? null, userTrig: body.triggerCands ?? body['trigger-cands'] ?? {} },
     };
 }
@@ -86,7 +88,7 @@ export function createPageSearch(opts = {}) {
     const lockName = LOCK + ':' + (opts.dbName ?? '');
     let running = null, starting = false, seq = 0; // seq: one counter for the partial and round versions, as the runner's
     const storeOf = (id) => { if (!stores.has(id)) stores.set(id, createIdbStore(id, idb)); return stores.get(id); };
-    const idOf = (body) => searchIdWith(sha1, body);
+    const idOf = (body) => searchIdWith(sha1, body, __SIM_VERSION__);
 
     async function launch(id, body, free) {
         const store = await storeOf(id), hasPartial = (await store.readAux('partial.json')) !== null;
@@ -175,9 +177,11 @@ export function createPageSearch(opts = {}) {
 
     async function stop(id) {
         const s = searches.get(id);
-        if ((!s || s.state !== 'running') && (await status(id))?.state === 'stopped') {
-            const r = await start(await (await storeOf(id)).readAux('request.json'));
-            return r.error ? r : { id, resumed: true };
+        if ((!s || s.state !== 'running') && ['stopped', 'error'].includes((await status(id))?.state)) {
+            const store = await storeOf(id), r = await start(await store.readAux('request.json'));
+            if (r.error) return r;
+            if (r.id !== id) await store.writeAux('running.json', false); // the old one is not cut any more (cut() below)
+            return { id: r.id, resumed: true };
         }
         if (!s || s.state !== 'running') return { error: 'not running', state: (await status(id))?.state ?? null };
         s.stop.requested = true;

@@ -1,5 +1,5 @@
-// The runs.jsonl line format: one run record per line, JSON. The one reading and writing of it: the Node store (tools/whatif/node-shell.mjs) appends
-// and reads its files with it, and the page exports and imports its IndexedDB store's runs with it, so a page search's runs open in the runner and back.
+// The runs.jsonl line format: one run record per line, JSON. The page exports and imports its IndexedDB store's
+// runs with it, so a page search's runs open in the runner and back; the runner's own files are read and written by tools/whatif/files.mjs (a cut line costs that line only).
 // Pure: no I/O of its own.
 
 // One record as its line.

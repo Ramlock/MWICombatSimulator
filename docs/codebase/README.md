@@ -10,6 +10,7 @@ Documents upstream `testing` at commit `95db2f6` of `https://github.com/shykai/M
 - `buffs-and-modifiers.md`: every modifier source, its data file, reader and affected stats; the full house-room trace.
 - `talismans.md`: the talisman module: the `talismans` field, the modifier table, the one setup step (`applyTalismans`) and its two call sites.
 - `whatif-window.md`: the What-if window: how the public page reaches the local what-if runner and what it shows on the way, its files, the runner's interface, what it reads from a result, Apply.
+- `payback.md`: the payback as a break-even day (`src/whatif/payback.mjs`): the one payback function, the level clock, the evenness check, the stopping level, and the ability use counter it reads.
 - `runner-zip.md`: the runner downloads: `WhatIfRunner.exe` for Windows (one file, a Node single executable application) and the zip for Linux (build scripts, pinned Node, the exe's entry and unpack folder, the release steps).
 - `release-script.md`: `tools/release/release.ps1`, the one command that runs the fixed steps of a runner release (build, tests, release, download check, push, Pages, live page); its dry run and its test seam.
 - `change-watch.md`: `tools/watch/change-watch.mjs`, the scheduled check of upstream's branches and the game's live and test client bundles (patch notes, item / monster / ability / zone hrids) against the fork, and the message it sends on a change.
@@ -20,6 +21,7 @@ Documents upstream `testing` at commit `95db2f6` of `https://github.com/shykai/M
 - `game-data.md`: one row per file in `src/combatsimulator/data/`, with unused fields.
 - `observed-gaps.md`: unused data, dead code, TODOs, hard-coded constants, ignored inputs.
 - `game-data-fields.md`: where the game sends each kind of character data (message, field path), for our read-only exporter; why the HTML is not a source.
+- `whatif-gear.md`: the what-if in level 95 gear: the gear rule, the repeat loop, the runner's run and its record.
 - `whatif-places.md`: the what-if over places (zones and tiers): the place list, the first, second and closing looks, the survival rule, the cut, the runner's run of places and its record.
 - `whatif-runner.md`: the local what-if runner (runs the optimizer at the lowest priority for the public page), its interface, who may ask it, and the optimizer's per-player budget, progress, stop and result fields.
 - `combat-tracker.md`: the live damage panel (what it counts, whose buffs were in a hit, how it watches the recorder, where it is kept); how the game draws damage numbers (notes kept from the per-player colouring, removed in userscript 0.6.0).

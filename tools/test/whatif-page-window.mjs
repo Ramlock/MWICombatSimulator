@@ -83,6 +83,7 @@ async function tab(lng = 'en') {
     const label = () => js(`${button}.textContent + (${button}.disabled ? ' off' : '')`);
     const reads = (text, ms) => until(`${button}.textContent === ${JSON.stringify(text)} && !${button}.disabled`, ms);
     const chip = () => js(`document.getElementById('whatIfState').dataset.state`);
+    const badge = () => js(`document.getElementById('whatIfState').textContent.trim()`);
     const message = () => js(`document.getElementById('whatIfMessage').textContent`);
     const earlier = () => js(`[...document.getElementById('selectWhatIfResult').options].map((o) => o.textContent)`);
     const shot = async (name) => {
@@ -93,7 +94,7 @@ async function tab(lng = 'en') {
     };
     // The same window in the other two languages, then back, by the page's own language buttons.
     const shotAll = async (name) => { if (!shots) return; for (const l of ['pt', 'zh', 'en']) { await js(`[...document.querySelectorAll('button')].find((b) => b.textContent === '${{ en: 'English', pt: 'Português', zh: '中文' }[l]}').click(), true`); await shot(`${name}-${l}`); } };
-    return { page, js, until, load, open, visible, click, label, reads, chip, message, earlier, shot, shotAll };
+    return { page, js, until, load, open, visible, click, label, reads, chip, badge, message, earlier, shot, shotAll };
 }
 // The runs a search has stored in the page's database: { <search id>: count }.
 const storedRuns = (t) => t.js(`new Promise((resolve, reject) => { const o = indexedDB.open('mwi-whatif'); o.onerror = () => reject(o.error); o.onsuccess = () => { const db = o.result, q = db.transaction('runs').objectStore('runs').getAllKeys(); q.onsuccess = () => { db.close(); const n = {}; for (const [id] of q.result) n[id] = (n[id] || 0) + 1; resolve(n); }; }; })`);
@@ -132,6 +133,7 @@ try {
         await runsMade(20);
         await t.click('#buttonWhatIfSearch');
         check('Stop: it ends as stopped, and the button reads Resume', await t.reads(en.resume, 60000) && await t.chip() === 'stopped', await t.label());
+        check('the badge says who stopped it', await t.badge() === en.stateChip.stopped, await t.badge());
         const atStop = await storedRuns(t);
         check('one search is stored, with its runs', Object.keys(atStop).length === 1 && total(atStop) >= 20, JSON.stringify(atStop));
         await t.click('#buttonWhatIfSearch');
@@ -162,6 +164,7 @@ try {
         check('the search still runs right before the reload (else raise PACE)', await t.chip() === 'searching' && await t.label() === en.stop, `${await t.chip()} ${await t.label()}`);
         console.log(`     runs stored: ${total(atStop)} at Stop, ${midway} after Resume, ${total(beforeReload)} before the reload`);
         check('after the reload the window shows the cut search, with Resume', await t.load() && await t.open() && await t.reads(en.resume) && await t.chip() === 'stopped' && await t.message() === en.cut, `${await t.label()} ${await t.message()}`);
+        check('its badge reads Stopped, not Stopped by you', await t.badge() === en.state.stopped && en.state.stopped !== en.stateChip.stopped, await t.badge());
         const afterReload = await storedRuns(t);
         check('no run was lost', total(afterReload) >= total(beforeReload) && total(beforeReload) >= midway, `${total(beforeReload)} ${total(afterReload)}`);
         await t.shotAll('4-after-a-reload');
@@ -189,6 +192,17 @@ try {
         await t.click('#buttonWhatIfLoad');
         check('Show brings the finished search back', await t.until(`${shown}.trim().length > 100`), String(whole.length));
         check('and its chart, from its stored rounds', await t.until(`document.querySelectorAll('#whatIfCharts canvas').length > 0`));
+
+        // ---- A search cut off before the page's simulation changed: stored under another id, its request the finished search's ----
+        const OLD = 'aaaaaaaaaaaa', id = Object.keys(atEnd)[0];
+        await t.js(`new Promise((resolve, reject) => { const o = indexedDB.open('mwi-whatif'); o.onerror = () => reject(o.error); o.onsuccess = () => { const db = o.result, tx = db.transaction('aux', 'readwrite'), aux = tx.objectStore('aux'), put = (name, value) => aux.put(value, ['${OLD}', name]); for (const [from, to] of [['request.json', 'request.json'], ['result.json', 'partial.json']]) { const g = aux.get(['${id}', from]); g.onsuccess = () => put(to, g.result); } put('running.json', true); put('saved.json', new Date().toISOString()); tx.oncomplete = () => { db.close(); resolve(true); }; tx.onerror = () => reject(tx.error); }; })`);
+        await t.load(); await t.open();
+        check('a search cut off under an older version is offered with Resume', await t.reads(en.resume) && await t.badge() === en.state.stopped, `${await t.label()} ${await t.badge()}`);
+        await t.click('#buttonWhatIfSearch');
+        check('Resume goes to its request under this version, here the finished search', await t.until(`document.getElementById('whatIfState').dataset.state === 'done'`) && Object.keys(await storedRuns(t)).join() === id, `${await t.chip()} ${await t.message()}`);
+        await t.load(); await t.open();
+        await t.until(`document.getElementById('selectWhatIfResult').options.length === 2`);
+        check('and the old one is not offered again; its report stays in Earlier searches', await t.label() === en.start && (await t.earlier()).filter((x) => x.includes(en.state.stopped)).length === 1, `${await t.label()} ${JSON.stringify(await t.earlier())}`);
         check('the runner was never asked for a search', !asked.some((a) => a.includes('/api/search')), JSON.stringify(asked));
     }
 } finally {

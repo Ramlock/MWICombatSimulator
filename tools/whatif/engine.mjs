@@ -13,21 +13,21 @@ export const root = path.resolve(here, '..', '..');
 
 // Imported after the hooks are registered (an import above would run first).
 const pure = await import('./engine-pure.mjs');
-export const { ONE_HOUR, MARKET_TAX, seedRandom, metrics, buildDtos, dropValue, consumableCost, rareTableItems } = pure;
+export const { ONE_HOUR, MARKET_TAX, seedRandom, installStreams, metrics, buildDtos, dropValue, consumableCost, rareTableItems } = pure;
 export const DEFAULT_PRICES = path.join(root, 'tools', 'calibration', 'marketplace-2026-11-03.json');
 
-// The price table of a marketplace file (engine-pure.mjs buildPrices), read once per file.
+// The price table of a marketplace file (engine-pure.mjs buildPrices), read once per file and cowbells setting.
 const priceCache = new Map();
-export function loadPrices(file = DEFAULT_PRICES) {
-    if (priceCache.has(file)) return priceCache.get(file);
-    const prices = pure.buildPrices(JSON.parse(readFileSync(file, 'utf8')).marketData);
-    priceCache.set(file, prices);
-    return prices;
+export function loadPrices(file = DEFAULT_PRICES, { cowbells = false } = {}) {
+    const cached = file + (cowbells ? '#cowbells' : '');
+    if (!priceCache.has(cached)) priceCache.set(cached, pure.buildPrices(JSON.parse(readFileSync(file, 'utf8')).marketData, { cowbells }));
+    return priceCache.get(cached);
 }
+const tableOf = (opts) => loadPrices(opts.prices || DEFAULT_PRICES, { cowbells: opts.cowbells === true });
 
 // opts: engine-pure.mjs runParty's, except that `prices` is a marketplace file path (default DEFAULT_PRICES) instead of the table.
 export function runParty(opts) {
-    return pure.runParty({ ...opts, priceTable: loadPrices(opts.prices || DEFAULT_PRICES) });
+    return pure.runParty({ ...opts, priceTable: tableOf(opts) });
 }
 
 // The trigger counter's run (probe.mjs, the same function a page worker calls): opts as runParty's plus `players`; resolves { checkpoints, probe }.
@@ -37,5 +37,5 @@ export const probeRun = async (opts) => (await import('./probe.mjs')).probeRun(r
 
 // opts: engine-pure.mjs measureNeed's, with `prices` a file path as above.
 export function measureNeed(opts) {
-    return pure.measureNeed({ ...opts, priceTable: loadPrices(opts.prices || DEFAULT_PRICES) });
+    return pure.measureNeed({ ...opts, priceTable: tableOf(opts) });
 }

@@ -52,6 +52,9 @@ check('progress: a round is one phase, search', messages.length > 0 && messages.
 
 // ---- 2 ----
 {
+    // One setup has one figure: +1 and +1 on a slot is the +2 it amounts to (one run key), so a stored run answers whichever way the search went there.
+    const by = (...deltas) => JSON.stringify(checkpointFor(scenario, { variant: 'v', seed: 1, ops: deltas.map((delta) => ({ op: 'enhance', player: 'Bob', slot: 'head', delta })) }, 50));
+    check('the synthetic model gives one setup one figure: a slot raised by 1 twice reads as raised by 2, and not as raised by 1', by(1, 1) === by(2) && by(1, 2) === by(3) && by(1, 2) !== by(1));
     // Extra runs of every variant the search ran: search seeds with gaps far past the ones read, and every reading seed of the check.
     const extra = [];
     for (const t of tasks.values()) for (const seed of [3, 60, 63, ...Array.from({ length: 64 }, (_, i) => 20001 + i)]) extra.push({ key: t.variant, seed, hours: 50, tag: 'extra', wallSeconds: 1, checkpoints: [checkpointFor(scenario, { ...t, seed }, 50)] });

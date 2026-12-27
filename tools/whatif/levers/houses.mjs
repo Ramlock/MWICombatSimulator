@@ -63,7 +63,7 @@ export function houseCands(setup, p, { rooms = COMBAT_ROOMS, maxUp = 2, buy }) {
     for (const room of rooms) {
         const from = Number(setup.houseRooms?.[room] || 0), top = roomMaxLevel(room);
         for (let d = 1; d <= maxUp && from + d <= top; d++) {
-            out.push({ id: `${p}:house:${short(room)}+${d}`, kind: 'house', groups: [`${p}:house:${short(room)}`], player: p, monotone: true, desc: `${p} ${houseRoomDetailMap[room].name} ${from} -> ${from + d}`, ops: [{ op: 'house', player: p, room, delta: d }], cost: roomUpgradeCost(room, from, from + d, buy) });
+            out.push({ id: `${p}:house:${short(room)}=${from + d}`, kind: 'house', groups: [`${p}:house:${short(room)}`], player: p, monotone: true, desc: `${p} ${houseRoomDetailMap[room].name} ${from} -> ${from + d}`, ops: [{ op: 'house', player: p, room, delta: d }], cost: roomUpgradeCost(room, from, from + d, buy) });
         }
     }
     return out;
@@ -78,13 +78,49 @@ export function booksNeeded(xpNow, to, bookXp, first = false) {
     return (first ? 1 : 0) + Math.max(0, Math.ceil((xpAt(to) - (first ? 0 : xpNow)) / bookXp - 1e-9));
 }
 
-function bookCost(ability, books, buy, upper) {
-    const book = BOOK_OF[ability];
-    if (!book) return { cost: Infinity, known: false, path: 'books', note: 'no ability book' };
-    const unit = buy(book.hrid);
-    if (!Number.isFinite(unit)) return { cost: Infinity, known: false, path: 'books', note: `no seller: ${short(book.hrid)} (${books} books)` };
-    return { cost: unit * books, known: true, path: 'books', ...(upper ? { costBound: 'upper' } : {}), note: `${books} x ${short(book.hrid)}${upper ? '; upper bound (XP inside the level unknown)' : ''}` };
+// What a player has of each ability before the search: { <ability>: { level, xp, exact } }. `base`: his setup as the search found it; `learned`: the
+// exporter's learnedAbilities, or null. A held ability the export does not list at its level counts the XP at the start of the level (exact: false).
+export function ownedAbilities(base, learned) {
+    const out = {};
+    for (const l of learned || []) if (Number(l.level) > 0) out[l.abilityHrid] = { level: Number(l.level), xp: Number(l.experience), exact: true };
+    for (const a of base.abilities || []) {
+        const level = Number(a?.level);
+        if (a?.abilityHrid && out[a.abilityHrid]?.level !== level) out[a.abilityHrid] = { level, xp: xpAt(level), exact: false };
+    }
+    return out;
 }
+
+// The books the abilities of a loadout take over what the player has: { <ability>: { book, books, cost, exact } }, none for one he has at that level.
+function booksOf(abilities, owned, buy) {
+    const out = {};
+    for (const a of abilities || []) {
+        const own = owned[a?.abilityHrid], level = Number(a?.level);
+        if (!a?.abilityHrid || own?.level >= level) continue;
+        const book = BOOK_OF[a.abilityHrid], books = book ? booksNeeded(own?.xp ?? 0, level, book.abilityBookDetail.experienceGain, !own) : 0;
+        out[a.abilityHrid] = { book, books, cost: !book ? Infinity : books * buy(book.hrid), exact: !own || own.exact };
+    }
+    return out;
+}
+
+// The price of going from the loadout `before` to `after` (two `abilities` lists). The changes of a search are bought together, so the price is the
+// books `after` takes less the books `before` takes, each counted from what the player has: the books of an ability a later change takes out of the
+// loadout are never bought, and two level steps on one ability are one purchase.
+//   cost, known, path, note   as every candidate; the note counts the books this change adds
+//   costBound: 'upper'        an added book count starts from an unknown XP inside the level
+//   insteadOf, spend          only when books are no longer bought: [{ item (the book), books, cost }], and what the change adds to the player's
+//                             spending (budgets.mjs spendOf), below 0 when it frees more than it adds
+export function booksChange(before, after, owned, buy) {
+    const was = booksOf(before, owned, buy), is = booksOf(after, owned, buy);
+    const added = Object.keys(is).map((h) => ({ ...is[h], books: is[h].books - (was[h]?.books ?? 0), cost: is[h].cost - (was[h]?.cost ?? 0) }));
+    const freed = Object.keys(was).filter((h) => !is[h] && was[h].books > 0).map((h) => ({ item: was[h].book.hrid, books: was[h].books, cost: was[h].cost }));
+    if (added.some((a) => !a.book)) return { cost: Infinity, known: false, path: 'books', note: 'no ability book' };
+    const noSeller = added.find((a) => !Number.isFinite(a.cost));
+    if (noSeller) return { cost: Infinity, known: false, path: 'books', note: `no seller: ${short(noSeller.book.hrid)} (${noSeller.books} books)` };
+    const cost = added.reduce((t, a) => t + a.cost, 0) - freed.reduce((t, f) => t + f.cost, 0), bought = added.filter((a) => a.books > 0), upper = bought.some((a) => !a.exact);
+    return { cost, known: true, path: 'books', ...(upper ? { costBound: 'upper' } : {}), note: bought.map((a) => `${a.books} x ${short(a.book.hrid)}`).join(', ') + (upper ? '; upper bound (XP inside the level unknown)' : ''),
+        ...(freed.length ? { spend: cost, insteadOf: freed } : {}) };
+}
+const withAbility = (abilities, i, a) => { const out = [...(abilities || [])]; out[i] = a; return out; };
 
 // An ability that does not fit the player: hands the candidate to onDrop and returns true.
 function dropped(fit, ability, rec, onDrop) {
@@ -94,20 +130,18 @@ function dropped(fit, ability, rec, onDrop) {
     return true;
 }
 
-// learned: the exporter's learnedAbilities for this player, or null.
-export function abilityLevelCands(setup, p, { steps = [1, 3, 5], buy, learned = null, onDrop = null }) {
-    const out = [], fit = playerFit(setup, itemDetailMap);
+// learned: the exporter's learnedAbilities for this player, or null. base: the player's setup as the search found it (the abilities he has before any
+// change); none given: `setup` is it.
+export function abilityLevelCands(setup, p, { steps = [1, 3, 5], buy, learned = null, base = setup, onDrop = null }) {
+    const out = [], fit = playerFit(setup, itemDetailMap), owned = ownedAbilities(base, learned);
     (setup.abilities || []).forEach((a, i) => {
         if (!a?.abilityHrid) return;
-        const level = Number(a.level), book = BOOK_OF[a.abilityHrid];
-        const ex = learned?.find((l) => l.abilityHrid === a.abilityHrid && Number(l.level) === level);
-        const xpNow = ex ? Number(ex.experience) : xpAt(level);
+        const level = Number(a.level);
         for (const d of steps) {
             if (level + d > MAX_LEVEL) continue;
             const id = `${p}:ability${i}+${d}`, desc = `${p} ${short(a.abilityHrid)} ${level} -> ${level + d}`;
             if (dropped(fit, a.abilityHrid, { id, player: p, kind: 'abilityLevel', slot: `ability${i}`, desc, from: { ability: a.abilityHrid, level }, to: { ability: a.abilityHrid, level: level + d } }, onDrop)) continue;
-            const books = book ? booksNeeded(xpNow, level + d, book.abilityBookDetail.experienceGain) : 0;
-            out.push({ id, kind: 'abilityLevel', groups: [`${p}:ability${i}`], player: p, monotone: true, desc, ops: [{ op: 'abilityLevel', player: p, index: i, delta: d }], cost: bookCost(a.abilityHrid, books, buy, !ex) });
+            out.push({ id, kind: 'abilityLevel', groups: [`${p}:ability${i}`], player: p, monotone: true, desc, ops: [{ op: 'abilityLevel', player: p, index: i, delta: d }], cost: booksChange(setup.abilities, withAbility(setup.abilities, i, { ...a, level: level + d }), owned, buy) });
         }
     });
     return out;
@@ -116,23 +150,22 @@ export function abilityLevelCands(setup, p, { steps = [1, 3, 5], buy, learned = 
 const meetsReq = (setup, req = []) => req.every((r) => (setup.player[short(r.skillHrid) + 'Level'] ?? 0) >= r.level);
 export const slotOpen = (setup, i) => (setup.player.intelligenceLevel ?? 0) >= abilitySlotsLevelRequirementList[i + 1];
 
-export function bookCands(setup, p, { levels = [1], buy, learned, onDrop = null }) {
+export function bookCands(setup, p, { levels = [1], buy, learned, base = setup, onDrop = null }) {
     if (!learned) return [];
     const fit = playerFit(setup, itemDetailMap);
-    const known = new Set(learned.filter((l) => Number(l.level) > 0).map((l) => l.abilityHrid));
+    const owned = ownedAbilities(base, learned); // never learned again, also when an earlier change took it out of the loadout
     const held = new Set((setup.abilities || []).map((a) => a?.abilityHrid).filter(Boolean));
     const out = [];
     for (const [ability, book] of Object.entries(BOOK_OF)) {
         const det = abilityDetailMap[ability];
-        if (!det || known.has(ability) || held.has(ability) || !meetsReq(setup, book.abilityBookDetail.levelRequirements)) continue;
+        if (!det || owned[ability] || held.has(ability) || !meetsReq(setup, book.abilityBookDetail.levelRequirements)) continue;
         for (let i = 0; i < 5; i++) {
             if (!slotOpen(setup, i) || !!det.isSpecialAbility !== (i === 0)) continue;
             const was = setup.abilities?.[i]?.abilityHrid ? `${short(setup.abilities[i].abilityHrid)} ${setup.abilities[i].level}` : 'empty';
             for (const L of levels) {
                 const id = `${p}:ability${i}=book:${short(ability)}@${L}`, desc = `${p} ability ${i + 1} ${was} -> learn ${short(ability)} ${L}`;
                 if (dropped(fit, ability, { id, player: p, kind: 'book', slot: `ability${i}`, desc, from: setup.abilities?.[i]?.abilityHrid ? { ability: setup.abilities[i].abilityHrid, level: setup.abilities[i].level } : null, to: { ability, level: L } }, onDrop)) continue;
-                const books = booksNeeded(0, L, book.abilityBookDetail.experienceGain, true);
-                out.push({ id, kind: 'book', groups: [`${p}:ability${i}`], player: p, monotone: false, desc, ops: [{ op: 'ability', player: p, index: i, ability, level: L }], cost: bookCost(ability, books, buy, false) });
+                out.push({ id, kind: 'book', groups: [`${p}:ability${i}`], player: p, monotone: false, desc, ops: [{ op: 'ability', player: p, index: i, ability, level: L }], cost: booksChange(setup.abilities, withAbility(setup.abilities, i, { abilityHrid: ability, level: L }), owned, buy) });
             }
         }
     }
@@ -140,21 +173,21 @@ export function bookCands(setup, p, { levels = [1], buy, learned, onDrop = null 
 }
 
 // The optimizer's entry: every open lever of this file for one player. arg(name, def) reads a command-line flag;
-// ex is the exporter JSON when it is this player's, else null. warn(line) prints a warning, once per player and
+// ex is the exporter JSON when it is this player's, else null; base is the player's setup as the search found it. warn(line) prints a warning, once per player and
 // lever for the run (the optimizer rebuilds candidates after each greedy step).
 const warned = new Set();
-export function upgradeCands(setup, p, levers, { arg, pricer, ex, onDrop = null, warn = (l) => console.log(l) }) {
+export function upgradeCands(setup, p, levers, { arg, pricer, ex, base = setup, onDrop = null, warn = (l) => console.log(l) }) {
     const buy = (h) => pricer.buy(h, 0).cost;
     const nums = (v, d) => (v && v !== true ? String(v).split(',').map(Number) : d);
     const learned = ex?.learnedAbilities || null;
     const once = (key, line) => { if (!warned.has(key)) { warned.add(key); warn(line); } };
-    const levels = levers.has('abilitylevels') ? abilityLevelCands(setup, p, { steps: nums(arg('ability-steps', null), [1, 3, 5]), buy, learned, onDrop }) : [];
+    const levels = levers.has('abilitylevels') ? abilityLevelCands(setup, p, { steps: nums(arg('ability-steps', null), [1, 3, 5]), buy, learned, base, onDrop }) : [];
     const bounds = levels.filter((c) => c.cost.costBound === 'upper').length;
     if (bounds) once(p + ':abilitylevels', `warning: ${p}: ${bounds} of ${levels.length} ability-level rows cost an upper bound (no exporter experience for ${p} at that level; pass --export with ${p}'s export)`);
     if (levers.has('books') && !learned) once(p + ':books', `warning: ${p}: no book candidates generated; books need the exporter's learned-ability list for ${p} (--export with ${p}'s export)`);
     return [
         ...(levers.has('houses') ? houseCands(setup, p, { rooms: roomsFor(arg('house-rooms', 'combat')), maxUp: Number(arg('house-up', 2)), buy }) : []),
         ...levels,
-        ...(levers.has('books') ? bookCands(setup, p, { levels: nums(arg('book-levels', null), [1]), buy, learned, onDrop }) : []),
+        ...(levers.has('books') ? bookCands(setup, p, { levels: nums(arg('book-levels', null), [1]), buy, learned, base, onDrop }) : []),
     ];
 }

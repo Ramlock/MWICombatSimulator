@@ -57,7 +57,7 @@ if (eq.res) {
     check('empty slot: every level the market sells is offered, and only those (no --swap-levels)', empties.every(sold) && feet.some((c) => !c.id.endsWith('+0')) && [...new Set(feet.map((c) => lvlOf(c).hrid))].every((h) => pricer.listedLevels(h).every((l) => feet.some((c) => c.id === `Alpha:feet=${h.slice(7)}+${l}`))), JSON.stringify(feet.map((c) => c.id).slice(0, 8)));
     check('empty slot: Alpha (one-hand weapon) gets off-hand items, never a two-hand weapon', over.some((c) => c.id.startsWith('Alpha:off_hand=')) && !over.some((c) => c.id.startsWith('Alpha:two_hand=')));
     check('empty slot: Beta (two-hand weapon) gets no main-hand or off-hand item', !over.some((c) => /^Beta:(main_hand|off_hand)=/.test(c.id)));
-    check('empty slot: a filled slot keeps its swaps, and its upgrades where the best-in-slot rule allows them (neck; not the cheese helmet)', [...over, ...eq.res.apart].some((c) => c.id === 'Alpha:neck+1') && ![...over, ...eq.res.apart].some((c) => c.id === 'Alpha:head+1') && over.some((c) => c.id.startsWith('Alpha:head=') && / head cheese_helmet \+0 -> /.test(c.desc)));
+    check('empty slot: a filled slot keeps its swaps, and its upgrades where the best-in-slot rule allows them (neck; not the cheese helmet)', [...over, ...eq.res.apart].some((c) => /^Alpha neck \S+ \+\d+ -> \+\d+$/.test(c.desc)) && ![...over, ...eq.res.apart].some((c) => /^Alpha head \S+ \+\d+ -> \+\d+$/.test(c.desc)) && over.some((c) => c.id.startsWith('Alpha:head=') && / head cheese_helmet \+0 -> /.test(c.desc)));
 }
 // The owned items of an empty slot's type, with Items you own on (free: they join the race, so one short round runs).
 const own = run('owned', { levers: ['owned'], export: { Alpha: { name: 'Alpha', inventory: [{ itemHrid: '/items/cheese_boots', enhancementLevel: 2, count: 1 }], learnedAbilities: [] } } });
@@ -85,24 +85,24 @@ const perToken = Math.max(...[['green', 10], ['brown', 10], ['white', 10], ['blu
 const forceOne = 400 * perToken + 2000 * perCredit['/items/brown_guild_credit'] + 2000 * perCredit['/items/white_guild_credit'] + 200 * perCredit['/items/red_guild_credit'];
 const near = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
 const cands = (extra, opts = {}) => S.shrineCands(generic('Alpha', [], extra), 'Alpha', { pricer, ...opts });
-const ids = (list, slug) => list.filter((c) => c.groups.length === 1 && c.groups[0] === 'Alpha:shrine:' + slug).map((c) => c.id.split('+')[1]).join(',');
+const ids = (list, slug) => list.filter((c) => c.groups.length === 1 && c.groups[0] === 'Alpha:shrine:' + slug).map((c) => c.id.split('=')[1]).join(',');
 const at0 = cands({});
-const f1 = at0.find((c) => c.id === 'Alpha:shrine:force+1');
+const f1 = at0.find((c) => c.id === 'Alpha:shrine:force=1');
 check('shrines: force 0 -> 1 costs the hand-computed Coin (credits at their cheapest market item, tokens at their best exchange)', f1 && f1.cost.known && near(f1.cost.cost, forceOne), `${f1?.cost.cost} vs ${forceOne}`);
 check('shrines: force 0 -> 1 split: 400 tokens required, the credits\' Coin, or 600 spare tokens', f1 && f1.cost.split.tokens === 400 && f1.cost.split.creditsTokens === 600 && near(f1.cost.split.creditsCoin, forceOne - 400 * perToken) && near(f1.cost.split.tokenCoin, 400 * perToken), JSON.stringify(f1?.cost.split));
 check('shrines: from 0, no cap: +1, +2, +3 and up to the game\'s top level (20), one group per buff', ids(at0, 'force') === '1,2,3,20' && ids(at0, 'scholar') === '1,2,3,20', ids(at0, 'force'));
 check('shrines: cap 2: +1 and +2 only (a jump past the cap is not offered; the cap row is the +2 row, once)', ids(cands({}, { cap: 2 }), 'force') === '1,2');
 check('shrines: cap 0: no shrine row', cands({}, { cap: 0 }).length === 0);
-check('shrines: force at 19: only +1 (to 20)', ids(cands({ guildCombatBuffLevels: { force: 19 } }), 'force') === '1');
+check('shrines: force at 19: only +1 (to 20)', ids(cands({ guildCombatBuffLevels: { force: 19 } }), 'force') === '20');
 check('shrines: a buff at the cap offers no row', ids(cands({ guildCombatBuffLevels: { force: 7 } }, { cap: 7 }), 'force') === '');
-check('shrines: the level now is read as the import reads it (guildBuffs wins over the exporter levels)', at0 && cands({ guildCombatBuffLevels: { force: 3 }, guildBuffs: { [FORCE]: 5 } }).find((c) => c.id === 'Alpha:shrine:force+1')?.desc === 'Alpha force 5 -> 6');
-const all1 = at0.find((c) => c.id === 'Alpha:shrine:all+1'), allCap = cands({}, { cap: 2 }).find((c) => c.id === 'Alpha:shrine:allcap');
-const singles1 = at0.filter((c) => c.groups.length === 1 && c.id.endsWith('+1'));
+check('shrines: the level now is read as the import reads it (guildBuffs wins over the exporter levels)', at0 && cands({ guildCombatBuffLevels: { force: 3 }, guildBuffs: { [FORCE]: 5 } }).find((c) => c.id === 'Alpha:shrine:force=6')?.desc === 'Alpha force 5 -> 6');
+const all1 = at0.find((c) => c.groups.length === 5 && c.ops.every((o) => o.delta === 1)), allCap = cands({}, { cap: 2 }).find((c) => c.groups.length === 5 && c.ops[0].delta === 2);
+const singles1 = at0.filter((c) => c.groups.length === 1 && c.id.endsWith('=1'));
 check('shrines: all five +1 is the sum of the five +1 rows, touching all five buff groups', all1 && singles1.length === 5 && near(all1.cost.cost, singles1.reduce((a, c) => a + c.cost.cost, 0)) && all1.groups.length === 5 && all1.ops.length === 5 && all1.cost.split.tokens === 2000, JSON.stringify(all1?.cost));
 check('shrines: all five up to the cap (cap 2) raises every buff 0 -> 2', allCap && allCap.ops.every((o) => o.delta === 2) && allCap.ops.length === 5);
 const four = { guildCombatBuffLevels: { force: 20, tempo: 20, spirit: 20, rarity: 20, scholar: 5 } };
 check('shrines: no all-five row when fewer than two buffs can move', !cands(four).some((c) => c.groups.length > 1));
-check('shrines: a buff that cannot move is left out of the all-five row', cands({ guildCombatBuffLevels: { force: 20 } }).find((c) => c.id === 'Alpha:shrine:all+1')?.ops.length === 4);
+check('shrines: a buff that cannot move is left out of the all-five row', cands({ guildCombatBuffLevels: { force: 20 } }).find((c) => c.groups.length === 5 && c.ops[0].delta === 1)?.ops.length === 4);
 const after = applyOps([generic('Alpha', [], { guildCombatBuffLevels: { force: 3 } })], [{ op: 'shrine', player: 'Alpha', buff: FORCE, delta: 2 }]);
 check('shrines: the shrine op raises the level the import reads', guildLevels(after[0])[FORCE] === 5 && after[0].guildBuffs[FORCE] === 5);
 check('shrines: --shrine-steps and --shrine-cap parse, a bad value throws', JSON.stringify(S.parseSteps('1,cap')) === '[1,"cap"]' && S.parseCap('') === null && S.parseCap('3') === 3 && (() => { try { S.parseCap('-1'); return false; } catch { return true; } })());
@@ -110,7 +110,7 @@ check('shrines: --shrine-steps and --shrine-cap parse, a bad value throws', JSON
 const per = { force: 0, spirit: 0, tempo: 5, rarity: 0, scholar: 0 };
 const pc = cands({}, { cap: per });
 check('shrines: per-shrine caps, Tempo 5 and the others 0: only Tempo rows, none past 5, no all-five row', pc.length > 0 && pc.every((c) => c.groups.length === 1 && c.groups[0] === 'Alpha:shrine:tempo') && ids(pc, 'tempo') === '1,2,3,5', pc.map((c) => c.id).join(' '));
-const pc2 = cands({}, { cap: { tempo: 5, force: 3, spirit: 0, rarity: 0, scholar: 0 } }), ac = pc2.find((c) => c.id === 'Alpha:shrine:allcap');
+const pc2 = cands({}, { cap: { tempo: 5, force: 3, spirit: 0, rarity: 0, scholar: 0 } }), ac = pc2.find((c) => c.groups.length === 5 && c.ops[0].delta > 1);
 check('shrines: the all-five rows follow each shrine\'s own cap (all up to the cap = tempo 0 -> 5 and force 0 -> 3 only)', ac && ac.ops.length === 2 && ac.ops.find((o) => o.buff.endsWith('tempo_combat'))?.delta === 5 && ac.ops.find((o) => o.buff.endsWith('force_combat'))?.delta === 3, JSON.stringify(ac?.ops));
 check('shrines: a shrine left out of the per-shrine caps goes to the game\'s maximum', ids(cands({}, { cap: { tempo: 5 } }), 'force') === '1,2,3,20');
 check('shrines: a plain number still caps every shrine', ['force', 'tempo', 'spirit', 'rarity', 'scholar'].every((s) => ids(cands({}, { cap: S.parseCap('2') }), s) === '1,2'));
@@ -121,7 +121,7 @@ check('runner: shrineCap is passed as --shrine-cap', R.buildArgs({ setups: party
 const sh = run('shrines', { levers: ['shrines'], shrineCap: 2 });
 check('optimizer, shrines lever: no throw', !sh.error, sh.error);
 if (sh.res) {
-    const row = sh.res.overBudget.find((c) => c.id === 'Alpha:shrine:force+1');
+    const row = sh.res.overBudget.find((c) => c.id === 'Alpha:shrine:force=1');
     check('shrines: a shrine row over budget lands in overBudget with its split', row && near(row.cost, forceOne) && row.shrineSplit?.tokens === 400 && row.shrineSplit?.creditsTokens === 600 && row.costPath === 'guild shrine', JSON.stringify(row));
     check('shrines: nothing past the guild shrine level (2), and the result records it', ![...sh.res.overBudget, ...sh.res.candidateList].some((c) => / -> [3-9]/.test(c.desc) || / -> \d\d/.test(c.desc)) && sh.res.options.shrineCap === 2);
 }
@@ -132,7 +132,7 @@ const plain = (h) => h.replace(/<[^>]+>/g, '');
 const sp = { tokens: 400, tokenCoin: 1, tokenValue: 1, creditsCoin: 1234, creditsTokens: 600 };
 const splits = Object.fromEntries(['en', 'pt', 'zh'].map((l) => [l, plain(panel.shrineSplitText(sp, tOf(l)))]));
 check('window: the split reads in en, pt and zh with its three figures', /400 Guild Tokens required.*1,?234 Coin.*600 spare Guild Tokens/.test(splits.en) && /400 Fichas de Guilda.*Moedas.*600 Fichas/.test(splits.pt) && /需要 400 公会代币.*金币.*600 公会代币/.test(splits.zh), JSON.stringify(splits));
-const html = panel.renderResult({ goal: 'profit', budgets: { Alpha: 0 }, setups: [{ name: 'Alpha' }], steps: [], singles: [], overBudget: [{ id: 'Alpha:shrine:force+1', player: 'Alpha', desc: 'Alpha force 0 -> 1', cost: 5, costPath: 'guild shrine', note: '', shrineSplit: sp }], options: {} }, tOf('en'));
+const html = panel.renderResult({ goal: 'profit', budgets: { Alpha: 0 }, setups: [{ name: 'Alpha' }], steps: [], singles: [], overBudget: [{ id: 'Alpha:shrine:force=1', player: 'Alpha', desc: 'Alpha force 0 -> 1', cost: 5, costPath: 'guild shrine', note: '', shrineSplit: sp }], options: {} }, tOf('en'));
 check('window: an over-budget shrine row shows its split', plain(html).includes('400 Guild Tokens required'));
 check('window: a shrine change names the shrine in the shown language', panel.localizeDesc('Alpha force 0 -> 1', panel.namesFrom({ guildShrineNames: { '/guild_shrines/force': '力量神龛' } }), ['Alpha']) === 'Alpha 力量神龛 0 -> 1');
 const body = (cap, levers) => panel.searchBody({ slots: [], goal: 'profit', budgets: {}, levers, shrineCap: cap });

@@ -37,7 +37,7 @@ import achievementDetailMap from "./combatsimulator/data/achievementDetailMap.js
 import { fetchMarketplace } from "./marketplace.mjs";
 import { profitPerDay, mapKey } from "./xpChart.mjs";
 import { priceDrops, cleanTypedPrices } from "./typedDropPrices.mjs";
-import { unitPrice } from "./unitPrice.mjs";
+import { unitPrice, addDerivedPrices } from "./unitPrice.mjs";
 import { workerErrorReport, windowErrorReport } from "./errorReport.mjs";
 import { createXpChartView } from "./xpChartView.js";
 import { splitGroupImport, applyGroupSelection } from "./groupSelection.mjs";
@@ -48,8 +48,8 @@ import { setupInRules } from "./setupInRules.mjs";
 import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minGain.mjs';
 import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, exportHolds as whatIfExportHolds, noAbilityList as whatIfNoAbilityList, SEARCH_OFF_KEY as WHATIF_SEARCH_OFF_KEY, parseSearchOff as whatIfParseSearchOff, searchOffText as whatIfSearchOffText, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
-import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText } from "./whatif/panel.mjs";
-import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
+import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText, paybackText as whatIfPaybackText } from "./whatif/panel.mjs";
+import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, halted as whatIfHalted, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
 import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress } from "./whatif/runnerLink.mjs";
@@ -388,6 +388,16 @@ function applyLabyrinthUpgradesToState(labyrinth) {
         const level = importMap[upgrade.uniqueHrid] || 0;
         field.value = level ? level : '';
         player.labyrinthUpgrades[upgrade.uniqueHrid] = level;
+    }
+}
+
+// The house rooms of an import, an equipment set or a player: a room it leaves out is 0, one the data does not know is skipped.
+function applyHouseRoomsToState(houseRooms) {
+    player.houseRooms = {};
+    for (const { hrid } of Object.values(houseRoomDetailMap)) {
+        const level = parseInt(houseRooms?.[hrid]) || 0;
+        document.querySelector('[data-house-hrid="' + hrid + '"]').value = level ? level : '';
+        player.houseRooms[hrid] = level;
     }
 }
 
@@ -1007,7 +1017,7 @@ function triggerModalShownHandler(event) {
 
     let triggerTargetnput = document.getElementById("inputModalTriggerTarget");
     triggerTargetnput.value = triggerTarget;
-    modalTriggers = triggerMap[triggerTarget];
+    modalTriggers = structuredClone(triggerMap[triggerTarget]); // a copy: only Save writes it to the setup
     updateTriggerModal();
 }
 
@@ -1555,11 +1565,11 @@ function showSimulationResult(simResult) {
     showDamageTaken(simResult, playerToDisplay);
     renderWipeEvents(simResult);
     window.profit = window.revenue - window.expenses;
-    setNumberText(document.getElementById('profitSpan'), window.profit);
-    setNumberText(document.getElementById('profitPreview'), window.profit);
+    setMoneyText(document.getElementById('profitSpan'), window.profit);
+    setMoneyText(document.getElementById('profitPreview'), window.profit);
     window.noRngProfit = window.noRngRevenue - window.expenses;
-    setNumberText(document.getElementById('noRngProfitSpan'), window.noRngProfit);
-    setNumberText(document.getElementById('noRngProfitPreview'), window.noRngProfit);
+    setMoneyText(document.getElementById('noRngProfitSpan'), window.noRngProfit);
+    setMoneyText(document.getElementById('noRngProfitPreview'), window.noRngProfit);
     renderUnpricedDrops();
     alignNumbers();
 
@@ -1569,8 +1579,12 @@ function showSimulationResult(simResult) {
     }
 }
 
-function showAllSimulationResults(simResults) {
-    let displaySimResults = manipulateSimResultsDataForDisplay(simResults);
+// The multi-zone results on the page, with the players they are shown for, so a changed price setting can redraw them; null before the first ones.
+let shownAllSims = null;
+
+function showAllSimulationResults(simResults, players = [...selectedPlayers]) {
+    shownAllSims = { simResults, players };
+    let displaySimResults = manipulateSimResultsDataForDisplay(simResults, players);
     updateAllSimsModal(displaySimResults);
 
     let isLabyrinth = simResults?.[0].isLabyrinth ?? false;
@@ -1944,11 +1958,11 @@ function initHpMpVisualization() {
 
 // #endregion
 
-function manipulateSimResultsDataForDisplay(simResults) {
+function manipulateSimResultsDataForDisplay(simResults, players) {
     let displaySimResults = [];
     for (let i = 0; i < simResults.length; i++) {
-        for (let j = 0; j < selectedPlayers.length; j++) {
-            let playerToDisplay = "player" + selectedPlayers[j].toString();
+        for (let j = 0; j < players.length; j++) {
+            let playerToDisplay = "player" + players[j].toString();
             let simResult = simResults[i];
             let hoursSimulated = simResult.simulatedTime / ONE_HOUR;
             let zoneName = simResult.zoneName;
@@ -2003,9 +2017,24 @@ function manipulateSimResultsDataForDisplay(simResults) {
 }
 
 // The player's drops of the run: totalDropMap rolled kill by kill, noRngTotalDropMap the expected amounts. Each kill is
-// priced with the multipliers the player had at it (src/combatsimulator/lootPricing.js).
+// priced with the multipliers the player had at it (src/combatsimulator/lootPricing.js). A result's drops are rolled once and kept with it, so a
+// redraw (another price setting, another player's tab and back) shows the same drops.
+const dropMapsOf = new WeakMap(); // simResult -> { <player>: its two maps }
 function calcDropMaps(simResult, playerToDisplay) {
-    return { totalDropMap: rolledDrops(simResult, playerToDisplay), noRngTotalDropMap: expectedDrops(simResult, playerToDisplay) };
+    if (!dropMapsOf.has(simResult)) dropMapsOf.set(simResult, {});
+    return dropMapsOf.get(simResult)[playerToDisplay] ??= { totalDropMap: rolledDrops(simResult, playerToDisplay), noRngTotalDropMap: expectedDrops(simResult, playerToDisplay) };
+}
+
+// The price of an item for the results. With no price list loaded nothing has a price: the money figures show a dash (setMoneyText), never a sum.
+function marketPrice(itemHrid, setting) {
+    return window.prices ? unitPrice(window.prices, itemHrid, setting) : 0;
+}
+
+function setMoneyText(element, value) {
+    if (window.prices) return setNumberText(element, value);
+    element.textContent = NO_FIGURE;
+    element.title = '';
+    delete element.dataset.num;
 }
 
 function getDropProfit(simResult, playerToDisplay) {
@@ -2013,7 +2042,7 @@ function getDropProfit(simResult, playerToDisplay) {
 
     let noRngTotal = 0;
     const dropSetting = document.getElementById('selectPrices_drops').value;
-    const priced = priceDrops(noRngTotalDropMap, window.prices, loadTypedDropPrices(), (h) => unitPrice(window.prices, h, dropSetting));
+    const priced = priceDrops(noRngTotalDropMap, window.prices, loadTypedDropPrices(), (h) => marketPrice(h, dropSetting));
     noRngTotal = priced.marketRevenue + priced.typedRevenue;
 
     let consumablesUsed = simResult.consumablesUsed?.[playerToDisplay];
@@ -2026,10 +2055,11 @@ function getDropProfit(simResult, playerToDisplay) {
 
     let expenses = 0;
     for (const [consumable, amount] of consumablesUsed) {
-        let price = unitPrice(window.prices, consumable, document.getElementById('selectPrices_consumables').value);
+        let price = marketPrice(consumable, document.getElementById('selectPrices_consumables').value);
         expenses += price * amount;
     }
 
+    if (!window.prices) noRngTotal = expenses = NaN; // shown as a dash
     simResult["noRngRevenue"] = noRngTotal;
     simResult["expenses"] = expenses;
     simResult["noRngProfit"] = noRngTotal - expenses;
@@ -2037,6 +2067,8 @@ function getDropProfit(simResult, playerToDisplay) {
 
 // Keys of a display row that are for the chart only and never a table column.
 const CHART_ONLY_KEYS = new Set(['ProfitPerDay']);
+
+const NO_FIGURE = '—';
 
 let xpChartView = null;
 function getXpChartView() {
@@ -2060,7 +2092,8 @@ function updateAllSimsModal(data) {
             if (CHART_ONLY_KEYS.has(key)) return;
             const cell = document.createElement('td');
             if (typeof item[key] === 'number' && key !== 'DifficultyTier') {
-                setNumberText(cell, item[key]);
+                if (Number.isNaN(item[key])) cell.textContent = NO_FIGURE;
+                else setNumberText(cell, item[key]);
                 cell.dataset.sortValue = item[key];
             } else {
                 cell.textContent = item[key];
@@ -2142,7 +2175,7 @@ document.getElementById('buttonExportResults').addEventListener('click', functio
 
         cols.forEach(function (col) {
             // Numbers export as their exact value, not the display text ("12.3k"); header and text cells export their text.
-            const text = col.dataset.num ?? col.dataset.sortValue ?? col.innerText;
+            const text = col.dataset.num ?? (col.dataset.sortValue === 'NaN' ? '' : col.dataset.sortValue) ?? col.innerText;
             csvRow.push('"' + text.replace(/"/g, '""') + '"');
         });
 
@@ -2253,7 +2286,7 @@ function showKills(simResult, playerToDisplay) {
     let total = 0;
     const typedPrices = loadTypedDropPrices();
     const dropSetting = document.getElementById('selectPrices_drops').value;
-    const rolledPriced = priceDrops(totalDropMap, window.prices, typedPrices, (h) => unitPrice(window.prices, h, dropSetting));
+    const rolledPriced = priceDrops(totalDropMap, window.prices, typedPrices, (h) => marketPrice(h, dropSetting));
     for (let { itemHrid: name, amount: dropAmount, price } of rolledPriced.rows) {
         let dropRow = createRow(
             ["col-md-6", "col-md-6 text-end"],
@@ -2265,11 +2298,11 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        tableRow += price;
+        tableRow += window.prices ? priceText(price) : '';
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += numberHtml(dropAmount);
         tableRow += '</td><td data-total="' + price * dropAmount + '">';
-        tableRow += numberHtml(price * dropAmount);
+        tableRow += window.prices ? numberHtml(price * dropAmount) : NO_FIGURE;
         tableRow += '</td></tr>';
         revenueModalTable.innerHTML += tableRow;
         total += price * dropAmount;
@@ -2279,7 +2312,7 @@ function showKills(simResult, playerToDisplay) {
 
     let noRngRevenueModalTable = document.querySelector("#noRngRevenueTable > tbody");
     let noRngTotal = 0;
-    const noRngPriced = priceDrops(noRngTotalDropMap, window.prices, typedPrices, (h) => unitPrice(window.prices, h, dropSetting));
+    const noRngPriced = priceDrops(noRngTotalDropMap, window.prices, typedPrices, (h) => marketPrice(h, dropSetting));
     for (let { itemHrid: name, amount: dropAmount, price } of noRngPriced.rows) {
         let noRngDropRow = createRow(
             ["col-md-6", "col-md-6 text-end"],
@@ -2291,19 +2324,19 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        tableRow += price;
+        tableRow += window.prices ? priceText(price) : '';
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += numberHtml(dropAmount);
         tableRow += '</td><td data-total="' + price * dropAmount + '">';
-        tableRow += numberHtml(price * dropAmount);
+        tableRow += window.prices ? numberHtml(price * dropAmount) : NO_FIGURE;
         tableRow += '</td></tr>';
         noRngRevenueModalTable.innerHTML += tableRow;
         noRngTotal += price * dropAmount;
     }
 
-    setNumberText(document.getElementById('revenueSpan'), total);
+    setMoneyText(document.getElementById('revenueSpan'), total);
     window.revenue = total;
-    setNumberText(document.getElementById('noRngRevenueSpan'), noRngTotal);
+    setMoneyText(document.getElementById('noRngRevenueSpan'), noRngTotal);
     window.noRngRevenue = noRngTotal;
     window.noRngTypedRevenue = noRngPriced.typedRevenue;
     window.unpricedDrops = noRngPriced.unpriced;
@@ -2350,7 +2383,7 @@ function renderUnpricedDrops() {
         if (d.typed) input.value = d.price;
         input.onchange = () => {
             saveTypedDropPrice(d.itemHrid, input.value);
-            if (currentSimResults) showSimulationResult(currentSimResults);
+            redrawPricedResults();
         };
         priceCol.appendChild(input);
         if (d.typed) {
@@ -2435,13 +2468,7 @@ function showConsumablesUsed(simResult, playerToDisplay) {
 
     let hoursSimulated = simResult.simulatedTime / ONE_HOUR;
 
-    if (!simResult.consumablesUsed[playerToDisplay]) {
-        resultDiv.replaceChildren(...newChildren);
-        window.expenses = 0;
-        return;
-    }
-
-    let consumablesUsed = Object.entries(simResult.consumablesUsed[playerToDisplay]).sort((a, b) => b[1] - a[1]);
+    let consumablesUsed = Object.entries(simResult.consumablesUsed[playerToDisplay] ?? {}).sort((a, b) => b[1] - a[1]);
 
     let expensesModalTable = document.querySelector("#expensesTable > tbody");
     let total = 0;
@@ -2457,18 +2484,18 @@ function showConsumablesUsed(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + consumable + '"><td data-i18n="itemNames.';
         tableRow += consumable;
         tableRow += '"></td><td contenteditable="true">';
-        let price = unitPrice(window.prices, consumable, document.getElementById('selectPrices_consumables').value);
-        tableRow += price;
+        let price = marketPrice(consumable, document.getElementById('selectPrices_consumables').value);
+        tableRow += window.prices ? priceText(price) : '';
         tableRow += '</td><td data-amount="' + amount + '">';
         tableRow += numberHtml(amount);
         tableRow += '</td><td data-total="' + price * amount + '">';
-        tableRow += numberHtml(price * amount);
+        tableRow += window.prices ? numberHtml(price * amount) : NO_FIGURE;
         tableRow += '</td></tr>';
         expensesModalTable.innerHTML += tableRow;
         total += price * amount;
     }
 
-    setNumberText(document.getElementById('expensesSpan'), total);
+    setMoneyText(document.getElementById('expensesSpan'), total);
     window.expenses = total;
 
     resultDiv.replaceChildren(...newChildren);
@@ -3058,6 +3085,11 @@ function initSimulationControls() {
             alert("You need to select at least one player to sim.");
             return;
         }
+        const isOn = (id) => document.getElementById(id).checked;
+        if (!isOn("simAllLabyrinthsToggle") && (isOn("simAllZoneToggle") || isOn("simAllSoloToggle")) && zonesToSim().length === 0) {
+            alert(i18next.t("common:noZoneTicked"));
+            return;
+        }
         // buttonStartSimulation.disabled = true;
         buttonStopSimulation.style.display = 'block';
         startSimulation(selectedPlayers);
@@ -3090,7 +3122,11 @@ function initSimulationControls() {
 function buildSimPlayerDTO() {
     let simLabyrinthToggle = document.getElementById("simLabyrinthToggle");
     let simAllLabyrinthsToggle = document.getElementById("simAllLabyrinthsToggle");
-    if (!simLabyrinthToggle.checked && !simAllLabyrinthsToggle.checked) {
+    if (simLabyrinthToggle.checked || simAllLabyrinthsToggle.checked) {
+        // The Labyrinth takes crates only (the game's battle panel shows no food or drinks there): the slots are emptied, since `player` still holds the last zone's.
+        player.food.fill(null);
+        player.drinks.fill(null);
+    } else {
         for (let i = 0; i < 3; i++) {
             if (food[i] && i < player.combatDetails.combatStats.foodSlots) {
                 let consumable = new Consumable(food[i], triggerMap[food[i]]);
@@ -3169,6 +3205,39 @@ function getSimZoneSpecs() {
         simZone = { zoneHrid: zoneHrid, difficultyTier: difficultyTier };
     }
     return { simZone, simLabyrinth };
+}
+
+// The ticked zones of an all-zones or all-solo run, each at every tier.
+function zonesToSim() {
+    let targetHrids = {};
+
+    if (document.getElementById("simAllZoneToggle").checked) {
+        Object.values(actionDetailMap)
+            .filter(a => isPlanetZone(a) && document.getElementById(a.hrid)?.checked)
+            .forEach(a => { targetHrids[a.hrid] = a; });
+    }
+
+    if (document.getElementById("simAllSoloToggle").checked) {
+        Object.values(actionDetailMap)
+            .filter(a =>
+                a.type === "/action_types/combat" &&
+                a.category !== "/action_categories/combat/dungeons" &&
+                a.combatZoneInfo.fightInfo.randomSpawnInfo.maxSpawnCount === 1 &&
+                document.getElementById(a.hrid)?.checked
+            )
+            .forEach(a => { targetHrids[a.hrid] = a; });
+    }
+
+    return Object.values(targetHrids)
+        .sort((a, b) => a.sortIndex - b.sortIndex)
+        .map(action => {
+            let result = [];
+            for (let difficultyTier = 0; difficultyTier <= action.maxDifficulty; difficultyTier++) {
+                result.push({ zoneHrid: action.hrid, difficultyTier: difficultyTier });
+            }
+            return result;
+        })
+        .flat();
 }
 
 function startSimulation(selectedPlayers) {
@@ -3280,41 +3349,11 @@ function startSimulation(selectedPlayers) {
         multiWorker.onmessage = onMultiWorkerMessage;
         multiWorker.postMessage(workerMessage);
     } else if (simAllZonesToggle.checked || simAllSoloToggle.checked) {
-        let targetHrids = {};
-
-        if (simAllZonesToggle.checked) {
-            Object.values(actionDetailMap)
-                .filter(a => isPlanetZone(a) && document.getElementById(a.hrid)?.checked)
-                .forEach(a => { targetHrids[a.hrid] = a; });
-        }
-
-        if (simAllSoloToggle.checked) {
-            Object.values(actionDetailMap)
-                .filter(a =>
-                    a.type === "/action_types/combat" &&
-                    a.category !== "/action_categories/combat/dungeons" &&
-                    a.combatZoneInfo.fightInfo.randomSpawnInfo.maxSpawnCount === 1 &&
-                    document.getElementById(a.hrid)?.checked
-                )
-                .forEach(a => { targetHrids[a.hrid] = a; });
-        }
-
-        let simHrids = Object.values(targetHrids)
-            .sort((a, b) => a.sortIndex - b.sortIndex)
-            .map(action => {
-                let result = [];
-                for (let difficultyTier = 0; difficultyTier <= action.maxDifficulty; difficultyTier++) {
-                    result.push({ zoneHrid: action.hrid, difficultyTier: difficultyTier });
-                }
-                return result;
-            })
-            .flat();
-
         let workerMessage = {
             type: "start_simulation_all_zones",
             workerId: Math.floor(Math.random() * 1e9).toString(),
             players: playersToSim,
-            zones: simHrids,
+            zones: zonesToSim(),
             simulationTimeLimit: simulationTimeLimit,
             extra: extra
         };
@@ -3542,9 +3581,8 @@ function renderWipeEvents(simResult) {
     selector.value = 0;
     renderSelectedWipeEvent(0, simResult);
 
-    selector.addEventListener('change', () => {
-        renderSelectedWipeEvent(selector.value, simResult);
-    });
+    // Set, not added: the list is filled again at every shown result, and an added listener would keep each older one.
+    selector.onchange = () => renderSelectedWipeEvent(selector.value, simResult);
 }
 
 // 渲染选中的团灭事件
@@ -3933,6 +3971,7 @@ function getEquipmentSetFromUI() {
     equipmentSet.labyrinth = convertLabyrinthUpgradesToExport(player.labyrinthUpgrades);
     equipmentSet.guildBuffs = player.guildBuffs;
     equipmentSet.achievements = player.achievements;
+    equipmentSet.talismans = player.talismans ?? null; // null: saved with none; a set saved before this field has no key
 
     return equipmentSet;
 }
@@ -4022,24 +4061,7 @@ function loadEquipmentSetIntoUI(equipmentSet) {
     triggerMap = equipmentSet.triggerMap;
     fixTriggerMap(triggerMap);
 
-    if (equipmentSet.houseRooms) {
-        for (const room in equipmentSet.houseRooms) {
-            const field = document.querySelector('[data-house-hrid="' + room + '"]');
-            if (equipmentSet.houseRooms[room]) {
-                field.value = equipmentSet.houseRooms[room];
-            } else {
-                field.value = '';
-            }
-        }
-        player.houseRooms = equipmentSet.houseRooms;
-    } else {
-        let houseRooms = Object.values(houseRoomDetailMap);
-        for (const room of Object.values(houseRooms)) {
-            const field = document.querySelector('[data-house-hrid="' + room.hrid + '"]');
-            field.value = '';
-            player.houseRooms[room.hrid] = 0;
-        }
-    }
+    applyHouseRoomsToState(equipmentSet.houseRooms);
 
     applyLabyrinthUpgradesToState(equipmentSet.labyrinth);
     applyGuildBuffsToState(getImportedGuildBuffs(equipmentSet));
@@ -4064,6 +4086,8 @@ function loadEquipmentSetIntoUI(equipmentSet) {
         }
     }
     refreshAchievementStatics();
+
+    if (equipmentSet.talismans !== undefined) setPlayerTalismans(equipmentSet.talismans); // an older set leaves the ones on screen
 
     updateState();
     updateUI();
@@ -4091,7 +4115,7 @@ function initErrorHandling() {
 // the logic is in src/whatif/panel.mjs, the interface in docs/codebase/whatif-window.md. Every figure shown is the
 // runner's or the result's own; the window computes none.
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
-const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
+const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, cutId: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.host: where the watched search runs, 'page' or 'runner'; it stays with that search when a runner connects or goes. whatIf.page: the page's own search (whatIfPage).
 // whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
 // text typed in each player's budget box (by player name), kept the same way, also across an untick and a tick again; a box nobody typed in shows
@@ -4117,7 +4141,7 @@ function whatIfDrawChartsNow() {
     if (!whatIf.charts) {
         const names = () => whatIfNames();
         whatIf.charts = whatIfCreateCharts(box, {
-            t: whatIfT, format: (v) => formatNumber(v), stageLabel: (stage) => whatIfStageLabel(stage, whatIfT),
+            t: whatIfT, format: (v) => formatNumber(v), formatPayback: (days) => whatIfPaybackText(days, whatIfT, true), stageLabel: (stage) => whatIfStageLabel(stage, whatIfT),
             labelOf: (d) => whatIfLocalizeDesc(d.label ?? d.id, names(), d.player ? [d.player] : [], d.player ?? null),
             onHover: (id) => whatIfMarkHot(id),
             onPick: (id) => { whatIfMarkHot(id); document.querySelector('#whatIfRounds tr.whatif-hot')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
@@ -4589,15 +4613,18 @@ function whatIfDrawProgress() {
 // It follows what the window follows: the window's own search, or, from a run of places followed (whatIf.pl.following: set by whatIfPlacesFollow,
 // cleared by a Start or Resume of the window's own search), that run's state and its pending press; never the state of the run's inner search,
 // which a run stops or ends at each of its steps without the user stopping anything.
+// A search that a closed or reloaded page cut off (whatIf.cutId, whatIfShowCut) reads "Stopped", not "Stopped by you", until it goes on.
 const WHATIF_STATE_CHIP = { running: 'searching', stopped: 'stopped', done: 'done', error: 'error' };
 function whatIfDrawState() {
     const pl = whatIf.pl;
-    whatIfSetState(whatIf.pending || (pl?.following ? pl.pending || WHATIF_STATE_CHIP[pl.status?.state] : WHATIF_STATE_CHIP[whatIf.state]) || 'idle');
+    if (whatIf.state === 'running') whatIf.cutId = null;
+    const key = whatIf.pending || (pl?.following ? pl.pending || WHATIF_STATE_CHIP[pl.status?.state] : WHATIF_STATE_CHIP[whatIf.state]) || 'idle';
+    whatIfSetState(key, key === 'stopped' && !pl?.following && whatIf.cutId !== null && whatIf.cutId === whatIf.searchId ? 'state.stopped' : undefined);
 }
-function whatIfSetState(key) {
+function whatIfSetState(key, text = 'stateChip.' + key) {
     const chip = document.getElementById('whatIfState');
     chip.dataset.state = key;
-    chip.textContent = whatIfT('stateChip.' + key);
+    chip.textContent = whatIfT(text);
 }
 
 function whatIfShowStatus(status) {
@@ -4619,26 +4646,26 @@ function whatIfShowStatus(status) {
     if (status.state !== 'running' && !whatIf.rounds.length) whatIfLoadRounds(whatIf.searchId, whatIf.host);
     if (status.state === 'done' && status.result) whatIfShowResult(status.result);
     else if (status.state === 'running' && status.partial) { whatIf.partialVersion = Math.max(whatIf.partialVersion, status.partialVersion || 0); whatIfShowResult(status.partial, true); }
-    else if ((status.state === 'stopped' || status.state === 'error') && whatIf.resultRunning === true) whatIfShowResult(whatIf.result, 'stopped'); // what it got to stays, marked
+    else if (whatIfHalted(status.state) && whatIf.resultRunning === true) whatIfShowResult(whatIf.result, 'stopped'); // what it got to stays, marked
     else if (status.state === 'running' && whatIf.resultRunning === 'stopped' && !whatIf.resultLoaded) whatIfShowResult(whatIf.result, true); // resumed, no new report yet: the old report loses its stopped mark
     else if (status.state === 'running' && whatIf.resultRunning === true && whatIf.result && whatIfSoFarKey(whatIfSoFarOf(whatIf.result, true)) !== whatIf.soFarKey) whatIfShowResult(whatIf.result, true); // the "so far" rows follow a new round or stage
     whatIfDrawCharts(); // after the result: the chart notes a stage the user ended before its first round (result.endedByUser)
     if (status.state !== 'running') whatIfStopWatching();
-    if (status.state === 'done' || status.state === 'stopped') whatIfLoadList(); // a stopped search is listed too
+    if (status.state !== 'running') whatIfLoadList(); // a stopped search is listed too, and one that failed after an earlier stop
     whatIfShowSetup();
 }
 
 // The one Start / Stop button (#buttonWhatIfSearch): this function is the one place that decides its label, its look and what a click does,
 // from the window's search state, and returns that action ('start' / 'stop' / 'resume', null while a click is pending). Start (btn-primary)
 // when no search runs; Starting, disabled, from the click until the runner reports the search; Stop (btn-outline-danger) while it runs;
-// Stopping, disabled, from the click until it reads stopped. On a stopped search it reads Resume while the window's settings are still the
+// Stopping, disabled, from the click until it reads stopped. On a stopped or failed search it reads Resume while the window's settings are still the
 // ones that search was started with (whatIf.sentKey, settingsKey in panel.mjs: the request without its prices), and a click continues it with
 // its stored runs (its host restarts it from its own saved request; a runner that is not connected cannot); once a setting differs it reads Start (a new search). A finished
 // search reads Start. whatIf.pending is the click not yet shown ('starting' / 'stopping'); a failed start or stop clears it, so the button is
 // back to what it was. It also redraws the title bar's state chip (whatIfDrawState) from the same state, so the two never disagree.
 function whatIfDrawSearchButton() {
     const button = document.getElementById('buttonWhatIfSearch'), pending = whatIf.pending, state = whatIf.state;
-    const action = pending ? null : state === 'running' ? 'stop' : state === 'stopped' && (whatIf.host === 'page' || whatIf.view === 'search') && whatIf.sentKey !== null && whatIf.sentKey === (whatIfSettingsKeyNow() ?? '') ? 'resume' : 'start';
+    const action = pending ? null : state === 'running' ? 'stop' : whatIfHalted(state) && (whatIf.host === 'page' || whatIf.view === 'search') && whatIf.sentKey !== null && whatIf.sentKey === (whatIfSettingsKeyNow() ?? '') ? 'resume' : 'start';
     const look = pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     button.textContent = whatIfT(pending || action);
     button.disabled = !!pending;
@@ -4759,8 +4786,9 @@ function whatIfReadSettings(mark) {
     for (const slot of searched) { const kept = whatIfKeptExport(slot.name); if (kept) exports[slot.name] = kept; }
     const names = slots.map((s) => s.name);
     if (new Set(names).size !== names.length) return { message: whatIfSaid('sameNames') };
+    const { comDrop, comExp, mooPass } = getSimExtra(); // the community buffs and MooPass the page's own simulation runs with
     return { params: { slots, players: searched.map((s) => s.name), goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct,
-        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules() } };
+        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules(), comDrop, comExp, mooPass, cowbells: countCowbells() } };
 }
 
 // The search request with the market prices of now: the snapshot is fetched here and sent with the request; when the fetch fails nothing
@@ -4793,7 +4821,7 @@ async function whatIfPostSearch() {
 
 async function whatIfStopOrResume() {
     if (!whatIf.searchId || whatIf.pending) return;
-    const resuming = whatIf.state === 'stopped';
+    const resuming = whatIfHalted(whatIf.state);
     if (resuming) { whatIf.pl.following = false; whatIfMessage(''); }
     whatIf.pending = resuming ? 'starting' : 'stopping'; whatIfDrawSearchButton(); whatIfDrawProgress(); // until the runner's state shows (whatIfShowStatus); Stopping disables the stage buttons
     const failed = (message) => { whatIf.pending = null; whatIfDrawSearchButton(); whatIfDrawProgress(); whatIfMessage(message); };
@@ -4804,7 +4832,8 @@ async function whatIfStopOrResume() {
         // The runner answers at once ({ stopping } or { resumed }); the change itself shows at the poll that sees it.
         // A resume is a new optimizer process: its report is asked for again from version 0 (the runner may have been restarted since the stop).
         if (resuming) whatIf.partialVersion = 0;
-        if (resuming || !whatIf.watch) whatIfWatch(whatIf.searchId, whatIf.host);
+        // The resumed search's id is the host's word: a search from before a change of the simulation starts afresh under its own.
+        if (resuming || !whatIf.watch) whatIfWatch(body.id ?? whatIf.searchId, whatIf.host);
         whatIfPollSoon();
     } catch (err) { failed(whatIfGone(whatIf.host)); }
 }
@@ -4834,6 +4863,7 @@ async function whatIfShowCut() {
         if (!free()) return;
         whatIf.sentKey = whatIfSettingsKeyNow() ?? '';
         if (ok) whatIfShowResult(body, 'stopped');
+        whatIf.cutId = id;
         whatIfWatch(id, 'page');
         whatIf.round = (ok && body.round) || null;
         whatIfMessage(whatIfSaid('cut'));
@@ -4874,9 +4904,10 @@ async function whatIfLoadResult(entry = whatIf.earlier[document.getElementById('
 }
 
 // Writes ops into the page's slots, as an import does (false, with the message, when an op names a player no tab is named after: nothing applied).
+// `base`: the setups the ops were measured from; the measured result is written, so a second press changes nothing (applyMeasured).
 // The one apply path: a result's Apply buttons (whatIfApply) and a place's Apply (whatIfPlaceApplyClick).
-function whatIfApplyOps(ops) {
-    const out = whatIfApplyToSlots(whatIfSlots(false), ops);
+function whatIfApplyOps(ops, base) {
+    const out = whatIfApplyToSlots(whatIfSlots(false), ops, base);
     if (out.missing) { whatIfMessage(whatIfSaid('missingPlayer', { names: out.missing.join(', ') })); return false; }
     for (const [id, json] of Object.entries(out.slots)) playerDataMap[id] = json;
     updateNextPlayer(currentPlayerTabId);
@@ -4885,7 +4916,7 @@ function whatIfApplyOps(ops) {
     return true;
 }
 function whatIfApply(key) {
-    if (!whatIfApplyOps(whatIfOpsFor(whatIf.result, key))) return;
+    if (!whatIfApplyOps(whatIfOpsFor(whatIf.result, key), whatIf.result.setups)) return;
     whatIfMessage(whatIfSaid('applied'));
     whatIfShowDiff();
 }
@@ -4943,7 +4974,7 @@ function whatIfPlacesKeyNow() {
 // The one Places button (#buttonWhatIfPlaces): Search places, Starting, Stop, Stopping, Resume (placesAction decides); returns what a click does.
 function whatIfDrawPlacesButton() {
     const b = document.getElementById('buttonWhatIfPlaces'), p = whatIf.pl, state = p.status?.state ?? null;
-    const action = whatIfPlacesAction(state, p.pending, p.sentKey, state === 'stopped' && p.sentKey ? whatIfPlacesKeyNow() : null);
+    const action = whatIfPlacesAction(state, p.pending, p.sentKey, whatIfHalted(state) && p.sentKey ? whatIfPlacesKeyNow() : null);
     const look = p.pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     b.textContent = p.pending ? whatIfT(p.pending) : whatIfT(action === 'start' ? 'places.start' : action);
     b.disabled = !!p.pending || (whatIf.view !== 'search' && action !== 'stop'); // a run of places is the runner's alone
@@ -4991,12 +5022,12 @@ async function whatIfPlacesStart() {
 async function whatIfPlacesStopOrResume() {
     const p = whatIf.pl;
     if (!p.id || p.pending) return;
-    p.pending = p.status?.state === 'stopped' ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
+    p.pending = whatIfHalted(p.status?.state) ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
     const failed = (message) => { p.pending = null; whatIfDrawPlacesButton(); whatIfDrawPlacesRun(); whatIfMessage(message); };
     try {
         const { ok, body } = await whatIfRequest('runner', PLACES_API.stop(p.id), { method: 'POST' });
         if (!ok) { failed(whatIfPlacesRefusal(body)); return; }
-        whatIfPlacesFollow(p.id);
+        whatIfPlacesFollow(body.id ?? p.id); // a run from before a change of the simulation resumes as a new one
     } catch (err) { failed(whatIfSaid('runnerGone')); }
 }
 
@@ -5048,7 +5079,7 @@ function whatIfPlaceOpen(key) {
 // (the page's own change event, as a change in the window does).
 function whatIfPlaceApplyClick(key) {
     const a = whatIfPlaceApply(whatIf.pl.status, key);
-    if (!a || !whatIfApplyOps(a.ops)) return;
+    if (!a || !whatIfApplyOps(a.ops, a.setups)) return;
     for (const [id, pageId, value] of [['selectWhatIfZone', 'selectZone', a.zone], ['selectWhatIfTier', 'selectDifficulty', String(a.tier)]]) {
         document.getElementById(id).value = value;
         const page = document.getElementById(pageId);
@@ -5058,7 +5089,7 @@ function whatIfPlaceApplyClick(key) {
     whatIfMessage(whatIfSaid('places.applied', { place: whatIfZoneName(a.zone) + ' T' + a.tier }));
     whatIfShowDiff();
 }
-// [Search anyway]: the runner puts the place back, forced; a finished or stopped run goes on for it, a running one refuses (409 busy).
+// [Search anyway]: the runner puts the place back, forced; a finished, stopped or failed run goes on for it, a running one refuses (409 busy).
 async function whatIfPlaceAnyway(key) {
     const p = whatIf.pl;
     if (!p.id) return;
@@ -5106,7 +5137,7 @@ function whatIfInitPlaces(fold) {
     document.getElementById('buttonWhatIfPlaces').addEventListener('click', whatIfPlacesButton);
     document.getElementById('buttonWhatIfPlacesLoad').addEventListener('click', () => { const id = document.getElementById('selectWhatIfPlacesRun').value; if (id) { whatIf.pl.sentKey = null; whatIfPlacesFollow(id); } });
     // A setting changed in the window: the Places button reads Resume or Start on a stopped run it started.
-    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.pl.status?.state === 'stopped') whatIfDrawPlacesButton(); });
+    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIfHalted(whatIf.pl.status?.state)) whatIfDrawPlacesButton(); });
 }
 // #endregion
 
@@ -5249,8 +5280,8 @@ function initWhatIf() {
             page.dispatchEvent(new Event('change', { bubbles: true }));
         });
     }
-    // A setting changed in the window: the button reads Resume or Start on a stopped search (whatIfDrawSearchButton).
-    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.state === 'stopped') whatIfDrawSearchButton(); });
+    // A setting changed in the window: the button reads Resume or Start on a stopped or failed search (whatIfDrawSearchButton).
+    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIfHalted(whatIf.state)) whatIfDrawSearchButton(); });
     document.getElementById('buttonWhatIfLoad').addEventListener('click', () => whatIfLoadResult());
     whatIfInitPlaces(fold);
     // "Accept current winner" / "Skip <stage>" (the buttons on the race stage that runs now): the runner ends that stage at once, its runs in flight ended (Accept with its pick taken as it is; Skip with nothing taken).
@@ -5402,6 +5433,16 @@ function doSoloExport() {
     }
 }
 
+// Triggers belong to their kind (abilities, food, drinks): of the ones a player has now, those of each kind an import does not carry, which stay.
+function keptTriggers(current, carries) {
+    const kept = {};
+    for (const hrid in (current ?? {})) {
+        const kind = hrid.startsWith("/abilities/") ? "abilities" : itemDetailMap[hrid]?.categoryHrid == "/item_categories/drink" ? "drinks" : "food";
+        if (!carries[kind]) kept[hrid] = current[hrid];
+    }
+    return kept;
+}
+
 // A party import writes one player's JSON over what that slot already holds, kind by kind. A kind missing from the import is
 // unknown, never empty: the slot keeps its own prior value for it (docs/proposals/what-if.md 4.4 item 2). Not the screen's value:
 // the screen still shows the previous tab's player when updateNextPlayer runs. A kind the slot holds nothing for falls back to
@@ -5421,17 +5462,8 @@ function mergePlayerImport(priorJson, incomingJson) {
     }
     Object.assign(merged.player, incomingPlayer);
 
-    // Triggers belong to their kind (as in doSoloImport): with abilities missing keep the slot's ability triggers; with food and
-    // drinks both missing keep its consumable triggers.
     if (incoming.triggerMap) {
-        const keepPrefixes = [];
-        if (!incoming.abilities) keepPrefixes.push("/abilities/");
-        if (incoming.food == null && incoming.drinks == null) keepPrefixes.push("/items/");
-        const mergedTriggerMap = {};
-        for (const hrid in (merged.triggerMap ?? {})) {
-            if (keepPrefixes.some((prefix) => hrid.startsWith(prefix))) mergedTriggerMap[hrid] = merged.triggerMap[hrid];
-        }
-        merged.triggerMap = Object.assign(mergedTriggerMap, incoming.triggerMap);
+        merged.triggerMap = Object.assign(keptTriggers(merged.triggerMap, { abilities: incoming.abilities, food: incoming.food, drinks: incoming.drinks }), incoming.triggerMap);
     }
 
     // Guild buffs come under either key; whichever the import carries replaces both, and the guild's shrine levels with them.
@@ -5680,32 +5712,13 @@ function doSoloImport() {
     }
 
     if (importSet.triggerMap) {
-        // Triggers belong to their kind: with abilities missing, keep the sim's ability triggers; with food and drinks
-        // missing, keep its consumable triggers.
-        const keepPrefixes = [];
-        if (!importSet.abilities) keepPrefixes.push("/abilities/");
-        if (!hasFood && !hasDrinks) keepPrefixes.push("/items/");
-        const mergedTriggerMap = {};
-        for (const hrid in (triggerMap ?? {})) {
-            if (keepPrefixes.some((prefix) => hrid.startsWith(prefix))) mergedTriggerMap[hrid] = triggerMap[hrid];
-        }
-        triggerMap = Object.assign(mergedTriggerMap, importSet.triggerMap);
+        triggerMap = Object.assign(keptTriggers(triggerMap, { abilities: importSet.abilities, food: hasFood, drinks: hasDrinks }), importSet.triggerMap);
         fixTriggerMap(triggerMap);
     }
 
-    if (importSet.houseRooms) {
-        for (const room in importSet.houseRooms) {
-            const field = document.querySelector('[data-house-hrid="' + room + '"]');
-            if (importSet.houseRooms[room]) {
-                field.value = importSet.houseRooms[room];
-            } else {
-                field.value = '';
-            }
-        }
-        player.houseRooms = importSet.houseRooms;
-    }
+    if (importSet.houseRooms) applyHouseRoomsToState(importSet.houseRooms);
 
-    applyLabyrinthUpgradesToState(importSet.labyrinth);
+    if (importSet.labyrinth) applyLabyrinthUpgradesToState(importSet.labyrinth);
     if (importSet.guildCombatBuffLevels || importSet.guildBuffs) {
         applyGuildBuffsToState(getImportedGuildBuffs(importSet));
     }
@@ -5889,25 +5902,7 @@ function updateNextPlayer(currentPlayerNumber) {
         fixTriggerMap(triggerMap);
     }
 
-    { // reset all houseRooms
-        let houseRooms = Object.values(houseRoomDetailMap);
-        for (const room of Object.values(houseRooms)) {
-            const field = document.querySelector('[data-house-hrid="' + room.hrid + '"]');
-            field.value = '';
-            player.houseRooms[room.hrid] = 0;
-        }
-    }
-    if (importSet.houseRooms) {
-        for (const room in importSet.houseRooms) {
-            const field = document.querySelector('[data-house-hrid="' + room + '"]');
-            if (importSet.houseRooms[room]) {
-                field.value = importSet.houseRooms[room];
-            } else {
-                field.value = '';
-            }
-        }
-        player.houseRooms = importSet.houseRooms;
-    }
+    applyHouseRoomsToState(importSet.houseRooms);
 
     applyLabyrinthUpgradesToState(importSet.labyrinth);
     applyGuildBuffsToState(getImportedGuildBuffs(importSet));
@@ -5996,19 +5991,7 @@ async function fetchPrices() {
             }
         } 
 
-        window.prices["/items/coin"] = { "ask": 1, "bid": 1, "vendor": 1 };
-
-        for (const chest of ["/items/small_treasure_chest", "/items/medium_treasure_chest", "/items/large_treasure_chest"]) {
-            // A chest's drops are priced by unitPrice, the one function every other drop goes through; a drop with no price at all is worth nothing.
-            const chestValue = (side) => openableLootDropMap[chest].map((item) => Math.max(0, unitPrice(window.prices, item.itemHrid, side)) * item.dropRate * (item.maxCount + item.minCount) / 2).reduce((a, b) => a + b, 0);
-            window.prices[chest] = {
-                "ask": chestValue('ask'),
-                "bid": chestValue('bid'),
-                "vendor": openableLootDropMap[chest].map((item) => {
-                    return item.itemHrid in window.prices ? window.prices[item.itemHrid].vendor : 0;
-                }).reduce((a, b) => a + b, 0),
-            };
-        }
+        addDerivedPrices(window.prices, openableLootDropMap, { cowbells: countCowbells() }); // Coin, Cowbells and the treasure chests: no market row of their own
 
     } catch (error) {
         console.error(error);
@@ -6017,28 +6000,65 @@ async function fetchPrices() {
 
 document.getElementById("buttonGetPrices").onclick = async () => {
     await fetchPrices();
+    redrawPricedResults();
 };
+
+// A price cell of the tables under the results. What is typed counts once it is a price (a number, 0 or more, as for a typed drop price); until then
+// the last price stays in use, and a cell left with no price in it shows that one again.
+const isPriceCell = (element) => element.tagName == "TD" && element.parentNode.parentNode.parentNode.classList.value.includes('profit-table');
+const typedPrice = (text) => cleanTypedPrices({ price: text }).price;
+
+document.addEventListener("focusin", (e) => {
+    if (isPriceCell(e.target)) e.target.dataset.price ??= e.target.innerText;
+});
+document.addEventListener("focusout", (e) => {
+    if (isPriceCell(e.target) && typedPrice(e.target.innerText) === undefined) e.target.innerText = e.target.dataset.price;
+});
+
+// A price as its cell shows it: at most two decimals, as a price that is worked out (a chest, a Cowbell) can end in 0.0000000002. The totals use the exact price.
+const priceText = (price) => String(Math.round(price * 100) / 100);
+
+// The results on the page drawn again at the prices and price settings of now: the last single result and the last multi-zone table, with their own
+// drops. No simulation runs. Every change of a price setting (Price Settings, a typed drop price) goes through here.
+function redrawPricedResults() {
+    if (Object.keys(currentSimResults).length !== 0) showSimulationResult(currentSimResults);
+    if (shownAllSims) {
+        showAllSimulationResults(shownAllSims.simResults, shownAllSims.players);
+        if (currentSortColumn !== null) sortTable('allZonesData', currentSortColumn, currentSortDirection);
+    }
+    updateContent();
+}
+for (const id of ['selectPrices_consumables', 'selectPrices_drops']) document.getElementById(id).addEventListener('change', redrawPricedResults);
+
+// Price Settings: whether a loose Cowbell counts as Coin (src/unitPrice.mjs addDerivedPrices), off by default, kept in the browser. A change sets the
+// prices that follow from it anew (a price typed for a Cowbell or a chest goes); a What-if search reads it at its start.
+const COUNT_COWBELLS_KEY = 'countCowbells';
+const countCowbellsToggle = document.getElementById('countCowbellsToggle');
+countCowbellsToggle.checked = localStorage.getItem(COUNT_COWBELLS_KEY) === 'true';
+function countCowbells() { return countCowbellsToggle.checked; }
+countCowbellsToggle.addEventListener('change', () => {
+    localStorage.setItem(COUNT_COWBELLS_KEY, countCowbells());
+    if (window.prices) addDerivedPrices(window.prices, openableLootDropMap, { cowbells: countCowbells() });
+    redrawPricedResults();
+});
 
 document.addEventListener("input", (e) => {
     let element = e.target;
-    if (element.tagName == "TD" && element.parentNode.parentNode.parentNode.classList.value.includes('profit-table')) {
+    if (isPriceCell(element)) {
         let tableId = element.parentNode.parentNode.parentNode.id;
         let row = element.parentNode.querySelectorAll('td');
         let item = row[0].getAttribute('data-i18n').split('.')[1];
-        let newPrice = element.innerText;
+        let newPrice = typedPrice(element.innerText);
+        if (newPrice === undefined) return;
 
         let revenueSetting = document.getElementById('selectPrices_drops').value;
         let expensesSetting = document.getElementById('selectPrices_consumables').value;
 
-        let expensesDifference = 0;
-        let revenueDifference = 0;
-        let noRngRevenueDifference = 0;
-
         if (tableId == 'expensesTable') {
-            expensesDifference = updateTable('expensesTable', item, newPrice);
+            updateTable('expensesTable', item, newPrice);
             if (revenueSetting == expensesSetting) {
-                revenueDifference = updateTable('revenueTable', item, newPrice);
-                noRngRevenueDifference = updateTable('noRngRevenueTable', item, newPrice);
+                updateTable('revenueTable', item, newPrice);
+                updateTable('noRngRevenueTable', item, newPrice);
             }
             if (window.prices) {
                 if (!window.prices[item]) window.prices[item] = { "ask": -1, "bid": -1, "vendor": itemDetailMap[item].sellPrice };
@@ -6049,10 +6069,10 @@ document.addEventListener("input", (e) => {
                 }
             }
         } else {
-            revenueDifference = updateTable('revenueTable', item, newPrice);
-            noRngRevenueDifference = updateTable('noRngRevenueTable', item, newPrice);
+            updateTable('revenueTable', item, newPrice);
+            updateTable('noRngRevenueTable', item, newPrice);
             if (revenueSetting == expensesSetting) {
-                expensesDifference = updateTable('expensesTable', item, newPrice);
+                updateTable('expensesTable', item, newPrice);
             }
             if (window.prices) {
                 if (!window.prices[item]) window.prices[item] = { "ask": -1, "bid": -1, "vendor": itemDetailMap[item].sellPrice };
@@ -6064,11 +6084,11 @@ document.addEventListener("input", (e) => {
             }
         }
 
-        window.expenses += expensesDifference;
+        window.expenses = tableTotal('expensesTable');
         setNumberText(document.getElementById('expensesSpan'), window.expenses);
-        window.revenue += revenueDifference;
+        window.revenue = tableTotal('revenueTable');
         setNumberText(document.getElementById('revenueSpan'), window.revenue);
-        window.noRngRevenue += noRngRevenueDifference;
+        window.noRngRevenue = tableTotal('noRngRevenueTable');
         setNumberText(document.getElementById('noRngRevenueSpan'), window.noRngRevenue);
 
         window.profit = window.revenue - window.expenses;
@@ -6084,25 +6104,28 @@ document.addEventListener("input", (e) => {
 function updateTable(tableId, item, price) {
     let row = document.querySelector('#' + tableId + ' .' + CSS.escape(item));
     if (row == null) {
-        return 0;
+        return;
     }
 
     row = row.querySelectorAll('td');
     let priceTd = row[1];
     let amountTd = row[2];
     let totalTd = row[3];
-    // The amount and the old total come from the cells' exact values (data-amount / data-total), never their text.
-    let oldTotal = Number(totalTd.dataset.total);
+    // The amount comes from the cell's exact value (data-amount), never its text.
     let newTotal = price * Number(amountTd.dataset.amount);
 
     if (priceTd.innerText != price) {
         priceTd.innerText = price;
     }
+    priceTd.dataset.price = price;
     // The total shows formatted (numberHtml: exact value on hover, ISO toggle refreshes it); the exact value stays in data-total.
     totalTd.innerHTML = numberHtml(newTotal);
     totalTd.dataset.total = newTotal;
+}
 
-    return newTotal - oldTotal;
+// The sum of a price table's rows, from their exact totals.
+function tableTotal(tableId) {
+    return [...document.querySelectorAll('#' + tableId + ' [data-total]')].reduce((sum, td) => sum + Number(td.dataset.total), 0);
 }
 
 // #endregion
@@ -6158,7 +6181,7 @@ function initExtraBuffSection() {
     let mooPassToggle = document.getElementById("mooPassToggle");
     let mooPass = localStorage.getItem('mooPass');
     if (mooPass) {
-        mooPassToggle.checked = Boolean(mooPass);
+        mooPassToggle.checked = mooPass === 'true';
     }
     mooPassToggle.onchange = () => {
         localStorage.setItem('mooPass', mooPassToggle.checked);
@@ -6365,12 +6388,14 @@ function getPersonalBuffSelection() {
 
 
 // The Combat Stats panel shows the engine's time-0 stats, so every input that feeds a permanent buff
-// (house rooms, labyrinth upgrades, guild buffs, achievements, Moo Pass, community and personal buffs,
+// (house rooms, labyrinth upgrades, guild buffs, achievements, Moo Pass, community and personal buffs, drinks, abilities and their levels,
 // the zone or labyrinth and its crates) refreshes it. Element handlers run first, so the state is current.
 const combatStatsBuffInputs = [
     "#houseRoomsList", "#labyrinthUpgradesList", "#guildBuffsList", "#achievementsList",
     "#mooPassToggle", "#comExpToggle", "#comExpInput", "#comDropToggle", "#comDropInput",
-    "#personalBuffsToggle", "#personalBuffsBox",
+    "#personalBuffsToggle", "#personalBuffsBox", "#personalBuffsByPlayerBox", 'input[name="personalBuffsMode"]',
+    ...[0, 1, 2].map((i) => "#selectDrink_" + i),
+    ...[0, 1, 2, 3, 4].flatMap((i) => ["#selectAbility_" + i, "#inputAbilityLevel_" + i]),
     "#selectZone", "#selectDungeon", "#selectDifficulty", "#simDungeonToggle",
     "#simLabyrinthToggle", "#simAllLabyrinthsToggle", "#selectLabyrinth", "#inputRoomLevel",
     ...Object.keys(LabyrinthSupplyItems).map((categoryKey) => "#select" + categoryKey),

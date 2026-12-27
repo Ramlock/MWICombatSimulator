@@ -17,7 +17,7 @@ $Fuse = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2'
 
 $repo = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
 $sha = (git -C $repo rev-parse --verify "$Commit^{commit}").Trim()
-$short = (git -C $repo rev-parse --short $sha).Trim()
+$short = (git -C $repo rev-parse --short=7 $sha).Trim()
 
 $stage = Join-Path ([IO.Path]::GetTempPath()) ('whatif-runner-exe-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force $stage | Out-Null

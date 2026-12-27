@@ -6,10 +6,25 @@
 // - The Philosopher's Mirror is not priced, for now: his words, 2026-11-14, "drop philo mirrors entirely _for now_" and "we include
 //   philo-mirrors if/when we include self-enhancing". A level nobody sells has no price, so it is never offered.
 
+import { isUntaxed } from '../../src/unitPrice.mjs';
+
 export const MARKET_TAX = 0.04; // the engine's number too: engine.mjs re-exports it
 export const TAX_LABEL = 'after 4% market tax';
 // The game's highest enhancement level: src/combatsimulator/data/enhancementLevelTotalBonusMultiplierTable.json has +0 to +20.
 export const MAX_ENHANCEMENT = 20;
+
+// Value of one dropped unit. Pre-tax: Toolasha's panel "hybrid" valuation, asks, and a container the expected value of its contents, which already
+// carry their market tax. After tax: the same, with 4% off every other market sale; Coin is not taxed, and a Cowbell's price, when the player
+// counts one, has its bag's tax off it already (src/unitPrice.mjs). Every Node tool that values a drop goes through here. lootMap: openableLootDropMap.json.
+export function dropValueOf(prices, hrid, lootMap) {
+    const ask = (h) => (h === '/items/coin' ? 1 : prices[h]?.ask > 0 ? prices[h].ask : 0), net = (h) => ask(h) * (isUntaxed(h) ? 1 : 1 - MARKET_TAX);
+    if (lootMap[hrid]) {
+        let ev = 0;
+        for (const d of lootMap[hrid]) if (d.dropRate > 0) ev += (d.minCount + d.maxCount) / 2 * d.dropRate * net(d.itemHrid);
+        return { pre: ev, post: ev };
+    }
+    return { pre: ask(hrid), post: net(hrid) };
+}
 
 // loadMarket (the file read) is in node-shell.mjs: this file has no file access, so the search core can use it in any shell.
 
@@ -54,6 +69,43 @@ export function makePricer(market) {
     }
 
     return { buy, sell, upgrade, swap, listedLevels };
+}
+
+// ---- One purchase per slot ----
+// The changes of one search are bought together, so a later change to a slot already changed replaces the earlier one: the earlier item is never
+// bought, never resold, and the slot is one purchase from the item the player owns to the last item picked.
+// A purchase: { from: { item, level } | null (the item owned; null = an empty slot), to: { item, level }, cost (buy `to`, sell `from`) }.
+// The search keeps one per changed slot, by '<player>:<slot>' (bookPurchases).
+
+// The price of putting `to` in a slot that now shows `worn` (null = empty). `bought`: the slot's purchase so far, none when the worn item is one the
+// player owns. With one, the price is the difference between the two whole purchases:
+//   cost       what the change adds to the slot's purchase (below 0 when the new item is the cheaper one);
+//   spend      what it adds to the player's spending, where a purchase that frees Coin counts 0 (budgets.mjs spendOf);
+//   purchase   the slot's whole purchase with this change in it;
+//   insteadOf  the purchases it replaces, [{ item, level, cost }].
+export function slotPrice(pricer, bought, worn, to) {
+    const from = bought ? bought.from : worn, back = from && from.item === to.item && from.level === to.level;
+    const whole = back ? { cost: 0, path: 'owned', to: to.level, known: true } : pricer.swap(from?.item ?? null, from?.level ?? 0, to.item, to.level);
+    const purchase = { from, to, cost: whole.cost };
+    if (!bought) return { ...whole, purchase };
+    return { ...whole, cost: whole.cost - bought.cost, spend: Math.max(whole.cost, 0) - Math.max(bought.cost, 0), purchase, insteadOf: [{ ...bought.to, cost: bought.cost }] };
+}
+
+// The price of wearing an item the player already owns in the slots `keys`: nothing to buy, and what the search bought for those slots is not bought
+// after all. {} when it bought nothing there.
+export function ownedInstead(purchases, keys) {
+    const dropped = keys.map((k) => purchases[k]).filter(Boolean);
+    if (!dropped.length) return {};
+    const cost = dropped.reduce((a, d) => a - Math.max(d.cost, 0), 0);
+    return { cost, spend: cost, insteadOf: dropped.map((d) => ({ ...d.to, cost: d.cost })) };
+}
+
+// The purchases once the change `m` is taken: a bought item's slot holds its purchase, an owned item's slots hold none.
+export function bookPurchases(purchases, m) {
+    const out = { ...purchases };
+    if (m.kind === 'owned') for (const g of m.groups) delete out[g];
+    else if (m.cost.purchase) out[`${m.player}:${m.slot}`] = m.cost.purchase;
+    return out;
 }
 
 // His words, 2026-11-14: "I think this limitation needs to go away, try every level. Most will fail fast on cost anyway." With no

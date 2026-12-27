@@ -6,6 +6,7 @@
 // lever is floored at 0, as in scoreOf.
 
 import { overPaybackLimit } from '../../src/whatif/payback.mjs';
+import { spendOf } from './budgets.mjs';
 
 // ---- Student's t (the displayed range is an ordinary t range) ----
 function lgamma(x) {
@@ -117,6 +118,8 @@ export const poolKey = (c, byPlayer) => `${byPlayer ? c.player + ':' : ''}${c.co
 // `rank(a, b)` over the candidates (best first). A candidate is paused when its upper bound at `mult` errors is below the lowest
 // lower bound among its pool's leaders; a leader is never paused; a candidate with no estimate yet is in contention. Sets
 // `c.status` ('contending' | 'paused') and `c.bounds`; a candidate with `c.refuted` is left out of every pool and counted in none.
+// A time-only candidate (a skill level: measured and shown, never bought) costs nothing and often gains the most of the free pool, so it is judged
+// against its own kind alone: it is no leader and sets no line for the changes that can be picked, which the race would else pause for ever.
 // Returns { pools: [{ key, leaders, line, contending, paused, size }], contending, paused }.
 // The one order of the pool groups (rounds table, first look): the players in the party's own order (`order`, the names), a key without a
 // player after them, and within a player the free pool before the paid one.
@@ -136,14 +139,18 @@ export function contention(cands, { K, mult, goal, byPlayer = false, rank, order
     const pools = [];
     let contending = 0, paused = 0;
     for (const [key, list] of [...groups].sort(poolSorter(order))) {
-        const ranked = list.filter((c) => c.est).sort((a, b) => rank(a, b));
-        const leaders = ranked.slice(0, K);
-        const line = leaders.length ? Math.min(...leaders.map((c) => c.bounds.lo)) : -Infinity;
         let nc = 0, np = 0;
-        for (const c of list) {
-            c.status = !leaders.includes(c) && c.est && c.bounds.hi < line ? 'paused' : 'contending';
-            if (c.status === 'paused') np++; else nc++;
-        }
+        const judge = (part) => {
+            const leaders = part.filter((c) => c.est).sort((a, b) => rank(a, b)).slice(0, K);
+            const line = leaders.length ? Math.min(...leaders.map((c) => c.bounds.lo)) : -Infinity;
+            for (const c of part) {
+                c.status = !leaders.includes(c) && c.est && c.bounds.hi < line ? 'paused' : 'contending';
+                if (c.status === 'paused') np++; else nc++;
+            }
+            return { leaders, line };
+        };
+        const { leaders, line } = judge(list.filter((c) => !c.timeOnly));
+        judge(list.filter((c) => c.timeOnly));
         contending += nc; paused += np;
         pools.push({ key, leaders, line, contending: nc, paused: np, size: list.length });
     }
@@ -180,7 +187,8 @@ export function acceptTakes(live, gainOf, { byPlayer, players, locked, cmp }) {
 //  - its upper end is below the bar of its player: 1% of his own profit per day under the unchanged setup (`bars`: player -> bar, in the unit of
 //    rankedOf(); a player without a bar above 0 has no such cut). The current setup is exempt: a change must still beat it.
 //  - (profit goal, a paid candidate) its cost over the upper end of the buyer's gain goes over the payback limit (`payLimit`, days; 0 = none):
-//    even its best case cannot pay back in time. A free candidate is never cut this way.
+//    even its best case cannot pay back in time. A free candidate is never cut this way, or
+//  - (profit goal) the upper end of the party's own gain is below 0: the current setup beats it, whatever its buyer saves (partyLoses below).
 // `out` is kept on the candidate ('beaten' | 'bar' | 'payback' | 'tied'), who returns inside the race (the caller clears it when a new race starts) only
 // as a 'tied' one whose A goes out or a 'beaten' one whose beaters have all left (releaseOut below), or as a 'beaten' or 'tied' one of a pool whose winner fails
 // its pick check (reopen below); a 'bar' or 'payback' one never does. The current setup is worked out again every round. A refuted candidate (it failed the pick check) and a time-only lever (never picked) take no
@@ -263,6 +271,14 @@ function cutOf(c, { goal, mult, bars, payLimit }) {
     if (goal === 'profit' && c.cost.cost > 0 && overPaybackLimit(c.cost.cost, hi, payLimit)) return 'payback';
     return null;
 }
+// The party loses on this change (profit goal): even the best case of the party's shared gain is below 0. The accept rule (buyer.mjs acceptBoth) asks for a party
+// gain that is no clear loss, so it can never be a pick, however much its buyer saves: the current setup beats it, and it beats no one. Without this cut such a
+// change could lead its pool on the buyer's gain alone, be read to the pick check's last seed, fail there, and leave its place to the next one like it.
+// A monotone lever (it can only help) is never cut here, as bounds() floors it at 0.
+export function partyLoses(c, { goal, mult }) {
+    const e = c.est;
+    return goal === 'profit' && !c.monotone && Number.isFinite(e?.gain) && Number.isFinite(e?.se) && e.gain + cutMult(mult, e.df) * e.se < 0;
+}
 export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), payLimit = 0, order = [] }) {
     const groups = new Map();
     for (const c of cands) {
@@ -280,7 +296,8 @@ export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(
         releaseOut(list);
         do {
             for (const c of list) if (!c.out) c.out = cutOf(c, { goal, mult, bars, payLimit }) ?? undefined;
-            standing = [CURRENT, ...list.filter((c) => c.out !== 'bar' && c.out !== 'payback')];
+            for (const c of list) if (!c.out && partyLoses(c, { goal, mult })) { c.out = 'beaten'; c.beatenBy = [CURRENT]; }
+            standing = [CURRENT, ...list.filter((c) => c.out !== 'bar' && c.out !== 'payback' && !partyLoses(c, { goal, mult }))];
             const span = new Map(standing.map((c) => [c, spanOf(c, goal, mult)])), st = standing;
             beatenBy = (c) => st.some((e) => e !== c && span.get(e).lo > spanOf(c, goal, mult).hi);
             const racing = st.filter((e) => e.out !== 'beaten'), beaters = (c) => racing.filter((e) => e !== c && span.get(e).lo > spanOf(c, goal, mult).hi);
@@ -368,7 +385,7 @@ export function togetherOf(pools, { goal, mult, rounds, clear, levelOf, failed =
 // gain (the owner's same-slot rule carried over: the larger total gain) and cut at `max` (4). Returns [] when every member fits (no groups needed), else the
 // groups, each a list of members; one group left wins without a race.
 export function budgetGroups(set, { left, gainOf, max = 4 }) {
-    const cost = (c) => Math.max(c.cost.cost, 0), sum = (g, f) => g.reduce((a, c) => a + f(c), 0);
+    const cost = spendOf, sum = (g, f) => g.reduce((a, c) => a + f(c), 0);
     const byPlayer = new Map();
     for (const c of set) { if (!byPlayer.has(c.player)) byPlayer.set(c.player, []); byPlayer.get(c.player).push(c); }
     const options = [];

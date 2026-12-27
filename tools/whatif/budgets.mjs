@@ -39,15 +39,19 @@ export function resolveBudgets(players, list, fallback) {
 export const NO_LIMIT_TEXT = 'no limit';
 export const zeroSpend = (budgets) => Object.fromEntries(Object.keys(budgets).map((p) => [p, 0]));
 
+// What a change adds to its player's spending. A sale's negative cost never refunds a budget. A change that replaces one the search picked earlier for
+// the same slot carries its own figure (prices.mjs slotPrice), below 0 when the item it replaces, never bought now, cost more.
+export const spendOf = (c) => c.cost.spend ?? Math.max(c.cost.cost, 0);
+
 // A candidate is affordable when its cost fits what its own player has left. A change that frees gold or costs
 // nothing is always affordable; a candidate with no player is refused (no payer).
 export function affordable(c, budgets, spent) {
-    const p = c.player, cost = c.cost.cost;
+    const p = c.player, spend = spendOf(c);
     if (!(p in budgets)) return false;
-    return cost <= 0 || cost <= budgets[p] - (spent?.[p] ?? 0);
+    return spend <= 0 || spend <= budgets[p] - (spent?.[p] ?? 0);
 }
 
-// The spend after paying for c (a sale's negative cost never refunds a budget, as the single pool did).
+// The spend after paying for c.
 export function pay(spent, c) {
-    return { ...spent, [c.player]: (spent[c.player] ?? 0) + Math.max(c.cost.cost, 0) };
+    return { ...spent, [c.player]: (spent[c.player] ?? 0) + spendOf(c) };
 }

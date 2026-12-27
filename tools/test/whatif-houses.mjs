@@ -36,7 +36,7 @@ check(!noSeller.known && noSeller.note.includes(firstItem.split('/').pop()), 'an
 
 const setup = { name: 'P', player: { intelligenceLevel: 60, magicLevel: 50, staminaLevel: 50, attackLevel: 50, meleeLevel: 50, defenseLevel: 50, rangedLevel: 50, equipment: [{ itemLocationHrid: '/item_locations/main_hand', itemHrid: '/items/wooden_nature_staff', enhancementLevel: 0 }] }, houseRooms: { '/house_rooms/dojo': 7, '/house_rooms/gym': 2 }, abilities: [null, { abilityHrid: '/abilities/entangle', level: 10 }, { abilityHrid: '/abilities/toxic_pollen', level: 199 }, null, null] };
 const hc = H.houseCands(setup, 'P', { rooms: ['/house_rooms/dojo', '/house_rooms/gym'], maxUp: 2, buy: flat });
-check(hc.map((c) => c.id).join() === 'P:house:dojo+1,P:house:gym+1,P:house:gym+2', 'house candidates: +1, +2, never past the top level');
+check(hc.map((c) => c.id).join() === 'P:house:dojo=8,P:house:gym=3,P:house:gym=4', 'house candidates: +1, +2, never past the top level');
 check(hc.every((c) => c.monotone && c.kind === 'house') && hc[2].cost.cost === byHand('/house_rooms/gym', 2, 4), 'house candidates are monotone and costed from their own level');
 check(applyOps([setup], hc[2].ops)[0].houseRooms['/house_rooms/gym'] === 4 && applyOps([setup], hc[0].ops)[0].houseRooms['/house_rooms/dojo'] === 8, 'house op raises the room');
 
@@ -61,7 +61,7 @@ check(aleOther[0].cost.costBound === 'upper', 'an export at another level is not
 check(hc.every((c) => !('costBound' in c.cost)), 'house costs are exact: no costBound');
 // The optimizer's rows copy the mark (row() in optimize.mjs, read as text: the module runs a search on import).
 const opt = readFileSync(path.join(root, 'tools/whatif/core.mjs'), 'utf8');
-check(/costBound: c\.cost\.costBound/.test(opt) && (opt.match(/costBound === 'upper' \? '≤ '/g) || []).length === 3, 'optimizer: row copies costBound, both tables and the over-budget list print ≤');
+check(/costBound: c\.cost\.costBound/.test(opt) && (opt.match(/costBound === 'upper' \? '≤ '/g) || []).length === 4, 'optimizer: row copies costBound, both tables, the over-budget list and the books table print ≤');
 check(applyOps([setup], al[1].ops)[0].abilities[1].level === 13, 'ability level op raises the slot');
 const noBook = H.abilityLevelCands(setup, 'P', { steps: [1], buy: () => Infinity });
 check(noBook.every((c) => !c.cost.known && /no seller/.test(c.cost.note)), 'a book with no seller: unknown cost');
@@ -82,18 +82,19 @@ check(applyOps([setup], one.ops)[0].abilities[Number(one.id.match(/ability(\d)/)
 const dropsB = [], bAll = H.bookCands(setup, 'P', { buy: flat, learned, levels: [1], onDrop: (e) => dropsB.push(e) });
 check(bAll.length > 0 && !bAll.some((c) => /book:(cleave|poke|water_strike|fireball|berserk|frenzy|aqua_arrow)@/.test(c.id)), 'books: a nature mage is never offered another style\'s or element\'s ability, nor a physical self buff');
 check(bAll.some((c) => /book:(heal|minor_heal)@/.test(c.id)) && bAll.some((c) => /book:(fierce_aura|mystic_aura|speed_aura)@/.test(c.id)), 'books: heals and auras stay');
+check(!bAll.some((c) => /book:(taunt|provoke|spike_shell|retribution|elusiveness)@/.test(c.id)) && bAll.some((c) => /book:toughness@/.test(c.id)), 'books: a player holding no tank buff is offered none (rule T); Toughness stays');
 check(dropsB.length > 0 && dropsB.some((e) => /learn cleave 1$/.test(e.desc) && e.bound.styles.includes('slash') && e.wants.element === 'nature') && dropsB.every((e) => e.player === 'P' && e.to.ability && e.id.includes('=book:')), 'books: every dropped book goes to onDrop with why (bound) and what the player wants');
 const meleeSetup = { ...setup, player: { ...setup.player, equipment: [{ itemLocationHrid: '/item_locations/main_hand', itemHrid: '/items/cheese_sword', enhancementLevel: 0 }] } };
 const dropsL = [], alMelee = H.abilityLevelCands(meleeSetup, 'P', { steps: [1], buy: flat, onDrop: (e) => dropsL.push(e) });
 check(alMelee.length === 0 && dropsL.map((e) => e.id).join() === 'P:ability1+1,P:ability2+1' && dropsL[0].desc === 'P entangle 10 -> 11', 'ability levels: a melee player is never offered levelling a held nature ability; each step goes to onDrop');
 check(H.abilityLevelCands(meleeSetup, 'P', { steps: [1], buy: flat }).length === 0, 'ability levels: no onDrop still drops');
 const mageRooms = H.houseCands(setup, 'P', { rooms: H.COMBAT_ROOMS, maxUp: 1, buy: flat }).map((c) => c.id), meleeRooms = H.houseCands(meleeSetup, 'P', { rooms: H.COMBAT_ROOMS, maxUp: 1, buy: flat }).map((c) => c.id);
-check(['gym', 'archery_range', 'mystical_study'].every((r) => mageRooms.includes(`P:house:${r}+1`) && meleeRooms.includes(`P:house:${r}+1`)), 'house rooms are unchanged: every combat room stays offered to every style');
+check(['gym', 'archery_range', 'mystical_study'].every((r) => mageRooms.some((id) => id.startsWith(`P:house:${r}=`)) && meleeRooms.some((id) => id.startsWith(`P:house:${r}=`))), 'house rooms are unchanged: every combat room stays offered to every style');
 
 // The optimizer entry reads its flags.
 const fakeArg = (n, d) => ({ 'house-rooms': 'gym', 'house-up': '1', 'ability-steps': '2' }[n] ?? d);
 const all = H.upgradeCands(setup, 'P', new Set(['houses', 'abilitylevels', 'books']), { arg: fakeArg, pricer: { buy: () => ({ cost: 10 }) }, ex: { learnedAbilities: learned } });
-check(all.filter((c) => c.kind === 'house').map((c) => c.id).join() === 'P:house:gym+1' && all.filter((c) => c.kind === 'abilityLevel').every((c) => c.id.endsWith('+2')) && all.some((c) => c.kind === 'book') && !all.some((c) => c.kind === 'seal'), 'upgradeCands: every lever, its flags read, no seals');
+check(all.filter((c) => c.kind === 'house').map((c) => c.id).join() === 'P:house:gym=3' && all.filter((c) => c.kind === 'abilityLevel').every((c) => c.id.endsWith('+2')) && all.some((c) => c.kind === 'book') && !all.some((c) => c.kind === 'seal'), 'upgradeCands: every lever, its flags read, no seals');
 check(H.LEVER_NAMES.join() === 'houses,abilitylevels,books', 'registered lever names');
 check(H.upgradeCands(setup, 'P', new Set(['equip']), { arg: fakeArg, pricer: { buy: () => ({ cost: 10 }) }, ex: null }).length === 0, 'upgradeCands: nothing when none of its levers is open');
 
