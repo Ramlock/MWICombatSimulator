@@ -9,6 +9,7 @@ import { breakEven, worthIt, leadDays, payback } from '../../src/whatif/payback.
 import { bestOf, batched, finalCheck } from '../whatif/loadoutfinal.mjs';
 import { precisions } from '../whatif/ladder.mjs';
 import { BOOK_OF, XP, ownedAbilities } from '../whatif/levers/houses.mjs';
+import { renderResult } from '../../src/whatif/panel.mjs';
 
 const { check, end } = createCheck();
 const near = (a, b, tol) => a !== null && b !== null && Math.abs(a - b) <= tol;
@@ -96,8 +97,12 @@ const GOOD = WORTH({ precision: { day1: 20000, per: 6000 }, maim: { day1: 10000,
     const best = Math.max(...rows.map(worthOf));
     check(worthOf(got) >= best - Math.abs(best) * 0.01, 'plan: the loadout bought is the one worth most over the horizon', JSON.stringify([worthOf(got), best]));
     check(/## Ability loadouts of Sword: the best \d+ of \d+, at the character's own levels/.test(r.markdown) && /step 1/.test(r.markdown), 'result.md: the loadouts at the real levels, with the step');
-    const parts = r.lastProgress.parts.filter((p) => /^loadout/.test(p.kind)).map((p) => `${p.kind}:${p.state}`).join();
+    const html = renderResult(r.result, (key) => key), drawn = [...html.matchAll(/<tr data-loadout=[^]*?<\/tr>/g)].map((m) => m[0]);
+        check(drawn.length === rows.length && drawn.filter((x) => x.includes('loadout.inPlan')).length === 1 && drawn[rows.indexOf(got)].includes('loadout.inPlan') && html.includes('loadout.stepTip'), 'the window draws the search\'s own result: every row, the bought one marked, its step');
+        const parts = r.lastProgress.parts.filter((p) => /^loadout/.test(p.kind)).map((p) => `${p.kind}:${p.state}`).join();
     check(parts === 'loadout-sets:done,loadout-orders:done,loadout-final:done', 'progress: the final check has a row', parts);
+        const bar = r.lastProgress.parts.filter((p) => /^loadout-(sets|orders)/.test(p.kind));
+        check(bar.every((p) => p.player === 'Sword' && p.goOn > 0 && p.goOn <= 4 && p.of >= p.goOn), 'progress: whose row it is, and how many loadouts went on', JSON.stringify(bar.map((p) => [p.player, p.goOn, p.of])));
 
     // Stop in the final check, and resume: the same rows and the same steps.
     let stop = null; const wrap = { onStart: (x) => { stop = x; }, onProgress: (p) => { if (/^loadout final/.test(p.stage) && p.runsDone > 40) stop.requested = true; } };

@@ -48,6 +48,7 @@ import { setupInRules } from "./setupInRules.mjs";
 import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minGain.mjs';
 import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, exportHolds as whatIfExportHolds, noAbilityList as whatIfNoAbilityList, SEARCH_OFF_KEY as WHATIF_SEARCH_OFF_KEY, parseSearchOff as whatIfParseSearchOff, searchOffText as whatIfSearchOffText, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
+import { leverShown as whatIfLeverShown, noList as whatIfNoLoadoutList, chartRounds as whatIfChartRounds, chartEnded as whatIfChartEnded } from "./whatif/loadoutPanel.mjs";
 import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText, paybackText as whatIfPaybackText } from "./whatif/panel.mjs";
 import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
@@ -4126,8 +4127,8 @@ function whatIfDrawChartsNow() {
     // The stage that runs now: the progress' stage, unless its end mark (stageEnded) names it. An ended race stage stays the progress' stage through
     // what follows it under its name (its pick checks, the base runs of a search that picked nothing); its progress row reads Done, so its chart does too.
     const running = progress && progress.stageEnded !== progress.stage ? progress.stage ?? null : null;
-    const history = whatIfBuildHistory(whatIf.rounds, { firstLook: first });
-    whatIf.charts.update(history, { running, ended: whatIfEndedStages(history, { running, live, done: whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser: (whatIf.result ?? whatIf.status?.partial)?.endedByUser });
+    const history = whatIfBuildHistory(whatIfChartRounds(whatIf.rounds), { firstLook: first && whatIfChartRounds([first]).length ? first : null });
+    whatIf.charts.update(history, { running, ended: whatIfEndedStages(history, { running, live, done: whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser: whatIfChartEnded((whatIf.result ?? whatIf.status?.partial)?.endedByUser) });
 }
 
 // The round records of a search the window did not watch run (an earlier search, or one finished before the window looked): fetched once per search id.
@@ -4187,12 +4188,13 @@ function whatIfDrawSearched() {
     }
 }
 
-// The notice above Start: the searched players with no learned-ability list, for whom the search tries no other ability (noAbilityList). Hidden while a
-// search runs (whatIfShowNotice), since it is about the next one.
+// The notice above Start: the searched players with no learned-ability list, for whom the search tries no other ability (noAbilityList), or, with the
+// Ability loadout box, tries them all at an upper cost (loadoutPanel.mjs noList). Hidden while a search runs (whatIfShowNotice), since it is about the next one.
 function whatIfDrawNoAbilities() {
     const box = document.getElementById('whatIfNoAbilities');
-    const names = whatIfNoAbilityList(whatIfSearchedSlots().map((s) => ({ name: s.name, kept: whatIfKeptExport(s.name) })), document.getElementById('whatIfLever_abilities'));
-    const [before, after] = whatIfT('noAbilities', { players: '|' }).split('|'), who = document.createElement('b');
+    const searched = whatIfSearchedSlots().map((s) => ({ name: s.name, kept: whatIfKeptExport(s.name) })), loadout = whatIfLeverShown('loadout', whatIfAt());
+    const names = loadout ? whatIfNoLoadoutList(searched, document.getElementById('whatIfLever_loadout')?.checked) : whatIfNoAbilityList(searched, document.getElementById('whatIfLever_abilities'));
+    const [before, after] = whatIfT(loadout ? 'loadout.noList' : 'noAbilities', { players: '|' }).split('|'), who = document.createElement('b');
     who.textContent = names.join(', ');
     box.replaceChildren(...(names.length ? [before, who, after] : []));
     whatIfShowNotice();
@@ -4406,8 +4408,16 @@ function whatIfRenderSetup() {
         levers.append(row);
     }
     whatIfApplyExportLevers(prevDisabled);
+    whatIfShowLevers();
     whatIfDrawShrineCaps();
 }
+// The boxes follow the goal and the zone (loadoutPanel.mjs leverShown). A hidden box keeps its tick for when it shows again, and is not searched.
+function whatIfAt() { return { goal: document.getElementById('selectWhatIfGoal').value, planet: document.getElementById('selectWhatIfZone').selectedOptions[0]?.dataset.planet === '1' }; }
+function whatIfShowLevers() {
+    for (const input of document.querySelectorAll('#whatIfLevers input')) input.closest('.form-check').hidden = !whatIfLeverShown(input.value, whatIfAt());
+    whatIfDrawNoAbilities();
+}
+function whatIfTicked() { return [...document.querySelectorAll('#whatIfLevers .form-check:not([hidden]) input:checked')].map((i) => i.value); }
 
 // The guild's level of each combat shrine (the search's --shrine-cap, one per shrine): one field per shrine, named by the game's shrine name in the
 // shown language, empty = the game's maximum; typed values survive a redraw. A field the user has not typed into is filled from the ticked players'
@@ -4525,7 +4535,7 @@ function whatIfShowSetup() {
     const s = req ?? { goal: document.getElementById('selectWhatIfGoal').value, zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value,
         budgets: Object.fromEntries(budgetInputs.map((i) => [i.dataset.player, whatIfBudgetValue(i)])), players: budgetInputs.map((i) => i.dataset.player),
         simulatedOnly: whatIfSlots(true).map((p) => p.name).filter((n) => whatIfSearchOff().has(n)),
-        maxPayback: Number(document.getElementById('inputWhatIfMaxPayback').value), levers: [...document.querySelectorAll('#whatIfLevers input:checked')].map((i) => i.value) };
+        maxPayback: Number(document.getElementById('inputWhatIfMaxPayback').value), levers: whatIfTicked() };
     const tierText = (v) => (v === null || v === undefined || v === '' ? '—' : [...document.getElementById('selectWhatIfTier').options].find((o) => o.value === String(v))?.textContent ?? 'T' + v);
     document.getElementById('whatIfSummaryChips').replaceChildren(
         // Goal and zone names come from the locale, not from the selects' text: on a language change this runs before the page relabels the selects.
@@ -4744,7 +4754,7 @@ function whatIfReadSettings(mark) {
         if (v !== '' && !(Number.isInteger(Number(v)) && Number(v) >= 0)) return { message: whatIfSaid('badShrineCap', { shrine: i18next.t('guildShrineNames./guild_shrines/' + input.dataset.shrine) }) };
         shrineCap[input.dataset.shrine] = v;
     }
-    const levers = [...document.querySelectorAll('#whatIfLevers input:checked')].map((i) => i.value);
+    const levers = whatIfTicked();
     if (!levers.length) return { message: whatIfSaid('noLevers') };
     const exports = {};
     for (const slot of searched) { const kept = whatIfKeptExport(slot.name); if (kept) exports[slot.name] = kept; }
@@ -5019,6 +5029,7 @@ function whatIfPlaceApplyClick(key) {
         if (page.value !== value) { page.value = value; page.dispatchEvent(new Event('change', { bubbles: true })); }
     }
     applyPlanetsOnly(document.getElementById('selectWhatIfZone'));
+    whatIfShowLevers();
     whatIfMessage(whatIfSaid('places.applied', { place: whatIfZoneName(a.zone) + ' T' + a.tier }));
     whatIfShowDiff();
 }
@@ -5190,6 +5201,7 @@ function initWhatIf() {
         whatIfRenderSetup(); whatIfCheckPlayers(); });
     document.getElementById('buttonWhatIfSearch').addEventListener('click', whatIfSearchButton);
     document.getElementById('whatIfLevers').addEventListener('change', () => { whatIfShowShrineCaps(); whatIfDrawNoAbilities(); });
+    for (const id of ['selectWhatIfGoal', 'selectWhatIfZone']) document.getElementById(id).addEventListener('change', whatIfShowLevers);
     // Zone and tier go both ways: a change in the window sets the page's select at once, with the page's own change event (its Combat Stats and
     // the rest follow); the window takes the page's at each open (whatIfRenderChoices).
     for (const [id, pageId] of [['selectWhatIfZone', 'selectZone'], ['selectWhatIfTier', 'selectDifficulty']]) {

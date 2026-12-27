@@ -24,7 +24,7 @@
 // round's and may rise and fall, so the window shows them as numbers). A part with a round has no bar: a race stage has no known total. }. A stop leaves the running part running: the rows stay as they were.
 
 export function createParts(plan) {
-    const { stages, keep = [], maxSteps, kinds = [], loadouts = 0, loadoutFinal = false } = plan;
+    const { stages, keep = [], maxSteps, kinds = [], loadouts = 0, loadoutPlayers = [], loadoutFinal = false } = plan;
     // Pool entering each stage: the screen gets every candidate, each halving at most the survivors of the one before. A cut keeps
     // "keep" free AND "keep" paid candidates, so up to twice "keep" enter the next stage. Unknown until setCandidates (the rest of the
     // search is built on the foods and drinks Stages F and D choose).
@@ -112,7 +112,9 @@ export function createParts(plan) {
             }
             for (let i = 1; i <= loadouts; i++) for (const kind of ['loadout-sets', 'loadout-specials', 'loadout-orders', ...(loadoutFinal ? ['loadout-final'] : [])]) {
                 const r = rows.find((x) => x.kind === kind && x.index === i);
-                if (r || kind !== 'loadout-specials') out.push(r ? { ...r } : { kind, index: i, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
+                // player: whose it is; goOn, of (progress.loadoutKept, by stage): how many of its loadouts went on to the next, of how many.
+                const kept = progress.loadoutKept?.[`${kind.replace('-', ' ')} ${i}`], who = { ...(loadoutPlayers[i - 1] ? { player: loadoutPlayers[i - 1] } : {}), ...(kept ? { goOn: kept.kept, of: kept.of } : {}) };
+                if (r || kind !== 'loadout-specials') out.push(r ? { ...r, ...who } : { ...who, kind, index: i, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
             }
             for (let si = 0; si < stages.length; si++) {
                 const kind = si === 0 ? 'screen' : 'halving';

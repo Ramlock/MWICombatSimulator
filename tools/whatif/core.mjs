@@ -1273,7 +1273,7 @@ export async function main(settings, seams) {
         result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, nearRuns, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
         let baseOps = [], spent = zeroSpend(budgets);
         const kinds = ['foods', 'drinks'].filter((k) => levers.has(k)); // the ticked ones, foods first
-        partsTracker = createParts({ stages, keep, candidates: null, maxSteps, kinds, loadouts: levers.has('loadout') ? players.length : 0, loadoutFinal: finalOn });
+        partsTracker = createParts({ stages, keep, candidates: null, maxSteps, kinds, loadouts: levers.has('loadout') ? players.length : 0, loadoutPlayers: players, loadoutFinal: finalOn });
         result.best = { foods: {}, drinks: {} };
         result.endedByUser = endedByUser;
         result.endedBySkip = endedBySkip;
@@ -1355,7 +1355,7 @@ export async function main(settings, seams) {
                     },
                     race: (cands, stage, several) => race(cands, baseOps, { stage, byPlayer: false, several, onEnd: () => publish(result) }),
                     // Every loadout tried and what beat it, in <out>/loadouts.json: up to thousands of rows, so not in the result.
-                    save: (stage, rows) => runStore.writeAux('loadouts.json', { ...(runStore.readAux('loadouts.json') ?? {}), [stage]: { player: p, rows } }),
+                    save: (stage, rows, kept) => { progress.loadoutKept = { ...progress.loadoutKept, [stage]: kept }; runStore.writeAux('loadouts.json', { ...(runStore.readAux('loadouts.json') ?? {}), [stage]: { player: p, rows } }); },
                 });
                 if (!got) return stop(result);
                 result.loadout[p] = got;

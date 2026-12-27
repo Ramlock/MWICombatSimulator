@@ -274,6 +274,10 @@
                 "name": "Items you own",
                 "desc": "swap in items from your inventory (needs the exporter's inventory)"
             },
+            "loadout": {
+                "name": "Ability loadout",
+                "desc": "try every full set of abilities your class can use, then its cast orders, then the best ones at your own levels with the books that pay back; replaces Abilities, Ability order and New abilities"
+            },
             "abilities": {
                 "name": "Abilities",
                 "desc": "swap in abilities you have learned (needs the exporter's learned abilities)"
@@ -615,6 +619,36 @@
             "upperNote": "≤: the cost is only an upper bound (ability books without the experience already inside the level)."
         },
         "payback": { "under": "< {{n}} day", "days": "{{n}} days", "daysOne": "{{n}} day", "months": "{{n}} months", "years": "{{n}} years", "over": "over {{n}} years", "overTip": "Past 5 years, market prices alone will have moved too far for this figure to mean anything." },
+        "loadout": {
+            "noList": "No list of learned abilities for {{players}}: every ability not equipped is counted from level 0, so their costs show \"≤\".",
+            "part": {
+                "sets": "{{player}}: every loadout, same level",
+                "specials": "{{player}}: every special, best sets",
+                "orders": "{{player}}: other cast orders",
+                "final": "{{player}}: at your real levels, with books"
+            },
+            "goOn": "{{n}} best of {{of}} go on",
+            "twoPasses": "A tank in a party is searched in two passes, so a rare set can be missed.",
+            "acceptTip": "Ends this stage now; the runs already going are stopped and their work is lost. The best loadouts so far go on to the next stage.",
+            "skipTip": "Ends this stage now; the runs already going are stopped and their work is lost. The loadouts of the stage before go on; with no stage before, the loadout search of this player ends.",
+            "noFigure": "No gain is shown here: every loadout is tried at one common level, only to rank them. The gains come with the check at your real levels.",
+            "title": "Best ability loadouts, {{player}}",
+            "titleNote": "at your real levels, each checked on fresh runs",
+            "col": {
+                "order": "Cast order",
+                "fresh": "New to you",
+                "gain": "Gain per day today",
+                "gainTip": "What this player gains per day on the day the loadout is bought, with its books, against the setup after foods and drinks. The levels casting brings later count in the payback, not here.",
+                "books": "Books"
+            },
+            "nothingNew": "nothing, you know them all",
+            "betterToday": "better today",
+            "inPlan": "in the plan",
+            "noSeller": "not measured: nothing sells the book of {{ability}}",
+            "castsUnknown": "not measured: casts a day unknown, start a new search",
+            "stepTip": "Ability loadout: bought before the race's pick, which paid back in {{versus}}. Measured once against the setup after foods and drinks, not on top of the steps before it.",
+            "stepTipAlone": "Ability loadout: bought because no change in the race paid back sooner. Measured once against the setup after foods and drinks, not on top of the steps before it."
+        },
         "books": { "notEven": "gain stops between {{from}} and {{to}}", "notEvenTip": "Not even: each level up to {{from}} adds about the same gain, and the gain stops somewhere between levels {{from}} and {{to}}; nothing past {{from}} is bought.", "assumed": "evenness assumed", "assumedTip": "The gain is about the size of its error, so the check that each level adds the same gain could not have failed: it is assumed.", "upTo": "up to {{n}}", "upToTip": "The levels bought are those that pay back even at the low end of the measured gain; at its high end they would reach level {{n}}.", "stepTip": "Ability books: bought before the race's pick, which paid back in {{versus}}. Measured once against the setup after foods and drinks, not on top of the steps before it.", "stepTipAlone": "Ability books: bought because no change in the race paid back sooner. Measured once against the setup after foods and drinks, not on top of the steps before it.", "reason": { "unsettled": "unsure", "unsettledTip": "Not one level is sure to pay back: the measured gain's range still leaves it open.", "noPayback": "pays back too slowly", "noPaybackTip": "Not one level pays back within {{days}}.", "slotTaken": "slot taken", "slotTakenTip": "Another change to this ability or its slot was bought.", "overBudget": "over budget", "overBudgetTip": "Its cost is above what the player's budget had left.", "stepLimit": "step limit", "stepLimitTip": "The plan reached its most steps first.", "castsUnknown": "not measured", "castsUnknownTip": "Its casts a day are unknown (runs recorded before they were counted), so its levels were not measured." } },
         "col": {
             "player": "Player",

@@ -10,6 +10,7 @@ import { numberHtml, formatNumber, unitOf } from '../numberFormat.js';
 import { isMarketplace } from '../marketplace.mjs';
 import { paybackDays, paybackUnit, HORIZON_DAYS } from './payback.mjs';
 import { FIGURE_MIN_SEEDS, figureSeeds } from './figure.mjs';
+import { LOADOUT_BOX_TICKED, isLoadoutStage, isLoadoutPart, loadoutStageLabel, partLabel, partTip, partBits, loadoutText, renderLoadoutRounds, renderLoadouts } from './loadoutPanel.mjs'; // the ability loadout search's blocks
 
 // The optimizer's levers (tools/whatif/optimize.mjs LEVERS), in the order the window lists them. Seals and the
 // Labyrinth are not levers. Ability books are two boxes: `abilitylevels` (books on the abilities held) and `books` (a new ability in a slot,
@@ -23,6 +24,7 @@ export const LEVERS = [
     { id: 'foods', def: true },
     { id: 'drinks', def: true },
     { id: 'owned', def: true },
+    { id: 'loadout', def: LOADOUT_BOX_TICKED }, // whole ability loadouts, in place of abilities, order and books for profit on a planet (loadoutPanel.mjs leverShown)
     { id: 'abilities', def: true },
     { id: 'order', def: true },
     { id: 'triggers', def: true },
@@ -372,7 +374,8 @@ export function pollDelay(status, pressed, now, fastUntil) {
 // "greedy step n" (the search's stage name, tools/whatif/core.mjs) runs after change n and looks for change n + 1. The one place the +1 is made.
 const stepLabel = (t, index) => t('progress.partStep', { n: Number(index) + 1 });
 // The name a stage of a round record goes by in the window ('foods', 'drinks', 'screen', 'greedy step N'): the same words the progress parts use (the chart's titles).
-export function stageLabel(stage, t) {
+export function stageLabel(stage, t, players = null) {
+    if (isLoadoutStage(stage)) return loadoutStageLabel(stage, t, players);
     const s = String(stage), step = /^greedy step (\d+)$/.exec(s), groups = /^(.+) groups$/.exec(s);
     // A set that did not fit the budgets races its budget groups as a race of its own ('screen groups', 'greedy step N groups').
     if (groups) return t('chart.groupsStage', { stage: stageLabel(groups[1], t) });
@@ -400,11 +403,11 @@ const fig = (k, v) => `<span class="whatif-fig"><span class="whatif-fig-k">${esc
 const arrowOne = (html) => html.replace(/^(.*?)\s*(?:-&gt;|→)\s*(.*)$/, '<span class="whatif-from">$1</span><span class="whatif-arrow">→</span><span class="whatif-to">$2</span>');
 const ARROW = /-&gt;|→/g;
 const arrowed = (html) => { const parts = html.split(', '); return parts.length > 1 && parts.every((x) => (x.match(ARROW) || []).length === 1) ? parts.map(arrowOne).join(', ') : arrowOne(html); };
-function stageButtons(t, acceptable, key, pressed, stopping = false) {
+function stageButtons(t, acceptable, key, pressed, stopping = false, tips = { accept: 'progress.stageAcceptTip', skip: 'progress.stageSkipTip' }) {
     const done = pressed && pressed.key === key ? pressed.mode : null;
     const b = (mode, text, tip) => `<button type="button" class="btn btn-outline-light btn-sm py-0 whatif-stage-done${done === mode ? ' whatif-pending' : ''}" data-whatif-done="${mode}" data-whatif-part="${esc(key)}" title="${esc(t(tip))}"${done || stopping ? ' disabled' : ''}>${esc(done === mode ? t(mode === 'accept' ? 'progress.stageAccepting' : 'progress.stageSkipping') : text)}</button>`;
     // With no winner to accept, a hidden slot of the same size stands in for Accept, so its coming and going never changes the row's height.
-    return (acceptable > 0 || done === 'accept' ? b('accept', t('progress.stageAccept'), 'progress.stageAcceptTip') : '<span class="btn btn-sm py-0 whatif-btn-slot" aria-hidden="true">&nbsp;</span>') + ' ' + b('skip', t('progress.stageSkip'), 'progress.stageSkipTip');
+    return (acceptable > 0 || done === 'accept' ? b('accept', t('progress.stageAccept'), tips.accept) : '<span class="btn btn-sm py-0 whatif-btn-slot" aria-hidden="true">&nbsp;</span>') + ' ' + b('skip', t('progress.stageSkip'), tips.skip);
 }
 // The Search progress table's column widths (a fixed layout: no state, badge, count, bar or text of a row moves a column; the Details column takes the rest
 // of the width and cuts a long text, its whole text in its tooltip). One per column of `cols` below, in order; null = the rest. Each title fits its column on one line in en, pt and zh (whatif-window.mjs, "column titles").
@@ -428,7 +431,8 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
     const cell = (v) => `<td class="num">${Number(v) > 0 ? num(v) : ''}</td>`;
     const rowsHtml = parts.map((row) => {
         const r = (row.state === 'running' || row.checking) && !live ? { ...row, state: 'halted', checking: false } : row;
-        const label = r.kind === 'foods' ? t('progress.partFoods')
+        const label = isLoadoutPart(r) ? partLabel(r, t)
+            : r.kind === 'foods' ? t('progress.partFoods')
             : r.kind === 'drinks' ? t('progress.partDrinks')
             : r.kind === 'screen' ? t('progress.partScreen')
             : r.kind === 'halving' ? t('progress.partHalving', { n: r.index })
@@ -438,7 +442,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
             : r.kind === 'base' ? t('progress.partBase')
             : t('progress.partConfirmation');
         // A long stage name is a short label; its sentence (the step limit, when the final check runs) is the label's help mark.
-        const labelTip = r.kind === 'steps' ? t('progress.partSteps', { n: r.maxSteps }) : r.kind === 'base' ? t('progress.partBaseTip') : r.kind === 'confirmation' && r.state === 'waiting' ? t('progress.partConfirmationWaiting') : '';
+        const labelTip = r.kind === 'steps' ? t('progress.partSteps', { n: r.maxSteps }) : r.kind === 'base' ? t('progress.partBaseTip') : r.kind === 'confirmation' && r.state === 'waiting' ? t('progress.partConfirmationWaiting') : partTip(r, t);
         const rounded = r.round !== undefined && r.round !== null && r.state !== 'waiting';
         const race = rounded && r.state === 'running';
         // The row's winner under its check (one code flow for every kind of row): the row reads "Checking the winner", the Details cell names the change and
@@ -477,7 +481,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         const failed = !r.checking && Array.isArray(r.failed) && r.failed.length ? r.failed : [];
         const lastFail = failed[failed.length - 1];
         const bits = r.checking ? [`<span class="whatif-part-what">${whatHtml(r.checkWhat)}</span>`, `<span class="whatif-part-runs">${checkRuns}</span>`]
-            : [...(r.kept && r.state !== 'waiting' ? [`<span class="whatif-part-kept">${plural(t, 'progress.keptRuns', r.kept.total, { kept: num(r.kept.kept), total: num(r.kept.total) })}</span>`] : []),
+            : [...partBits(r, t), ...(r.kept && r.state !== 'waiting' ? [`<span class="whatif-part-kept">${plural(t, 'progress.keptRuns', r.kept.total, { kept: num(r.kept.kept), total: num(r.kept.total) })}</span>`] : []),
                 ...(lastFail ? [`<span class="whatif-part-what" data-left-out="${failed.length}" data-ending="${esc(lastFail.ending ?? '')}">${esc(t(lastFail.ending === 'unsure' ? (over ? 'progress.unsureEnded' : 'progress.unsureGoesOn') : over ? 'progress.leftOutEnded' : 'progress.leftOutGoesOn'))} ${whatHtml(lastFail)}</span>`] : []),
                 // The changes that winner had put out and that came back into the race (progress.stageBack), while the race goes on.
                 ...(lastFail && !over && Number(r.back) > 0 ? [`<span class="whatif-part-runs whatif-part-back">${plural(t, 'progress.backInRace', r.back, { n: num(r.back) })}</span>`] : []),
@@ -487,7 +491,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
                 ...(race && Number(p.inFlight?.runs) > 0 ? [`<span class="whatif-part-runs whatif-part-flying">${plural(t, 'progress.inFlight', p.inFlight.runs, { n: num(p.inFlight.runs) })}</span>`] : [])];
         const failTip = failed.map((f) => plainOf(t('progress.leftOutTip', { change: whatHtml(f), ending: f.ending ? endingText(f, t, f.goal) : esc(t('progress.leftOutPlain')), gain: pm(f.gainPerUser, f.sePerUser), buyer: pm(f.buyerNet, f.buyerNetSe), seeds: num(f.seeds) }))).join('\n');
         const detail = bits.length ? `<td class="whatif-part-detail"><div class="whatif-part-detail-in" title="${esc(bits.map(plainOf).join(' · '))}">${bits.join('')}</div>${help(esc(failTip))}</td>` : '<td class="whatif-part-detail"></td>';
-        return `<tr class="whatif-part whatif-part-${cls}${rounded ? ' whatif-part-race' : ''}" data-kind="${esc(r.kind)}" data-state="${cls}"><td class="whatif-part-mark">${mark}</td><td class="whatif-part-label"><b>${esc(label)}</b>${help(esc(labelTip))}</td><td>${st}</td>${round}${runs}${cell(r.simHours)}${cell(over ? null : rounded ? r.contending : left)}${cell(over ? null : r.paused)}${cell(r.dropped)}${pctCell}${detail}<td class="whatif-part-btns">${race ? stageButtons(t, r.acceptable, partKey(r), pressed, stopping) : ''}</td></tr>`;
+        return `<tr class="whatif-part whatif-part-${cls}${rounded ? ' whatif-part-race' : ''}" data-kind="${esc(r.kind)}" data-state="${cls}"><td class="whatif-part-mark">${mark}</td><td class="whatif-part-label"><b>${esc(label)}</b>${help(esc(labelTip))}</td><td>${st}</td>${round}${runs}${cell(r.simHours)}${cell(over ? null : rounded ? r.contending : left)}${cell(over ? null : r.paused)}${cell(r.dropped)}${pctCell}${detail}<td class="whatif-part-btns">${race ? stageButtons(t, r.acceptable, partKey(r), pressed, stopping, isLoadoutPart(r) ? { accept: 'loadout.acceptTip', skip: 'loadout.skipTip' } : undefined) : ''}</td></tr>`;
     }).join('');
     const cols = ['', 'stage', 'state', 'round', 'runs', 'hours', 'contending', 'paused', 'dropped', 'progress', 'detail', ''];
     const head = cols.map((c, i) => `<th${i >= 3 && i <= 8 ? ' class="num"' : ''}>${c ? esc(t('progress.col.' + c)) : ''}${c === 'progress' ? help(esc(t('progress.col.progressTip'))) : ''}</th>`).join('');
@@ -496,7 +500,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
     if (running >= 0) figs.push(fig(t('progress.col.part'), `${num(running + 1)} / ${num(parts.length)}`));
     if (p.secondsPerRun !== undefined && p.secondsPerRun !== null) figs.push(fig(t('progress.secondsPerRunCap'), `<span title="${esc(p.secondsPerRun)}">${esc(Number(p.secondsPerRun).toFixed(2))}</span>`));
     if (p.elapsedSeconds !== undefined && p.elapsedSeconds !== null) figs.push(fig(t('progress.elapsed'), esc(duration(p.elapsedSeconds))));
-    let html = `<div class="whatif-parts"><div class="whatif-parts-head"><span class="whatif-title">${esc(t('progress.title'))}</span>${figs.join('')}</div><table class="table table-sm whatif-table whatif-parts-table">${colgroup}<thead><tr>${head}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+    let html = `<div class="whatif-parts"><div class="whatif-parts-head"><span class="whatif-title">${esc(t('progress.title'))}</span>${figs.join('')}</div><table class="table table-sm whatif-table whatif-parts-table${parts.some(isLoadoutPart) ? ' whatif-parts-loadout' : ''}">${colgroup}<thead><tr>${head}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
     if (status.state === 'error' && status.error) html += `<div class="whatif-callout whatif-callout-danger">${esc(status.error)}</div>`;
     return html;
 }
@@ -527,6 +531,7 @@ export function renderRounds(round, t, names = null) {
             fig(t('rounds.coverageK'), `${Math.round((round.coverage ?? 0) * 100)}%`),
         ]),
     ].join('');
+    if (isLoadoutStage(round.stage)) return renderLoadoutRounds(round, t, names, head);
     const readingMin = round.readingMin ?? 8;
     const tables = round.pools.map((p) => {
         const [owner, kind] = String(p.key).includes(':') ? String(p.key).split(':') : [null, p.key];
@@ -653,6 +658,8 @@ export function localizeDesc(desc, names, players = [], dropPlayer = null) {
     // words for food and drinks, the slot changes with their names and the window's arrow, the trigger notes in the window's words (the tables and the charts' labels).
     const fill = /^(food|drinks): /.exec(rest);
     if (fill) return head + fillShown(fill[1], rest.slice(fill[0].length), names);
+    const loadout = loadoutText(rest, (x) => swap(x, ['abilityNames'], names));
+    if (loadout !== null) return head + loadout;
     const at = rest.indexOf(' trigger: ');
     // Two trigger changes of one owner in a row ("<change>; then <player> <owner> trigger: <change>"): each part is worded alone.
     const then = rest.indexOf(`; ${TRIG_EN.then} `);
@@ -858,7 +865,7 @@ export function bestBlock(result, t, names = null, running = false, floor = null
 // The one line of every detail list: its bold heading (html), its small grey note (html, may be '') and, right after them on the same line (on the left, his fix 2026-12-12), the toggle
 // that opens the body with id `id` (none when `id` is null: a heading with nothing to open). `show` / `hide` are the toggle's two texts (plain).
 // The window's small parts, shared with the places block (placesPanel.mjs): one helper each, so both draw alike.
-export { chip, help, fig, esc, num, pm as pmHtml, foldLine };
+export { chip, help, fig, esc, num, pm as pmHtml, foldLine, gainCell };
 // When an earlier search or run of places was saved, as the lists show it: the local date and time to the minute ("2026-12-11 02:04"). The runner sends an ISO
 // time (UTC); a text that is no time is shown as it came.
 export function whenText(iso) {
@@ -995,11 +1002,13 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     const bestAt = L.length;
     const bestHtml = bestBlock(result, t, names, running, floor);
     if (bestHtml) L.push(bestHtml);
+    const loadouts = renderLoadouts(result, t, names, floor);
+    if (loadouts) L.push(loadouts);
     // The screen and the greedy steps the user ended with "done with this stage": one line each, under the steps heading.
     const endedStages = Object.entries(result.endedByUser || {}).filter(([k]) => k !== 'foods' && k !== 'drinks');
     if (!running || result.steps?.length || soFar.length) L.push(`<div class="whatif-h">${esc(t('result.steps'))}${result.best ? help(esc(t('result.bestBaseline'))) : ''}${running ? ' <span class="text-secondary fw-normal small">· ' + esc(t('result.soFar')) + '</span>' : ''}</div>`);
     for (const [stage, n] of endedStages) {
-        L.push(`<div class="small text-secondary" data-ended="${esc(stage)}">${esc(stageLabel(stage, t))} · ${esc(endedText(t, n, result.endedBySkip?.[stage]))}</div>`);
+        L.push(`<div class="small text-secondary" data-ended="${esc(stage)}">${esc(stageLabel(stage, t, result.players))} · ${esc(endedText(t, n, result.endedBySkip?.[stage]))}</div>`);
     }
     if (!result.steps?.length && !soFar.length) { if (!running) L.push(`<div class="text-secondary" data-no-steps="${noStepsWhy(result)}">${noStepsText(result, t)}</div>`); }
     else {
@@ -1010,7 +1019,8 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // the "so far" mark where the Apply button stands: it can never be applied or read as final).
         // A step the merge bought from the ability-book rows (s.book; tools/whatif/core.mjs bookPool): its marks, and on hover how it was bought (before
         // the race's pick, whose payback it beat: s.versus) and that it was measured once against the start, not on top of the steps before it.
-        const bookStep = (s) => (s.book ? bookMarks(s.book, t) + help(esc(t(s.versus != null ? 'books.stepTip' : 'books.stepTipAlone', { versus: paybackText(s.versus, t, true) }))) : '');
+        // An ability loadout's step (s.loadout) was bought the same way.
+        const bookStep = (s) => (s.book || s.loadout ? bookMarks(s.book, t) + help(esc(t((s.book ? 'books.' : 'loadout.') + (s.versus != null ? 'stepTip' : 'stepTipAlone'), { versus: paybackText(s.versus, t, true) }))) : '');
         const stepRow = (s, i) => {
             // A step that holds a set accepted together: its members joined, each worded alone, the players joined, and each member's own gain (its marginal) in the tooltip.
             const set = Array.isArray(s.members) && s.members.length > 1;

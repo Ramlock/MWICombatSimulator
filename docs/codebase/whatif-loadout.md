@@ -1,6 +1,6 @@
 # What-if: the ability loadout search
 
-The search over whole sets of abilities (one special and one ability in every other unlocked slot), in place of swapping one slot at a time. Planets only. Built so far: which abilities a character may use, the sets, the cast orders, the trigger values, the search over them, and the final check of its best at real levels with books and payback (`--levers loadout` on the command line). No box in the window yet, and `--levers all` leaves it out.
+The search over whole sets of abilities (one special and one ability in every other unlocked slot), in place of swapping one slot at a time. Planets only. Built so far: which abilities a character may use, the sets, the cast orders, the trigger values, the search over them, the final check of its best at real levels with books and payback (`--levers loadout` on the command line), and its box in the window. `--levers all` leaves it out.
 
 ## The pool (`tools/whatif/stylefit.mjs`)
 
@@ -91,6 +91,20 @@ One loadout is one change against the setup as it stands, as `payback()` takes i
 - **Pays back in:** `breakEven`, 0 ("better today") for a free loadout that is better from the first day.
 - **What it leaves:** `result.loadout[<player>].final`, one row per loadout (`levels` with `known` and `to`, `books`, `cost`, `gain` ± `gainSe`, `payback`, `status`, and `step` or `notTaken`: `unsettled`, `small`, `noPayback`, `noSeller`, `castsUnknown`, `overBudget`, `better`, `aura`, `stepLimit`), and its table in `result.md`. Its stage is `loadout final N`, its progress row `loadout-final`.
 - **Known limits:** a loadout whose books are over the budget is `overBudget` as a whole, no smaller number of levels is tried (the same as a book row). Like a book row, it is measured once against the start, not on top of the steps before it.
+
+## In the window (`src/whatif/loadoutPanel.mjs`)
+
+One module, without the DOM, holds every block; `panel.mjs` and `main.js` only call it. It computes no figure.
+
+- **The box** "Ability loadout" shows for the Profit goal on a planet, in place of Abilities, Ability order and New abilities (`leverShown`). With the Experience goal, or in a dungeon, those three show and it does not. Never all of them: they search the same slots. Ability levels always shows. `main.js` `whatIfShowLevers` follows the goal and the zone; a hidden box keeps its tick for when it shows again, and only a box that shows is sent (`whatIfTicked`) or named in the setup's summary bar. The box starts ticked: `LOADOUT_BOX_TICKED` is the one place that says so.
+- **A run over places** sends the boxes of the window's own zone, so the loadout search runs at each place of the run.
+- **The notice above Start** (`noList`, `loadout.noList`): the searched players with no list of learned abilities. Here every ability is still tried, at an upper cost ("≤"), so its sentence is not the one of the Abilities box.
+- **Progress rows** (`partLabel`): `loadout-sets`, `-specials`, `-orders` and `-final`, each with the player's name (`row.player`). A done one says in Details how many of how many go on (`row.goOn`, `row.of`: `progress.loadoutKept`, set when a stage is saved). The specials row, which only a tank in a party has, says in its help mark that a rare set can be missed. Accept and Skip have their own tooltips here, since they end a stage with several left.
+- **Rounds:** the first three stages show their order and hours, no gain, and one line saying why (`renderLoadoutRounds`). The chart plots gains, so it leaves these stages out (`chartRounds`, `chartEnded`).
+- **Results** (`renderLoadouts`, after the best foods and drinks): one table for each character, from `result.loadout[<player>].final`: cast order, what is new to the character (an ability it does not know from level 1, one it knows from its own), gain today ± error, books, cost, pays back in. The row the plan bought carries the chip "in the plan"; a free loadout that is better from day one says "better today"; a row not measured gives its reason in place of figures. A tank searched in two passes has the line about it under the table.
+- **In the plan:** a loadout step reads as its abilities in cast order (`loadoutText`), its help mark saying what it was bought before.
+
+Tests: `tools/test/whatif-loadout-panel.mjs` (the blocks, in en, pt and zh), `whatif-loadout-page.mjs` (the built page in our own headless Chrome; `-- --shots <dir>` saves pictures).
 
 Tests of the final check: `tools/test/whatif-loadout-final.mjs` (books, price, gain and payback of every row against a day-by-day simulation written in the test; the plan's step, stop and resume, the budget, the payback limit, no export, a learned ability, nothing better than today, books bought first).
 
