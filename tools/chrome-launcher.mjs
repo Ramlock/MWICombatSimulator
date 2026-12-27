@@ -33,6 +33,29 @@ export function assertOwnedPort(port) {
 export const refusedRequests = [];
 process.on('exit', () => { if (refusedRequests.length) process.exitCode = 1; });
 
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost'];
+export const isRefused = (url, ports) => { try { const u = new URL(url); return LOCAL_HOSTS.includes(u.hostname) && ports.includes(Number(u.port)); } catch { return false; } };
+
+// Refuses the page's requests to `ports`, and only those. A test may use the Fetch domain itself: its own requestPaused handler gets every other
+// request and never a refused one, and its Fetch.enable (which replaces the patterns set before) and Fetch.disable keep the refused ports watched.
+export async function guardPorts(page, ports) {
+    if (!ports.length) return;
+    const { send, on } = page, own = ports.flatMap((p) => LOCAL_HOSTS.map((h) => ({ urlPattern: `http://${h}:${p}/*` })));
+    on('Fetch.requestPaused', (p) => {
+        if (!isRefused(p.request.url, ports)) return;
+        refusedRequests.push(p.request.url);
+        console.log('FAIL [chrome-launcher] the page asked a port no test may reach, refused: ' + p.request.url);
+        send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionRefused' }).catch(() => {});
+    });
+    page.on = (method, handler) => on(method, method === 'Fetch.requestPaused' ? (p) => { if (!isRefused(p.request.url, ports)) handler(p); } : handler);
+    page.send = (method, params, timeoutMs) => {
+        if (method === 'Fetch.enable' && params?.patterns) return send(method, { ...params, patterns: [...own, ...params.patterns] }, timeoutMs); // no patterns: every request pauses
+        if (method === 'Fetch.disable') return send('Fetch.enable', { patterns: own }, timeoutMs);
+        return send(method, params, timeoutMs);
+    };
+    await send('Fetch.enable', { patterns: own });
+}
+
 // DevToolsActivePort: line 1 the port, line 2 the browser target path (/devtools/browser/<id>).
 export function parseDevToolsActivePort(text) {
     const [portLine, pathLine] = String(text).split(/\r?\n/);
@@ -132,12 +155,7 @@ export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, w
                     page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
                 });
                 await page.send('Page.enable');
-                page.on('Fetch.requestPaused', (p) => {
-                    refusedRequests.push(p.request.url);
-                    console.log('FAIL [chrome-launcher] the page asked a port no test may reach, refused: ' + p.request.url);
-                    page.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionRefused' }).catch(() => {});
-                });
-                if (refusePorts.length) await page.send('Fetch.enable', { patterns: refusePorts.flatMap((p) => ['127.0.0.1', 'localhost'].map((h) => ({ urlPattern: `http://${h}:${p}/*` }))) });
+                await guardPorts(page, refusePorts);
                 await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
                 return page;
             },
