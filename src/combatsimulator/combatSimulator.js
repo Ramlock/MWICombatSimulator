@@ -394,7 +394,7 @@ class CombatSimulator extends EventTarget {
         if (this.allPlayersDead) {
             this.allPlayersDead = false;
             // A run whose last wave was cleared before the wipe is completed, not failed: getNextWave counts it.
-            if (this.zone && !this.wipeAfterLastWave) {
+            if (this.zone?.isDungeon && !this.wipeAfterLastWave) {
                 this.zone.failWave();
             }
             this.wipeAfterLastWave = false;

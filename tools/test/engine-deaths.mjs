@@ -4,7 +4,8 @@
 // a unit that comes back, by a respawn, a revive or the refill after a completed dungeon, is free of crowd control, keeps its Damage Taken, and its buffs end in time;
 // E4 a promoted pawn's new piece has a time alive of its own;
 // E5 an interrupted charge spends its cooldown, or not, as the unverified setting says;
-// E6 a stunned unit starts no attack before its stun ends; E7 (its other points) no unit stays marked as charging after its cast is dropped.
+// E6 a stunned unit starts no attack before its stun ends; E7 (its other points) no unit stays marked as charging after its cast is dropped;
+// a planet keeps its count of fights to the boss when its last enemy dies with the whole party dead.
 // Made-up data only. Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs engine-deaths        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -238,6 +239,13 @@ await check('E7 a player whose charge is dropped by a new fight is no longer mar
     const p = player(), m = monster(), s = fight([p], [m]); p.abilities = [new Ability('/abilities/dragonbreath', 1), null, null, null, null];
     s.addNextAttackEvent(p); const before = p.isCharged; doom(s, p, m, 1); await runTo(s, 4);
     return [before && !!s.enemies && !p.isCharged && pending(s, p, 'abilityCastEndEvent').length === 0, { before, after: p.isCharged }];
+});
+
+// ---- E7, point 4: the fights to the boss ----
+await check('E7 the last enemy of a planet fight dies while the party is dead: the count to the boss goes on', async () => {
+    const p = player(), m = monster(), s = fight([p], [m]); s.zone.encountersKilled = 5;
+    doom(s, m, p, 1); doom(s, p, m, 2); await runTo(s, 5);
+    return [!!s.enemies && s.zone.encountersKilled === 6 && s.zone.dungeonsFailed === 0, { next: s.zone.encountersKilled, failed: s.zone.dungeonsFailed }];
 });
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');
