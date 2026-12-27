@@ -20,7 +20,7 @@ import { foodFillCands } from './foodfill.mjs';
 import { hideSettingAlternatives } from './alternatives.mjs';
 import { drinkFillCands } from './drinkfill.mjs';
 import { dropChainStates } from './pools.mjs';
-import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf, stampOut, changeEntry } from './rounds.mjs';
+import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf, stampOut, changeEntry, leadersFirst } from './rounds.mjs';
 import { installProbe, summarize, mergeProbes, triggerCands, localCands, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
 import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
@@ -87,6 +87,7 @@ export async function main(settings, seams) {
     const readMin = Number(arg('reading-min', 8)); // a leader with fewer reading seeds is shown as too few
     const lockRule = String(arg('lock-rule', 'both')); // 'both': the elimination rule's last candidate standing whose reading seeds pass the pick check; 'reading': the pick check only
     const aheadRounds = Number(arg('ahead', 4)); // rounds run ahead of the pending decision, only by threads its own runs leave free (queue.mjs; 0 = none)
+    const frontFirst = Number(arg('leaders-first', 1)) > 0; // the last decision's leaders get their next run before the other changes (rounds.mjs leadersFirst; 0 = the order the changes were built in)
     const maxRounds = Number(arg('max-rounds', 0)); // rounds per race (0 = no limit: the search ends by stop, --max-minutes, or when nothing can still help)
     const finK = Number(arg('confirm-seeds', 16)); // seeds of the pick check, the foods and drinks confirmation, the final confirmation (and a trigger refinement's judgement)
     const finH = Number(arg('confirm-hours', 300)); // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours)
@@ -929,6 +930,7 @@ export async function main(settings, seams) {
         stageCtx = () => { const counts = countsOf(cands); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageNear: counts.near, stageBack, stageRuns: wallLog.length + takenLog.length - runs0, stageSimHours: stageLogs().reduce((a, r) => a + r.h, 0) - hours0, roundsAhead: aheadLog.furthest, runsAhead: aheadLog.done, runsEnded: aheadLog.ended }; };
         // The stage's end (the one path): its last figures and its end go to the progress record at once (stageEnded names the stage), so the row stops
         // reading "running" and drops the buttons however long the pick checks take. A stage that stops (return null) is not ended: it stays the part that was running, drawn halted.
+        let front = []; // the leaders at the last decision, best first in each pool: their runs are asked for first (roundReqs); none before round 1's decision
         let prevLive = [], prevTakes = new Map(); // the leaders of the last finished round and what its Accept would take (what a press before the next round finishes returns)
         let together = null, groupsOut = null, togetherKey = null; // a set accepted together this round (togetherOf), or its budget groups: the race's end
         const endStage = (leaders, accepted, bySkip = false) => {
@@ -975,9 +977,10 @@ export async function main(settings, seams) {
         // round being decided and for the rounds ahead (`view`: pick's).
         const roundReqs = (active, todo, k, view = null) => {
             const maxK = Math.max(...active.map(k), 0), baseReqs = req(base, H, maxK * baseMult, 'base', false, view);
-            const pairs = todo.map((c) => ({ k: k(c), pr: reqPair(base, [...base, ...c.ops], H, k(c), 'variant', false, view) }));
+            const pairs = (frontFirst ? leadersFirst(todo, front) : todo).map((c) => ({ k: k(c), pr: reqPair(base, [...base, ...c.ops], H, k(c), 'variant', false, view) }));
             // The order: the base's first seed, then seed 1 of every candidate (and the base on it), then seed 2 of every candidate, and so on, then the base's
             // other seeds: the first look has a figure of every candidate after the first sweep, long before the last seed of the first candidate would have been done.
+            // Inside a sweep the last decision's leaders come first (`front`), in this round and in the rounds ahead: the changes most likely to be picked are measured first.
             const sweeps = Array.from({ length: maxK }, (_, s) => pairs.filter((x) => s < x.k).flatMap((x) => [x.pr[s], x.pr[x.k + s]]));
             return { maxK, sweeps, reqs: [baseReqs[0], ...sweeps.flat(), ...baseReqs.slice(1)].filter(Boolean) };
         };
@@ -1055,6 +1058,7 @@ export async function main(settings, seams) {
             if (first) outSink.round(firstLook(cands, base, byPlayer, stage, stageRound));
             // A pool's last candidate standing is read even when it is not among the K best by rank (it is the one that can be locked).
             const leaders = [...new Set([...cont.pools.flatMap((p) => p.leaders), ...standing.filter((p) => !p.noChange && p.changes.length === 1).map((p) => p.changes[0])])];
+            front = leaders;
             // The reading phase runs only for the leaders that need it (needsReading); a round where none does has no reading phase (no wait, no phase shown).
             const reading = readStep > 0 ? leaders.filter((c) => needsReading(base, c, H)) : [];
             if (reading.length) {

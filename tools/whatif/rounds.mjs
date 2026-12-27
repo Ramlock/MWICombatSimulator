@@ -159,6 +159,13 @@ export function countsOf(cands) {
     return { contending: cands.length - dropped - near - paused, paused, dropped, near };
 }
 
+// The order a round's runs are asked for: the changes among `leaders` (the best of each pool at the last decision, in that order) first, the others after
+// them in the order given. Only the order: the same changes come back, so which runs are made, and what they decide, do not change.
+export function leadersFirst(list, leaders) {
+    const asked = new Set(list), first = new Set(leaders.filter((c) => asked.has(c)));
+    return [...first, ...list.filter((c) => !first.has(c))];
+}
+
 // What the window's "Accept current winner" would take: in each pool that has no lock yet (a player's, or the stage's single one '*'), its best live
 // leader (by `cmp`, the order the lock uses) whose mean net gain (`gainOf`) is above 0, never a time-only lever and never a candidate the elimination
 // rule put out (`out`: beaten, under the bar or over the payback limit). A Map pool key -> candidate. The mean alone decides here; the pick check
