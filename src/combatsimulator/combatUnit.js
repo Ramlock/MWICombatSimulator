@@ -26,6 +26,7 @@ class CombatUnit {
     isCharged = false;
 
     isOutOfMana = false;
+    deathCounted = false; // this life's death is counted (combatSimulator.js processDeath)
 
     // Base levels which don't change after initialization
     staminaLevel = 1;
@@ -578,6 +579,7 @@ class CombatUnit {
 
     reset(currentTime = 0) {
         this.clearCCs();
+        this.deathCounted = false;
         
         // 只有玩家在地下城团灭重开时保留buff和CD，敌人始终完全重置
         if (currentTime == 0 || !this.isPlayer) {

@@ -370,6 +370,7 @@ class CombatSimulator extends EventTarget {
         respawningPlayer.combatDetails.currentHitpoints = respawningPlayer.combatDetails.maxHitpoints;
         respawningPlayer.combatDetails.currentManapoints = respawningPlayer.combatDetails.maxManapoints;
         respawningPlayer.clearCCs(); // its buffs stay
+        respawningPlayer.deathCounted = false;
         if (this.allPlayersDead) {
             this.allPlayersDead = false;
             this.startAttacks();
@@ -405,6 +406,7 @@ class CombatSimulator extends EventTarget {
                     for (let i = 0; i < this.players.length; i++) {
                         this.players[i].combatDetails.currentHitpoints = this.players[i].combatDetails.maxHitpoints;
                         this.players[i].combatDetails.currentManapoints = this.players[i].combatDetails.maxManapoints;
+                        this.players[i].deathCounted = false;
                         // this.simResult.playerRanOutOfMana[this.players[i].hrid] = false;
                     }
                 }
@@ -664,11 +666,7 @@ class CombatSimulator extends EventTarget {
             }
 
             if (target.combatDetails.currentHitpoints == 0) {
-                this.eventQueue.clearEventsForUnit(target);
-                this.simResult.addDeath(target, this.players);
-                if (!target.isPlayer) {
-                    this.simResult.updateTimeSpentAlive(target.hrid, false, this.simulationTime);
-                }
+                this.processDeath(target);
                 // console.log(target.hrid, "died");
             }
 
@@ -676,11 +674,7 @@ class CombatSimulator extends EventTarget {
             if (source.combatDetails.currentHitpoints == 0 && 
                 (attackResult.thornDamageDone != 0 || attackResult.retaliationDamageDone != 0)
             ) {
-                this.eventQueue.clearEventsForUnit(source);
-                this.simResult.addDeath(source, this.players);
-                if (!source.isPlayer) {
-                    this.simResult.updateTimeSpentAlive(source.hrid, false, this.simulationTime);
-                }
+                this.processDeath(source);
                 break;
             }
 
@@ -696,6 +690,18 @@ class CombatSimulator extends EventTarget {
         if (!this.checkEncounterEnd()) {
             // console.log("!EncounterEnd " + (this.simulationTime / 1000000000));
             this.addNextAttackEvent(event.source);
+        }
+    }
+
+    // The one place a unit's death is counted, once per life: a caster killed by a parry's counter comes here from the counter and again at its
+    // cast's end. What brings a unit back to life clears deathCounted.
+    processDeath(unit) {
+        this.eventQueue.clearEventsForUnit(unit);
+        if (unit.deathCounted) return;
+        unit.deathCounted = true;
+        this.simResult.addDeath(unit, this.players);
+        if (!unit.isPlayer) {
+            this.simResult.updateTimeSpentAlive(unit.hrid, false, this.simulationTime);
         }
     }
 
@@ -998,11 +1004,7 @@ class CombatSimulator extends EventTarget {
         }
 
         if (event.target.combatDetails.currentHitpoints == 0) {
-            this.eventQueue.clearEventsForUnit(event.target);
-            this.simResult.addDeath(event.target, this.players);
-            if (!event.target.isPlayer) {
-                this.simResult.updateTimeSpentAlive(event.target.hrid, false, this.simulationTime);
-            }
+            this.processDeath(event.target);
         }
 
         this.checkEncounterEnd();
@@ -1384,11 +1386,7 @@ class CombatSimulator extends EventTarget {
 
         // Could die from reflect damage
         if (source.combatDetails.currentHitpoints == 0) {
-            this.eventQueue.clearEventsForUnit(source);
-            this.simResult.addDeath(source, this.players);
-            if (!source.isPlayer) {
-                this.simResult.updateTimeSpentAlive(source.hrid, false, this.simulationTime);
-            }
+            this.processDeath(source);
         }
 
         this.checkEncounterEnd();
@@ -1488,11 +1486,7 @@ class CombatSimulator extends EventTarget {
                 }
 
                 if (tempTarget.combatDetails.currentHitpoints == 0) {
-                    this.eventQueue.clearEventsForUnit(tempTarget);
-                    this.simResult.addDeath(tempTarget, this.players);
-                    if (!tempTarget.isPlayer) {
-                        this.simResult.updateTimeSpentAlive(tempTarget.hrid, false, this.simulationTime);
-                    }
+                    this.processDeath(tempTarget);
                     // console.log(tempTarget.hrid, "died");
                 }
 
@@ -1500,11 +1494,7 @@ class CombatSimulator extends EventTarget {
                 if (tempSource.combatDetails.currentHitpoints == 0 && 
                     (attackResult.thornDamageDone != 0 || attackResult.retaliationDamageDone != 0)
                 ) {
-                    this.eventQueue.clearEventsForUnit(tempSource);
-                    this.simResult.addDeath(tempSource, this.players);
-                    if (!tempSource.isPlayer) {
-                        this.simResult.updateTimeSpentAlive(tempSource.hrid, false, this.simulationTime);
-                    }
+                    this.processDeath(tempSource);
                 }
             } else {
                 targets = targets.filter((unit) => unit && !avoidTarget.includes(unit.hrid) && unit.combatDetails.currentHitpoints > 0);
@@ -1755,11 +1745,7 @@ class CombatSimulator extends EventTarget {
         }
 
         if (target.combatDetails.currentHitpoints == 0) {
-            this.eventQueue.clearEventsForUnit(target);
-            this.simResult.addDeath(target, this.players);
-            if (!target.isPlayer) {
-                this.simResult.updateTimeSpentAlive(target.hrid, false, this.simulationTime);
-            }
+            this.processDeath(target);
             // console.log(target.hrid, "died");
         }
         return attackResult;
@@ -1880,6 +1866,7 @@ class CombatSimulator extends EventTarget {
             this.eventQueue.clearMatching((event) => event.type == PlayerRespawnEvent.type && event.hrid == reviveTarget.hrid);
 
             reviveTarget.removeExpiredBuffs(this.simulationTime);
+            reviveTarget.deathCounted = false;
 
             let amountHealed = CombatUtilities.processRevive(source, abilityEffect, reviveTarget);
 

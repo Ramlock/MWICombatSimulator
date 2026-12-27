@@ -1,6 +1,6 @@
 // Test: the combat engine around a death, a return to life, an interrupted charge and a crowd control (the engine review of 2026-12-26, its
 // findings E1 to E7). Each section drives the engine's own event loop with made-up units, and its expectations come from the rule, not the code:
-// E1 a dead unit attacks no more.
+// E1 a dead unit attacks no more; E2 a death is counted once per unit and life.
 // Made-up data only. Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs engine-deaths        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -14,6 +14,8 @@ const { default: CombatSimulator } = await import(src('combatSimulator.js'));
 const { default: Player } = await import(src('player.js'));
 const { default: Monster } = await import(src('monster.js'));
 const { default: Zone } = await import(src('zone.js'));
+const { default: Ability } = await import(src('ability.js'));
+const { killGroups } = await import(src('lootPricing.js'));
 const { default: DamageOverTimeEvent } = await import(src('events/damageOverTimeEvent.js'));
 
 let fails = 0;
@@ -75,6 +77,46 @@ await check('E1 control: the living monster beside it goes on attacking', async 
     const s = fight([p], [dying, other]); other.combatDetails.combatStats.physicalThorns = 0;
     s.addNextAttackEvent(dying); s.addNextAttackEvent(other); await runTo(s, 60);
     return [alive(other) && attacksMade(s, other) >= 5, { made: attacksMade(s, other), hp: other.combatDetails.currentHitpoints }];
+});
+
+// ---- E2: one death per unit and life ----
+const kills = (s, m) => killGroups(s.simResult, 'player1').reduce((sum, g) => sum + (g.deaths[m.hrid] ?? 0), 0);
+await check('E2 a monster killed by a parry\'s counter during its ability: one death, one kill to price, one time alive', () => {
+    const p = player(), dying = monster('/monsters/rat', 1), other = monster(); sharpen(p);
+    const s = fight([p], [dying, other]); s.checkParry = (targets) => (targets.includes(p) ? p : undefined); s.simulationTime = 7 * SECOND;
+    s.tryUseAbility(dying, new Ability('/abilities/entangle', 1));
+    const time = s.simResult.timeSpentAlive.find((e) => e.name === dying.hrid);
+    return [!alive(dying) && s.simResult.deaths[dying.hrid] === 1 && kills(s, dying) === 1 && time.count === 1 && time.timeSpentAlive === 7 * SECOND, { deaths: s.simResult.deaths, kills: kills(s, dying), time }];
+});
+await check('E2 control: two monsters of one kind that die are two deaths', async () => {
+    const p = player(), a = monster('/monsters/rat'), b = monster('/monsters/rat'), other = monster(), s = fight([p], [a, b, other]);
+    doom(s, p, a, 1); doom(s, p, b, 2); await runTo(s, 3);
+    return [s.simResult.deaths[a.hrid] === 2 && kills(s, a) === 2, s.simResult.deaths];
+});
+const revive = new Ability('/abilities/revive', 1);
+await check('E2 a player that dies again after a respawn is counted again', async () => {
+    const p = player(), p2 = player('player2'), m = monster(), s = fight([p, p2], [m]);
+    doom(s, m, p, 1); await runTo(s, 2); const back = []; await runTo(s, 152); back.push(alive(p)); doom(s, m, p, 1); await runTo(s, 154);
+    return [back[0] && !alive(p) && s.simResult.deaths.player1 === 2, { back, deaths: s.simResult.deaths }];
+});
+await check('E2 a player that dies again after a revive is counted again', async () => {
+    const p = player(), healer = player('player2'), m = monster(), s = fight([p, healer], [m]);
+    doom(s, m, p, 1); await runTo(s, 2); s.tryUseAbility(healer, revive); const back = alive(p); doom(s, m, p, 1); await runTo(s, 4);
+    return [back && !alive(p) && s.simResult.deaths.player1 === 2, { back, deaths: s.simResult.deaths }];
+});
+// A dungeon whose last wave falls at 10 s, `before` run on its players first; the next run's first wave spawns 3 s later.
+const DUNGEON = '/actions/combat/chimerical_den';
+const completeDungeon = async (before) => {
+    const p = player(), p2 = player('player2'), m = monster('/monsters/fly', 1e7), s = fight([p, p2], [m], DUNGEON);
+    s.zone.encountersKilled = s.zone.dungeonSpawnInfo.maxWaves + 1; s.simResult.updateTimeSpentAlive('#' + s.zone.dungeonSpawnInfo.maxWaves, true, 0);
+    before(s, p, p2, m); doom(s, m, p2, 5); doom(s, p, m, 10);
+    await runTo(s, 13);
+    return { s, p, p2 };
+};
+await check('E2 a player that dies again in the run after a completed one is counted again', async () => {
+    const { s, p, p2 } = await completeDungeon(() => {}); const back = alive(p2) && s.zone.dungeonsCompleted === 1;
+    doom(s, p, p2, 0); await runTo(s, 13);
+    return [back && !alive(p2) && s.simResult.deaths.player2 === 2, { back, deaths: s.simResult.deaths }];
 });
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');
