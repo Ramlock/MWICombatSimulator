@@ -118,6 +118,27 @@ await test('the first fight after a change of zone is recorded under the new zon
     assert.deepEqual(zones(late), [[A, 3]]);
 });
 
+await test('the party snapshot is the character\'s own: not that of another character of this browser, nor of a party just left', () => {
+    const store = {}, chr = (id, o) => ({ type: 'init_character_data', character: { id, name: 'C' + id }, characterSkills: [], characterItems: [], partyInfo: null, ...o });
+    const fight = (...ids) => ({ ...NB(1), players: ids.map((id) => unit({ character: { id, name: 'C' + id } })) }), who = () => { const s = JSON.parse(store.mwicsGroupSnapshot); return s.slots.map((x) => x.name + (x.self ? '*' : '')); };
+    const a = boot(store);
+    a.send(chr(1)); a.send(fight(5, 1, 6));
+    assert.deepEqual(who(), ['C5', 'C1*', 'C6']);
+    // the page is loaded with another character, then the character is switched in the tab
+    const b = boot(store);
+    b.send(chr(2));
+    assert.deepEqual(who(), ['C2*']);
+    b.send(fight(2, 7));
+    assert.deepEqual(who(), ['C2*', 'C7']);
+    b.send(chr(3));
+    assert.deepEqual(who(), ['C3*']);
+    b.send(fight(3, 8));
+    b.send({ type: 'party_updated', partyInfo: null });
+    assert.deepEqual(who(), ['C3*'], 'left the party, no fight since');
+    b.send(fight(3, 8));
+    assert.deepEqual(who(), ['C3*', 'C8'], 'a battle start after it is the newer');
+});
+
 await test('Clear recorded combat data empties the record and the stored keys; the record survives a reload', () => {
     const store = {};
     const b = boot(store);

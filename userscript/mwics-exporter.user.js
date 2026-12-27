@@ -257,7 +257,22 @@
         return out;
     }
 
-    // ctx: { characterObj (init_character_data), clientObj, toggles, members (trimBattle result), profiles (trimProfile results),
+    // Who is in the group, in slot order: [{ id, name, unit (the last battle's member, or null) }]. members: the last battle seen by any character of
+    // this browser, so it counts only when this character was in it. party: the game's partyInfo when it came after that battle, null for no party,
+    // undefined when the battle is the newer of the two. A party that lists other people than the battle wins (its battle has not been seen); one that
+    // lists nobody but is not over says nothing.
+    function groupRoster(co, selfId, members, party) {
+        const mine = selfId == null || members.some((m) => m.id === selfId) ? members : [];
+        const listed = (p) => Object.values((p && p.partySlotMap) || {}).filter((m) => m && m.characterID != null).slice(0, 5).map((m) => ({ id: m.characterID, name: '', unit: null }));
+        const ofBattle = mine.slice(0, 5).map((m) => ({ id: m.id, name: m.name, unit: m }));
+        if (!mine.length) return listed(party === undefined ? co && co.partyInfo : party);
+        if (party === undefined) return ofBattle;
+        if (!party || !party.party || party.party.status === 'disbanded') return ofBattle.filter((r) => r.id === selfId);
+        const now = listed(party), same = now.length === ofBattle.length && now.every((r) => ofBattle.some((b) => b.id === r.id));
+        return !now.length || same ? ofBattle : now.map((r) => ofBattle.find((b) => b.id === r.id) || r);
+    }
+
+    // ctx: { characterObj (init_character_data), clientObj, toggles, members (trimBattle result), partyInfo (groupRoster's party), profiles (trimProfile results),
     // ownExport, fightStart }. fightStart (ms, fightStartOf of the last battle start): a member's profile seen before it is old.
     // ownExport (the snapshot for the simulator page only, never the clipboard copy): the user's own slot also carries
     // the inventory, the talisman inventory and the learned abilities, as the character export writes them (the page keeps them for the What-if searches
@@ -272,11 +287,8 @@
         const co = ctx.characterObj || null, client = ctx.clientObj || null;
         const selfId = co?.character?.id ?? null;
         const profiles = ctx.profiles || [];
-        const roster = [];
-        for (const m of (ctx.members || []).slice(0, 5)) roster.push({ id: m.id, name: m.name, unit: m });
-        if (!roster.length && co?.partyInfo?.partySlotMap) {
-            Object.values(co.partyInfo.partySlotMap).slice(0, 5).forEach((m, i) => { if (m?.characterID != null) roster[i] = { id: m.characterID, name: '', unit: null }; });
-        }
+        const roster = groupRoster(co, selfId, ctx.members || [], ctx.partyInfo);
+        const fightStart = roster.some((r) => r.unit) ? ctx.fightStart : null; // of a battle this group was in
         const group = {}, slots = [];
         const find = (r) => profiles.find((p) => (p.id != null && p.id === r.id) || (p.name && p.name === r.name));
         const add = (slot, r) => {
@@ -323,7 +335,7 @@
                 if (prof && Number.isFinite(prof.t)) {
                     seen = prof.t;
                     out.profileSeen = new Date(seen).toISOString();
-                    if (Number.isFinite(ctx.fightStart) && seen < ctx.fightStart) old.push('beforeFight');
+                    if (Number.isFinite(fightStart) && seen < fightStart) old.push('beforeFight');
                 }
                 if (prof && Array.isArray(prof.abilities) && r.unit && abilityKey(prof.abilities) !== abilityKey(r.unit.abilities)) old.push('abilities');
             }
@@ -333,8 +345,8 @@
             slots.push({ slot, name: out.name || '', self: isSelf, have, missing: wanted.filter((k) => !have.includes(k)), ...(guild ? { guild } : {}), ...(seen != null ? { seen } : {}), ...(old.length ? { old } : {}) });
         };
         if (!roster.length && co && selfId != null) roster.push({ id: selfId, name: co.character?.name || '', unit: null });
-        roster.forEach((r, i) => { if (r) add(i + 1, r); });
-        if (co && selfId != null && !roster.some((r) => r && r.id === selfId)) {
+        roster.forEach((r, i) => add(i + 1, r));
+        if (co && selfId != null && !roster.some((r) => r.id === selfId)) {
             for (let s = 1; s <= 5; s++) if (!group[String(s)] && !roster[s - 1]) { add(s, { id: selfId, name: co.character?.name || '', unit: null }); break; }
         }
         return slots.length ? { group, slots } : null;
@@ -2643,7 +2655,9 @@
     // The game's own current actions and party, kept live from init_character_data, actions_updated, action_completed and party_updated.
     // actionsWhole: the list began with init_character_data. On a page whose script started late it holds only what changed since, so its first entry may be
     // an action still waiting in the queue: the recorder is not told a zone from it.
-    let liveActions = null, livePartyInfo = null, actionsWhole = false;
+    // partyNewer: the party came after the last battle start, so it says who is in the group (groupRoster). A message without the field says nothing.
+    let liveActions = null, livePartyInfo = null, actionsWhole = false, partyNewer = false;
+    function noteParty(info) { livePartyInfo = info || null; partyNewer = info !== undefined; }
     function noteAction(obj) { const ea = obj && obj.endCharacterAction; if (ea && Array.isArray(liveActions)) liveActions = liveActions.map((a) => (a && a.id === ea.id ? ea : a)); }
     // The worn gear and the inventory follow the game's own change lists; before, they stayed those of the page's load. A change of a worn slot is published.
     function noteItems(obj) {
@@ -2668,11 +2682,11 @@
         if (up) publishSnapshot();
     }
     function noteFightMsg(type, obj) {
-        if (type === 'party_updated') livePartyInfo = (obj && obj.partyInfo) || null;
+        if (type === 'party_updated') noteParty(obj && obj.partyInfo);
         else if (type === 'actions_updated') liveActions = applyActionsUpdate(liveActions, obj && obj.endCharacterActions);
         publishSnapshot();
     }
-    function noteBattle(obj) { const m = trimBattle(obj); if (m.length) { grp.members = m; grp.fightStart = fightStartOf(obj); saveGroup(); publishSnapshot(); } }
+    function noteBattle(obj) { const m = trimBattle(obj); if (m.length) { grp.members = m; partyNewer = false; grp.fightStart = fightStartOf(obj); saveGroup(); publishSnapshot(); } }
     function noteProfile(obj) {
         const p = trimProfile(obj);
         if (!p) return;
@@ -2706,7 +2720,7 @@
     }
     function buildGroup(ownExport) {
         if (!latest) return null;
-        return buildGroupExport({ characterObj: latest.characterObj, clientObj: clientData(), toggles: loadToggles(), members: grp.members, profiles: grp.profiles, fightStart: grp.fightStart, ownExport: !!ownExport, tal: recToggles.recorder ? recorder.state.tal : null });
+        return buildGroupExport({ characterObj: latest.characterObj, clientObj: clientData(), toggles: loadToggles(), members: grp.members, partyInfo: partyNewer ? livePartyInfo : undefined, profiles: grp.profiles, fightStart: grp.fightStart, ownExport: !!ownExport, tal: recToggles.recorder ? recorder.state.tal : null });
     }
     function liveFight(now) { return currentFight({ actions: liveActions, partyInfo: livePartyInfo, clientObj: clientData(), now }); }
     function publishSnapshot() {
@@ -2743,7 +2757,7 @@
                     const type = m ? m[1] : null;
                     if (type === 'init_character_data' || message.includes('"init_character_data"')) {
                         const obj = JSON.parse(message);
-                        if (obj.type === 'init_character_data') { latest = { characterObj: obj, receivedAt: new Date() }; liveActions = Array.isArray(obj.characterActions) ? obj.characterActions.slice() : null; actionsWhole = !!liveActions; livePartyInfo = obj.partyInfo || null; publishSnapshot(); if (recToggles.recorder) { recorder.handle(obj, Date.now()); recordGroup(); sink.notify(); } }
+                        if (obj.type === 'init_character_data') { latest = { characterObj: obj, receivedAt: new Date() }; liveActions = Array.isArray(obj.characterActions) ? obj.characterActions.slice() : null; actionsWhole = !!liveActions; noteParty(obj.partyInfo); publishSnapshot(); if (recToggles.recorder) { recorder.handle(obj, Date.now()); recordGroup(); sink.notify(); } }
                     } else if (type === 'profile_shared') {
                         noteProfile(JSON.parse(message));
                     } else if (type === 'party_updated' || type === 'actions_updated') {
