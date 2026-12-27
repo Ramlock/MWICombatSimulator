@@ -6,6 +6,7 @@
 // lever is floored at 0, as in scoreOf.
 
 import { overPaybackLimit } from '../../src/whatif/payback.mjs';
+import { spendOf } from './budgets.mjs';
 
 // ---- Student's t (the displayed range is an ordinary t range) ----
 function lgamma(x) {
@@ -368,7 +369,7 @@ export function togetherOf(pools, { goal, mult, rounds, clear, levelOf, failed =
 // gain (the owner's same-slot rule carried over: the larger total gain) and cut at `max` (4). Returns [] when every member fits (no groups needed), else the
 // groups, each a list of members; one group left wins without a race.
 export function budgetGroups(set, { left, gainOf, max = 4 }) {
-    const cost = (c) => Math.max(c.cost.cost, 0), sum = (g, f) => g.reduce((a, c) => a + f(c), 0);
+    const cost = spendOf, sum = (g, f) => g.reduce((a, c) => a + f(c), 0);
     const byPlayer = new Map();
     for (const c of set) { if (!byPlayer.has(c.player)) byPlayer.set(c.player, []); byPlayer.get(c.player).push(c); }
     const options = [];
