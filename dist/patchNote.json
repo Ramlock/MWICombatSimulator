@@ -1,0 +1,477 @@
+{
+    "2026-12-26":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Game patch of 2026-12-23: Live server now runs its combat rules and data, with Dragon Planet, the Constellation Temple dungeon, the new gear and belts, and the new talisman values",
+            "Rules: both servers have the same rules now, and the page says so; the Live server / Test server switch stays for the next test patch",
+            "Rules: the few rules no source confirms are now listed under both choices, the open ones as settings you can turn off",
+            "What-if: a worn talisman belt now counts in every run, and an imported item the chosen rules do not know no longer stops the search",
+            "Dungeons: a party wiped just after a wave is cleared no longer stops the simulation",
+            "Achievements: the seven the patch added are in; the Elite tier's +2% damage now needs its three new ones too, so import again once you have them",
+            "Buffs: a buff on a player who dies now ends on time after the revive",
+            "What-if: See details now says what a dropped change was measured against: under 1% of the buyer's own profit per day (of the party's EXP per hour on the EXP goal), not the Smallest gain worth showing field; the limit itself is unchanged",
+            "Price Settings: a switch to count loose Cowbells as Coin, off by default; the What-if follows it",
+            "Price Settings: a change of Consumable Prices or Drop Prices now shows at once in the results"
+        ]
+    },
+    "2026-12-13":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: a change refused only because it pays back too late is now always in the over the payback limit list, with its days; it can be tried again after a later change is chosen, and leaves the list if it is then chosen"
+        ]
+    },
+    "2026-12-12":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: See details lists every change the search tried, by player and kind (houses, shrines, equipment and so on), with its last figure, cost and payback, and why it went out (under the smallest gain worth showing, cannot pay back in time, beaten by or tied with another change)",
+            "What-if: Guild shrines: the guild's shrine levels fill in by themselves from a Combat Tracker import (Tracker 0.14.0 or later); a level you type still wins",
+            "What-if: Guild shrines: one maximum level per shrine (for example Tempo 5 and the others 0) instead of one level for every shrine; the search raises each shrine only up to its own level",
+            "What-if: the search's ranges were too narrow, so some changes passed on luck; they are now right, so a borderline change may no longer pass",
+            "What-if: Search places: only the 5 best places by the second look are searched, besides the home place, so a run over many places ends much sooner; the table shows those, and the others are behind Show, with their look figures and a Search anyway button"
+        ]
+    },
+    "2026-12-11":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Combat Stats: Primary Training and Focus Training keep their names after a zone, tier or buff change",
+            "What-if: Search places: a first look at every planet and tier you pick, a full search at the best one, then a closing look; each place shows its goal figure, deaths per hour and cost, and Apply also sets the page's zone and tier",
+            "What-if: Search places: deaths alone no longer drop a place, its goal figure decides; a place with measurable deaths gets a survival search first, and an optional Deaths limit (empty means none) drops any place whose deaths are at or over it (after its survival search, if it had one), and the home place is then the best one under it"
+        ]
+    },
+    "2026-12-10":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: the player ticks and typed budgets stay when the window is closed and opened again",
+            "What-if: with no player set up, Player 1 is ticked",
+            "What-if: a budget starts at the Coin the combat tracker shows held, with a note when it shows none",
+            "What-if: a Zone or Tier change in the window also changes the page's, and the other way round",
+            "Import: a full party paste empties the player tabs it does not fill",
+            "Player tabs: a Clear button on each tab"
+        ]
+    },
+    "2026-12-09":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Combat tracker: an install link in the top bar (needs a userscript manager such as Tampermonkey)"
+        ]
+    },
+    "2026-12-08":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Test server: the test server's newest combat changes and game data are in, including new talisman values and the Evergreen Dragon",
+            "Combat Stats: a stat with no effect for the build is no longer listed"
+        ]
+    },
+    "2026-12-05":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Rules: a Live server / Test server switch at the top; Test server brings the Dragon Planet content and the test server's combat rules",
+            "Test server: the rules not yet confirmed are listed under the switch, the open ones as settings you can turn off",
+            "Talismans: the talisman belts, with their slots and power",
+            "Talismans: on Live server the Attack Speed line no longer counts; the game applies it only on the test server",
+            "Drops with no market price yet (such as new Dragon Planet drops) are listed under the results with their count per hour and a box for your own price; profit is shown without them and with your typed prices, which the browser keeps",
+            "What-if: the search follows the Rules switch"
+        ]
+    },
+    "2026-12-04":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: the Payback days of a change found so far show the days whenever its buyer's gain is a clear figure, even when its shared loot gain reads no change",
+            "What-if: the summary bar shows the settings of the search on show (one already running, or one from Earlier searches), not the page's",
+            "What-if: the enhancement steps left out because the item is not best in slot are listed with the other changes left out, with the reason \"not best in slot\""
+        ]
+    },
+    "2026-12-01":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Talismans: the test server's talisman values are in: new Auto Attack Damage, Cast Speed, Elemental Amplify and Overkill values, Threat Reduction is gone, and Consistency is simulated as the game's text says (auto attacks only), with the original simulator's formula for its size, not yet checked against real fights",
+            "What-if: an item that a higher-level item of its slot would replace is no longer offered for enhancement; main hand and two hand weapons count as one slot, and an item that needs two or three skills counts as replaced only when each of its skills has a higher item",
+            "What-if: Payback days show a dash, with the days on hover, when the gain they rest on reads no change",
+            "What-if: Contenders, Set aside and Ruled out add up at every moment of a race, also after a pick fails its check, and the round limit's count of changes left matches them"
+        ]
+    },
+    "2026-11-17":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Loot is now priced with each player's drop rate at each kill, not at the end of the run, so a run that ends while a drop buff is off (during a wipe, for example) no longer undervalues the whole run's loot",
+            "Talismans: Smite, Shatter, Fortify and Overkill are now simulated, from their in-game text and not yet checked against real fights; the page marks them with a star",
+            "Talismans: Echo is now simulated",
+            "What-if: In the running, Set aside and Ruled out add up as soon as a round's runs are in, and the first round's table drops the ruled-out changes at once",
+            "What-if: Payback days show a dash until a change has enough runs, like its gain",
+            "What-if: a finished stage's chart no longer says it is running, or that figures are yet to come"
+        ]
+    },
+    "2026-11-15":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: players with a setup start ticked when the window opens",
+            "What-if: trigger changes read fully in Portuguese and Chinese",
+            "What-if: Accept and Skip wait while the search is stopping",
+            "What-if: Skip and Accept respond faster",
+            "What-if: a strong change is no longer set aside as tied with a much weaker one, so the search no longer ends with no change while a real upgrade was still in the running",
+            "What-if: equipment is tried at every enhancement level the market sells, and the Philosopher's Mirror is no longer used to price levels for now",
+            "What-if: when the search cannot tell apart several changes that are each a clear gain, it now tests them together and takes them as one step; the step lists each change, with its own gain in a tooltip",
+            "The zone pickers have a \"Planets only\" switch, on by default, that hides the single-monster fights",
+            "What-if: when only a few changes are left, a search no longer re-checks the leaders every round once their check has its answer, so those rounds take much less time",
+            "What-if: the stage buttons no longer flicker while the pointer rests on them",
+            "What-if: help tooltips show whole and on top, wherever the mark is",
+            "What-if: the chips above the result share one line, the base profit chip says what it is, and the unknown-cost chip is gone",
+            "What-if: a new search clears the earlier result from the window; the setup warning is one line with the number of differences, its list opens on a click, and a trigger reads as words; Earlier searches also lists stopped searches, marked as stopped",
+            "What-if: when a winner fails its check, the changes only it had put out return to the race and the search goes on without it, so the next best change is no longer lost",
+            "What-if: each row of the progress table shows its own check (the change being checked and its runs), a progress bar, and a change its check left out; elapsed time carries on after a resume, runs kept from before are counted, and the columns no longer move",
+            "What-if: while a search runs, changes that look positive so far are listed under the chosen changes, marked as not checked yet",
+            "What-if: a change the check cannot settle gets more runs, and every change left out now says why (a loss, too small to matter, or too small to tell) with its range",
+            "What-if: a press of Accept current winner or Skip this stage is kept through Stop and Resume",
+            "Talismans imported from the MWI Combat Tracker are shown with the player's equipment and counted in the simulation and in What-if searches (unique effects such as Echo are not simulated yet)",
+            "What-if: a live chart for each stage: one line per leading change, round by round, with the latest ranges at the right",
+            "What-if: the whole window follows a language change, live stage buttons look live, and a resumed search shows its runs on replayed stages",
+            "What-if: the stage list's marks line up with their rows",
+            "Talisman names, the Talismans label and Talisman Power now show in Chinese and Portuguese with the game's own words; \"Presets\" is translated in Chinese",
+            "The Dark Mode, number format and language switches now scroll with the page instead of covering the results"
+        ]
+    },
+    "2026-11-14":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: a new look. One summary bar, every list a table, a setup form that folds while a search runs, and one Start / Stop button that answers at once.",
+            "What-if: guild shrine upgrades are proposed, with their cost in Guild Tokens and Coin; an item can go into an empty slot.",
+            "What-if: changes that do not fit a player's combat style or element are no longer tried.",
+            "What-if: every priced row says how it was priced; an empty or 0 budget, and a payback limit of 0, mean no limit."
+        ]
+    },
+    "2026-11-13":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: Foods and Drinks are now two separate options, so you can search one without the other",
+            "What-if: a figure from too few runs shows a dash instead of a number",
+            "What-if: Accept current winner takes the leader as it is; Skip ends the part at once and keeps its finished runs",
+            "What-if: a finished search shows which parts ran, which you ended and which changes were left out along the way",
+            "What-if: Each change alone shows one row per setting instead of several values of one setting",
+            "Importing a group is now remembered when you reload the page, names included",
+            "Importing a setup with fewer than four abilities, or with an empty special-ability slot, no longer fails",
+            "After importing a setup, the import window now closes by itself",
+            "What-if: the What-if button on the public page explains how to get the runner",
+            "Importing a profile with an aura now selects the aura and puts the abilities in the right slots",
+            "Portuguese: the equipment sets button and window are now called \"Conjuntos\", so the buttons no longer wrap",
+            "What-if: the window now also lists Linux steps (not tested yet)",
+            "Combat Stats: the text values (combat style, damage type, primary and focus training) are now right-aligned like the numbers",
+            "What-if: every ± margin is now written in the same unit as the figure beside it (rounded up)",
+            "Runner: the window no longer says the runner stopped when it is starting up, and starting it a second time just opens the page",
+            "What-if: the budget field now accepts spaces, commas and k, M, B, T (like 1.5M)",
+            "What-if: importing the party from the game now also fills your own character's items and abilities (MWI Combat Tracker 0.9.3).",
+            "What-if: \"Each change alone\" starts collapsed; the prices line shows only when the market data is a day old or more.",
+            "What-if: clearer stage names in the progress list.",
+            "What-if: the detail lists are one line each under one \"See details\" link; a player whose foods or drinks do not change has no row; each finished stage is one line.",
+            "What-if: the Windows runner is now one file, WhatIfRunner.exe: save it and double-click, nothing to unzip."
+        ]
+    },
+    "2026-11-12":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: Accept current winner and Skip buttons on the running stage",
+            "What-if: weak changes drop out as the search goes, including paid changes that pay back too slowly",
+            "What-if: a pool that has not separated yet shows about how many more rounds it needs",
+            "What-if: every pick the search makes is re-checked on fresh runs; a pick you accept is taken as is"
+        ]
+    },
+    "2026-11-10":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "A chart above the all-zones results: each map is a dot, XP per hour against profit per day, click a dot to jump to its rows",
+            "Drop, consumable and chest prices now fall back to the other side, then the vendor price, when your chosen side has none",
+            "What-if window: each change shows the party's gain and the buyer's own gain, with cost and payback days",
+            "What-if window: fits the screen width, no horizontal scrollbar",
+            "What-if: foods and drinks are searched first and shown as Best foods and Best drinks; Apply puts them in first"
+        ]
+    },
+    "2026-11-09":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if window for the local What-if runner: set a budget and what to search, Stop the search, apply a suggested change in one click",
+            "Results: Held by trigger under Ran out of mana shows what held each skill back",
+            "Results: Mana Run Out Ratio always shows, replacing the Yes/No line",
+            "Importing a group also ticks its players and sets the zone and tier it names"
+        ]
+    },
+    "2026-11-08":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Numbers in the results show shortened, with k, M, B and T from 10,000 up",
+            "New ISO numbers toggle at the top right",
+            "The page opens in Dark Mode by default",
+            "The simulator is now available in Portuguese",
+            "Simulations run about five times faster"
+        ]
+    },
+    "2026-11-07":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Combat Stats panel now counts slotted drinks and your own equipped auras"
+        ]
+    },
+    "2026-11-04":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "Guild buffs are read from both export formats",
+            "Combat Stats panel shows the stats the simulation uses, including house rooms, achievements and guild and community buffs",
+            "Community XP and combat drop buffs are on by default at level 20, and can be edited"
+        ]
+    },
+    "2026年12月7日":
+    [
+        "相关战斗逻辑优化"
+    ],
+    "2026年12月6日":
+    [
+        "巨龙星球补丁更新"
+    ],
+    "2026年12月5日":
+    [
+        "巨龙星球补丁"
+    ],
+    "2026年11月21日":
+    [
+        "新增战斗特殊词缀稳定，用于自动攻击伤害计算",
+        "新增多个生活特殊词缀 （Abundance、Prosperity、Invigoration、Conservation、Epiphany）",
+        "调整部分符石词缀的数值"
+    ],
+    "2026年11月19日":
+    [
+        "支持腰带和符石系统",
+        "支持5个特殊符石词缀",
+        "支持boss状态触发器"
+    ],
+    "2026年9月30日":
+    [
+        "支持迷宫升级",
+        "支持神龛增益"
+    ],
+    "2026年5月5日":
+    [
+        "更新装备数据和本地化名称"
+    ],
+    "2026年4月7日":
+    [
+        "增加字段显示迷宫尝试次数和迷宫成功率"
+    ],
+    "2026年3月5日":
+    [
+        "优化狂怒相关的模拟性能"
+    ],
+    "2026年3月3日":
+    [
+        "支持迷宫封印对应的个人增益"
+    ],
+    "2026年2月24日":
+    [
+        "更新迷宫补丁的数据",
+        "新增支持迷宫单体/批量模拟"
+    ],
+    "2026年2月1日":
+    [
+        "修正战斗等级计算的精度",
+        "修正地下城完成或失败后重新进入战斗的时间间隔 by wangchyan",
+        "修正诅咒和削弱的持续时间 by wangchyan",
+        "修正诅咒和狂怒的触发逻辑 by wangchyan",
+        "修正地下城团灭重置机制的部分逻辑 by wangchyan",
+        "修复守护光环和速度光环部分增益未正确受对应等级加强的异常 by wangchyan",
+        "修复无敌技能未正确影响韧性数值的缺陷 by wangchyan",
+        "修复初次进入战斗时未能优先吃喝的异常 by wangchyan",
+        "战斗时长相关的统计现在仅计算已完成的战斗，不再包含当前未结束的战斗 by wangchyan"
+    ],
+    "2026年1月11日":
+    [
+        "修复trigger错误计算已阵亡单位的问题 by wangchyan"
+    ],
+    "2025年12月31日":
+    [
+        "实验性功能新增HP/MP可视化图表 by wangchyan",
+        "修复防御伤害未正确受damge加成的异常 by wangchyan",
+        "修复守护光环的治疗加成效果未生效的异常 by wangchyan",
+        "修复快速治疗等技能未正确选择最低%生命为目标的错误 by wangchyan"
+    ],
+    "2025年12月30日":
+    [
+        "地下城增加最短完成时间记录"
+    ],
+    "2025年12月24日":
+    [
+        "修复技能释放选择的缺陷，之前可能存在异常缺蓝等情况"
+    ],
+    "2025年12月18日":
+    [
+        "支持成就系统及对应buff效果",
+        "地下城怪物的掉落不再生效"
+    ],
+    "2025年12月6日": [
+        "修复游戏更新后技能在无trigger情况下由[]变为null时造成的异常"
+    ],
+    "2025年11月7日": [
+        "兼容支持从CN镜像站调用API获取价格"
+    ],
+    "2025年10月14日": [
+        "修复怪物攻击间隔数值未能适配攻击等级的问题"
+    ],
+    "2025年9月17日": [
+        "修复暴击光环的trigger缺陷"
+    ],
+    "2025年9月9日":[
+        "复活时不再错误的清空所有buff",
+        "团灭日志增加反伤、荆棘和DOT伤害记录"
+    ],
+    "2025年8月21日": [
+        "增加单挑战斗批量模拟和对应怪物选项",
+        "增加MooPass和社区buff的选项及对应功能",
+        "精炼装备数值加强",
+        "秘法主教属性削弱",
+        "init_client_info_v1.20250819.0.json游戏数据更新"
+    ],
+    "2025年8月20日": [
+        "修复经验和掉落计算在极端情况下的可能异常"
+    ],
+    "2025年8月19日": [
+        "合并Test和Temp分支的rework内容",
+        "init_client_info_v1.20250818.0.json游戏数据更新"
+    ],
+    "2025年8月18日": [
+        "修复贯穿技能可能对相同目标造成重复伤害的问题",
+        "修复团灭日志在黑夜模式下的显示异常",
+        "战斗等级公式更新",
+        "钟乳石魔像的荆棘数值调整",
+        "init_client_info_v1.20250626.0_0817.json游戏数据更新"
+    ],
+    "2025年8月16日": [
+        "增加停止模拟按钮 by BKN46",
+        "增加技能顺序调整按钮 by BKN46",
+        "增加团灭日志 by TruthLight",
+        "怪物属性更新",
+        "奥术反射更名为报应",
+        "init_client_info_v1.20250626.0_0815.json游戏数据更新"
+    ],
+    "2025年8月14日": [
+        "怪物属性更新",
+        "远程和法师装备属性调整",
+        "反伤计算上限调整",
+        "修复战斗间隔释放技能的异常",
+        "修复技能释放判断逻辑的异常",
+        "法力值耗尽比例更加准确",
+        "调整远程经验的15%和魔法经验的12%映射到攻击经验",
+        "init_client_info_v1.20250626.0_0813.json游戏数据更新"
+    ],
+    "2025年8月11日": [
+        "怪物属性更新",
+        "近战和物理技能施法时间更新",
+        "盾击和重锤数值调整",
+        "双手盾防御经验加成调整",
+        "init_client_info_v1.20250626.0_0811.json游戏数据更新"
+    ],
+    "2025年8月8日": [
+        "实现组队等级差过大时对掉落和经验的惩罚",
+        "实现怪物经验随狂暴进度百分比增加",
+        "暴击光环数值调整",
+        "增加战斗等级数值显示",
+        "增加等级差距惩罚数值显示",
+        "init_client_info_v1.20250626.0_0807.json游戏数据更新"
+    ],
+    "2025年8月7日": [
+        "修复组队战斗时一些重复物品掉落数量异常的缺陷 by contr4l",
+        "init_client_info_v1.20250626.0_0806.json游戏数据更新"
+    ],
+    "2025年8月3日": [
+        "怪物狂暴机制及对应trigger生效",
+        "精炼装备更新，护符数值调整，守护光环增加闪避率",
+        "init_client_info_v1.20250626.0_0802.json游戏数据更新",
+        "狂怒层数修正为5层",
+        "招架结算机制调整"
+    ],
+    "2025年7月31日": [
+        "物品数据和怪物属性更新",
+        "尖刺外壳和奥术反射重做",
+        "强化数值更新",
+        "删除异常trigger",
+        "狮鹫盾的虚弱重做",
+        "君王剑招架对队友生效",
+        "狂怒特效最大层数修正为6层",
+        "涟漪特效增加10MP恢复",
+        "反伤正确显示其命中率",
+        "反伤机制调整",
+        "同步双手盾属性和反伤荆棘技能数值的调整"
+    ],
+    "2025年7月22日": [
+        "暴击光环受远程等级加成",
+        "光环基础数值和等级加成调整"
+    ],
+    "2025年7月17日": [
+        "批量模拟支持勾选星球",
+        "经验分配比例调整至30%+70%",
+        "光环及对应trigger，并按对应技能等级百分比加成",
+        "水火自然默认调整为元素光环",
+        "init_client_info_v1.20250626.0_0717.json游戏数据更新"
+    ],
+    "2025年7月11日": [
+        "怪物经验和技能等级公式更新",
+        "闪避和抗性计算公式更新",
+        "力量更替为近战以及对应的兼容",
+        "init_client_info_v1.20250626.0_0711.json游戏数据更新"
+    ],
+    "2025年7月10日": [
+        "修复贯穿技能由敌人释放时可能多次击中相同目标的缺陷"
+    ],
+    "2025年7月9日": [
+        "掉落和掉率调整",
+        "经验调整",
+        "疫病射击和破甲之刺调整",
+        "怪物自动恢复移除",
+        "疫病射击trigger调整",
+        "获取价格使用官方API"
+    ],
+    "2025年7月7日": [
+        "怪物属性缩放和地图多难度",
+        "法师技能调整和装备上'技能伤害'词缀生效",
+        "攻击等级和房屋等级对施法速度的影响生效",
+        "物品调整",
+        "精准重做以攻击等级计算",
+        "TEST 远程魔法经验的10%映射到攻击经验！",
+        "经验重做和护符装备"
+    ]
+}
