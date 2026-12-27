@@ -6,7 +6,7 @@
 // E5 an interrupted charge spends its cooldown, or not, as the unverified setting says;
 // E6 a stunned unit starts no attack before its stun ends; E7 (its other points) no unit stays marked as charging after its cast is dropped;
 // a planet keeps its count of fights to the boss when its last enemy dies with the whole party dead;
-// a parried Shield Bash gives no armor. At the end the same rules are checked after every event of whole runs, planets and a dungeon.
+// a parried Shield Bash gives no armor; M4 of the page review: a monster kind's time alive is that of all its monsters, to the end of each. At the end the same rules are checked after every event of whole runs, planets and a dungeon.
 // Made-up data only. Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs engine-deaths        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -185,6 +185,15 @@ await check('E4 the same when the kind was there earlier in the run: only its ne
     return [time === 15, time];
 });
 
+// ---- M4 (the page review of 2026-12-26): time alive, per monster and to its end ----
+const timeAlive = (s, hrid) => (s.simResult.timeSpentAlive.find((e) => e.name === hrid)?.timeSpentAlive ?? 0) / SECOND;
+await check('M4 a pawn promoted at 40 s beside a rook alive since 0 s, both dead at 50 s: the rooks lived 60 s together', async () => {
+    const p = player(), pawn = monster('/monsters/enchanted_pawn'), rook = monster('/monsters/enchanted_rook'), other = monster(), s = fight([p], [pawn, rook, other]);
+    s.simulationTime = 40 * SECOND; const random = Math.random; Math.random = () => 0; const piece = promote(s, pawn); Math.random = random;
+    doom(s, p, piece, 10); doom(s, p, rook, 10); await runTo(s, 51);
+    return [piece.hrid === rook.hrid && timeAlive(s, rook.hrid) === 60, { piece: piece.hrid, alive: timeAlive(s, rook.hrid) }];
+});
+
 // ---- E5: an interrupted charge, with the setting on and off ----
 const withSetting = async (value, fn) => { const was = UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN; UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN = value; try { return await fn(); } finally { UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN = was; } };
 // A player starts Dragonbreath (cooldown 20 s) at 0 s; `interrupt` happens at 2 s; when the next charge starts, in seconds.
@@ -280,7 +289,7 @@ for (const [zoneName, tier, level, seconds] of [['enchanted_fortress', 0, 180, 7
     const party = [sweepPlayer('player1', level, 'regal_sword', ['dragonbreath', 'shield_bash'], buffs), sweepPlayer('player2', level, 'blooming_trident', ['revive', 'entangle'], buffs), sweepPlayer('player3', level, 'regal_sword', ['shield_bash'], buffs)];
     for (const p of party) p.zoneBuffs = zone.buffs || [];
     const s = new CombatSimulator(party, zone, null, {}), broken = {}, seen = { stun: 0, silence: 0, blind: 0, charge: 0 };
-    let deaths = 0, revives = 0, error = null, events = 0;
+    let deaths = 0, revives = 0, error = null, events = 0, last = 0, living = []; const lived = {}, survivors = { wipe: 0, end: 0 };
     const wasDead = new Map();
     const watch = () => {
         events++;
@@ -290,13 +299,40 @@ for (const [zoneName, tier, level, seconds] of [['enchanted_fortress', 0, 180, 7
         }
         for (const p of party) { const dead = !alive(p); if (dead && !wasDead.get(p)) deaths++; if (!dead && wasDead.get(p)) revives++; wasDead.set(p, dead); }
     };
-    const process = s.processEvent; s.processEvent = async function (e) { await process.call(this, e); watch(); };
+    // The enemies alive between two events lived that long; one that goes without dying went with a wipe or at the end of the run.
+    const watchTime = () => {
+        for (const m of living) lived[m.hrid] = (lived[m.hrid] ?? 0) + s.simulationTime - last;
+        if (!s.enemies && living.some(alive)) survivors.wipe++;
+        living = (s.enemies ?? []).filter(alive); last = s.simulationTime;
+    };
+    const process = s.processEvent; s.processEvent = async function (e) { await process.call(this, e); watch(); watchTime(); };
     console.log = () => {}; try { await s.simulate(seconds * SECOND); } catch (e) { error = String(e?.stack ?? e); } finally { console.log = log; }
     const r = s.simResult, info = { events, playerDeaths: deaths, back: revives, seen, reflected: Object.values(r.attacks).some((t) => Object.values(t).some((a) => Object.keys(a).some((k) => /thorn/i.test(k)))), parried: Object.values(r.attacks).some((t) => Object.values(t).some((a) => a.parry)) };
     await check(`sweep ${zoneName} T${tier}: the run ends without an error, and has deaths, returns, crowd control, thorns and parries to test`, () => [!error && deaths > 0 && revives > 0 && seen.stun + seen.silence + seen.blind > 0 && info.reflected && info.parried, { error, ...info }]);
     for (const rule of Object.keys(RULES)) await check(`sweep ${zoneName} T${tier}: ${rule}, after every event`, () => [!broken[rule], `${broken[rule]} times in ${events} events`]);
+    survivors.end = living.length;
+    await check(`M4 sweep ${zoneName} T${tier}: each monster kind's time alive is that of all its monsters, the ones alive at a wipe or the end included`, () => {
+        const counted = Object.fromEntries(r.timeSpentAlive.filter((e) => !e.name.startsWith('#')).map((e) => [e.name, e.timeSpentAlive]));
+        const off = Object.keys({ ...lived, ...counted }).filter((k) => Math.abs((lived[k] ?? 0) - (counted[k] ?? 0)) > 1e-6 * SECOND);
+        return [off.length === 0 && survivors.wipe + survivors.end > 0, { off: off.map((k) => [k, lived[k] / SECOND, counted[k] / SECOND]), survivors }];
+    });
     await check(`sweep ${zoneName} T${tier}: each player death is counted once`, () => { const counted = party.reduce((n, p) => n + (r.deaths[p.hrid] ?? 0), 0); return [counted === deaths, { counted, deaths }]; });
     if (globalThis.process.argv.includes('--verbose')) console.log('     ' + zoneName, JSON.stringify(info));
+}
+
+// ---- M4: a Labyrinth ----
+const { default: Labyrinth } = await import(src('labyrinth.js')), LABYRINTH_MONSTER = 'cyclops';
+for (const [name, level, room, kind] of [['a monster that outlives each attempt', 100, 400, 'lost'], ['a monster the player always kills', 200, 20, 'won']]) {
+    await check(`M4 ${name} in the Labyrinth: its time alive is the time of the attempts`, async () => {
+        Math.random = lcg(5);
+        const p = sweepPlayer('player1', level, 'regal_sword', [], []); p.zoneBuffs = [];
+        const s = new CombatSimulator([p], null, new Labyrinth('/monsters/' + LABYRINTH_MONSTER, room, []), {});
+        let last = 0, up = false, lived = 0; const process = s.processEvent;
+        s.processEvent = async function (e) { await process.call(this, e); if (up) lived += s.simulationTime - last; up = (s.enemies ?? []).some(alive); last = s.simulationTime; };
+        console.log = () => {}; let r; try { r = await s.simulate(1800 * SECOND); } finally { console.log = log; }
+        const won = r.encounters, counted = r.timeSpentAlive.find((e) => e.name === '/monsters/' + LABYRINTH_MONSTER)?.timeSpentAlive;
+        return [r.labyAttemptCount > 1 && (kind === 'won' ? won > 1 : won === 0) && Math.abs(counted - lived) < 1e-6 * SECOND && counted > 0, { attempts: r.labyAttemptCount, won, counted: counted / SECOND, lived: lived / SECOND }];
+    });
 }
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');

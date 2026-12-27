@@ -215,11 +215,7 @@ class CombatSimulator extends EventTarget {
             }
         }
 
-        // for (let i = 0; i < this.simResult.timeSpentAlive.length; i++) {
-        //     if (this.simResult.timeSpentAlive[i].alive == true) {
-        //         this.simResult.updateTimeSpentAlive(this.simResult.timeSpentAlive[i].name, false, simulationTimeLimit);
-        //     }
-        // }
+        this.simResult.endTimeSpentAlive(this.simulationTime);
 
         this.simResult.isDungeon = this.zone?.isDungeon ?? false;
         if (this.zone && this.simResult.isDungeon) {
@@ -804,6 +800,7 @@ class CombatSimulator extends EventTarget {
                     this.eventQueue.clearEventsOfType(EnemyRespawnEvent.type);
                     this.wipeAfterLastWave = !this.enemies && this.zone.encountersKilled > this.zone.dungeonSpawnInfo.maxWaves;
                     this.enemies = null;
+                    this.simResult.endTimeSpentAlive(this.simulationTime);
 
                     let combatStartEvent = new CombatStartEvent(this.simulationTime + RESTART_INTERVAL);
                     this.eventQueue.addEvent(combatStartEvent);
@@ -820,6 +817,7 @@ class CombatSimulator extends EventTarget {
 
         if (this.labyrinth && (this.labyrinth.checkTimeout(this.simulationTime) || encounterEnded)) {
             this.enemies = null;
+            this.simResult.endTimeSpentAlive(this.simulationTime);
             encounterEnded = true;
             this.eventQueue.clear();
             let combatStartEvent = new CombatStartEvent(this.simulationTime);
