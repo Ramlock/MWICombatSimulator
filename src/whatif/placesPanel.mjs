@@ -163,7 +163,7 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
             : row.status === 'dropped' || row.status === 'dies' ? `<button type="button" class="btn btn-outline-warning btn-sm py-0" data-place-anyway="${esc(k)}"${dis} title="${esc(t('places.anywayTip'))}">${esc(t('places.anyway'))}</button>` : '';
         const dl = deathsLook(row), d = dl?.deathsPerPlayerHour;
         return `<tr class="whatif-place whatif-place-${st.cls}" data-place-row="${esc(k)}"><td>${esc(placeName(k, zoneName))}</td><td>${chip(esc(st.text), 'whatif-st-' + st.cls, st.tip ? esc(st.tip) : '')}</td>${figureCell(row, t)}`
-            + `<td class="num${overDeathsLimit(rec, dl) ? ' whatif-loss' : ''}">${num(d)}</td><td class="num">${searched ? num((row.ops ?? []).length) : '—'}</td><td class="num">${searched ? num(row.cost) : '—'}</td><td class="text-nowrap">${buttons}</td></tr>`;
+            + `<td class="num${overDeathsLimit(rec, dl) ? ' whatif-loss' : ''}">${num(d)}</td><td class="num">${searched ? num(row.changes) : '—'}</td><td class="num">${searched ? num(row.cost) : '—'}</td><td class="text-nowrap">${buttons}</td></tr>`;
     };
     const { shown, rest } = placesSplit(rec);
     const restFold = rest.length ? `<tbody><tr class="whatif-places-fold"><td colspan="${cols.length}">${foldLine('whatIfPlacesRest', esc(t('places.others')), esc(t('places.othersTip', { n: SEARCHED_PLACES })), t('places.show'), t('places.hide'), rest.length)}</td></tr></tbody><tbody id="whatIfPlacesRest" class="whatif-more" hidden>${rest.map(rowHtml).join('')}</tbody>` : '';

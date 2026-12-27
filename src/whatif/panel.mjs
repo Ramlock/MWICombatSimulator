@@ -844,7 +844,9 @@ export function bestBlock(result, t, names = null, running = false, floor = null
                 const [gain, gainSe] = reading(e.fresh, e, 'gainPerUser', 'sePerUser'), [net, netSe] = reading(e.fresh, e, 'buyerNet', 'buyerNetSe');
                 const seeds = e.fresh?.seeds ?? e.readingSeeds;
                 nums = pmCell(gain, gainSe, t, seeds) + (Number.isFinite(net) ? pmCell(net, netSe, t, seeds) : '<td class="num">—</td>');
-                if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: e.ownSuppliesPerDay } }, p, t, gainSe, floor);
+                // The two parts of the split add up to the buyer's gain beside them, so with a fresh reading both come from it (the search's own supplies figure is from other runs).
+                const own = Number.isFinite(e.fresh?.gainPerUser) && Number.isFinite(e.fresh?.buyerNet) ? e.fresh.gainPerUser - e.fresh.buyerNet : e.ownSuppliesPerDay;
+                if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: own } }, p, t, gainSe, floor);
             }
             return `<tr><td>${esc(p)}${few}${e.acceptedAsIs ? asIsMark(t) : ''}</td>${cells}${nums}<td class="small">${note}</td></tr>`;
         });
