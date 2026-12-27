@@ -6769,6 +6769,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   TIERS: () => (/* reexport safe */ _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.TIERS),
 /* harmony export */   allPlaces: () => (/* binding */ allPlaces),
 /* harmony export */   deathsLimitOf: () => (/* reexport safe */ _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.deathsLimitOf),
+/* harmony export */   halted: () => (/* binding */ halted),
 /* harmony export */   placeApply: () => (/* binding */ placeApply),
 /* harmony export */   placeKey: () => (/* reexport safe */ _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeKey),
 /* harmony export */   placeOf: () => (/* reexport safe */ _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeOf),
@@ -6815,7 +6816,7 @@ function placesBody(request, picked, planets, survivalLevers, deathsLimit = null
     const on = new Set(picked);
     return { request, places: allPlaces(planets).filter((k) => on.has(k)).map(_placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.placeOf), survivalLevers: [...survivalLevers], deathsLimit };
 }
-// What decides Resume against Start on a stopped run: the body without its market snapshot (as settingsKey does for a search).
+// What decides Resume against Start on a halted run: the body without its market snapshot (as settingsKey does for a search).
 const placesKey = (body) => JSON.stringify({ ...body, request: { ...body.request, options: { ...(body.request?.options ?? {}), marketplace: null } } });
 
 // The picker: one row per planet, a tick per tier; a tick in a column head ticks or unticks that tier on every planet, a tick on a planet's name its
@@ -6843,13 +6844,15 @@ function renderSurvival(ticked, t, deathsLimit = '') {
         + `<input type="number" min="0" step="any" class="form-control form-control-sm" style="width: 7em" id="whatIfDeathsLimit" value="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(deathsLimit)}" placeholder="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.deathsLimitNone'))}">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.help)((0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.deathsLimitTip')))}</div></div>`;
 }
 
-// The one Places button: what a click does now ('start' / 'stop' / 'resume'; null while a click is pending). On a stopped run it reads Resume
+// A search, or a run of places, that can go on from what it has stored: one that was stopped, or one that failed.
+const halted = (state) => state === 'stopped' || state === 'error';
+// The one Places button: what a click does now ('start' / 'stop' / 'resume'; null while a click is pending). On a halted run it reads Resume
 // while the window's places body is the one that run was started with (sentKey), or the run was reopened (no sentKey: it goes on from its own
 // saved request); Start once a setting differs.
 function placesAction(state, pending, sentKey, keyNow) {
     if (pending) return null;
     if (state === 'running') return 'stop';
-    if (state === 'stopped' && (!sentKey || sentKey === keyNow)) return 'resume';
+    if (halted(state) && (!sentKey || sentKey === keyNow)) return 'resume';
     return 'start';
 }
 
@@ -7545,7 +7548,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"1":"195dbe0a","2":"aab74f94","3":"789d2730","5":"4dda880d","src_multiWorker_js-_004d1":"2ae7f3d6","src_multiWorker_js-_004d2":"2ae7f3d6","src_multiWorker_js-_004d3":"2ae7f3d6","src_multiWorker_js-_004d0":"2ae7f3d6","src_multiWorker_js-_004d4":"2ae7f3d6"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"1":"36b11cd7","2":"70f01e00","3":"0d30488e","5":"9dbe1421","src_multiWorker_js-_004d1":"49c2209c","src_multiWorker_js-_004d2":"49c2209c","src_multiWorker_js-_004d3":"49c2209c","src_multiWorker_js-_004d0":"49c2209c","src_multiWorker_js-_004d4":"49c2209c"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -12301,26 +12304,26 @@ function whatIfShowStatus(status) {
     if (status.state !== 'running' && !whatIf.rounds.length) whatIfLoadRounds(whatIf.searchId);
     if (status.state === 'done' && status.result) whatIfShowResult(status.result);
     else if (status.state === 'running' && status.partial) { whatIf.partialVersion = Math.max(whatIf.partialVersion, status.partialVersion || 0); whatIfShowResult(status.partial, true); }
-    else if ((status.state === 'stopped' || status.state === 'error') && whatIf.resultRunning === true) whatIfShowResult(whatIf.result, 'stopped'); // what it got to stays, marked
+    else if ((0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.halted)(status.state) && whatIf.resultRunning === true) whatIfShowResult(whatIf.result, 'stopped'); // what it got to stays, marked
     else if (status.state === 'running' && whatIf.resultRunning === 'stopped' && !whatIf.resultLoaded) whatIfShowResult(whatIf.result, true); // resumed, no new report yet: the old report loses its stopped mark
     else if (status.state === 'running' && whatIf.resultRunning === true && whatIf.result && whatIfSoFarKey(whatIfSoFarOf(whatIf.result, true)) !== whatIf.soFarKey) whatIfShowResult(whatIf.result, true); // the "so far" rows follow a new round or stage
     whatIfDrawCharts(); // after the result: the chart notes a stage the user ended before its first round (result.endedByUser)
     if (status.state !== 'running') whatIfStopWatching();
-    if (status.state === 'done' || status.state === 'stopped') whatIfLoadList(); // a stopped search is listed too
+    if (status.state !== 'running') whatIfLoadList(); // a stopped search is listed too, and one that failed after an earlier stop
     whatIfShowSetup();
 }
 
 // The one Start / Stop button (#buttonWhatIfSearch): this function is the one place that decides its label, its look and what a click does,
 // from the window's search state, and returns that action ('start' / 'stop' / 'resume', null while a click is pending). Start (btn-primary)
 // when no search runs; Starting, disabled, from the click until the runner reports the search; Stop (btn-outline-danger) while it runs;
-// Stopping, disabled, from the click until it reads stopped. On a stopped search it reads Resume while the window's settings are still the
+// Stopping, disabled, from the click until it reads stopped. On a stopped or failed search it reads Resume while the window's settings are still the
 // ones that search was started with (whatIf.sentKey, settingsKey in panel.mjs: the request without its prices), and a click continues it with
 // its stored runs (the runner restarts it from its own saved request); once a setting differs it reads Start (a new search). A finished
 // search reads Start. whatIf.pending is the click not yet shown ('starting' / 'stopping'); a failed start or stop clears it, so the button is
 // back to what it was. It also redraws the title bar's state chip (whatIfDrawState) from the same state, so the two never disagree.
 function whatIfDrawSearchButton() {
     const button = document.getElementById('buttonWhatIfSearch'), pending = whatIf.pending, state = whatIf.state;
-    const action = pending ? null : state === 'running' ? 'stop' : state === 'stopped' && whatIf.sentKey && whatIf.sentKey === whatIfSettingsKeyNow() ? 'resume' : 'start';
+    const action = pending ? null : state === 'running' ? 'stop' : (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.halted)(state) && whatIf.sentKey && whatIf.sentKey === whatIfSettingsKeyNow() ? 'resume' : 'start';
     const look = pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     button.textContent = whatIfT(pending || action);
     button.disabled = !!pending || (whatIf.view === 'old' && action !== 'stop'); // a runner too old for this page starts nothing
@@ -12474,7 +12477,7 @@ async function whatIfPostSearch() {
 
 async function whatIfStopOrResume() {
     if (!whatIf.searchId || whatIf.pending) return;
-    const resuming = whatIf.state === 'stopped';
+    const resuming = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.halted)(whatIf.state);
     if (resuming) whatIf.pl.following = false;
     whatIf.pending = resuming ? 'starting' : 'stopping'; whatIfDrawSearchButton(); whatIfDrawProgress(); // until the runner's state shows (whatIfShowStatus); Stopping disables the stage buttons
     const failed = (message) => { whatIf.pending = null; whatIfDrawSearchButton(); whatIfDrawProgress(); whatIfMessage(message); };
@@ -12485,7 +12488,8 @@ async function whatIfStopOrResume() {
         // The runner answers at once ({ stopping } or { resumed }); the change itself shows at the poll that sees it.
         // A resume is a new optimizer process: its report is asked for again from version 0 (the runner may have been restarted since the stop).
         if (resuming) whatIf.partialVersion = 0;
-        if (resuming || !whatIf.watch) whatIfWatch(whatIf.searchId);
+        // The resumed search's id is the runner's word: a search from before a change of the simulation starts afresh under its own.
+        if (resuming || !whatIf.watch) whatIfWatch(body.id ?? whatIf.searchId);
         whatIfPollSoon();
     } catch (err) { failed(whatIfSaid('runnerGone')); }
 }
@@ -12600,7 +12604,7 @@ function whatIfPlacesKeyNow() {
 // The one Places button (#buttonWhatIfPlaces): Search places, Starting, Stop, Stopping, Resume (placesAction decides); returns what a click does.
 function whatIfDrawPlacesButton() {
     const b = document.getElementById('buttonWhatIfPlaces'), p = whatIf.pl, state = p.status?.state ?? null;
-    const action = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.placesAction)(state, p.pending, p.sentKey, state === 'stopped' && p.sentKey ? whatIfPlacesKeyNow() : null);
+    const action = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.placesAction)(state, p.pending, p.sentKey, (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.halted)(state) && p.sentKey ? whatIfPlacesKeyNow() : null);
     const look = p.pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     b.textContent = p.pending ? whatIfT(p.pending) : whatIfT(action === 'start' ? 'places.start' : action);
     b.disabled = !!p.pending || (whatIf.view === 'old' && action !== 'stop');
@@ -12646,12 +12650,12 @@ async function whatIfPlacesStart() {
 async function whatIfPlacesStopOrResume() {
     const p = whatIf.pl;
     if (!p.id || p.pending) return;
-    p.pending = p.status?.state === 'stopped' ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
+    p.pending = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.halted)(p.status?.state) ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
     const failed = (message) => { p.pending = null; whatIfDrawPlacesButton(); whatIfDrawPlacesRun(); whatIfMessage(message); };
     try {
         const { ok, body } = await whatIfRequest(_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.PLACES_API.stop(p.id), { method: 'POST' });
         if (!ok) { failed(whatIfPlacesRefusal(body)); return; }
-        whatIfPlacesFollow(p.id);
+        whatIfPlacesFollow(body.id ?? p.id); // a run from before a change of the simulation resumes as a new one
     } catch (err) { failed(whatIfSaid('runnerGone')); }
 }
 
@@ -12713,7 +12717,7 @@ function whatIfPlaceApplyClick(key) {
     whatIfMessage(whatIfSaid('places.applied', { place: whatIfZoneName(a.zone) + ' T' + a.tier }));
     whatIfShowDiff();
 }
-// [Search anyway]: the runner puts the place back, forced; a finished or stopped run goes on for it, a running one refuses (409 busy).
+// [Search anyway]: the runner puts the place back, forced; a finished, stopped or failed run goes on for it, a running one refuses (409 busy).
 async function whatIfPlaceAnyway(key) {
     const p = whatIf.pl;
     if (!p.id) return;
@@ -12761,7 +12765,7 @@ function whatIfInitPlaces(fold) {
     document.getElementById('buttonWhatIfPlaces').addEventListener('click', whatIfPlacesButton);
     document.getElementById('buttonWhatIfPlacesLoad').addEventListener('click', () => { const id = document.getElementById('selectWhatIfPlacesRun').value; if (id) { whatIf.pl.sentKey = null; whatIfPlacesFollow(id); } });
     // A setting changed in the window: the Places button reads Resume or Start on a stopped run it started.
-    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.pl.status?.state === 'stopped') whatIfDrawPlacesButton(); });
+    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if ((0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.halted)(whatIf.pl.status?.state)) whatIfDrawPlacesButton(); });
 }
 // #endregion
 
@@ -12891,8 +12895,8 @@ function initWhatIf() {
             page.dispatchEvent(new Event('change', { bubbles: true }));
         });
     }
-    // A setting changed in the window: the button reads Resume or Start on a stopped search (whatIfDrawSearchButton).
-    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIf.state === 'stopped') whatIfDrawSearchButton(); });
+    // A setting changed in the window: the button reads Resume or Start on a stopped or failed search (whatIfDrawSearchButton).
+    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if ((0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.halted)(whatIf.state)) whatIfDrawSearchButton(); });
     document.getElementById('buttonWhatIfLoad').addEventListener('click', () => whatIfLoadResult());
     whatIfInitPlaces(fold);
     // "Accept current winner" / "Skip <stage>" (the buttons on the race stage that runs now): the runner ends that stage at once, its runs in flight ended (Accept with its pick taken as it is; Skip with nothing taken).
@@ -14166,4 +14170,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.b6732e4b.js.map
+//# sourceMappingURL=bundle.337ac1a2.js.map
