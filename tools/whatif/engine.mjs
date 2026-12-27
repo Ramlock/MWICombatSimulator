@@ -110,10 +110,11 @@ function installStreams(sim, zone, seed) {
     };
 }
 
-// Prices as the page's window.prices (src/main.js fetchPrices).
+// Prices as the page's window.prices (src/main.js fetchPrices). cowbells: whether a loose Cowbell counts (src/unitPrice.mjs addDerivedPrices).
 const priceCache = new Map();
-export function loadPrices(file = DEFAULT_PRICES) {
-    if (priceCache.has(file)) return priceCache.get(file);
+export function loadPrices(file = DEFAULT_PRICES, { cowbells = false } = {}) {
+    const cached = file + (cowbells ? '#cowbells' : '');
+    if (priceCache.has(cached)) return priceCache.get(cached);
     const market = JSON.parse(readFileSync(file, 'utf8')).marketData;
     const prices = {};
     for (const item of Object.values(itemDetailMap)) {
@@ -122,8 +123,8 @@ export function loadPrices(file = DEFAULT_PRICES) {
             if (market[item.hrid]['0']) { prices[item.hrid].ask = market[item.hrid]['0'].a; prices[item.hrid].bid = market[item.hrid]['0'].b; }
         }
     }
-    addDerivedPrices(prices, openableLootDropMap); // Coin, Cowbells and the treasure chests, as the page
-    priceCache.set(file, prices);
+    addDerivedPrices(prices, openableLootDropMap, { cowbells }); // Coin, Cowbells and the treasure chests, as the page
+    priceCache.set(cached, prices);
     return prices;
 }
 
@@ -229,12 +230,12 @@ function snapshot(sim) {
     });
 }
 
-// opts: { setups: [setup JSON], names, seed, streams (bool, the RNG-stream prototype above), checkpoints: [hours ascending], tier, zone, comdrop, comexp, moopass, prices, dropPrices ({ itemHrid: price } for drops with no market price), legacyImport, onPlayers(players, names, sim) }
+// opts: { setups: [setup JSON], names, seed, streams (bool, the RNG-stream prototype above), checkpoints: [hours ascending], tier, zone, comdrop, comexp, moopass, prices, cowbells (true: a loose Cowbell counts, loadPrices), dropPrices ({ itemHrid: price } for drops with no market price), legacyImport, onPlayers(players, names, sim) }
 // Returns { wallSeconds, checkpoints: [metrics at each checkpoint] }.
 export async function runParty(opts) {
     const { setups, seed, checkpoints, tier = 4, zone: zoneHrid = '/actions/combat/infernal_abyss' } = opts;
     const names = opts.names || setups.map((s) => s.name);
-    const prices = loadPrices(opts.prices || DEFAULT_PRICES);
+    const prices = loadPrices(opts.prices || DEFAULT_PRICES, { cowbells: opts.cowbells === true });
     const typed = opts.dropPrices || {};
     seedRandom(seed);
     const dtos = buildDtos(setups, opts);

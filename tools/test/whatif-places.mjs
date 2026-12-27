@@ -258,7 +258,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const hash = (t) => createHash('sha1').update(t).digest('hex');
     const setups = [{ name: 'a', player: { equipment: [{ itemLocationHrid: '/item_locations/head', itemHrid: '/items/x', enhancementLevel: 1 }] } }];
     const o = K.runOptions({ zone: 'z', tier: 2, comexp: 20, comdrop: 20 }, 'f.json');
-    check(Object.keys(o).join() === 'comdrop,comexp,tier,zone,prices', 'run options: in the key\'s own order whatever order they come in');
+    check(Object.keys(o).join() === 'comdrop,comexp,tier,zone,prices', 'run options: in the key\'s own order whatever order they come in, and no Cowbells when they are off');
     const ko = K.keyOptionsOf(o, 'rel/f.json', 'live'), op = [{ op: 'enhance', player: 'a', slot: 'head', delta: 1 }];
     check(K.runKey(hash, setups, op, ko) === K.runKey(hash, applyOps(setups, op), [], ko), 'run key: a party with a change applied keys as the change on the party (the closing look finds the search\'s runs)');
     check(K.runKey(hash, setups, [], ko) !== K.runKey(hash, setups, [], K.keyOptionsOf(o, 'rel/f.json', 'test')), 'run key: a test-rules run never matches a live one');
@@ -286,7 +286,8 @@ try {
     const runner = R.createRunner({ resultsDir: path.join(tmp, 'results'), synthetic: scFile, lowPriority: false });
     const url = await runner.listen(0);
     const api = async (p, body) => { const r = await fetch(url + p.slice(1), body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0 } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
+    // The first run counts Cowbells (the page's setting on), the later ones do not.
+    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0, cowbells: true } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
     const bad = await api('/api/places', { ...body, deathsLimit: -1 });
     check(bad.status === 400 && /deaths limit/i.test(bad.body.error), 'places: a deaths limit that is not a positive number is refused', JSON.stringify(bad));
     const t0 = Date.now();
@@ -306,6 +307,11 @@ try {
     check(s.order.join() === [k(pA), k(pD), k(pC)].join(), 'places: the second look orders the other places best first', s.order.join());
     const home = s.rows[k(pB)];
     check(home.search.ops.length > 0 && home.total.runsReused === 16 && home.total.runsMade === 0, 'closing look: the confirmation\'s 16 runs of the result are reused, none run again', JSON.stringify({ reused: home.total.runsReused, made: home.total.runsMade }));
+    {   // The Cowbell setting on: the record, each search and each look carry it, and the closing look above found the search's runs under the same key.
+        const saved = (...f) => JSON.parse(readFileSync(path.join(tmp, 'results', ...f), 'utf8'));
+        check(s.cowbells === true && saved(home.search.id, 'result.json').options.cowbells === true && saved('places', id, 'look-first', 'spec.json').cowbells === true, 'Cowbells on: the record, the home search and the first look all count them');
+        check(renderPlacesRun(s, (key) => key, (z) => z).includes('data-cowbells') && !renderPlacesRun({ ...s, cowbells: undefined }, (key) => key, (z) => z).includes('data-cowbells'), 'Cowbells on: the run of places says so, and not without it');
+    }
     check(s.looks.first.runsMade === 16 && s.looks.second.runsMade === 12, 'looks: 4 seeds per place, 4 places then the 3 others', JSON.stringify(s.looks));
     check(JSON.stringify(s.rows[k(pA)].ops.slice(0, home.ops.length)) === JSON.stringify(home.ops), 'places: a place\'s changes start with the home result');
     const again = await api('/api/places', body);
@@ -317,7 +323,7 @@ try {
     for (let i = 0; i < 900; i++) { s = (await api('/api/places/' + id)).body; if (s.state !== 'running') break; await sleep(200); }
     check(s.state === 'done' && s.rows[k(pC)].status === 'searched' && s.rows[k(pC)].forced, 'Search anyway: C searched', s.error ?? s.rows[k(pC)].status);
     // Stop and resume: a new run (other survival levers, no deaths limit: another id), stopped in its first steps, then resumed from its record.
-    const { deathsLimit: _limit, ...body2 } = { ...body, survivalLevers: ['order', 'equip'] };
+    const { deathsLimit: _limit, ...body2 } = { ...body, request: { goal: 'profit', options: { zone: pA.zone, tier: 0 } }, survivalLevers: ['order', 'equip'] };
     const id2 = (await api('/api/places', body2)).body.id;
     for (let i = 0; i < 300; i++) { s = (await api('/api/places/' + id2)).body; if (s.step?.kind === 'search') break; await sleep(50); }
     const stp = await api(`/api/places/${id2}/stop`, {});
@@ -327,6 +333,7 @@ try {
     check(res.body.resumed, 'stop on a stopped run: resumes it');
     for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id2)).body; if (s.state !== 'running') break; await sleep(200); }
     check(s.state === 'done' && s.home === k(pB), 'resume: the run goes on from its record and finishes', s.error ?? s.state);
+    check(!('cowbells' in s), 'Cowbells off: the record has no word of them');
     check(s.deathsLimit === null && s.rows[k(pD)].survival?.id && s.rows[k(pD)].status !== 'dies', 'no deaths limit (the default): D got its survival search and is not dropped for its deaths', JSON.stringify({ limit: s.deathsLimit, status: s.rows[k(pD)].status }));
     // An old record (written before the deaths rule: version 1, threshold 0.5, thresholdPlaceholder, looks without a deaths range), stopped mid-run,
     // resumes by its own rule: D still dies after its survival search, and the record keeps its rule.

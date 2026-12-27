@@ -1,7 +1,7 @@
 // The What-if window's places block, DOM-free so it is tested in Node: a run of places (tools/whatif/places.mjs, driven by the runner's places job)
 // is started from the window's own request, shown live and reopened later. The window computes no figure: every number is a field of the record
 // (`GET /api/places/<id>`), drawn by panel.mjs's helpers. Code doc: docs/codebase/whatif-window.md, "Places".
-import { chip, help, fig, esc, num, pmHtml, foldLine, halfOf, whenText } from './panel.mjs';
+import { chip, help, fig, esc, num, pmHtml, foldLine, halfOf, whenText, cowbellsChip } from './panel.mjs';
 import { placeKey, placeOf, TIERS, SURVIVAL_LEVERS, SEARCHED_PLACES, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from './placeKey.mjs';
 import { formatNumber } from '../numberFormat.js';
 
@@ -145,6 +145,7 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
         + chip(esc(t('goal.' + goal)))
         + chip(`<span class="whatif-chip-k">${esc(t('places.deathsLimit'))}</span> ${limit === null ? esc(t('places.deathsLimitNone')) : num(limit)}`, 'whatif-places-limit', esc(t('places.deathsLimitTip')))
         + (Number.isFinite(rec.allowance) ? chip(`<span class="whatif-chip-k">${esc(t('places.allowance'))}</span> ${num(rec.allowance)}`, '', esc(t('places.allowanceTip'))) : '')
+        + (rec.cowbells === true ? cowbellsChip(t) : '')
         + `<span class="whatif-chip whatif-places-state" data-state="${esc(rec.state)}">${esc(t('stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[rec.state] || 'idle')))}</span></div>`;
     const parts = placesProgress(rec).map((p) => `<span class="whatif-places-part whatif-places-${p.mark}" data-part="${p.key}"><span class="whatif-part-mark">${MARK[p.mark]}</span> ${esc(t('places.part.' + p.key))} ${p.key === 'homeSearch' ? '' : num(p.done) + '/' + num(p.total)}</span>`).join('<span class="whatif-dim"> · </span>');
     const runs = live && Number.isFinite(live.runsPlanned) ? fig(t('places.runs'), num(live.runsDone) + ' / ' + num(live.runsPlanned)) : '';

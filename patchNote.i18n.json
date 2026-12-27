@@ -767,7 +767,9 @@
                 "地下城：队伍在清完一波后立即全灭时，模拟不再中断",
                 "成就：已加入本次更新新增的七个成就；精英阶级的 +2% 伤害现在还需要其中三个新成就，完成后请重新导入",
                 "增益：玩家死亡时身上的增益，在复活后现在会按时结束",
-                "假设分析：查看详情现在说明被淘汰的改动是与什么比较的：低于买家自身每日利润的 1%（以经验为目标时为队伍每小时经验的 1%），而不是“值得显示的最小收益”一栏；该界限本身没有改变"
+                "假设分析：查看详情现在说明被淘汰的改动是与什么比较的：低于买家自身每日利润的 1%（以经验为目标时为队伍每小时经验的 1%），而不是“值得显示的最小收益”一栏；该界限本身没有改变",
+                "价格设置：新增开关，可将散装牛铃计为金币，默认关闭；假设分析也遵循此设置",
+                "价格设置：更改消耗品价格或掉落物价格后，结果现在会立即更新"
             ]
         },
         "pt": {
@@ -780,7 +782,9 @@
                 "Masmorras: um grupo derrotado logo depois de limpar uma onda não interrompe mais a simulação",
                 "Conquistas: as sete que a atualização trouxe já estão incluídas; os +2% de dano do nível Elite agora exigem também as três novas dele, então importe de novo quando as tiver",
                 "Bônus: um bônus em um jogador que morre agora termina na hora certa depois que ele revive",
-                "Análise hipotética: Ver detalhes agora diz com o que uma mudança descartada foi comparada: abaixo de 1% do lucro diário do próprio comprador (do EXP do grupo por hora no objetivo de EXP), e não o campo Menor ganho que vale mostrar; o limite em si não mudou"
+                "Análise hipotética: Ver detalhes agora diz com o que uma mudança descartada foi comparada: abaixo de 1% do lucro diário do próprio comprador (do EXP do grupo por hora no objetivo de EXP), e não o campo Menor ganho que vale mostrar; o limite em si não mudou",
+                "Configurações de preço: uma opção para contar os Sinos soltos como Moedas, desligada por padrão; a Análise hipotética segue a escolha",
+                "Configurações de preço: mudar Preços dos consumíveis ou Preços dos itens agora atualiza os resultados na hora"
             ]
         }
     },

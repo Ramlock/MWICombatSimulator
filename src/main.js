@@ -1569,8 +1569,12 @@ function showSimulationResult(simResult) {
     }
 }
 
-function showAllSimulationResults(simResults) {
-    let displaySimResults = manipulateSimResultsDataForDisplay(simResults);
+// The multi-zone results on the page, with the players they are shown for, so a changed price setting can redraw them; null before the first ones.
+let shownAllSims = null;
+
+function showAllSimulationResults(simResults, players = [...selectedPlayers]) {
+    shownAllSims = { simResults, players };
+    let displaySimResults = manipulateSimResultsDataForDisplay(simResults, players);
     updateAllSimsModal(displaySimResults);
 
     let isLabyrinth = simResults?.[0].isLabyrinth ?? false;
@@ -1944,11 +1948,11 @@ function initHpMpVisualization() {
 
 // #endregion
 
-function manipulateSimResultsDataForDisplay(simResults) {
+function manipulateSimResultsDataForDisplay(simResults, players) {
     let displaySimResults = [];
     for (let i = 0; i < simResults.length; i++) {
-        for (let j = 0; j < selectedPlayers.length; j++) {
-            let playerToDisplay = "player" + selectedPlayers[j].toString();
+        for (let j = 0; j < players.length; j++) {
+            let playerToDisplay = "player" + players[j].toString();
             let simResult = simResults[i];
             let hoursSimulated = simResult.simulatedTime / ONE_HOUR;
             let zoneName = simResult.zoneName;
@@ -2003,9 +2007,12 @@ function manipulateSimResultsDataForDisplay(simResults) {
 }
 
 // The player's drops of the run: totalDropMap rolled kill by kill, noRngTotalDropMap the expected amounts. Each kill is
-// priced with the multipliers the player had at it (src/combatsimulator/lootPricing.js).
+// priced with the multipliers the player had at it (src/combatsimulator/lootPricing.js). A result's drops are rolled once and kept with it, so a
+// redraw (another price setting, another player's tab and back) shows the same drops.
+const dropMapsOf = new WeakMap(); // simResult -> { <player>: its two maps }
 function calcDropMaps(simResult, playerToDisplay) {
-    return { totalDropMap: rolledDrops(simResult, playerToDisplay), noRngTotalDropMap: expectedDrops(simResult, playerToDisplay) };
+    if (!dropMapsOf.has(simResult)) dropMapsOf.set(simResult, {});
+    return dropMapsOf.get(simResult)[playerToDisplay] ??= { totalDropMap: rolledDrops(simResult, playerToDisplay), noRngTotalDropMap: expectedDrops(simResult, playerToDisplay) };
 }
 
 function getDropProfit(simResult, playerToDisplay) {
@@ -2350,7 +2357,7 @@ function renderUnpricedDrops() {
         if (d.typed) input.value = d.price;
         input.onchange = () => {
             saveTypedDropPrice(d.itemHrid, input.value);
-            if (currentSimResults) showSimulationResult(currentSimResults);
+            redrawPricedResults();
         };
         priceCol.appendChild(input);
         if (d.typed) {
@@ -4751,7 +4758,7 @@ function whatIfReadSettings(mark) {
     const names = slots.map((s) => s.name);
     if (new Set(names).size !== names.length) return { message: whatIfSaid('sameNames') };
     return { params: { slots, players: searched.map((s) => s.name), goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct,
-        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules() } };
+        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules(), cowbells: countCowbells() } };
 }
 
 // The search request with the market prices of now: the snapshot is fetched here and sent with the request; when the fetch fails nothing
@@ -5947,7 +5954,7 @@ async function fetchPrices() {
             }
         } 
 
-        addDerivedPrices(window.prices, openableLootDropMap); // Coin, Cowbells and the treasure chests: no market row of their own
+        addDerivedPrices(window.prices, openableLootDropMap, { cowbells: countCowbells() }); // Coin, Cowbells and the treasure chests: no market row of their own
 
     } catch (error) {
         console.error(error);
@@ -5957,6 +5964,30 @@ async function fetchPrices() {
 document.getElementById("buttonGetPrices").onclick = async () => {
     await fetchPrices();
 };
+
+// The results on the page drawn again at the prices and price settings of now: the last single result and the last multi-zone table, with their own
+// drops. No simulation runs. Every change of a price setting (Price Settings, a typed drop price) goes through here.
+function redrawPricedResults() {
+    if (Object.keys(currentSimResults).length !== 0) showSimulationResult(currentSimResults);
+    if (shownAllSims) {
+        showAllSimulationResults(shownAllSims.simResults, shownAllSims.players);
+        if (currentSortColumn !== null) sortTable('allZonesData', currentSortColumn, currentSortDirection);
+    }
+    updateContent();
+}
+for (const id of ['selectPrices_consumables', 'selectPrices_drops']) document.getElementById(id).addEventListener('change', redrawPricedResults);
+
+// Price Settings: whether a loose Cowbell counts as Coin (src/unitPrice.mjs addDerivedPrices), off by default, kept in the browser. A change sets the
+// prices that follow from it anew (a price typed for a Cowbell or a chest goes); a What-if search reads it at its start.
+const COUNT_COWBELLS_KEY = 'countCowbells';
+const countCowbellsToggle = document.getElementById('countCowbellsToggle');
+countCowbellsToggle.checked = localStorage.getItem(COUNT_COWBELLS_KEY) === 'true';
+function countCowbells() { return countCowbellsToggle.checked; }
+countCowbellsToggle.addEventListener('change', () => {
+    localStorage.setItem(COUNT_COWBELLS_KEY, countCowbells());
+    if (window.prices) addDerivedPrices(window.prices, openableLootDropMap, { cowbells: countCowbells() });
+    redrawPricedResults();
+});
 
 document.addEventListener("input", (e) => {
     let element = e.target;
