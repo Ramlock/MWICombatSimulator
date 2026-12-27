@@ -84,7 +84,10 @@ function cdpSocket(url, commandTimeoutMs) {
     });
 }
 
-export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, width = 1600, height = 1100, extraArgs = [], timeoutMs = 20000, commandTimeoutMs = 30000,
+// How long launchChrome waits for Chrome's port file: on a full PC (2026-12-26) Chrome took 60 to 150 s and more to write it. A quick start costs nothing, and a Chrome that exits fails at once.
+export const LAUNCH_TIMEOUT_MS = 5 * 60 * 1000;
+
+export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, width = 1600, height = 1100, extraArgs = [], timeoutMs = LAUNCH_TIMEOUT_MS, commandTimeoutMs = 30000,
     onDialog = (p) => console.log(`[chrome-launcher] page dialog accepted (${p.type}): ${p.message}`) } = {}) {
     if (!userDataDir) throw new Error('userDataDir is required (a new folder of your own)');
     if (fs.existsSync(userDataDir) && fs.readdirSync(userDataDir).length) throw new Error(`userDataDir ${userDataDir} is not empty: use a fresh one`);
@@ -96,7 +99,7 @@ export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, w
     const kill = () => { try { process.platform === 'win32' ? execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) : child.kill('SIGKILL'); } catch {} };
     try {
         const t0 = Date.now();
-        while (!fs.existsSync(portFile)) { if (Date.now() - t0 > timeoutMs) throw new Error('Chrome wrote no DevToolsActivePort'); if (child.exitCode !== null) throw new Error('Chrome exited, code ' + child.exitCode); await sleep(100); }
+        while (!fs.existsSync(portFile)) { if (Date.now() - t0 > timeoutMs) throw new Error(`Chrome wrote no DevToolsActivePort in ${timeoutMs / 1000} s`); if (child.exitCode !== null) throw new Error('Chrome exited, code ' + child.exitCode); await sleep(100); }
         await sleep(100);
         const { port, browserPath } = parseDevToolsActivePort(fs.readFileSync(portFile, 'utf8'));
         assertListenerIsOurs(netstat(), port, child.pid);
