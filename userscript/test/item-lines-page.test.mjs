@@ -158,8 +158,8 @@ try {
         const total = num(r.heads[0]); assert.equal(total, 5025); assert.ok(Math.abs(r.shut.reduce((a, l) => a + num(l[1]), 0) - total) <= 5, 'the lines add up: ' + JSON.stringify(r.shut)); assert.ok(Math.abs(r.shut.reduce((a, l) => a + num(l[2]), 0) - 100) < 0.5);
         assert.deepEqual(r.open.filter((l) => l.at(-1) === 'in').map((l) => l[0]).sort(), ['Dojo', 'Marsh Hat +2', 'Marsh Ring +3', 'Mystical Study']);
         const inside = r.open.filter((l) => l.at(-1) === 'in' && l[0].startsWith('Marsh')).reduce((a, l) => a + num(l[1]), 0); assert.ok(Math.abs(inside - num(r.shut[3][1])) <= 1.5);
-        // 1000 x (1 % + 1 %) x 1.4 = 28 HP and 10 MP twice in 20 s; three ticks of 20 HP in each of the last two of the three fights
-        assert.deepEqual(r.body.map((l) => [l[0], l[1], l[2]]).slice(0, 1), [['Regeneration (every 10 s)', '2.8\u202fHP', '1.0\u202fMP']]); assert.deepEqual(r.body[1].slice(0, 3), ['Reed Cake', '2.0\u202fHP', '']);
+        // floor(1000 x (0.01 + 0.01) x 1.4) = 27 HP (27.999... in floating point, floored as the simulator does) and 10 MP twice in 20 s; three ticks of 20 HP in each of the last two of the three fights
+        assert.deepEqual(r.body.map((l) => [l[0], l[1], l[2]]).slice(0, 1), [['Regeneration (every 10 s)', '2.7\u202fHP', '1.0\u202fMP']]); assert.deepEqual(r.body[1].slice(0, 3), ['Reed Cake', '2.0\u202fHP', '']);
         assert.deepEqual(r.regen.filter((l) => l.at(-1) === 'in').map((l) => l[0]).sort(), ['Base (levels)', 'Dining Room', 'Marsh Ring +3']); assert.match(r.note, /^Average of the session: 1\u202fmin 0\u202fs, 3 fights$/); assert.deepEqual(r.cut, []);
         await shot('sources-open.png');
     });
