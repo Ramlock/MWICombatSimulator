@@ -24,7 +24,7 @@ import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, neare
 import { installProbe, summarize, mergeProbes, triggerCands, localCands, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
 import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
-import { booksForPlayer, BOOKS_FIRST_HOURS } from './books.mjs'; // the books stage: ability books and switches, judged by the measuring loop
+import { booksForPlayer, bookSlotNow, BOOKS_FIRST_HOURS } from './books.mjs'; // the books stage: ability books and switches, judged by the measuring loop
 import { precisions } from './ladder.mjs';
 import { shrineCands, parseSteps as parseShrineSteps, parseCap as parseShrineCap } from './levers/shrines.mjs'; // guild shrines
 import { parseBudgetList, resolveBudgets, zeroSpend, affordable, pay, NO_LIMIT_TEXT } from './budgets.mjs';
@@ -1437,7 +1437,15 @@ export async function main(settings, seams) {
             }
             publish(result); // snapshot 5: a confirmed step; the row is final
             step++;
-            const setupsNow = applyOps(setups0, baseOps), touched = new Set(members.flatMap((m) => m.groups));
+            const setupsNow = applyOps(setups0, baseOps);
+            // The books rows not yet taken follow the plan: their op goes to the slot their ability is in now (a reorder moves it); a row whose ability a step took out is closed.
+            for (const b of bookPool) {
+                if (b.book.step || b.book.notTaken) continue;
+                const at = bookSlotNow(b.book, setupsNow.find((x) => x.name === b.player).abilities);
+                if (at === null) b.book.notTaken = 'slotTaken';
+                else { b.ops = b.book.ops.map((o) => ({ ...o, index: at })); b.groups = [`${b.player}:ability${at}`]; }
+            }
+            const touched = new Set(members.flatMap((m) => m.groups));
             const equipTouched = new Set(members.filter((m) => m.kind === 'equip' || m.kind === 'owned').flatMap((m) => m.groups)), ids = new Set(members.flatMap((m) => [m.id, m === members[0] ? orig.id : m.id]));
             const survivors = new Set(cur.filter((c) => !ids.has(c.id) && c !== orig && !c.timeOnly).map((c) => c.id));
             cur = (await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => !dead.has(c.id) && c.cost.known && affordable(c, budgets, spent) && (

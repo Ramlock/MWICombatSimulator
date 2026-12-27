@@ -183,7 +183,7 @@ const dayByDay = (ch, maxT = 20000) => {
     check(names.every((n, i) => Object.entries(r.abilityUses['player' + (i + 1)]).every(([h, u]) => Math.abs(cp.players[n].abilityUsesPerDay[h] - u / cp.simHours * 24) < 1e-9)) && run.checkpoints[0].players.Ann.abilityUsesPerDay['/abilities/fireball'] > 0, 'counter: the what-if run record carries each player\'s casts per day per ability');
     const strip = run.checkpoints.map((c) => ({ ...c, players: Object.fromEntries(Object.entries(c.players).map(([k, v]) => [k, { ...v, abilityUsesPerDay: undefined }])) }));
     const hash = createHash('sha256').update(JSON.stringify(strip)).digest('hex');
-    check(hash === '470c633ffd357f725833ef0729dca105e6cd4d420dd12804f62b3d1635aadd3b', 'counter: the run\'s figures are the same as before the counter (hash of the record without the new field, taken on the code before it)', hash);
+    check(hash === '57c092bb669db64f71d0bd884859898a83339d77b4f063f26afb74a8cb85f8ee', 'counter: the run\'s figures are the same as before the counter (hash of the record without the new field, taken on next-release e591a2bd, which has no counter)', hash);
 }
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');

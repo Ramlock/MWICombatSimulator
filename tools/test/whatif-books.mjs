@@ -7,7 +7,7 @@ import './heavyrun-guard.mjs';   // first, before any other import: runs only th
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { booksForPlayer } from '../whatif/books.mjs';
+import { booksForPlayer, bookSlotNow } from '../whatif/books.mjs';
 import { booksChangeAt, switchChangeAt } from '../whatif/ladder.mjs';
 import { payback, abilityClock } from '../../src/whatif/payback.mjs';
 import { BOOK_OF, XP, booksNeeded } from '../whatif/levers/houses.mjs';
@@ -121,6 +121,22 @@ const buy = () => 20000, limit = 365;
         check(part.runs < merged.runs && picks(back.result) === picks(m) && back.runs < merged.runs, `stop and resume, stopped ${where}: the same steps and the same books rows (${part.runs} runs, then ${back.runs}; ${merged.runs} with no stop)`, picks(back.result).slice(0, 600));
     }
     check(readFileSync(path.join(root, 'tools/whatif/core.mjs'), 'utf8').includes('await takeStep([rowNext]'), 'merge: the race after a books step waits for its rebuilt list of changes (takeStep is awaited)');
+}
+
+// ---- A books row after a step that moved or took out its ability ----
+{
+    const A = (n) => ({ abilityHrid: '/abilities/' + n, level: 10 }), held = { kind: 'abilityLevel', slot: 1, ability: '/abilities/poke' }, sw = { kind: 'switch', slot: 2, ability: '/abilities/new', was: { ability: '/abilities/heal' } }, empty = { kind: 'switch', slot: 3, ability: '/abilities/new', was: null };
+    const at = (list) => [held, sw, empty].map((r) => bookSlotNow(r, list));
+    check(JSON.stringify([at([null, A('poke'), A('heal')]), at([null, A('heal'), A('poke')]), at([null, A('other'), A('heal'), A('third')])]) === '[[1,2,3],[2,1,3],[null,2,null]]', 'merge: a row follows its ability to its new slot, and is closed when that ability is out or its empty slot is filled');
+
+    const scen = structuredClone(scenario), who = scen.players[0].name;
+    scen.request = { ...scen.request, levers: ['order', 'abilitylevels'] };
+    scen.players[0].abilities = [null, A('poke'), A('heal')];
+    scen.market.marketData['/items/poke'] = { 0: { a: 20000, b: 19000 } };
+    scen.effects.unshift({ match: { op: 'abilityOrder', player: who }, loot: 400000, note: 'a free reorder' }, { match: { op: 'abilityLevel', player: who, index: 1 }, lootPerLevel: 9000 }, { match: { op: 'abilityLevel', player: who, index: 2 }, lootPerLevel: 9000 });
+    scen.model.abilityUses = Object.fromEntries(scen.players.map((p) => [p.name, { '/abilities/poke': 400 }]));
+    const steps = (await runSynthetic(scen, { 'max-steps': 3 })).result.steps, o = steps.findIndex((s) => s.kind === 'order'), b = steps.findIndex((s) => s.book);
+    check(o >= 0 && b > o && steps[b].ops[0].index === 2, 'search: books bought after a free reorder go to the ability they are for, in its new slot', JSON.stringify(steps.map((s) => [s.desc, s.ops])));
 }
 
 // ---- A confirmed step whose search seeds read it worse than the fresh ones: the step is accepted, as its pick check decided ----

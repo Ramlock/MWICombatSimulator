@@ -35,6 +35,16 @@ const perDayOf = (uses, hrid) => (uses && Number.isFinite(uses[hrid]) ? abilityC
 // - firstHours, fullHours: the hours of the first block and of the pick check (ladder.mjs precisions)
 // - switches: build the switch rows too (false: the books on held abilities only)
 // Returns null on a stop, else { rows, apart }: rows (each judged by the loop) and apart (not judged, with the reason).
+// Where a row's change goes in the plan's setup as it is now (`abilities`: the player's list): the place of the ability the row was measured on (a held
+// ability's levels: that ability; a switch: the one it replaces), which a reorder may have moved. A switch into an empty slot: that slot while it is
+// empty. null: a step of the plan took that ability out, or filled that slot, so the row no longer applies.
+export function bookSlotNow(row, abilities) {
+    const on = row.kind === 'switch' ? row.was?.ability : row.ability;
+    if (!on) return abilities?.[row.slot]?.abilityHrid ? null : row.slot;
+    const i = (abilities || []).findIndex((a) => a?.abilityHrid === on);
+    return i < 0 ? null : i;
+}
+
 export async function booksForPlayer({ player, setup, learned, buy, limit, measure, firstHours, fullHours, switches = true }) {
     const schedule = precisions({ firstHours, fullHours });
     const lim = limit > 0 ? limit : HORIZON_DAYS, rows = [], apart = [], held = {};
