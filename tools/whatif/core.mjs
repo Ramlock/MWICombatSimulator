@@ -731,9 +731,10 @@ export async function main(settings, seams) {
         const judged = judgeFood(c, vcp, bcp, bcpSame);
         return { judged, stage: `${st.k}x${st.h}`, seeds: vSeeds, baseSeeds: bSeeds, gain, se, df, shared, own, ...(goal === 'profit' ? { net, netSe, netSeSame, netDf } : {}), base: mean(bs), score, payback, accepted: accepted && !judged };
     }
-    // The sim as judge for a food filling: refused when, on the same series and error rule as the gain, the party's deaths per
-    // hour are higher than the base's by more than z x the error, or its encounters per hour (the kills) are lower by that much.
-    // Other candidate kinds are never judged here. Returns 'deaths', 'kills' or null.
+    // A mark on a food filling: 'deaths' when, on the same series and error rule as the gain, the party's deaths per hour are higher than the base's by
+    // more than z x the error, 'kills' when its encounters per hour are lower by that much, else null (and for every other kind of candidate). It refuses
+    // nothing: deaths cost what they take from the party's profit or experience per hour, which the gain already measures, so a marked filling stays in the
+    // race and can win it. The mark only puts it after the accepted ones where the race sorts them (`accepted` false, rankAcceptedFirst).
     function judgeFood(c, vcp, bcp, bcpSame) {
         if (c.kind !== 'food-fill') return null;
         const d = diffStat(vcp.map((cp) => cp.party.deathsPerHour), bcp.map((cp) => cp.party.deathsPerHour), bcpSame.map((cp) => cp.party.deathsPerHour)), k = diffStat(vcp.map((cp) => cp.encountersPerHour), bcp.map((cp) => cp.encountersPerHour), bcpSame.map((cp) => cp.encountersPerHour));
@@ -742,7 +743,7 @@ export async function main(settings, seams) {
     // Order: the buyer's score (1 / his payback), a tie by the larger buyer net, then the larger party gain.
     const rank = (a, b) => rankEst(a.est, b.est);
     const rankFirst = (a, b) => rankAcceptedFirst(a.est, b.est);
-    const logCandidates = (n, list) => { for (const c of list) console.log(`  step ${n} candidate: ${c.desc}, gain ${fmt(c.est.gain)} ± ${fmt(c.est.se)}, buyer ${fmt(c.est.net)} ± ${fmt(c.est.netSe)}, ${c.est.accepted ? 'accepted' : c.est.judged ? 'refused (' + c.est.judged + ')' : 'not accepted'}`); };
+    const logCandidates = (n, list) => { for (const c of list) console.log(`  step ${n} candidate: ${c.desc}, gain ${fmt(c.est.gain)} ± ${fmt(c.est.se)}, buyer ${fmt(c.est.net)} ± ${fmt(c.est.netSe)}, ${c.est.accepted ? 'accepted' : c.est.judged ? 'marked (' + c.est.judged + ')' : 'not accepted'}`); };
 
     // ---- Rounds (anytime-search-design.md) ----
     // One race of a set of candidates against `base` (ops of the baseline so far). Round 1 gives every candidate `firstK` seeds of
