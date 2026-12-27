@@ -24,7 +24,7 @@ check('request: MooPass on is another search to resume', panel.settingsKey({ ...
 
 // The page: the window reads them where its own simulation does.
 const main = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8'), settings = main.slice(main.indexOf('function whatIfReadSettings('), main.indexOf('async function whatIfPricedRequest('));
-check('page: the window\'s settings take the three from getSimExtra', /const \{ comDrop, comExp, mooPass \} = getSimExtra\(\)/.test(settings) && /params: \{[^}]*comDrop, comExp, mooPass \}/.test(settings));
+check('page: the window\'s settings take the three from getSimExtra', /const \{ comDrop, comExp, mooPass \} = getSimExtra\(\)/.test(settings) && /params: \{[^}]*comDrop, comExp, mooPass[, ]/.test(settings));
 
 // The runner's arguments.
 const R = await imp('tools/whatif/runner/server.mjs');
