@@ -44,6 +44,17 @@ export function createBreather(everyMs = 50) {
     };
 }
 
+// The runner's side of a tool it forked (optimize.mjs, look.mjs; fork-job.mjs is the other end). listenToRunner: `end` is called on its 'stop', and as well when the
+// runner is gone (it was closed or it crashed: the channel closes): the tool then ends as on a Stop, so it never goes on with nobody watching it, beside the one
+// a restarted runner starts in the same folder. (Windows ends the tool with the runner by itself; the other systems do not.) Any other message goes to `onMessage`. The tool's own disconnect at its normal end calls `end` too, with nothing
+// left to stop. tellRunner: a message to it, dropped when it is gone; nothing without a runner (a command line).
+export function listenToRunner(end, onMessage = () => {}) {
+    process.on('message', (m) => { if (m === 'stop') end(); else onMessage(m); });
+    process.on('disconnect', end);
+    if (process.connected) for (const s of [process.stdout, process.stderr]) s.on('error', () => {}); // the runner reads them: they end with it
+}
+export const tellRunner = (m) => { if (process.connected) process.send(m, () => {}); };
+
 export const sha1 = (text) => createHash('sha1').update(text).digest('hex');
 
 // The store seam. load() yields every saved run record: --cache-from files first (read only, each record marked `shared`), then <out>/runs.jsonl. put(record)
@@ -63,7 +74,7 @@ export function createNodeStore(out, cacheFrom) {
 
 // The pool seam. run(task) sends the task to an idle run process (forked on demand, at this process's priority) and resolves with its
 // result message { variant, seed, wallSeconds, checkpoints }; resolves null when its process was ended by drop() or kill(). A run process that
-// exits by itself rejects. drop(test) ends the runs in flight whose task passes `test` (all of them with none; their processes are killed, the pool forks new ones for later runs); kill() ends the
+// exits by itself rejects; one that waited idle and ended meanwhile does not count: its run goes to a new process. drop(test) ends the runs in flight whose task passes `test` (all of them with none; their processes are killed, the pool forks new ones for later runs); kill() ends the
 // pool: every process, and every later run() resolves null. Both go through end(), the one way a run is ended. A run ended this way resolves
 // null at once, not when its process has exited: on a full CPU at the lowest priority a killed process takes seconds to be reaped, and a stage
 // button or a stop must not wait for that (the window's Skip, Accept and Stop act in about a second).
@@ -77,23 +88,32 @@ export function createNodePool(script = fileURLToPath(new URL('./batch.mjs', imp
         const c = fork(self, ['--child'], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
         try { os.setPriority(c.pid, os.getPriority()); } catch { /* the child exited already */ }
         all.add(c);
+        c.on('error', () => {}); // a process that ended or could not start: its run is told (below), an idle one is not used again
         c.on('exit', () => { all.delete(c); const i = idle.indexOf(c); if (i >= 0) idle.splice(i, 1); });
         return c;
     }
+    function run(task, fresh = false) {
+        if (killed) return Promise.resolve(null);
+        let c = fresh ? null : idle.pop();
+        while (c && !c.connected) c = idle.pop();
+        const reused = !!c;
+        c ??= spawn();
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const settle = (f) => { if (settled) return; settled = true; pending.delete(c); c.off('message', onMessage); c.off('exit', onExit); c.off('error', onError); f(); };
+            const onMessage = (res) => settle(() => { idle.push(c); resolve(res); });
+            const lost = (why) => settle(() => (ended.has(c) ? resolve(null) : reused ? resolve(run(task, true)) : reject(new Error(why))));
+            const onExit = (code) => lost('child exited ' + code);
+            const onError = (e) => lost('child: ' + e.message);
+            pending.set(c, { task, end: () => settle(() => resolve(null)) });
+            c.once('message', onMessage);
+            c.once('exit', onExit);
+            c.once('error', onError);
+            c.send(task, (e) => { if (e) onError(e); });
+        });
+    }
     return {
-        run(task) {
-            if (killed) return Promise.resolve(null);
-            const c = idle.pop() || spawn();
-            return new Promise((resolve, reject) => {
-                const settle = (f) => { pending.delete(c); c.off('message', onMessage); c.off('exit', onExit); f(); };
-                const onMessage = (res) => settle(() => { idle.push(c); resolve(res); });
-                const onExit = (code) => settle(() => (ended.has(c) ? resolve(null) : reject(new Error('child exited ' + code))));
-                pending.set(c, { task, end: () => settle(() => resolve(null)) });
-                c.once('message', onMessage);
-                c.once('exit', onExit);
-                c.send(task);
-            });
-        },
+        run: (task) => run(task),
         drop(test = () => true) { end([...pending].filter(([, p]) => test(p.task)).map(([c]) => c)); },
         kill() { killed = true; end(all); },
     };
@@ -128,15 +148,15 @@ export function createNodeSink(out) {
     return {
         progress(p) {
             writeWhole(path.join(out, 'progress.json'), JSON.stringify(p), { passing: true });
-            if (process.connected) process.send({ type: 'progress', progress: p });
+            tellRunner({ type: 'progress', progress: p });
         },
-        partial(snapshot) { if (process.connected) process.send({ type: 'partial', result: snapshot }); },
+        partial(snapshot) { tellRunner({ type: 'partial', result: snapshot }); },
         // One search round (rounds.jsonl, one line each, and the IPC message `round`). A provisional record (`provisional: true`, the first look at
         // round 1: figures read from the cache while the round's runs are still going) goes to the window only: rounds.jsonl holds only the
         // finished rounds, so its lines stay one per round, in round order.
         round(r) {
             if (!r.provisional) appendRound(r);
-            if (process.connected) process.send({ type: 'round', round: r });
+            tellRunner({ type: 'round', round: r });
         },
         // A resumed search stopped while it only replayed its record (`replay`) keeps the fuller report of the stop before.
         stopped(snapshot, { replay = false } = {}) {

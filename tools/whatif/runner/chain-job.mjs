@@ -13,32 +13,19 @@
 // The searches are ordinary searches in the runner's own folders (<results>/<search id>/); the record names each one's id.
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { fork } from 'node:child_process';
-import os from 'node:os';
-import { mkdirSync, readFileSync, readdirSync, createWriteStream } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { applyOps } from '../../../src/whatif/applyOps.mjs';
 import { searchOutcome, seedsFrom } from '../places.mjs';
 import { readJsonOr, writeWhole } from '../files.mjs';
+import { forkJob } from './fork-job.mjs';
 
 const LOOK = fileURLToPath(new URL('../look.mjs', import.meta.url));
 const canonical = (v) => (Array.isArray(v) ? v.map(canonical) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])])) : v);
 export const jobId = (body, version = null) => createHash('sha1').update(JSON.stringify(canonical(body)) + (version ?? '')).digest('hex').slice(0, 12);
 
-// Forks the look at the lowest priority; every log line timestamped into <out>/log.txt. Same handle shape as the runner's forkOptimizer.
-export function forkLook(args, outDir) {
-    const log = createWriteStream(path.join(outDir, 'log.txt'), { flags: 'a' });
-    const stamp = (src) => (buf) => { for (const l of String(buf).split(/\r?\n/).filter(Boolean)) log.write(`${new Date().toISOString()} ${src} ${l}\n`); };
-    const c = fork(LOOK, args, { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
-    try { os.setPriority(c.pid, os.constants.priority.PRIORITY_LOW); } catch { /* it exited already */ }
-    let tail = '';
-    c.stdout.on('data', stamp('out'));
-    c.stderr.on('data', (b) => { tail = (tail + b).slice(-4000); stamp('err')(b); });
-    const handle = { onProgress: null, onExit: null, stop: () => { if (c.connected) c.send('stop'); } };
-    c.on('message', (m) => { if (m?.type === 'progress') handle.onProgress?.(m.progress); });
-    c.on('exit', (code) => { log.end(); handle.onExit?.(code, tail); });
-    return handle;
-}
+// Starts a look (fork-job.mjs).
+export const forkLook = (args, outDir) => forkJob(LOOK, args, outDir);
 
 // runner: { startSearch(body) -> { status, body }, waitSearch(id) -> Promise<{ state, result?, error? }>, stopSearch(id), searchDir(id),
 //           writeSetups(setups, dir), searchPrices(body, dir) -> the prices file a search with that request in that folder uses (null: the optimizer's default) }

@@ -37,13 +37,14 @@
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { fork, execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, createWriteStream } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMarketplace } from '../../../src/marketplace.mjs';
 import { PAGE_ORIGIN, PAGE_URL, RUNNER_API, RUNNER_PORT } from '../../../src/whatif/runnerLink.mjs';
 import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
+import { forkJob } from './fork-job.mjs';
 import { createPlacesJob } from './places-job.mjs';
 import { createGearJob } from './gear-job.mjs';
 import { simVersion } from '../simversion.cjs';
@@ -151,26 +152,8 @@ export function buildArgs(body, outDir, demo = {}) {
     return args;
 }
 
-// Starts the optimizer for one search at the lowest priority: set right after the fork (the runner's own server is one step above, below
-// normal), and by the optimizer's own --low-priority. Every log line is timestamped into <out>/log.txt.
-export function forkOptimizer(args, outDir) {
-    const log = createWriteStream(path.join(outDir, 'log.txt'), { flags: 'a' });
-    const stamp = (src) => (buf) => { for (const l of String(buf).split(/\r?\n/).filter(Boolean)) log.write(`${new Date().toISOString()} ${src} ${l}\n`); };
-    const c = fork(OPTIMIZER, args, { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
-    try { os.setPriority(c.pid, os.constants.priority.PRIORITY_LOW); } catch { /* it exited already */ }
-    let tail = '';
-    c.stdout.on('data', stamp('out'));
-    c.stderr.on('data', (b) => { tail = (tail + b).slice(-4000); stamp('err')(b); });
-    const handle = {
-        pid: c.pid,
-        onProgress: null, onPartial: null, onRound: null, onExit: null,
-        stop: () => { if (c.connected) c.send('stop'); },
-        done: (mode) => { if (c.connected) c.send({ done: mode }); }, // the race stage running now ends after its round: 'accept' or 'skip'
-    };
-    c.on('message', (m) => { if (m?.type === 'progress') handle.onProgress?.(m.progress); else if (m?.type === 'partial') handle.onPartial?.(m.result); else if (m?.type === 'round') handle.onRound?.(m.round); });
-    c.on('exit', (code) => { log.end(); handle.onExit?.(code, tail); });
-    return handle;
-}
+// Starts the optimizer for one search (fork-job.mjs).
+export const forkOptimizer = (args, outDir) => forkJob(OPTIMIZER, args, outDir);
 
 // The runner's commit: the build's own stamp (VERSION.txt at the root of an unpacked build or zip: "node v<version>; engine <hash>; commit <short sha>"); git
 // is asked only when there is no stamp (a checkout), so an unpacked build inside some other repository never names that repository's commit.
@@ -196,7 +179,7 @@ export function createRunner(opts = {}) {
     const synthFile = opts.synthetic ? path.resolve(opts.synthetic) : null, scenario = synthFile ? loadScenario(synthFile) : null; // the runner's --synthetic <scenario.json>
     mkdirSync(resultsDir, { recursive: true });
     // The web server itself runs one step above the searches (below normal), so the window's requests are answered while every core is busy; the
-    // optimizer it forks is set to the lowest at once (forkOptimizer), and its run processes take the optimizer's.
+    // optimizer it forks is set to the lowest at once (fork-job.mjs), and its run processes take the optimizer's.
     if (opts.lowPriority !== false) os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
     const commit = buildCommit();
     const version = { runner: RUNNER_VERSION + (commit ? '+' + commit : ''), engine: opts.engine ?? buildEngine(), api: RUNNER_API };

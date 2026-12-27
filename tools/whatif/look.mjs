@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { parseFlags, makeArg } from './options.mjs';
 import { readParty } from './variants.mjs';
-import { createNodeStore, createNodePool, sha1 } from './node-shell.mjs';
+import { createNodeStore, createNodePool, listenToRunner, sha1, tellRunner } from './node-shell.mjs';
 import { writeWhole } from './files.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs';
 import { simVersion } from './simversion.cjs';
@@ -51,12 +51,12 @@ for (const it of spec.items) {
 const have = (w) => cache.get(w.key + '#' + w.seed)?.byHours[spec.hours];
 const todo = want.filter((w) => !have(w)), reused = want.length - todo.length;
 const progress = { stage: 'look', runsDone: 0, runsPlanned: todo.length, runsReused: reused, elapsedSeconds: 0 };
-const report = () => { progress.elapsedSeconds = Math.round((Date.now() - t0) / 1000); writeWhole(path.join(OUT, 'progress.json'), JSON.stringify(progress), { passing: true }); if (process.send) process.send({ type: 'progress', progress }); };
+const report = () => { progress.elapsedSeconds = Math.round((Date.now() - t0) / 1000); writeWhole(path.join(OUT, 'progress.json'), JSON.stringify(progress), { passing: true }); tellRunner({ type: 'progress', progress }); };
 report();
 // --synthetic <scenario.json> (test tooling, tools/whatif/synthetic.mjs): the runs are answered from the scenario, the rest is real.
 const pool = arg('synthetic', null) ? createSyntheticPool(loadScenario(arg('synthetic')), { confirmOffset: Number(spec.confirmOffset ?? 10000) }) : createNodePool();
 let stopped = false;
-process.on('message', (m) => { if (m === 'stop') { stopped = true; pool.kill(); } });
+listenToRunner(() => { stopped = true; pool.kill(); }); // its 'stop', or the runner gone
 let next = 0;
 const lane = async () => {
     while (!stopped && next < todo.length) {

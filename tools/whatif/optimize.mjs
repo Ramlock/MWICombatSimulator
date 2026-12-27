@@ -82,7 +82,7 @@ import os from 'node:os';
 import { readParty } from './variants.mjs';
 import { DEFAULT_PRICES, root, measureNeed, runParty, buildDtos } from './engine.mjs'; // registers the loader hooks: the core is imported after it
 import { parseFlags, makeArg } from './options.mjs';
-import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, createBreather, sha1 } from './node-shell.mjs';
+import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, createBreather, listenToRunner, sha1 } from './node-shell.mjs';
 const { default: Trigger } = await import(new URL('../../src/combatsimulator/trigger.js', import.meta.url));
 const { main } = await import('./core.mjs');
 import { loadScenario, createSyntheticPool, syntheticSim } from './synthetic.mjs';
@@ -103,7 +103,8 @@ const scenario = arg('synthetic', null) ? loadScenario(arg('synthetic')) : null;
 const pool = createCountingPool(scenario ? createSyntheticPool(scenario, { confirmOffset: Number(arg('confirm-seed-offset', 10000)) }) : createNodePool());
 // 'stop' ends the search; { done: 'accept' | 'skip' } (the window's two stage buttons) only asks the race stage running now to end, at once:
 // stop.press (the core's, core.mjs main) ends that stage's runs in flight (pool.drop), and the stage ends with what is stored.
-process.on('message', (m) => { if (m === 'stop') { stop.requested = true; pool.kill(); } else if (m?.done === 'accept' || m?.done === 'skip') stop.press?.(m.done); });
+// The runner gone (closed, or crashed) ends it as 'stop' does (listenToRunner).
+listenToRunner(() => { stop.requested = true; pool.kill(); }, (m) => { if (m?.done === 'accept' || m?.done === 'skip') stop.press?.(m.done); });
 const settings = {
     flags, argsText: argv.join(' '), jobs: Number(arg('jobs', os.availableParallelism())), setupsDir, pricesFile,
     // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
