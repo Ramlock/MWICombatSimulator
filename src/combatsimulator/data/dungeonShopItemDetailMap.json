@@ -1,0 +1,326 @@
+{
+    "/shop_items/acrobats_ribbon": {
+        "hrid": "/shop_items/acrobats_ribbon",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/acrobats_ribbon",
+        "costs": [
+            {
+                "itemHrid": "/items/sinister_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 44
+    },
+    "/shop_items/bishops_scroll": {
+        "hrid": "/shop_items/bishops_scroll",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/bishops_scroll",
+        "costs": [
+            {
+                "itemHrid": "/items/enchanted_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 52
+    },
+    "/shop_items/chaotic_chain": {
+        "hrid": "/shop_items/chaotic_chain",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/chaotic_chain",
+        "costs": [
+            {
+                "itemHrid": "/items/sinister_token",
+                "count": 3000
+            }
+        ],
+        "sortIndex": 46
+    },
+    "/shop_items/chimerical_essence": {
+        "hrid": "/shop_items/chimerical_essence",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/chimerical_essence",
+        "costs": [
+            {
+                "itemHrid": "/items/chimerical_token",
+                "count": 1
+            }
+        ],
+        "sortIndex": 36
+    },
+    "/shop_items/chimerical_quiver": {
+        "hrid": "/shop_items/chimerical_quiver",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/chimerical_quiver",
+        "costs": [
+            {
+                "itemHrid": "/items/chimerical_token",
+                "count": 35000
+            }
+        ],
+        "sortIndex": 42
+    },
+    "/shop_items/corsair_crest": {
+        "hrid": "/shop_items/corsair_crest",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/corsair_crest",
+        "costs": [
+            {
+                "itemHrid": "/items/pirate_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 58
+    },
+    "/shop_items/cursed_ball": {
+        "hrid": "/shop_items/cursed_ball",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/cursed_ball",
+        "costs": [
+            {
+                "itemHrid": "/items/sinister_token",
+                "count": 3000
+            }
+        ],
+        "sortIndex": 47
+    },
+    "/shop_items/damaged_anchor": {
+        "hrid": "/shop_items/damaged_anchor",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/damaged_anchor",
+        "costs": [
+            {
+                "itemHrid": "/items/pirate_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 59
+    },
+    "/shop_items/dodocamel_plume": {
+        "hrid": "/shop_items/dodocamel_plume",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/dodocamel_plume",
+        "costs": [
+            {
+                "itemHrid": "/items/chimerical_token",
+                "count": 3000
+            }
+        ],
+        "sortIndex": 40
+    },
+    "/shop_items/enchanted_cloak": {
+        "hrid": "/shop_items/enchanted_cloak",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/enchanted_cloak",
+        "costs": [
+            {
+                "itemHrid": "/items/enchanted_token",
+                "count": 27000
+            }
+        ],
+        "sortIndex": 55
+    },
+    "/shop_items/enchanted_essence": {
+        "hrid": "/shop_items/enchanted_essence",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/enchanted_essence",
+        "costs": [
+            {
+                "itemHrid": "/items/enchanted_token",
+                "count": 1
+            }
+        ],
+        "sortIndex": 49
+    },
+    "/shop_items/griffin_leather": {
+        "hrid": "/shop_items/griffin_leather",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/griffin_leather",
+        "costs": [
+            {
+                "itemHrid": "/items/chimerical_token",
+                "count": 600
+            }
+        ],
+        "sortIndex": 37
+    },
+    "/shop_items/griffin_talon": {
+        "hrid": "/shop_items/griffin_talon",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/griffin_talon",
+        "costs": [
+            {
+                "itemHrid": "/items/chimerical_token",
+                "count": 3000
+            }
+        ],
+        "sortIndex": 41
+    },
+    "/shop_items/jackalope_antler": {
+        "hrid": "/shop_items/jackalope_antler",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/jackalope_antler",
+        "costs": [
+            {
+                "itemHrid": "/items/chimerical_token",
+                "count": 1200
+            }
+        ],
+        "sortIndex": 39
+    },
+    "/shop_items/knights_ingot": {
+        "hrid": "/shop_items/knights_ingot",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/knights_ingot",
+        "costs": [
+            {
+                "itemHrid": "/items/enchanted_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 51
+    },
+    "/shop_items/kraken_fang": {
+        "hrid": "/shop_items/kraken_fang",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/kraken_fang",
+        "costs": [
+            {
+                "itemHrid": "/items/pirate_token",
+                "count": 3000
+            }
+        ],
+        "sortIndex": 62
+    },
+    "/shop_items/kraken_leather": {
+        "hrid": "/shop_items/kraken_leather",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/kraken_leather",
+        "costs": [
+            {
+                "itemHrid": "/items/pirate_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 61
+    },
+    "/shop_items/maelstrom_plating": {
+        "hrid": "/shop_items/maelstrom_plating",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/maelstrom_plating",
+        "costs": [
+            {
+                "itemHrid": "/items/pirate_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 60
+    },
+    "/shop_items/magicians_cloth": {
+        "hrid": "/shop_items/magicians_cloth",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/magicians_cloth",
+        "costs": [
+            {
+                "itemHrid": "/items/sinister_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 45
+    },
+    "/shop_items/manticore_sting": {
+        "hrid": "/shop_items/manticore_sting",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/manticore_sting",
+        "costs": [
+            {
+                "itemHrid": "/items/chimerical_token",
+                "count": 1000
+            }
+        ],
+        "sortIndex": 38
+    },
+    "/shop_items/marksman_brooch": {
+        "hrid": "/shop_items/marksman_brooch",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/marksman_brooch",
+        "costs": [
+            {
+                "itemHrid": "/items/pirate_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 57
+    },
+    "/shop_items/pirate_essence": {
+        "hrid": "/shop_items/pirate_essence",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/pirate_essence",
+        "costs": [
+            {
+                "itemHrid": "/items/pirate_token",
+                "count": 1
+            }
+        ],
+        "sortIndex": 56
+    },
+    "/shop_items/regal_jewel": {
+        "hrid": "/shop_items/regal_jewel",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/regal_jewel",
+        "costs": [
+            {
+                "itemHrid": "/items/enchanted_token",
+                "count": 3000
+            }
+        ],
+        "sortIndex": 53
+    },
+    "/shop_items/royal_cloth": {
+        "hrid": "/shop_items/royal_cloth",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/royal_cloth",
+        "costs": [
+            {
+                "itemHrid": "/items/enchanted_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 50
+    },
+    "/shop_items/sinister_cape": {
+        "hrid": "/shop_items/sinister_cape",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/sinister_cape",
+        "costs": [
+            {
+                "itemHrid": "/items/sinister_token",
+                "count": 27000
+            }
+        ],
+        "sortIndex": 48
+    },
+    "/shop_items/sinister_essence": {
+        "hrid": "/shop_items/sinister_essence",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/sinister_essence",
+        "costs": [
+            {
+                "itemHrid": "/items/sinister_token",
+                "count": 1
+            }
+        ],
+        "sortIndex": 43
+    },
+    "/shop_items/sundering_jewel": {
+        "hrid": "/shop_items/sundering_jewel",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/sundering_jewel",
+        "costs": [
+            {
+                "itemHrid": "/items/enchanted_token",
+                "count": 3000
+            }
+        ],
+        "sortIndex": 54
+    }
+}

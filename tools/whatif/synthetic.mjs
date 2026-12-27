@@ -10,6 +10,7 @@
 //   request   the search's own flags/levers the runner puts over the window's request (applyScenarioToRequest)
 //   places    optional { '<zone>#<tier>': { lootPerDay, deathsPerHour, ... } }: model fields that differ at that place (the places search's tests)
 //   model     { lootPerDay (party loot after tax per day), lootSd50 (its sd at 50 sim hours; falls as 1/sqrt(hours/50)), supplies { <player>: per day },
+//               dungeon (optional, for a dungeon zone: { completedPerHour, runsSd50, failedShare, tokenValuePerDay (party), tokensUnpriced }; an effect's `runs` moves the completed runs an hour),
 //               suppliesSd50, need { <player>: { hp, mp } per hour }, deathsPerHour, encountersPerHour, expPerHour, msPerRun (pause per run, for a page run) }
 //   effects   [{ match: { op, player, slot|index, delta|item ... }, loot, supplies, searchBonus, noiseSd, note }]: what one op of a task changes, the first match wins, an op
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
@@ -52,7 +53,16 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
         players[n] = { consumablesPerDay: Math.max(0, m.supplies[n] + delta + m.suppliesSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|sup|${n}`, h)) };
     }
     const consumables = Object.values(players).reduce((a, p) => a + p.consumablesPerDay, 0);
-    return { simHours: h, players, party: { profitAfterTaxPerDay: loot - consumables, consumablesPerDay: consumables, expPerHour: m.expPerHour, deathsPerHour: m.deathsPerHour }, encountersPerHour: m.encountersPerHour };
+    const cp = { simHours: h, players, party: { profitAfterTaxPerDay: loot - consumables, consumablesPerDay: consumables, expPerHour: m.expPerHour, deathsPerHour: m.deathsPerHour }, encountersPerHour: m.encountersPerHour };
+    if (!m.dungeon) return cp;
+    // A dungeon's checkpoint, with the fields engine.mjs metrics gives it.
+    const { completedPerHour, failedShare, runsSd50 = 0, tokenValuePerDay = 0, tokensUnpriced = [] } = m.dungeon;
+    const perHour = Math.max(0, completedPerHour + eff.reduce((a, e) => a + (e?.runs ?? 0), 0) + runsSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|runs`, h));
+    const completed = Math.round(perHour * h), failed = failedShare < 1 ? Math.round(completed * failedShare / (1 - failedShare)) : Math.round(h), ended = completed + failed;
+    cp.party.tokenValuePerDay = tokenValuePerDay;
+    for (const p of Object.values(players)) p.tokenValuePerDay = tokenValuePerDay / names.length;
+    cp.dungeon = { completed, failed, failedShare: ended ? failed / ended : null, completedPerHour: perHour, perRun: { net: 0, reward: 0, tokenValue: 0, keysCost: 0, keys: {}, shut: [], tokens: {}, tokensUnpriced, unpriced: tokensUnpriced } };
+    return cp;
 }
 
 // The pool seam: run(task) resolves with the run's result (after msPerRun, so a page can watch the search); null when drop(test) was called while it

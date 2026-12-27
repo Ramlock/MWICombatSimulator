@@ -1,0 +1,148 @@
+// Test: dungeons in the what-if (docs/codebase/whatif-dungeons.md): what one completed run is worth and the keys it takes (src/whatif/dungeon.mjs), the
+// engine's checkpoint of a dungeon (tools/whatif/engine.mjs: runs an hour, no monster loot, keys, tokens), the three goals and the refusal of a tier the
+// party often fails (tools/whatif/core.mjs, on the synthetic pool), and two short real runs. Generic parties and prices only.
+// Usage: node tools/test/run-tests.mjs whatif-dungeon.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const imp = (f) => import(pathToFileURL(path.join(root, f)).href);
+const json = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
+let failed = 0;
+const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
+const close = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));
+const errorOf = async (f) => { try { await f(); return null; } catch (e) { return String(e?.message ?? e); } };
+
+const D = await imp('src/whatif/dungeon.mjs');
+const E = await imp('tools/whatif/engine.mjs');
+const actions = json('src/combatsimulator/data/actionDetailMap.json'), items = json('src/combatsimulator/data/itemDetailMap.json'), openables = json('src/combatsimulator/data/openableLootDropMap.json'), shop = json('src/combatsimulator/data/dungeonShopItemDetailMap.json');
+
+// ---- One run's rewards and keys, on an invented dungeon worked out by hand ----
+{
+    const one = (itemHrid, dropRate, minCount = 1, maxCount = minCount, more = {}) => ({ itemHrid, dropRate, minCount, maxCount, ...more });
+    const inv = { items: { chest: { openKeyItemHrid: 'ckey' }, refined: { openKeyItemHrid: 'ckey' } }, openables: { chest: [one('gem', 1, 2, 4), one('cape', 0.1)], refined: [one('shard', 1, 1, 3)] } };
+    const dungeon = { info: { keyItemHrid: 'ekey', rewardDropTable: [one('chest', 1), one('refined', -0.3, 1, 1, { dropRatePerDifficultyTier: 0.6 }), one('rune', -0.01, 1, 1, { dropRatePerDifficultyTier: 0.04 })] } };
+    const at = (tier, value = {}) => { const v = { gem: 100, shard: 50, rune: 1000, cape: null, ckey: 90, ...value }; return D.runRewards(dungeon, tier, { ...inv, valueOf: (h) => v[h], keyCost: (h) => v[h] ?? null }); };
+    const t0 = at(0), t1 = at(1), t2 = at(2);
+    check('keys: one entry key, one chest key for the chest and one for each refinement chest', [t0, t1, t2].every((r) => r.keys.get('ekey') === 1) && close(t0.keys.get('ckey'), 1) && close(t1.keys.get('ckey'), 1.3) && close(t2.keys.get('ckey'), 1.9), JSON.stringify([t0, t1, t2].map((r) => [...r.keys])));
+    check('drops: a rate below 0 gives nothing, a rate rises with the tier, the counts are the means', !t0.drops.has('shard') && !t0.drops.has('rune') && close(t2.drops.get('gem'), 3) && close(t2.drops.get('shard'), 1.8) && close(t2.drops.get('rune'), 0.07) && close(t0.drops.get('cape'), 0.1), JSON.stringify([...t2.drops]));
+    // The refinement chest holds 2 shards: 100 at 50 each against a key of 90; 80 at 40 each.
+    const shut = at(2, { shard: 40 });
+    check('a refinement chest whose key costs more than its contents is left shut: no key, no shards, the chest itself still opened', shut.shut.join() === 'refined' && close(shut.keys.get('ckey'), 1) && !shut.drops.has('shard') && close(shut.drops.get('gem'), 3), JSON.stringify([...shut.keys]));
+    check('a chest worth exactly its key or more is opened', at(2, { shard: 45 }).shut.length === 0 && t2.shut.length === 0);
+    check('an unknown price never makes a chest worthless: a chest with an unpriced item, or a key with no price, is opened', at(0, { gem: 1 }).shut.length === 0 && at(2, { shard: null }).shut.length === 0 && at(2, { shard: 40, ckey: null }).shut.length === 0);
+    check('a tier that gives no refinement chest leaves none shut', at(0, { shard: 1 }).shut.length === 0);
+}
+
+// ---- The game's dungeons ----
+const DUNGEONS = Object.values(actions).map((a) => D.dungeonOf(a)).filter(Boolean);
+check('dungeonOf: the game has five dungeons of up to 5 players and tier 2; a planet is none', DUNGEONS.length === 5 && DUNGEONS.every((d) => d.maxTier === 2 && d.maxPartySize === 5) && D.dungeonOf(actions['/actions/combat/fly']) === null && D.dungeonOf(undefined) === null, JSON.stringify(DUNGEONS.map((d) => [d.hrid, d.maxTier, d.maxPartySize])));
+const NOVEMBER = E.loadPrices(E.DEFAULT_PRICES);
+for (const d of DUNGEONS) {
+    const k = d.hrid.split('/').pop().split('_')[0], keysAt = (t) => Object.entries(E.dungeonRun(d.hrid, t, NOVEMBER).perRun.keys).map(([h, n]) => `${h.slice(7)} ${n.toFixed(2)}`).sort().join();
+    check(`${k}: its own keys, chest keys 1, 1.3 and 1.9 at T0 to T2`, [1, 1.3, 1.9].every((n, t) => keysAt(t) === `${k}_chest_key ${n.toFixed(2)},${k}_entry_key 1.00`), keysAt(2));
+}
+// The design's table (2026-12-21), worked out by another program from the game's own files at the same price snapshot: net per run, M Coin, T0 / T1 / T2.
+for (const [z, nets, token] of [['chimerical_den', [0.17, 0.25, 0.39], 2670], ['sinister_circus', [0.45, 0.56, 0.79], 3150], ['enchanted_fortress', [0.53, 0.67, 0.96], 2780], ['pirate_cove', [0.39, 0.45, 0.58], 2710]]) {
+    const runs = nets.map((_, t) => E.dungeonRun('/actions/combat/' + z, t, NOVEMBER).perRun);
+    check(`${z}: net per run at the November prices is the design's, and so is its token's best trade`, runs.every((r, t) => Math.abs(r.net / 1e6 - nets[t]) < 0.0051) && Object.values(runs[0].tokens)[0].trade.price === token, JSON.stringify(runs.map((r) => r.net)));
+}
+{
+    const r = E.dungeonRun('/actions/combat/constellation_temple', 0, NOVEMBER).perRun;
+    check('a token with no shop trade in the data is said to have none, never guessed', r.tokensUnpriced.join() === '/items/constellation_token' && r.tokenValue === 0 && r.unpriced.includes('/items/constellation_token') && r.tokens['/items/constellation_token'].trade === null);
+    const typed = E.dungeonRun('/actions/combat/chimerical_den', 0, NOVEMBER, { '/items/chimerical_token': 100 }).perRun;
+    check('a typed token price wins over the shop trade', close(typed.tokenValue, 487.5 * 100 * 0.96), String(typed.tokenValue)); // 1 x 375 + 0.05 x 2250 tokens
+}
+{
+    const S = { a: { itemHrid: 'x', costs: [{ itemHrid: 'tok', count: 10 }] }, b: { itemHrid: 'y', costs: [{ itemHrid: 'tok', count: 3 }] }, cape: { itemHrid: 'cape', costs: [{ itemHrid: 'tok', count: 1 }] }, other: { itemHrid: 'x', costs: [{ itemHrid: 'tok2', count: 1 }] } };
+    const t = D.tokenTrade('tok', S, (h) => ({ x: 1000, y: 330 }[h] ?? 0));
+    check('tokenTrade: the best price per token of its own trades; an item with no price is never the trade', t.itemHrid === 'y' && close(t.price, 110) && t.count === 3 && D.tokenTrade('tok2', S, () => 0) === null);
+    check('every trade of the shop file is one dungeon token for one item the game has', Object.values(shop).length === 27 && Object.values(shop).every((s) => items[s.itemHrid] && s.costs.length === 1 && D.isToken(items, s.costs[0].itemHrid)));
+    check('coin and materials are no tokens', !D.isToken(items, '/items/coin') && !D.isToken(items, '/items/chimerical_essence'));
+}
+
+// ---- The engine's checkpoint of a dungeon, from a made-up snapshot ----
+const HOUR = 3600e9;
+const snap = { simulatedTime: 10 * HOUR, lastEncounterFinishTime: 10 * HOUR, encounters: 500, deaths: { '/monsters/rat': 5000, player1: 10 }, experienceGained: { player1: { a: 1000 }, player2: { a: 3000 } }, consumablesUsed: { player1: { '/items/none': 24 }, player2: {} }, dropRateMultiplier: {}, rareFindMultiplier: {}, combatDropQuantity: {}, killMultipliers: {}, debuffOnLevelGap: {}, numberOfPlayers: 2, difficultyTier: 1,
+    dungeon: { hrid: '/actions/combat/chimerical_den', completed: 16, failed: 4, runTime: 8 * HOUR } };
+{
+    const cp = E.metrics(snap, ['P1', 'P2'], NOVEMBER), per = E.dungeonRun(snap.dungeon.hrid, 1, NOVEMBER).perRun;
+    check('runs an hour are over the time the ended runs took (16 in 8 h), not over the run still going', close(cp.dungeon.completedPerHour, 2) && close(cp.dungeon.failedShare, 0.2), JSON.stringify(cp.dungeon));
+    check('profit = the completed runs times one run\'s net, less food and drink: 48 runs a day, and the 5,000 rats give no loot', close(cp.players.P2.profitAfterTaxPerDay, 48 * per.net) && close(cp.players.P1.profitAfterTaxPerDay, 48 * per.net - 24 * 500 * 2.4) && close(cp.party.profitAfterTaxPerDay, 96 * per.net - 28800), JSON.stringify(cp.party));
+    check('keys and tokens a day are the runs\'', close(cp.party.keysPerDay, 96 * per.keysCost) && close(cp.party.tokenValuePerDay, 96 * per.tokenValue) && close(cp.players.P1.tokenValuePerDay, 48 * per.tokenValue));
+    const zero = D.tokensAtZero(cp, E.MARKET_TAX);
+    check('tokens at 0: the profit falls by the tokens\' value and by nothing else; twice is once', close(zero.party.profitAfterTaxPerDay, cp.party.profitAfterTaxPerDay - cp.party.tokenValuePerDay) && close(zero.players.P1.profitAfterTaxPerDay, cp.players.P1.profitAfterTaxPerDay - cp.players.P1.tokenValuePerDay) && zero.party.expPerHour === cp.party.expPerHour && D.tokensAtZero(zero, E.MARKET_TAX) === zero && !cp.dungeon.tokensAtZero);
+    check('the goals: party profit, EXP, runs (party total: 2 an hour x 2 players), token value', D.goalFigure(cp, 'profit') === cp.party.profitAfterTaxPerDay && D.goalFigure(cp, 'exp') === cp.party.expPerHour && close(D.goalFigure(cp, 'runs'), 4) && D.goalFigure(cp, 'tokens') === cp.party.tokenValuePerDay);
+    const f = D.dungeonFigures([zero, zero], () => 1);
+    check('the figures shown are the same whichever way the search counts tokens', close(f.profitPerDay.v, cp.party.profitAfterTaxPerDay) && close(f.profitTokensZeroPerDay.v, zero.party.profitAfterTaxPerDay) && f.completed === 32 && f.failed === 8 && close(f.failedShare.v, 0.2));
+    const none = E.metrics({ ...snap, dungeon: { ...snap.dungeon, completed: 0, failed: 0, runTime: 0 } }, ['P1', 'P2'], NOVEMBER);
+    check('no run ended: no rate made up, and the tier is not searched for that reason', none.dungeon.completedPerHour === 0 && none.dungeon.failedShare === null && D.refusalOf(D.dungeonFigures([none, none], () => 1), 'profit').reason === 'no-run');
+    const { dungeon, ...planet } = snap, z = E.metrics(planet, ['P1', 'P2'], NOVEMBER);
+    check('any other place has none of a dungeon\'s fields', !('dungeon' in z) && !('keysPerDay' in z.party) && !('tokenValuePerDay' in z.players.P1));
+}
+{
+    // Two seeds, 8 of 100 and 0 of 100 runs failed: 4 % of all, the seeds' own shares 4 points either side: sd 5.657 points, error 4, at t 2 a margin of 8.
+    const cp = (failedRuns) => ({ simHours: 50, party: { profitAfterTaxPerDay: 0, tokenValuePerDay: 0, expPerHour: 0, deathsPerHour: 0 }, players: {}, dungeon: { completed: 100 - failedRuns, failed: failedRuns, failedShare: failedRuns / 100, completedPerHour: 2, perRun: { tokensUnpriced: [] } } });
+    const f = D.dungeonFigures([cp(8), cp(0)], () => 2);
+    check('the failed share is of all the runs, with its margin from the seeds', close(f.failedShare.v, 0.04) && close(f.failedShare.pm, 0.08), JSON.stringify(f.failedShare));
+    check('the limit: 5 % failed is searched, more is not', D.FAILED_RUNS_LIMIT === 0.05 && D.refusalOf(D.dungeonFigures([cp(5), cp(5)], () => 2), 'profit') === null && D.refusalOf(D.dungeonFigures([cp(5), cp(6)], () => 2), 'profit').reason === 'failed-runs');
+}
+
+// ---- The search, on the synthetic pool ----
+const { loadScenario, runSynthetic } = await imp('tools/whatif/synthetic.mjs');
+const scenario = loadScenario(path.join(root, 'tools/test/synthetic/scenario.json'));
+const DEN = { zone: '/actions/combat/chimerical_den', tier: 0, levers: ['equip'], 'max-steps': 1 };
+const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ...scenario.model, dungeon: { completedPerHour: 6, failedShare: 0, tokenValuePerDay: 900000, ...dungeon } } });
+{
+    const r = await runSynthetic(withDungeon({ failedShare: 0.2 }), DEN);
+    check('a tier with 20 % failed runs is measured and not searched: only the base\'s 16 runs, the reason in the result', !r.outcome.stopped && r.runs === 16 && r.result.refused?.reason === 'failed-runs' && close(r.result.refused.failedShare.v, 0.2, 0.01) && r.result.refused.limit === 0.05 && r.result.steps.length === 0 && r.result.singles.length === 0, `runs ${r.runs} ${JSON.stringify(r.result?.refused)}`);
+    check('its figures are still there, in the result and in result.md, with the reason', close(r.result.dungeon.completedPerHour.v, 6) && r.result.dungeon.seeds === 16 && r.result.dungeon.simHours === 800 && /Not searched:\*\* 20\.0 % of the runs fail, over the limit of 5\.0 %/.test(r.markdown) && r.lastProgress.stage === 'done', r.markdown);
+}
+{
+    // Alice's body +2 is worth nothing in Coin here and 0.6 runs an hour; her legs +1 is worth Coin and no run: each goal must take its own.
+    const effects = [{ match: { op: 'enhance', player: 'Alice', slot: 'body', delta: 2 }, loot: 0, runs: 0.6 }, { match: { op: 'enhance', player: 'Alice', slot: 'legs', delta: 1 }, loot: 900000 }];
+    const sc = withDungeon({ failedShare: 0.02, runsSd50: 0.05 }, { effects }), only = { ...DEN, 'max-payback': 0, 'max-up': 2, players: ['Alice'] };
+    const [runs, profit] = [await runSynthetic(sc, { ...only, goal: 'runs' }), await runSynthetic(sc, only)];
+    const first = (r) => r.result.steps[0];
+    check('goal runs: the change that adds completed runs is chosen, its gain per player in runs an hour', first(runs)?.id === 'Alice:body+2' && Math.abs(first(runs).gainPerUser - 0.6) < 0.1 && !runs.result.refused, JSON.stringify(first(runs) && [first(runs).id, first(runs).gainPerUser]));
+    check('goal profit: the change that adds Coin is chosen', first(profit)?.id === 'Alice:legs+1', JSON.stringify(first(profit)?.id));
+    check('the result says how tokens were counted and what the dungeon gives as the party stands', profit.result.options.tokens === 'shop' && close(profit.result.dungeon.tokenValuePerDay.v, 900000) && profit.result.dungeon.failedShare.v < 0.05);
+    const zero = await runSynthetic(sc, { ...only, tokens: 'zero', records: undefined }, { records: profit.records });
+    check('tokens at 0 needs no new run of the party as it stands, and its base profit is lower by the tokens\' share', zero.result.options.tokens === 'zero' && close(profit.result.basePerUser - zero.result.basePerUser, 300000, 1e-6), `${profit.result.basePerUser} ${zero.result.basePerUser}`);
+}
+{
+    const r = await runSynthetic(withDungeon({ tokensUnpriced: ['/items/constellation_token'], tokenValuePerDay: 0 }), { ...DEN, goal: 'tokens' });
+    check('goal tokens with no known shop trade is not searched, and names the token', r.result.refused?.reason === 'no-token-price' && /constellation_token has no known shop trade/.test(r.markdown), JSON.stringify(r.result.refused));
+    const old = await runSynthetic(withDungeon({ failedShare: 0.2 }), DEN);
+    const stale = old.records.map((x) => ({ ...x, checkpoints: x.checkpoints.map(({ dungeon, ...cp }) => cp) }));
+    const again = await runSynthetic(withDungeon({ failedShare: 0.2 }), DEN, { records: stale });
+    check('a dungeon run stored before runs were valued is run again; one stored since is not', again.runs === 16 && (await runSynthetic(withDungeon({ failedShare: 0.2 }), DEN, { records: old.records })).runs === 0, String(again.runs));
+}
+{
+    const sc = withDungeon({}), err = (extra, s = sc) => errorOf(() => runSynthetic(s, { ...DEN, ...extra }));
+    check('a tier the dungeon does not have is refused by name', (await err({ tier: 3 })) === 'chimerical_den has tiers 0 to 2, not 3');
+    check('a party over the dungeon\'s size is refused', (await err({}, { ...sc, players: [...sc.players, ...sc.players].map((p, i) => ({ ...p, name: 'P' + i })), budgets: Object.fromEntries([0, 1, 2, 3, 4, 5].map((i) => ['P' + i, 1])), model: { ...sc.model, supplies: {} } })) === 'chimerical_den takes up to 5 players, not 6');
+    check('the dungeon goals are for a dungeon only', (await err({ zone: '/actions/combat/fly', goal: 'runs' })) === '--goal runs is for a dungeon; fly is none');
+    check('an unknown goal, an unknown token value, and tokens worth 0 as the goal are refused', /^unknown goal gold;/.test(await err({ goal: 'gold' })) && /^--tokens: shop or zero/.test(await err({ tokens: 'ask' })) && /every token would be worth 0/.test(await err({ goal: 'tokens', tokens: 'zero' })));
+}
+
+// ---- Two short real runs: the counts against a second observer of the same run ----
+for (const [label, level, hours] of [['a strong party that completes runs', 400, 3], ['a weak party that fails them', 40, 2]]) {
+    const setups = scenario.players.map((p) => { const s = structuredClone(p); for (const k of Object.keys(s.player)) if (/Level$/.test(k)) s.player[k] = level; return s; });
+    const done = [], fail = [], starts = [];
+    const log = console.log; console.log = () => {}; // the engine prints each wipe
+    let r;
+    try {
+        r = await E.runParty({ setups, seed: 1, tier: 0, zone: '/actions/combat/chimerical_den', checkpoints: [hours], onPlayers: (pls, names, sim) => {
+            const z = sim.zone, next = z.getNextWave, lose = z.failWave;
+            z.getNextWave = function () { const before = z.dungeonsCompleted, w = next.call(z); if (z.dungeonsCompleted > before) done.push(sim.simulationTime); if (z.encountersKilled === 2) starts.push(sim.simulationTime); return w; };
+            z.failWave = function () { fail.push(sim.simulationTime); return lose.call(z); };
+        } });
+    } finally { console.log = log; }
+    const cp = r.checkpoints[0], d = cp.dungeon, per = d.perRun;
+    check(`${label}: ${done.length} completed and ${fail.length} failed, as the second observer counted; runs an hour over the ended runs' time`, (level === 400 ? done.length > 0 : fail.length > 0) && d.completed === done.length && d.failed === fail.length && close(d.completedPerHour, done.length / (starts.at(-1) / HOUR)), JSON.stringify({ d, done: done.length, fail: fail.length }));
+    check(`${label}: the party's profit is its runs' net less its food and drink`, close(cp.party.profitAfterTaxPerDay, d.completedPerHour * 24 * 3 * per.net - cp.party.consumablesPerDay, 1e-6), JSON.stringify(cp.party));
+}
+process.exit(failed ? 1 : 0);

@@ -25,6 +25,9 @@ const { expectedDrops } = await import(src('combatsimulator/lootPricing.js')); /
 const { priceDrops } = await import(src('typedDropPrices.mjs')); // typed prices for drops with no market price, as the page
 const { default: openableLootDropMap } = await import(src('combatsimulator/data/openableLootDropMap.json'));
 const { default: combatMonsterDetailMap } = await import(src('combatsimulator/data/combatMonsterDetailMap.json'));
+const { default: actionDetailMap } = await import(src('combatsimulator/data/actionDetailMap.json'));
+const { default: dungeonShop } = await import(src('combatsimulator/data/dungeonShopItemDetailMap.json'));
+const { dungeonOf, runRewards, tokenTrade, isToken } = await import(src('whatif/dungeon.mjs')); // what a dungeon run is worth
 
 export const ONE_HOUR = 3600 * 1e9;
 import { MARKET_TAX } from './prices.mjs';
@@ -164,22 +167,61 @@ export function rareTableItems(monsterHrids) {
     return out;
 }
 
+// One completed run of a dungeon for one player, at these prices (the rules: src/whatif/dungeon.mjs). typed: as metrics(). Returns { drops, keys: Map
+// itemHrid -> count, keysCost, typed (the typed prices with each token's shop trade in them; a typed token price wins), isToken, perRun (what the
+// result shows of it, after tax) }.
+const runCache = new WeakMap(); // prices -> { <dungeon#tier>: the valued run } (typed prices make their own: not kept)
+export function dungeonRun(hrid, tier, prices, typed = {}) {
+    const keep = !Object.keys(typed).length, kept = runCache.get(prices) ?? {}, id = hrid + '#' + tier;
+    if (keep && kept[id]) return kept[id];
+    const dungeon = dungeonOf(actionDetailMap[hrid]), pre = (h) => dropValue(prices, h).pre, sold = (v) => v * (1 - MARKET_TAX);
+    const trades = {}, withTokens = { ...typed };
+    for (const h of new Set((dungeon.info.rewardDropTable ?? []).flatMap((r) => (openableLootDropMap[r.itemHrid] ?? []).map((c) => c.itemHrid)))) {
+        if (!isToken(itemDetailMap, h)) continue;
+        trades[h] = tokenTrade(h, dungeonShop, pre);
+        if (trades[h] && !(h in typed)) withTokens[h] = trades[h].price;
+    }
+    const valueOf = (h) => (h in withTokens && !(h in prices) ? sold(withTokens[h]) : dropValue(prices, h).post || null);
+    const keyCost = (h) => (prices[h]?.ask > 0 ? prices[h].ask : null);
+    const { drops, keys, shut } = runRewards(dungeon, tier, { items: itemDetailMap, openables: openableLootDropMap, valueOf, keyCost });
+    const tokens = [...drops].filter(([h]) => isToken(itemDetailMap, h)), worth = (list) => list.reduce((a, [h, n]) => a + n * (valueOf(h) ?? 0), 0);
+    const keysCost = [...keys].reduce((a, [h, n]) => a + n * (keyCost(h) ?? 0), 0), reward = worth([...drops]), tokenValue = worth(tokens);
+    const run = {
+        drops, keys, keysCost, typed: withTokens, isToken: (h) => isToken(itemDetailMap, h),
+        perRun: {
+            net: reward - keysCost, reward, tokenValue, keysCost, keys: Object.fromEntries(keys), shut,
+            tokens: Object.fromEntries(tokens.map(([h, n]) => [h, { count: n, trade: trades[h] ?? null }])),
+            tokensUnpriced: tokens.filter(([h]) => valueOf(h) === null).map(([h]) => h),
+            unpriced: [...[...drops.keys()].filter((h) => valueOf(h) === null), ...[...keys.keys()].filter((h) => keyCost(h) === null)], // counted as 0: no price known
+        },
+    };
+    if (keep) runCache.set(prices, { ...kept, [id]: run });
+    return run;
+}
+
 // Per-player and party metrics from one snapshot. Consumables at ask (500 when no ask), as the panel.
 // typed: { itemHrid: price } for drops the price list does not know (src/typedDropPrices.mjs); such a drop is worth its
 // typed price (taxed after tax like any sale), or 0 with none. profitWithoutUnpricedPerDay leaves those drops out.
 // rareAfterTaxPerDay: the after-tax value of the rare-table drops alone (already inside profitAfterTaxPerDay).
+// A dungeon (snap.dungeon): the drops are the completed runs' rewards, never the monsters' (dungeonRun), and the keys are a cost. Runs an hour are the
+// completed runs over the time the ended runs took (the last run's start), so the run still going neither counts nor thins the rate. Its checkpoint
+// also has keysPerDay and tokenValuePerDay (after tax) per player and party, and `dungeon` (runs, failed share, one run's value).
 export function metrics(snap, names, prices, typed = {}) {
     const simHours = snap.simulatedTime / ONE_HOUR;
     const hoursForRates = (snap.lastEncounterFinishTime > 0 ? snap.lastEncounterFinishTime : snap.simulatedTime) / ONE_HOUR;
     const perDay = (v) => v / simHours * 24;
     const players = {};
-    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, profitWithoutUnpricedPerDay: 0, rareAfterTaxPerDay: 0, expPerHour: 0, deathsPerHour: 0 };
-    const rare = rareTableItems(Object.keys(snap.deaths).filter((h) => !/^player\d+$/.test(h)));
+    const d = snap.dungeon, run = d ? dungeonRun(d.hrid, snap.difficultyTier, prices, typed) : null;
+    const completedPerHour = d && d.runTime > 0 ? d.completed / (d.runTime / ONE_HOUR) : 0, runs = completedPerHour * simHours; // the runs the whole time is worth
+    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, profitWithoutUnpricedPerDay: 0, rareAfterTaxPerDay: 0, expPerHour: 0, deathsPerHour: 0, ...(run ? { keysPerDay: 0, tokenValuePerDay: 0 } : {}) };
+    const rare = run ? new Set() : rareTableItems(Object.keys(snap.deaths).filter((h) => !/^player\d+$/.test(h)));
     names.forEach((name, i) => {
         const ph = 'player' + (i + 1);
-        let pre = 0, post = 0, cons = 0, typedPre = 0, rarePost = 0;
-        const priced = priceDrops(expectedDrops(snap, ph), prices, typed, (hrid) => dropValue(prices, hrid).pre);
+        let pre = 0, post = 0, cons = 0, typedPre = 0, rarePost = 0, tokenPost = 0;
+        const keys = run ? run.keysCost * runs : 0;
+        const priced = priceDrops(run ? new Map([...run.drops].map(([h, n]) => [h, n * runs])) : expectedDrops(snap, ph), prices, run ? run.typed : typed, (hrid) => dropValue(prices, hrid).pre);
         for (const r of priced.rows) {
+            if (run?.isToken(r.itemHrid)) tokenPost += r.price * (1 - MARKET_TAX) * r.amount;
             if (r.unpriced) { typedPre += r.price * r.amount; pre += r.price * r.amount; post += r.price * (1 - MARKET_TAX) * r.amount; continue; }
             const v = dropValue(prices, r.itemHrid); pre += v.pre * r.amount; post += v.post * r.amount;
             if (rare.has(r.itemHrid)) rarePost += v.post * r.amount;
@@ -190,19 +232,24 @@ export function metrics(snap, names, prices, typed = {}) {
         const p = {
             incomePerDay: perDay(pre),
             consumablesPerDay: perDay(cons),
-            profitPerDay: perDay(pre - cons),
-            profitAfterTaxPerDay: perDay(post - cons),
-            profitWithoutUnpricedPerDay: perDay(pre - typedPre - cons),
+            profitPerDay: perDay(pre - keys - cons),
+            profitAfterTaxPerDay: perDay(post - keys - cons),
+            profitWithoutUnpricedPerDay: perDay(pre - typedPre - keys - cons),
             rareAfterTaxPerDay: perDay(rarePost),
             unpricedDropsPerHour,
             expPerHour: xp / simHours,
             expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
             deathsPerHour: (snap.deaths[ph] || 0) / simHours,
+            ...(run ? { keysPerDay: perDay(keys), tokenValuePerDay: perDay(tokenPost) } : {}),
         };
         players[name] = p;
         for (const k of Object.keys(party)) party[k] += p[k]; // expPerHourBySkill and unpricedDropsPerHour stay per player
     });
-    return { simHours, encounters: snap.encounters, encountersPerHour: snap.encounters / hoursForRates, players, party };
+    const ended = d ? d.completed + d.failed : 0;
+    return {
+        simHours, encounters: snap.encounters, encountersPerHour: snap.encounters / hoursForRates, players, party,
+        ...(run ? { dungeon: { completed: d.completed, failed: d.failed, failedShare: ended ? d.failed / ended : null, completedPerHour, perRun: run.perRun } } : {}),
+    };
 }
 
 // The DTOs the UI builds from the setups, with the level-gap debuff (tools/calibration/run.mjs:62-68).
@@ -225,7 +272,20 @@ function extraBuffsFor({ comdrop = 0, comexp = 0, moopass = false }) {
     return out;
 }
 
-function snapshot(sim) {
+// The ended runs of a dungeon, read at each start of a run (its first wave): { hrid, completed, failed, runTime (sim time the ended runs took) }.
+// It only observes: the engine's own counts and clock. null in any other place.
+function watchRuns(sim, zone) {
+    if (!zone.isDungeon) return null;
+    const seen = { hrid: zone.hrid, completed: 0, failed: 0, runTime: 0 }, next = zone.getNextWave;
+    zone.getNextWave = function (...args) {
+        const wave = next.apply(this, args);
+        if (this.encountersKilled === 2) Object.assign(seen, { completed: this.dungeonsCompleted, failed: this.dungeonsFailed, runTime: sim.simulationTime }); // the first wave has just spawned
+        return wave;
+    };
+    return seen;
+}
+
+function snapshot(sim, dungeon = null) {
     const r = sim.simResult;
     for (const p of sim.players) r.setDropRateMultipliers(p);
     return structuredClone({
@@ -242,6 +302,7 @@ function snapshot(sim) {
         debuffOnLevelGap: r.debuffOnLevelGap,
         numberOfPlayers: r.numberOfPlayers,
         difficultyTier: r.difficultyTier,
+        ...(dungeon ? { dungeon } : {}),
     });
 }
 
@@ -265,6 +326,7 @@ export async function runParty(opts) {
     });
     const sim = new CombatSimulator(players, zone, null, {});
     if (opts.streams) installStreams(sim, zone, seed);
+    const dungeonRuns = watchRuns(sim, zone);
     if (opts.onPlayers) opts.onPlayers(players, names, sim); // an observer (the trigger counter, triggers.mjs); it must not change the run
     const t0 = Date.now();
     // simulate()'s loop (src/combatsimulator/combatSimulator.js:173-203) without the progress events.
@@ -277,7 +339,7 @@ export async function runParty(opts) {
             await sim.processEvent(sim.eventQueue.getNextEvent());
             if (opts.breathe && i % 500 === 0) await opts.breathe(); // a run inside the search's own process lets its messages in (core.mjs breathe)
         }
-        out.push(metrics(snapshot(sim), names, prices, typed));
+        out.push(metrics(snapshot(sim, dungeonRuns), names, prices, typed));
     }
     return { wallSeconds: (Date.now() - t0) / 1000, checkpoints: out };
 }

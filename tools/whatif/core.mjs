@@ -14,7 +14,7 @@
 //     sim    { runParty, measureNeed, buildDtos, Trigger }: the engine's own functions and Trigger class; enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
 // Resolves with { stopped } (stopped: the search ended early, every finished run is in the store, the same call resumes).
 import { applyOps } from '../../src/whatif/applyOps.mjs';
-import { makePricer, TAX_LABEL, upgradeLevels, swapLevelsOf } from './prices.mjs';
+import { makePricer, MARKET_TAX, TAX_LABEL, upgradeLevels, swapLevelsOf } from './prices.mjs';
 import { consumableType } from './consumables.mjs';
 import { foodFillCands } from './foodfill.mjs';
 import { hideSettingAlternatives } from './alternatives.mjs';
@@ -42,6 +42,7 @@ import { createRunQueue } from './queue.mjs';
 import { lootOf, suppliesOf, barsFrom, diffStat as diffStatBy, buyerNet, acceptBoth, scoreOf, rankEst, rankAcceptedFirst } from './buyer.mjs';
 import { makeArg, list } from './options.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs'; // the run key, shared with the places look (look.mjs)
+import { dungeonOf, dungeonFigures, refusalOf, tokensAtZero, goalFigure, TOKEN_VALUES, DUNGEON_GOALS, FAILED_RUNS_LIMIT } from '../../src/whatif/dungeon.mjs'; // a dungeon run's value, its goals and the failed-runs rule
 import { zoneOf } from './zone-arg.mjs'; // --zone checked against the game's combat zones (Git Bash path conversion undone)
 import { gameMap, RULES } from './gameData.mjs'; // the game maps of the set the rules setting picks
 import abilitySlotsLevelRequirementList from '../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
@@ -114,6 +115,15 @@ export async function main(settings, seams) {
     const sureOffset = confirmOffset + 10000;
     const setupsDir = settings.setupsDir, pricesFile = settings.pricesFile;
     const options = runOptions({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), tier: Number(arg('tier', 4)), zone: zoneOf(arg('zone', '/actions/combat/infernal_abyss')) }, pricesFile);
+    // A dungeon (docs/codebase/whatif-dungeons.md): its tiers and party size are the game data's; two goals of its own; --tokens zero counts its tokens as 0.
+    const dungeon = dungeonOf(gameMap('actionDetailMap')[options.zone]), dungeonName = options.zone.split('/').pop();
+    const tokens = String(arg('tokens', 'shop'));
+    if (!['profit', 'exp', ...DUNGEON_GOALS].includes(goal)) throw new Error(`unknown goal ${goal}; goals: profit, exp, and in a dungeon ${DUNGEON_GOALS.join(', ')}`);
+    if (!dungeon && DUNGEON_GOALS.includes(goal)) throw new Error(`--goal ${goal} is for a dungeon; ${dungeonName} is none`);
+    if (!TOKEN_VALUES.includes(tokens)) throw new Error(`--tokens: ${TOKEN_VALUES.join(' or ')}`);
+    if (goal === 'tokens' && tokens === 'zero') throw new Error('--goal tokens with --tokens zero: every token would be worth 0');
+    if (dungeon && !(options.tier >= 0 && options.tier <= dungeon.maxTier)) throw new Error(`${dungeonName} has tiers 0 to ${dungeon.maxTier}, not ${options.tier}`);
+    if (dungeon && data.setups.length > dungeon.maxPartySize) throw new Error(`${dungeonName} takes up to ${dungeon.maxPartySize} players, not ${data.setups.length}`);
     const LEVERS = ['equip', 'foods', 'drinks', 'owned', 'abilities', 'order', 'triggers', 'skills', ...UPGRADE_LEVERS, 'shrines'];
     const shrineOpts = { cap: parseShrineCap(arg('shrine-cap', null)), steps: parseShrineSteps(arg('shrine-steps', null)) }; // the guild's shrine levels (null = the game's maximum; a number = every shrine; else { <slug>: level }) and the jumps
     const skillOpts = { maxUp: Number(arg('skill-up', 2)), left: parseSkillLeft(arg('skill-left', null)), items: itemDetailMap, styles: combatStyleDetailMap };
@@ -141,7 +151,9 @@ export async function main(settings, seams) {
     const userTrig = data.userTrig ?? {};
     let probeStore = null; // set by probeBase() before candidates are built
     let needStore = null; // set by needBase() before candidates are built: the party's food need per player (foodfill.mjs)
-    const metric = (cp) => (goal === 'exp' ? cp.party.expPerHour : cp.party.profitAfterTaxPerDay);
+    const metric = (cp) => goalFigure(cp, goal);
+    // A stored checkpoint as this search reads it: a dungeon's tokens at 0 when the setting says so (the store always holds them at their shop trade).
+    const asRead = (cp) => (dungeon && tokens === 'zero' ? tokensAtZero(cp, MARKET_TAX) : cp);
     const setups0 = data.setups;
     const market = data.market; // the price snapshot's market table
     const pricer = makePricer(market);
@@ -164,8 +176,9 @@ export async function main(settings, seams) {
         const id = r.key + '#' + r.seed;
         const prev = cache.get(id);
         if (prev && prev.hours >= r.hours) return;
+        if (dungeon && r.checkpoints.some((cp) => !cp.dungeon)) return; // a dungeon run stored before runs were valued: its profit counted the monsters' loot
         const byHours = {};
-        for (const cp of r.checkpoints) byHours[Math.round(cp.simHours)] = cp;
+        for (const cp of r.checkpoints) byHours[Math.round(cp.simHours)] = asRead(cp);
         cache.set(id, { wallSeconds: r.wallSeconds, hours: r.hours, byHours });
     }
     function show(key, seed) {
@@ -666,7 +679,7 @@ export async function main(settings, seams) {
             const t1 = Date.now();
             const res = await runParty({ ...options, setups: setupsB, seed, checkpoints: [probeH], breathe, onPlayers: (pls, names) => { st = installProbe(pls, names, players, Trigger); } });
             const cached = cache.get(key + '#' + seed)?.byHours[probeH];
-            if (cached && JSON.stringify(cached) !== JSON.stringify(res.checkpoints[0])) throw new Error(`probe changed the run of seed ${seed}: the counter must only observe`);
+            if (cached && JSON.stringify(cached) !== JSON.stringify(asRead(res.checkpoints[0]))) throw new Error(`probe changed the run of seed ${seed}: the counter must only observe`);
             console.log(`probe seed ${seed} ${probeH} h: ${((Date.now() - t1) / 1000).toFixed(0)} s, ${cached ? 'equal to the cached plain run' : 'no cached plain run to compare'}`);
             stores.push(summarize(st));
         }
@@ -1210,11 +1223,20 @@ export async function main(settings, seams) {
     // ---- Search ----
     let searchResult = null; // the report search() builds, for a stop that comes inside its long work (breathe)
     async function search() {
-        const result = { args: settings.argsText, goal, errorRule, baseMult, z, stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: TAX_LABEL, players, partySize: setups0.length, options: { ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: SURE_BLOCK, maxSeeds: SURE_MAX, firstSeed: sureOffset + 1, minGainPct } };
+        const result = { args: settings.argsText, goal, errorRule, baseMult, z, stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: TAX_LABEL, players, partySize: setups0.length, options: { ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(dungeon ? { tokens } : {}), ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: SURE_BLOCK, maxSeeds: SURE_MAX, firstSeed: sureOffset + 1, minGainPct } };
         notConfirmedList = result.notConfirmed;
         searchResult = result;
         result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
         let baseOps = [], spent = zeroSpend(budgets);
+        // A dungeon is measured first: result.dungeon has its figures as the party stands, and a tier that often fails is not searched (refuse).
+        if (dungeon) {
+            report({ stage: 'dungeon' });
+            if (!await ensure(req([], unitH, finK, 'base'))) return stop(result);
+            result.dungeon = { ...dungeonFigures(pick([], unitH, finK).map((s) => cpOf([], s, unitH)), (df) => tMult(coverage, df)), coverage, failedLimit: FAILED_RUNS_LIMIT };
+            const refused = refusalOf(result.dungeon, goal);
+            if (refused) return refuse(result, refused);
+            publish(result);
+        }
         const kinds = ['foods', 'drinks'].filter((k) => levers.has(k)); // the ticked ones, foods first
         partsTracker = createParts({ stages, keep, candidates: null, maxSteps, kinds });
         result.best = { foods: {}, drinks: {} };
@@ -1528,8 +1550,40 @@ export async function main(settings, seams) {
         outSink.partial(snapshot(result));
     }
     const endedMd = (n, skip) => (skip ? `ended by you during round ${n + 1}, its finished runs kept` : `ended by you after round ${n}`); // result.endedByUser: the rounds the stage finished; a Skip ends the round in flight
-    const fmt = (x) => (x == null ? '-' : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : Math.abs(x) >= 1e3 ? (x / 1e3).toFixed(1) + 'K' : x.toFixed(1));
-    const unit = () => (goal === 'exp' ? 'EXP/h' : 'coin/day ' + TAX_LABEL);
+    const fmt = (x) => (x == null ? '-' : goal === 'runs' && Math.abs(x) < 1e3 ? x.toFixed(3) : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : Math.abs(x) >= 1e3 ? (x / 1e3).toFixed(1) + 'K' : x.toFixed(1));
+    const unit = () => ({ exp: 'EXP/h', runs: 'completed runs/h', tokens: 'coin of dungeon tokens/day ' + TAX_LABEL }[goal] ?? 'coin/day ' + TAX_LABEL);
+    const goalMd = () => ({ exp: 'party EXP per hour', runs: 'completed dungeon runs per hour', tokens: 'value of the dungeon tokens per day at their best shop trade, ' + TAX_LABEL }[goal] ?? 'party profit per day, ' + TAX_LABEL);
+    // result.md's part on a dungeon: the party as it stands, one run's value, what has no price, and why it is not searched (result.refused).
+    function dungeonMd(result) {
+        const d = result.dungeon;
+        if (!d) return [];
+        const num = (x) => (Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : Math.abs(x) >= 1e3 ? (x / 1e3).toFixed(1) + 'K' : x.toFixed(2)), pct = (x) => (100 * x).toFixed(1) + ' %', short = (h) => h.split('/').pop();
+        const m = (f, show = num) => (f ? `${show(f.v)}${f.pm === null ? '' : ` ± ${show(f.pm)}`}` : '-');
+        const r = d.perRun, L = ['## The dungeon, with the party as it stands', '', `${dungeonName} T${options.tier}, ${setups0.length} players, ${d.seeds} seeds, ${Math.round(d.simHours)} simulated hours; ranges at ${(d.coverage * 100).toFixed(0)}% coverage. Party totals.`, '',
+            '| Completed runs per hour | Failed runs | Profit per day | Profit per day, tokens at 0 | Token value per day | EXP per hour |', '|---|---|---|---|---|---|',
+            `| ${m(d.completedPerHour)} | ${m(d.failedShare, pct)} | ${m(d.profitPerDay)} | ${m(d.profitTokensZeroPerDay)} | ${m(d.tokenValuePerDay)} | ${m(d.expPerHour)} |`, '',
+            `One completed run, per player, ${TAX_LABEL}: rewards ${num(r.reward)} (of it tokens ${num(r.tokenValue)}), keys ${num(r.keysCost)}, net ${num(r.net)}. A failed run costs no key.`];
+        for (const [h, t] of Object.entries(r.tokens)) L.push('', t.trade ? `${short(h)}: traded for ${short(t.trade.itemHrid)}, ${t.trade.count} each.` : `${short(h)}: no shop trade known.`);
+        if (r.shut.length) L.push('', `Left shut, the key costs more than the contents: ${r.shut.map(short).join(', ')}.`);
+        if (r.unpriced.length) L.push('', `No price known, counted as 0: ${r.unpriced.map(short).join(', ')}.`);
+        if (result.refused) L.push('', `**Not searched:** ${refusedMd(result.refused, pct, short)}`);
+        return [...L, ''];
+    }
+    const refusedMd = (why, pct, short) => ({
+        'failed-runs': () => `${pct(why.failedShare.v)} of the runs fail, over the limit of ${pct(why.limit)}. So many failed runs hide what a change does.`,
+        'no-run': () => 'no run ended in the simulated hours.',
+        'no-token-price': () => `the goal is the tokens' value, and ${why.tokens.map(short).join(', ')} has no known shop trade.`,
+    }[why.reason]());
+    // A dungeon measured and not searched (a tier the party often fails is shown, its search refused with the reason): a finished result with
+    // result.dungeon and result.refused, no steps and no single changes.
+    function refuse(result, refused) {
+        result.refused = refused;
+        timing(result);
+        const where = outSink.final(snapshot(result), ['# What-if result', '', `Run: \`node tools/whatif/optimize.mjs ${result.args}\``, '', `Goal: ${goalMd()}.`, '', ...dungeonMd(result)].join('\n'));
+        report({ stage: 'done', candidatesLeft: 0 });
+        console.log(`not searched (${refused.reason}); ${where}`);
+        return { stopped: false };
+    }
 
     function timing(result) {
         const runs = [...cache.values()];
@@ -1558,7 +1612,7 @@ export async function main(settings, seams) {
             result.skills = sk.json;
             skillLines = sk.lines;
         }
-        const L = [`# What-if result`, '', `Run: \`node tools/whatif/optimize.mjs ${result.args}\``, '', `Goal: ${goal === 'exp' ? 'party EXP per hour' : 'party profit per day, ' + TAX_LABEL}. Budget per player: ${partyEntries(budgets).map(([p, b]) => `${p} ${b === Infinity ? NO_LIMIT_TEXT : fmt(b)}`).join(', ')} (${budgetSource}). Error rule: ${errorRule}, gain on the same seeds, accept at ${z} se. Rounds: ${firstK} seeds of ${unitH} h for every candidate, then ${roundSeeds} more per round for those not paused; ${leadersK} leaders per pool, paused below the leaders' lower bound at ${pauseMult} errors, ranges at ${(coverage * 100).toFixed(0)}% coverage. Costs ${TAX_LABEL} on every sale.`, ''];
+        const L = [`# What-if result`, '', `Run: \`node tools/whatif/optimize.mjs ${result.args}\``, '', `Goal: ${goalMd()}. Budget per player: ${partyEntries(budgets).map(([p, b]) => `${p} ${b === Infinity ? NO_LIMIT_TEXT : fmt(b)}`).join(', ')} (${budgetSource}). Error rule: ${errorRule}, gain on the same seeds, accept at ${z} se. Rounds: ${firstK} seeds of ${unitH} h for every candidate, then ${roundSeeds} more per round for those not paused; ${leadersK} leaders per pool, paused below the leaders' lower bound at ${pauseMult} errors, ranges at ${(coverage * 100).toFixed(0)}% coverage. Costs ${TAX_LABEL} on every sale.`, '', ...dungeonMd(result)];
         // The cost path as the report shows it: the note without the upper-bound caveat (the "≤" on the cost carries that).
         const pathMd = (s) => { const note = (s.note || '').replace('; upper bound (XP inside the level unknown)', ''); return s.costPath + (note ? ' (' + note + ')' : ''); };
         // A gain within one error of zero reads "no change" with the real value in brackets (a file has no hover); the error is in the same cell ("value ± se").

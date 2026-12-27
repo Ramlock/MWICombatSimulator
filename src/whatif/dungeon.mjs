@@ -1,0 +1,103 @@
+// What a dungeon run is worth, and what a what-if search reads from a dungeon (docs/codebase/whatif-dungeons.md). Pure: the game maps and the prices
+// are handed in, so the engine tools (tools/whatif/engine.mjs), the search core (tools/whatif/core.mjs) and the page read one set of rules.
+//
+// The rules, per player and completed run (a failed run costs no key and gives nothing; no monster loot is counted):
+//   - the dungeon's own rewardDropTable (actionDetailMap.json), each entry at dropRate + dropRatePerDifficultyTier x tier, held in 0..1;
+//   - an entry that needs a key to open (itemDetailMap openKeyItemHrid: the chest, and the refinement chest, which takes a chest key of its own) is
+//     opened: its contents (openableLootDropMap.json) are the drops, and it costs one of its keys. It is left shut, for 0, when its key costs more
+//     than what is in it, and only when everything in it has a price: an unknown price never makes a chest worthless;
+//   - one entry key (dungeonInfo.keyItemHrid);
+//   - a token is worth its best trade in the game's Dungeon Shop (dungeonShopItemDetailMap.json): the item's price over the tokens it takes.
+
+export const TOKEN_VALUES = ['shop', 'zero']; // how the search counts tokens: at the best shop trade (the default), or as 0
+export const DUNGEON_GOALS = ['runs', 'tokens']; // the goals only a dungeon has, beside 'profit' and 'exp'
+// A tier is searched only when at most this share of its runs fails; one with more is measured and shown, and its search is refused.
+export const FAILED_RUNS_LIMIT = 0.05;
+
+// The dungeon an action is ({ hrid, maxTier, maxPartySize, info }), or null for any other place.
+export function dungeonOf(action) {
+    const z = action?.combatZoneInfo;
+    if (!z?.isDungeon) return null;
+    return { hrid: action.hrid, maxTier: action.maxDifficulty, maxPartySize: action.maxPartySize, info: z.dungeonInfo };
+}
+
+const meanCount = (d) => (d.minCount + d.maxCount) / 2;
+const rateAt = (d, tier) => Math.min(1, Math.max(0, d.dropRate + (d.dropRatePerDifficultyTier ?? 0) * tier));
+
+// What one completed run gives one player on average, and the keys it takes: { drops, keys, shut }, drops and keys each a Map itemHrid -> count, shut
+// the chests not worth their key. valueOf(itemHrid): one item sold, after tax, or null with no price known; keyCost(itemHrid): one key bought, or null.
+export function runRewards(dungeon, tier, { items, openables, valueOf, keyCost }) {
+    const drops = new Map(), keys = new Map(), shut = [];
+    const add = (map, hrid, n) => { if (n > 0) map.set(hrid, (map.get(hrid) ?? 0) + n); };
+    add(keys, dungeon.info.keyItemHrid, 1);
+    for (const r of dungeon.info.rewardDropTable ?? []) {
+        const n = rateAt(r, tier) * meanCount(r), key = items[r.itemHrid]?.openKeyItemHrid;
+        if (!key || !openables[r.itemHrid]) { add(drops, r.itemHrid, n); continue; }
+        const inside = openables[r.itemHrid].map((c) => ({ hrid: c.itemHrid, n: rateAt(c, 0) * meanCount(c), value: valueOf(c.itemHrid) }));
+        if (keyCost(key) !== null && inside.every((c) => c.value !== null) && inside.reduce((a, c) => a + c.n * c.value, 0) < keyCost(key)) { if (n > 0) shut.push(r.itemHrid); continue; }
+        add(keys, key, n);
+        for (const c of inside) add(drops, c.hrid, n * c.n);
+    }
+    return { drops, keys, shut };
+}
+
+// A dungeon token: a currency other than coin.
+export const isToken = (items, hrid) => hrid !== '/items/coin' && items[hrid]?.categoryHrid === '/item_categories/currency';
+
+// The best trade of one token in the shop: { price (before tax, per token), itemHrid, count }, or null when the shop data has no priced trade for it.
+// unitPrice(itemHrid): the item's market price before tax, 0 when it has none (a cape is never priced, so it is never the trade).
+export function tokenTrade(token, shop, unitPrice) {
+    let best = null;
+    for (const s of Object.values(shop)) {
+        if (s.costs?.length !== 1 || s.costs[0].itemHrid !== token) continue;
+        const price = unitPrice(s.itemHrid) / s.costs[0].count;
+        if (price > 0 && (!best || price > best.price)) best = { price, itemHrid: s.itemHrid, count: s.costs[0].count };
+    }
+    return best;
+}
+
+// ---- Reading a dungeon's checkpoints (engine.mjs metrics: `dungeon` on the checkpoint, tokenValuePerDay and keysPerDay per player and party) ----
+
+// The same checkpoint with its tokens worth 0. The stored runs always hold the tokens at their shop trade, so the setting needs no new run.
+export function tokensAtZero(cp, tax) {
+    if (!cp.dungeon || cp.dungeon.tokensAtZero) return cp;
+    const less = (p) => { const post = p.tokenValuePerDay, pre = post / (1 - tax); return { ...p, incomePerDay: p.incomePerDay - pre, profitPerDay: p.profitPerDay - pre, profitAfterTaxPerDay: p.profitAfterTaxPerDay - post }; };
+    return { ...cp, party: less(cp.party), players: Object.fromEntries(Object.entries(cp.players).map(([n, p]) => [n, less(p)])), dungeon: { ...cp.dungeon, tokensAtZero: true } };
+}
+
+// The party figure of a goal at one checkpoint. Everyone in the party gets a run's chest and tokens, so both dungeon goals are party totals:
+// divided by the party's size they read as completed runs an hour, and one player's token value a day.
+export function goalFigure(cp, goal) {
+    if (goal === 'exp') return cp.party.expPerHour;
+    if (goal === 'runs') return cp.dungeon.completedPerHour * Object.keys(cp.players).length;
+    if (goal === 'tokens') return cp.party.tokenValuePerDay;
+    return cp.party.profitAfterTaxPerDay;
+}
+
+// The figures of a dungeon from its base runs, one checkpoint per seed: each { v, pm }, pm the margin at the caller's coverage (tOf(df): the t
+// multiplier). The failed share is of all the runs (not the mean of the seeds' shares), its margin from the seeds' own shares.
+export function dungeonFigures(cps, tOf) {
+    const k = cps.length, t = k > 1 ? tOf(k - 1) : null;
+    const fig = (xs) => { const v = xs.reduce((a, x) => a + x, 0) / k; return { v, pm: k > 1 ? t * Math.sqrt(xs.reduce((a, x) => a + (x - v) ** 2, 0) / (k - 1) / k) : null }; };
+    const withTokens = (cp) => cp.party.profitAfterTaxPerDay + (cp.dungeon.tokensAtZero ? cp.party.tokenValuePerDay : 0);
+    const sum = (f) => cps.reduce((a, cp) => a + f(cp), 0);
+    const completed = sum((cp) => cp.dungeon.completed), failed = sum((cp) => cp.dungeon.failed), ended = cps.filter((cp) => cp.dungeon.failedShare !== null);
+    const share = ended.length ? { v: failed / (completed + failed), pm: ended.length === k ? fig(cps.map((cp) => cp.dungeon.failedShare)).pm : null } : null;
+    return {
+        seeds: k, simHours: sum((cp) => cp.simHours), completed, failed,
+        failedShare: share, // null: no run ended
+        completedPerHour: fig(cps.map((cp) => cp.dungeon.completedPerHour)),
+        profitPerDay: fig(cps.map(withTokens)), profitTokensZeroPerDay: fig(cps.map((cp) => withTokens(cp) - cp.party.tokenValuePerDay)),
+        tokenValuePerDay: fig(cps.map((cp) => cp.party.tokenValuePerDay)), expPerHour: fig(cps.map((cp) => cp.party.expPerHour)), deathsPerHour: fig(cps.map((cp) => cp.party.deathsPerHour)),
+        perRun: cps[0].dungeon.perRun,
+    };
+}
+
+// Why a measured dungeon is not searched, or null: { reason: 'no-run' } (no run ended in the measured hours), { reason: 'failed-runs', failedShare, limit },
+// or { reason: 'no-token-price', tokens } (the token goal with no shop trade known for the dungeon's token).
+export function refusalOf(figures, goal, limit = FAILED_RUNS_LIMIT) {
+    if (!figures.failedShare) return { reason: 'no-run' };
+    if (figures.failedShare.v > limit) return { reason: 'failed-runs', failedShare: figures.failedShare, limit };
+    if (goal === 'tokens' && figures.perRun.tokensUnpriced.length) return { reason: 'no-token-price', tokens: figures.perRun.tokensUnpriced };
+    return null;
+}
