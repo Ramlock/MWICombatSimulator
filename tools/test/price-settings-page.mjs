@@ -144,6 +144,10 @@ try {
     await step('Cowbells off again', 'countCowbellsToggle', false, { cowbells: false }, down);
     await step('Cowbells on, at the ask', 'countCowbellsToggle', true, { cowbells: true }, up);
 
+    const longPrices = await js(`[...document.querySelectorAll('.profit-table td[contenteditable]')].map((c) => c.textContent).filter((x) => /[.][0-9]{3,}|e/.test(x))`);
+    check('no price cell shows more than two decimals', Array.isArray(longPrices) && longPrices.length === 0, JSON.stringify(longPrices));
+    check('a hint is light enough to read in dark mode', await js(`(() => { document.body.classList.add('dark-mode'); const c = getComputedStyle(document.getElementById('countCowbellsHint')).color.match(/[0-9.]+/g).map(Number); return c[0] === 180 && c[1] === 180 && c[2] === 180; })()`));
+
     check('a reload', await open());
     check('the Cowbell setting is kept in the browser', await js(`document.getElementById('countCowbellsToggle').checked === true`));
     await js(`document.getElementById('buttonGetPrices').click(); true`);
