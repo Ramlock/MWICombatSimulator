@@ -78,7 +78,7 @@ One loop for books, switches and later skills; it knows nothing of what a level 
 ## In the window (`src/whatif/panel.mjs`)
 
 - Two boxes, `abilitylevels` (books on held abilities) and `books` (switches); both ticked by default, from one constant, `BOOK_BOXES_TICKED`. `books` is in `EXPORT_LEVERS`: without the exporter's learned abilities the player is listed as skipped.
-- Every payback the window shows goes through `paybackText(days, t)`: no decimals anywhere (`paybackUnit` in `payback.mjs`): "< 1 day" under a day, the whole payback day under 60, whole months under 730 days, then whole years; past `HORIZON_DAYS` "over 5 years" with the horizon's note as a help mark.
+- Every payback the window shows goes through `paybackText(days, t)`: no decimals anywhere (`paybackUnit` in `payback.mjs`): "< 1 day" under a day, the whole payback day under 60, whole months under 730 days, then whole years; past `HORIZON_DAYS` "over 5 years" with the horizon's note as a help mark. A payback shown after "≤" (its cost is an upper bound) rounds months and years up, never below the bound: 2.49 months reads "≤ 3 months", a plain 2.49 months "2 months".
 - A books step in Chosen changes carries its marks (`bookMarks`: "gain stops between X and Y" for a knee, "evenness assumed", "up to N" when the gain's high end would reach further) and a help mark naming the race pick's payback it beat (`versus`) and the two-bases weak point. A books row in the rounds table carries the same marks.
 - The rows not bought (`result.books[].notTaken`, and `result.booksApart` as "not measured") are a closed list under See details, `#whatIfBooksNotTaken` (Player, Change, Cost, Payback, Why), opened by an amber chip under the answer like the other left-out lists.
 

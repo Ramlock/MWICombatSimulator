@@ -675,8 +675,8 @@ const confirmedPayback = (v) => (typeof v === 'number' && v > 0 ? v : null);
 // Every payback the window shows: the one formatter (the units and the rounding: payback.mjs paybackUnit; no decimals). Past the horizon ("no limit" is a
 // cap of 5 years) it reads "over 5 years", its note on hover. `plain`: text with no markup (a title attribute, the chart). Not a number: a dash.
 // The number is plain text, never a data-num span: the page re-renders those with its own digits (45 days would read 45.0).
-export function paybackText(days, t, plain = false) {
-    const u = paybackUnit(days);
+export function paybackText(days, t, plain = false, up = false) {
+    const u = paybackUnit(days, up);
     if (!u) return '—';
     const text = u.unit === 'days' ? plural(t, 'payback.days', u.n, { n: plainNum(u.n) }) : t('payback.' + u.unit, { n: plainNum(u.n) });
     return plain ? text : esc(text) + (u.unit === 'over' ? help(esc(t('payback.overTip'))) : '');
@@ -686,7 +686,8 @@ export function paybackText(days, t, plain = false) {
 // it, so the cell is a dash with the real payback as its hover title, as the gain cells do. The one helper of every Payback cell.
 const paybackCell = (row, t, gain = null, floor = null) => {
     if (row.payback === null || row.payback === undefined) return row.cost === 0 ? esc(t('result.noCost')) : '—';
-    const shown = (plain) => (upper(row) && row.payback >= 1 ? '≤ ' : '') + paybackText(row.payback, t, plain);
+    const bound = upper(row) && row.payback >= 1; // an upper bound rounds up: "≤ 2 months" on 2.49 months would be false
+    const shown = (plain) => (bound ? '≤ ' : '') + paybackText(row.payback, t, plain, bound);
     return gain && isNoChange(gain[0], gain[1], floor) ? `<span title="${esc(shown(true))}">—</span>` : shown(false);
 };
 
