@@ -10,6 +10,8 @@
 // started) follows the steps and stays above the grey confirmation. Rows are added as steps start, so the count grows.
 // With plan.kinds (the ticked ones of the foods and drinks levers, in that order) a part comes first for each: 'foods' (Stage F) and 'drinks' (Stage D), each its
 // own three halvings run as one part; the runner reports stage 'foods' / 'drinks' and the part shows the current batch).
+// With plan.loadouts (how many characters have their ability loadout searched) each one has its rows after the foods and drinks: 'loadout-sets', then
+// 'loadout-specials' (a tank in a party only, so it is there once it runs) and 'loadout-orders'; index = the character's place among them, from 1.
 // A row whose winner is under its pick check carries checking, checkWhat ({ player, desc }), checkWho (foods and drinks: { index, of }), checkDone / checkPlanned;
 // a row whose winner a check left out carries failed ([{ stage, player, desc, seeds, gainPerUser, sePerUser, buyerNet?, buyerNetSe? }], in order); a race row carries
 // candidates (all of the stage's candidates, the bar's total), back (progress.stageBack: the changes a winner left out by its check brought back into the race) and, while a resumed round runs, kept ({ kept, total }: its runs the record held).
@@ -21,7 +23,7 @@
 // round's and may rise and fall, so the window shows them as numbers). A part with a round has no bar: a race stage has no known total. }. A stop leaves the running part running: the rows stay as they were.
 
 export function createParts(plan) {
-    const { stages, keep = [], maxSteps, kinds = [] } = plan;
+    const { stages, keep = [], maxSteps, kinds = [], loadouts = 0 } = plan;
     // Pool entering each stage: the screen gets every candidate, each halving at most the survivors of the one before. A cut keeps
     // "keep" free AND "keep" paid candidates, so up to twice "keep" enter the next stage. Unknown until setCandidates (the rest of the
     // search is built on the foods and drinks Stages F and D choose).
@@ -44,7 +46,9 @@ export function createParts(plan) {
     const parse = (stage) => {
         if (stage === 'screen') return { kind: 'screen', index: 0 };
         if (kinds.includes(stage)) return { kind: stage, index: 0 };
-        let m = /^halving (\d+)$/.exec(stage);
+        let m = /^loadout (sets|specials|orders) (\d+)$/.exec(stage);
+        if (m) return { kind: 'loadout-' + m[1], index: Number(m[2]) };
+        m = /^halving (\d+)$/.exec(stage);
         if (m) return { kind: 'halving', index: Number(m[1]) };
         m = /^greedy step (\d+)$/.exec(stage);
         if (m) return { kind: 'step', index: Number(m[1]) };
@@ -104,6 +108,10 @@ export function createParts(plan) {
             for (const kind of kinds) {
                 const r = rows.find((x) => x.kind === kind);
                 out.push(r ? { ...r } : { kind, index: 0, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
+            }
+            for (let i = 1; i <= loadouts; i++) for (const kind of ['loadout-sets', 'loadout-specials', 'loadout-orders']) {
+                const r = rows.find((x) => x.kind === kind && x.index === i);
+                if (r || kind !== 'loadout-specials') out.push(r ? { ...r } : { kind, index: i, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
             }
             for (let si = 0; si < stages.length; si++) {
                 const kind = si === 0 ? 'screen' : 'halving';

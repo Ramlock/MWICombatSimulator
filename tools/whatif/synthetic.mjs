@@ -2,7 +2,7 @@
 // generic party, a generic price snapshot and, for the changes the core will build from them, each one's known true gain, cost and noise. The core gets
 // the real seams everywhere (data, store, sink, hash, buildDtos, Trigger) except two, which this file fakes:
 //   pool  createSyntheticPool(scenario): run(task) answers { variant, seed, wallSeconds, checkpoints } computed from the scenario instead of an engine run
-//   sim   syntheticSim(realSim, scenario): measureNeed answers the scenario's food need; runParty throws (only the trigger probe calls it, and the trigger lever is off)
+//   sim   syntheticSim(realSim, scenario): measureNeed answers the scenario's food need, measureAbility one made-up mean hit and heal; runParty throws (only the trigger probe calls it, and the trigger lever is off)
 // The core does not know it is fake. Nothing here imports the core, the engine or any file API but readFileSync (loadScenario).
 //
 // Scenario:
@@ -89,6 +89,7 @@ export function syntheticSim(realSim, scenario) {
         async measureNeed({ seeds, hours = 20 }) {
             return { hours, seeds, perSeed: [], mean: structuredClone(scenario.model.need), sources: { hp: [], mp: [] } };
         },
+        async measureAbility({ ability }) { return { ability, hit: { mean: 400, n: 1000 }, heal: { mean: 200, n: 1000 } }; },
         async runParty() { throw new Error('synthetic scenario: runParty is not available (the trigger lever must be off)'); },
     };
 }
@@ -149,7 +150,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
             stopped(s) { result = s; },
             final(s, md) { result = s; markdown = md; return 'memory'; },
         },
-        sim: syntheticSim({ runParty: E.runParty, measureNeed: E.measureNeed, buildDtos: E.buildDtos, Trigger }, scenario),
+        sim: syntheticSim({ runParty: E.runParty, measureNeed: E.measureNeed, zoneMonsters: E.zoneMonsters, buildDtos: E.buildDtos, Trigger }, scenario),
     };
     const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic' };
     const outcome = await main(settings, seams);

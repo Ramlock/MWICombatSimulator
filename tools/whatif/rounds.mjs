@@ -58,7 +58,16 @@ export function tQuantile(p, df) {
     return (lo + hi) / 2;
 }
 // The two-sided multiplier of the standard error for a coverage (0.99 -> 99%) at df degrees of freedom.
-export const tMult = (coverage, df) => tQuantile(1 - (1 - coverage) / 2, Math.max(1, df));
+const tMemo = new Map(); // memoized: the first look of a race asks for the same few, once per candidate
+export function tMult(coverage, df) {
+    const key = coverage + '|' + df;
+    let m = tMemo.get(key);
+    if (m === undefined) {
+        if (tMemo.size > 50000) tMemo.clear();
+        tMemo.set(key, m = tQuantile(1 - (1 - coverage) / 2, Math.max(1, df)));
+    }
+    return m;
+}
 
 // The degrees of freedom of a difference of two means: n - 1 for the paired rule, Welch-Satterthwaite for the unpaired one.
 export function dfOf(vs, bs, rule) {
@@ -285,7 +294,10 @@ function cutOf(c, { goal, mult, bars, payLimit }) {
     if (goal === 'profit' && c.cost.cost > 0 && overPaybackLimit(c.cost.cost, hi, payLimit)) return 'payback';
     return null;
 }
-export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), ties = new Map(), payLimit = 0, nearRuns = 0, order = [] }) {
+// `current` false: the current setup is no candidate (severalEnd below: whole loadouts at one level, which only another loadout can beat).
+// `oneBeater`: a change is judged against the highest lower end alone and keeps that one in `beatenBy`: who goes out is the same, and thousands of changes do
+// not each hold a list of thousands.
+export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), ties = new Map(), payLimit = 0, nearRuns = 0, order = [], current = true, oneBeater = false }) {
     const groups = new Map();
     for (const c of cands) {
         if (c.refuted || c.timeOnly) continue;
@@ -298,19 +310,31 @@ export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(
         // A tied change whose A went out, and a beaten one whose beaters all left (or were refuted), come back before the cuts, and again after them while any falls,
         // so they are judged this round. The loop ends: a change put back out by the highest lower end returns only if that one leaves, and it leaves only to a
         // higher one. A beaten change beats no other change, but the current setup is judged against every one not cut by the bar, the payback limit or the run limit (noChange).
-        const inRace = () => [CURRENT, ...list.filter((c) => !LEFT_RACE.includes(c.out))];
+        const inRace = () => [...(current ? [CURRENT] : []), ...list.filter((c) => !LEFT_RACE.includes(c.out))];
         releaseOut(list);
         do {
             for (const c of list) if (!c.out) c.out = cutOf(c, { goal, mult, bars, payLimit }) ?? undefined;
             const st = inRace(), span = new Map(st.map((c) => [c, spanOf(c, goal, mult)]));
-            const racing = st.filter((e) => e.out !== 'beaten'), beaters = (c) => racing.filter((e) => e !== c && span.get(e).lo > spanOf(c, goal, mult).hi);
+            const racing = st.filter((e) => e.out !== 'beaten'), top = racing.reduce((a, e) => (!a || span.get(e).lo > span.get(a).lo ? e : a), null);
+            const beaters = (c) => { const hi = span.get(c).hi; return (oneBeater ? [top] : racing).filter((e) => e !== c && span.get(e).lo > hi); };
             for (const c of list) if (!c.out) { const by = beaters(c); if (by.length) { c.out = 'beaten'; c.beatenBy = by; } }
             stopNear(list, { goal, mult, bars, nearRuns });
         } while (releaseOut(list).length);
         tieOf(list, { goal, mult, ties });
-        pools.push({ key, player: byPlayer ? list[0].player : null, changes: list.filter((c) => !c.out), noChange: !inRace().some((e) => e !== CURRENT && spanOf(e, goal, mult).lo > 0), size: list.length });
+        pools.push({ key, player: byPlayer ? list[0].player : null, changes: list.filter((c) => !c.out), noChange: current && !inRace().some((e) => e !== CURRENT && spanOf(e, goal, mult).lo > 0), size: list.length });
     }
     return pools;
+}
+
+// ---- A race that ends with several left (the ability loadout search) ----
+// Whole loadouts at one common level are raced to find the best few, never one winner: no bar, no payback limit, no tie, no run limit and no current setup
+// (eliminate() with `current` false). A loadout leaves only when its best case is under another's worst case. The race ends when `keep` or fewer stand, or when
+// each one standing has `maxRuns` runs; the `keep` best standing go on. `unitOf(c)`: what is counted as one (two trigger candidates of one loadout are one);
+// `pickOf(c)`: of the changes with the same answer only the best goes on.
+export const severalEnd = (standing, { keep, maxRuns, unitOf }) => new Set(standing.map(unitOf)).size <= keep || standing.every((c) => c.k >= maxRuns);
+export function severalBest(standing, { keep, pickOf }, cmp) {
+    const seen = new Set();
+    return standing.filter((c) => c.est).sort(cmp).filter((c) => { const id = pickOf(c); if (seen.has(id)) return false; seen.add(id); return true; }).slice(0, keep);
 }
 
 // ---- A failed pick check (approved by the owner, 2026-11-14: "When a winner fails its check, every combination that only the winner had put out comes back, and

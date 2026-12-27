@@ -7,7 +7,7 @@
 //       "replace": "/items/x" instead of "index" picks the slot holding that item
 //   { "op": "drink", "player": "<player>", "index": 0, "item": "/items/x" }
 //   { "op": "ability", "player": "<player>", "index": 3, "ability": "/abilities/life_drain", "level": 51 }
-//       "replace": "/abilities/x" instead of "index" picks the slot holding it; no "level" keeps the slot's level
+//       "replace": "/abilities/x" instead of "index" picks the slot holding it; no "level" keeps the slot's level; ability null empties the slot
 //   { "op": "abilityLevel", "player": "<player>", "index": 3, "delta": 1 }
 //   { "op": "abilityOrder", "player": "<player>", "order": [0, 2, 1, 3, 4] }   new slot i holds old slot order[i]
 //   { "op": "unequip", "player": "<player>", "slot": "off_hand" }                empties the slot (a two-hand swap)
@@ -48,7 +48,7 @@ export function applyOps(setups, ops = []) {
             case 'ability': {
                 const i = o.replace ? s.abilities.findIndex((x) => x?.abilityHrid === o.replace) : o.index;
                 if (i < 0) throw new Error(`${s.name} has no ${o.replace}`);
-                s.abilities[i] = { abilityHrid: o.ability, level: o.level ?? s.abilities[i].level };
+                s.abilities[i] = o.ability ? { abilityHrid: o.ability, level: o.level ?? s.abilities[i].level } : null;
                 break;
             }
             case 'abilityLevel': s.abilities[o.index].level = Number(s.abilities[o.index].level) + o.delta; break;
