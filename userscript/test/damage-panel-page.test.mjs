@@ -61,7 +61,7 @@ const HARNESS = `(() => {
   T.box = (s) => { const r = T.q(s).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom, cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; };
   T.rows = () => T.qa('.row:not(.h)').map((r) => ({ name: r.children[0].textContent, w: [...r.querySelectorAll('.bar i')].reduce((a, i) => a + parseFloat(i.style.width), 0), parts: [...r.querySelectorAll('.bar i')].map((i) => ({ w: parseFloat(i.style.width), color: i.style.backgroundColor, avg: getComputedStyle(i).backgroundImage !== 'none' })), gave: r.children[4].textContent, color: r.querySelector('i').style.backgroundColor, rate: r.children[2].textContent, share: r.children[3].textContent, tip: r.title }));
   T.shown = (s) => { const e = T.q(s); return !!e && e.getClientRects().length > 0; };
-  T.cut = () => T.qa('.hd,.row,.ft,.row>*:not(.nm),.ft>*,.dr>.r').filter((e) => e.scrollWidth > e.clientWidth + 1 && e.getClientRects().length).map((e) => e.className + ':' + e.textContent);
+  T.cut = () => T.qa('.hd,.hd>*,.row,.ft,.row>*:not(.nm),.ft>*,.dr>.r').filter((e) => e.scrollWidth > e.clientWidth + 1 && e.getClientRects().length).map((e) => e.className + ':' + e.textContent);
   T.wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
 })()`;
 
@@ -275,6 +275,19 @@ try {
         assert.deepEqual(await run(`return T.box('.panel')`), r.p);
         await shot('part2-narrow.png');
         await size(360, 640); await run('await T.wait(100)'); assert.deepEqual(await run('return T.cut()'), [], 'nor on a phone');
+    });
+
+    await test('a window up to 500 px wide: the switches on a second line, whole in each language; folded, one line', async () => {
+        const heads = `const y = (q) => Math.round(T.box(q).cy); return { lines: [y('.hd .seg') > y('.hd b'), y('.hd .seg') === y('.hd .mode'), y('.fold') === y('.hd b')], cut: T.cut(), page: document.documentElement.scrollWidth }`;
+        for (const lang of ['en', 'pt', 'zh']) {
+            await size(420, 800, 2); await open({}, lang); await run(`T.play(1, ${PER}, 900); T.fight(); for (let s = 0; s < 6; s++) { T.off += 1000; ${PER}.forEach((d, i) => T.hit(i, d)); } await T.wait(650)`);
+            for (const w of [320, 360, 420, 500]) { await size(w, 800, 2); await run('await T.wait(50)'); assert.deepEqual(await run(heads), { lines: [true, true, true], cut: [], page: w }, lang + ' ' + w); }
+            await size(501, 800, 2); await run('await T.wait(50)'); assert.deepEqual(await run(heads), { lines: [false, true, true], cut: [], page: 501 }, lang + ' 501');
+            await size(420, 800, 2); await run('await T.wait(50)'); await shot('header-420-' + lang + '.png');
+            // the check itself: with the switches on the title's line, as before 0.17.2, they are found cut
+            assert.ok((await run(`const s = document.createElement('style'); s.textContent = '.panel:not(.folded) .hd{flex-wrap:nowrap}.panel:not(.folded) .hd::after{content:none}.hd .seg{flex:0 1 auto}'; T.q('.hd').getRootNode().append(s); const c = T.cut(); s.remove(); return c`)).some((c) => c.startsWith('seg')), lang + ': the check finds a cut switch');
+        }
+        await click('.fold'); await run('await T.wait(50)'); assert.deepEqual(await run(`return [Math.round(T.box('.hd').h), T.shown('.hd .seg'), T.cut()]`), [40, false, []]);
     });
 
     await test('one scroll axis: a low window scrolls the panel up and down only', async () => {
