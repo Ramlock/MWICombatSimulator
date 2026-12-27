@@ -1167,7 +1167,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         const n = new Set(result.skippedNoExport.flatMap((g) => g.players)).size;
         D.push(countList(t('result.skippedNoExportK'), plural(t, 'result.skippedNoExport', n, { n, levers: result.skippedNoExport.map(lever).join(', ') }), 'whatIfSkippedNoExport', result.skippedNoExport.map((g) => `<tr>${td(chip(esc(lever(g))))}${td(g.players.map((x) => chip(esc(x))).join(' '))}</tr>`), [[t('progress.col.stage')], H.player], t));
     }
-    if (result.apart?.length) D.push(closedList('apart', 'whatIfApart', result.apart.map((a) => `<tr>${td(shown(a))}${td(chip(esc(a.note)))}</tr>`), {}, t, [H.change, ['']]));
+    if (result.apart?.length) D.push(closedList('apart', 'whatIfApart', result.apart.map((a) => `<tr>${td(esc(a.player ?? ''))}${td(shown(a))}${td(chip(esc(a.note)))}</tr>`), {}, t, [H.player, H.change, ['']]));
     if ((result.steps || []).some(upper) || (result.singles || []).some(upper) || (result.overBudget || []).some(upper)) D.push(`<div class="mt-2">${chip('≤ ' + esc(t('result.upperChip')))}${help(esc(t('result.upperNote')))}</div>`);
     // The "See details" toggle opens the details and the search rounds (#whatIfRounds, drawn by main.js under the result) together.
     if (D.length || result.round || running) L.push(`<div class="whatif-details-line">${foldLine('whatIfDetails whatIfRounds', '', '', t('result.detailsShow'), t('result.detailsHide'))}</div><div class="whatif-more whatif-details" id="whatIfDetails" hidden>${D.join('')}</div>`);

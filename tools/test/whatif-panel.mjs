@@ -173,7 +173,7 @@ const result = {
         { id: 'a', player: 'Alpha', desc: 'Ring +5 → +6', lastStage: '8x300', gain: 3000, se: 600, gainPerUser: 1500, sePerUser: 300, cost: 1e6, payback: 333.3, costPath: 'market', accepted: true, ops: [{ op: 'enhance', player: 'Alpha', slot: 'ring', delta: 1 }] },
         { id: 'd', player: 'Alpha', desc: 'Food 2 → cake', lastStage: '4x50', gain: -100, se: 900, gainPerUser: -50, sePerUser: 450, cost: 0, payback: null, costPath: 'loadout', accepted: false, ops: [{ op: 'food', player: 'Alpha', index: 1, item: '/items/cake' }] },
     ],
-    apart: [{ id: 'e', desc: 'Some token item', note: 'no seller' }],
+    apart: [{ id: 'e', player: 'Beta', desc: 'Beta Some token item', note: 'no seller' }],
     overBudget: [{ id: 'f', player: 'Beta', desc: 'Big staff +10', cost: 7e9, costPath: 'market' }, { id: 'g', player: 'Alpha', desc: 'Fireball 30 → 40 <books>', cost: 3e8, costBound: 'upper', costPath: 'books' }],
     options: { zone: '/actions/combat/x', pricesTimestamp: 1700000000, pricesSource: 'snapshot' },
 };
@@ -189,7 +189,7 @@ const result = {
         !/<tbody><tr[^]*Food 2[^]*<\/tbody><tbody class="whatif-more"/.test(html) && (html.match(/data-whatif-more="whatIfMoreSingles"/g) || []).length === 1);
     check('result: "Each change alone" starts collapsed: its heading with the count chip N and its note behind a help mark, one Show toggle, the whole table (its grey rows and their toggle too) inside one hidden body', (() => { const i = html.indexOf('whatIfEachChange'), n = result.singles.length; const fold = html.slice(html.indexOf('Each change alone'), html.indexOf('data-whatif-more="whatIfEachChange"')); return html.indexOf('Each change alone') > 0 && html.indexOf('Each change alone') < html.indexOf('data-whatif-more="whatIfEachChange"') && fold.includes(`whatif-chip-n"><span data-num="${n}"`) && fold.includes('data-tip="' + locales.en.result.singlesNote) && html.includes('data-whatif-more="whatIfEachChange" data-show="Show" data-hide="Hide">Show</button>') && /<div class="whatif-more" id="whatIfEachChange" hidden><table/.test(html) && html.indexOf('whatIfMoreSingles') > html.indexOf('<div class="whatif-more" id="whatIfEachChange"') && html.indexOf('</div>', html.indexOf('data-whatif-more="whatIfMoreSingles"')) > 0 && html.indexOf('data-whatif-more="whatIfMoreSingles"') < html.indexOf('</div>', html.indexOf('data-whatif-more="whatIfMoreSingles"')) && i > 0; })());
     check('result: the cost path cell wraps (its chip in a wrap cell, the price path in the shown language)', /<td class="wrap"><span class="whatif-chip[^"]*"[^>]*>buy<\/span><\/td>/.test(html));
-    check('result: unknown costs listed apart', /<table[^>]*id="whatIfApart"[^>]*>[^]*<tr><td>Some token item<\/td><td><span class="whatif-chip">no seller<\/span><\/td><\/tr>/.test(html));
+    check('result: unknown costs listed apart', /<table[^>]*id="whatIfApart"[^>]*>[^]*<tr><td>Beta<\/td><td>Some token item<\/td><td><span class="whatif-chip">no seller<\/span><\/td><\/tr>/.test(html));
     check('result: an older confirmation shows the party gain, the saved cost and payback', html.includes('data-num="2900"') && html.includes('data-num="450"') && html.includes('9 months'));
     check('result: no spent-of-budget line', !html.includes('Spent of budget') && !html.includes('data-num="50000000"'));
     check('result: text is escaped', html.includes('&lt;books&gt;') && !html.includes('<books>'));
@@ -750,7 +750,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
         steps: result.steps.map((x, i) => (i === 0 ? { ...x, desc: boots } : x)),
         singles: result.singles.map((x, i) => (i === 0 ? { ...x, desc: boots } : x)),
         overBudget: [{ id: 'o', player: 'Alpha', desc: boots, cost: 7e9, costPath: 'market' }],
-        apart: [{ id: 'u', desc: 'Beta ability 2 empty -> learn fireball 30', note: 'no seller' }] };
+        apart: [{ id: 'u', player: 'Beta', desc: 'Beta ability 2 empty -> learn fireball 30', note: 'no seller' }] };
     const shownEn = h('en', withIds), shownPt = h('pt', withIds);
     check('names: steps, singles, the over-budget list and the unknown-cost list all show names', (shownEn.match(/Pathseeker Boots ★ \+12/g) || []).length === 3 && shownEn.includes('<span class="whatif-to">learn Fireball 30</span></td><td><span class="whatif-chip">no seller</span>') && !shownEn.includes('pathseeker_boots_refined'), shownEn.slice(0, 200));
     check('names: the same in pt', shownPt.split(pt.itemNames['/items/pathseeker_boots_refined'] + ' +12').length === 4 && !shownPt.includes('pathseeker_boots_refined'));
@@ -766,7 +766,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const leadHtml = h('en', lead);
     check('player lead: steps and singles show the player once (its column), the over-budget row once before the comma, a desc without a prefix as it is',
         leadHtml.includes('<td>Alpha</td><td class="chg"><span class="whatif-from">Feet Pathseeker Boots ★ +12') && !leadHtml.includes('Alpha Feet') && leadHtml.includes('<tr><td>Alpha</td><td><span class="whatif-from">Feet Pathseeker Boots ★ +12') && leadHtml.includes('<tr><td>Beta</td><td><span class="whatif-from">Poke 5</span><span class="whatif-arrow">→</span><span class="whatif-to">6</span>'), leadHtml.slice(0, 300));
-    check('player lead: the unknown-cost list has no player column, so its lead stays', leadHtml.includes('<span class="whatif-from">Beta ability 2 empty</span><span class="whatif-arrow">→</span><span class="whatif-to">learn Fireball 30</span></td><td><span class="whatif-chip">no seller</span>'));
+    check('player lead: the unknown-cost list names the player in his column, so its lead goes too', leadHtml.includes('<td>Beta</td><td><span class="whatif-from">ability 2 empty</span><span class="whatif-arrow">→</span><span class="whatif-to">learn Fireball 30</span></td><td><span class="whatif-chip">no seller</span>'));
     check('player lead: without names the lead is dropped too, and the ops are untouched', panel.renderResult(lead, t).includes('<td>Alpha</td><td class="chg"><span class="whatif-from">feet pathseeker_boots_refined') && JSON.stringify(lead.steps[0].ops) === JSON.stringify(result.steps[0].ops));
 
     // The "where the page differs" warning shows names for every id a difference holds (generic fixtures; diffSetups stays raw).
