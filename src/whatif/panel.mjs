@@ -8,6 +8,7 @@ import { EN as TRIG_EN, readChange, readList, changeWords, listWords, termOf } f
 import { applyOps, applyMeasured } from './applyOps.mjs';
 import { numberHtml, formatNumber, unitOf } from '../numberFormat.js';
 import { isMarketplace } from '../marketplace.mjs';
+import { guildLevels } from '../guildLevels.mjs';
 import { paybackDays, paybackUnit, HORIZON_DAYS } from './payback.mjs';
 import { FIGURE_MIN_SEEDS, figureSeeds } from './figure.mjs';
 
@@ -334,6 +335,10 @@ export function diffSetups(page, base) {
         const rooms = (s) => Object.fromEntries(Object.entries(s.houseRooms || {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => [k, Number(v)]));
         const pr = rooms(p), br = rooms(b);
         for (const r of new Set([...Object.keys(pr), ...Object.keys(br)])) add(r, pr[r] ?? 0, br[r] ?? 0);
+        // The guild's shrines, read as the import reads them (guildLevels), each under its shrine's id, which has a name; no level is level 0.
+        const shrines = (s) => Object.fromEntries(Object.entries(guildLevels(s)).map(([k, v]) => [k.replace(/^\/guild_buffs\/(\w+)_combat$/, '/guild_shrines/$1'), Number(v) || 0]));
+        const ps = shrines(p), bs = shrines(b);
+        for (const k of new Set([...Object.keys(ps), ...Object.keys(bs)])) add(k, ps[k] ?? 0, bs[k] ?? 0);
         const pt = p.triggerMap || {}, bt = b.triggerMap || {};
         for (const h of new Set([...Object.keys(pt), ...Object.keys(bt)])) add('triggers ' + h, pt[h], bt[h]);
     }

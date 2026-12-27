@@ -337,6 +337,11 @@ const result = {
     const d2 = panel.diffSetups(panel.pageSetups([slots[0]]), result.setups);
     check('diff: a player the page lacks', d2.length === 1 && d2[0].field === 'player' && d2[0].page === 'absent');
     const lv = { ...setup(5) }; lv.abilities = [{ abilityHrid: '/abilities/heal', level: 20 }, { abilityHrid: '/abilities/fireball', level: 30 }];
+    // Guild shrines: read in the page's form (guildBuffs) and the exporters' (guildCombatBuffLevels) alike; no level is level 0.
+    const shrined = (extra) => [{ ...result.setups[0], guildBuffs: undefined, guildCombatBuffLevels: undefined, ...extra }];
+    const ds = panel.diffSetups(shrined({ guildBuffs: { '/guild_buffs/force_combat': 3, '/guild_buffs/tempo_combat': 0 } }), shrined({ guildCombatBuffLevels: { force: 2 } }));
+    check('diff: a guild shrine whose level changed since the search is listed, one at level 0 on both sides is not', JSON.stringify(ds) === JSON.stringify([{ player: 'Alpha', field: '/guild_shrines/force', page: 3, result: 2 }]), JSON.stringify(ds));
+    check('diff: the same shrine levels in the two forms are no difference', panel.diffSetups(shrined({ guildBuffs: { '/guild_buffs/force_combat': 2 } }), shrined({ guildCombatBuffLevels: { force: 2 } })).length === 0);
     check('diff: a level as a string or a number is the same', panel.diffSetups([{ ...lv, name: 'Alpha' }], [result.setups[0]]).length === 0);
     const html = panel.renderDiff(d, t);
     check('diff: rendered with both values', html.includes('Beta, ring') && html.includes('+7') && html.includes('+2'));
@@ -783,6 +788,8 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
         dEn.includes(`${en.houseRoomNames['/house_rooms/dojo']}: here 4, in the search 3`) && dEn.includes(`${en.abilityNames['/abilities/heal']} trigger: here`) &&
         dEn.includes(en.combatTriggerDependencyNames['/combat_trigger_dependencies/self']) && dEn.includes(en.combatTriggerConditionNames['/combat_trigger_conditions/current_mp']) &&
         dEn.includes(en.combatTriggerComparatorNames['/combat_trigger_comparators/greater_than_equal'].replace('>', '&gt;')) && !dEn.includes('/combat_trigger_') && !dEn.includes('/abilities/') && !dEn.includes('/house_rooms/'), dEn);
+    const shrineLine = panel.renderDiff([{ player: 'Alpha', field: '/guild_shrines/force', page: 3, result: 2 }], t, N.en);
+    check('diff names: a guild shrine shows its name', shrineLine.includes(`Alpha, ${en.guildShrineNames['/guild_shrines/force']}: here 3, in the search 2`), shrineLine);
     check('diff names: the same in pt, with the page\'s language and the locale string for the level',
         dPt.includes(pt.itemNames['/items/ring_of_rare_find']) && dPt.includes(pt.equipmentTypeNames['/equipment_types/ring']) && dPt.includes(`nível de ${pt.skillNames['/skills/magic']}: `) && dPt.includes(pt.houseRoomNames['/house_rooms/dojo']) &&
         dPt.includes(pt.abilityNames['/abilities/heal']) && pt.itemNames['/items/ring_of_rare_find'] !== en.itemNames['/items/ring_of_rare_find']);
