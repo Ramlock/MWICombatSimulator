@@ -443,7 +443,7 @@ function sinkFor(r, o) {
     const calls = [], timers = [];
     let t = 1e6;
     const sink = createSink({
-        recorder: r, enabled: () => o.enabled !== false, selfOnly: () => !!o.selfOnly, sent: o.sent, saveSent: o.saveSent,
+        recorder: r, enabled: () => o.enabled !== false, selfOnly: o.selfOnlyFn || (() => !!o.selfOnly), sent: o.sent, saveSent: o.saveSent,
         post: async (body) => { calls.push(J(body)); return o.respond ? o.respond(body, calls.length) : { ok: true, status: 200, text: JSON.stringify({ accepted: body.records.length, duplicate: 0, rejected: 0 }) }; },
         now: () => t, setTimer: (fn, ms) => timers.push({ fn, ms }), log() {},
     });
@@ -681,6 +681,69 @@ await atest('sink: nothing is queued when disabled; selfOnly holds until self is
     assert.ok(recs.length > 0);
     assert.ok(recs.every((x) => x.data.players.length === 1 && x.data.players[0].self));
     assert.ok(!JSON.stringify(s3.calls).includes('"id":8'));
+});
+
+await atest('only my own data: no other slot\'s buffs, casts, hits, trace or actors, in the file and in what is sent; rows already queued when it is turned on are cut too', async () => {
+    const buff = (who, s) => ({ ['/buff_uniques/' + who]: { uniqueHrid: '/buff_uniques/' + who, typeHrid: '/buff_types/t', ratioBoost: 0.1, startTime: s, duration: 1e9 } });
+    const using = (ab, o) => ({ preparingAbilityHrid: ab, isPreparingAutoAttack: false, ...o }), GEAR = { ...GAME.abilityDetailMap };
+    for (const who of ['mine', 'other', 'other2']) GEAR['/abilities/' + who] = { abilityEffects: [{ effectType: '/ability_effect_types/damage', buffs: [{ typeHrid: '/buff_types/x' }] }] };
+    const rec = createRecorder({ clientData: () => ({ ...GAME, abilityDetailMap: GEAR }), trace: true });
+    rec.handle({ type: 'init_character_data', character: { id: 7 } }, 500);
+    const party = (s) => [unit({ character: { id: 8 }, combatBuffMap: buff('other', s), ...using('/abilities/other') }), unit({ character: { id: 7 }, combatBuffMap: buff('mine', s), ...using('/abilities/mine') }), unit({ character: { id: 9 }, combatBuffMap: buff('other2', s), ...using('/abilities/other2') })];
+    const acts = (...slots) => Object.fromEntries(slots.map((i) => [i, ent(1000, 1, 0, 0, { isAutoAtk: true })]));
+    let on = false;
+    const s = sinkFor(rec, { selfOnlyFn: () => on, respond: () => ({ ok: false, status: 0 }) });
+    for (let i = 1; i <= 8; i++) {
+        rec.handle(NB(i, party('s' + i), [mon('/monsters/m', using('/abilities/fear'))]), i * 10000);
+        if (i % 2) for (const [k, slot] of [0, 1, 2].entries()) rec.handle(BU(i, acts(slot), { 0: ent(900 - 100 * k, 0, k + 1, 0) }), i * 10000 + 100 * (k + 1));
+        else { rec.handle(BU(i, acts(0, 2), { 0: ent(900, 0, 1, 0) }), i * 10000 + 100); rec.handle(BU(i, acts(1), { 0: ent(800, 1, 2, 0, { isAutoAtk: true }) }), i * 10000 + 200); }
+        s.sink.notify();
+    }
+    // mixed actors: the own one stays, the others go
+    rec.handle(NB(9, party('s9'), [mon('/monsters/m')]), 90000);
+    rec.handle(BU(9, acts(0, 1), { 0: ent(900, 0, 1, 0) }), 90100);
+    rec.handle(NB(10, party('s10'), [mon('/monsters/m')]), 100000);
+    await tick();
+    assert.ok(s.sink.state.queue.filter((q) => q.type === 'encounter').length > 1 && JSON.stringify(s.sink.state.queue).includes('/abilities/other'), 'whole rows wait in the queue after a failed send');
+    const sentBefore = s.calls.length;
+    on = true;
+    await settle(s);
+    s.timers.filter((x) => x.ms === SINK.RETRY_MIN_MS)[0].fn(); await tick();
+    assert.ok(s.calls.length > sentBefore);
+    const out = [['sent', s.calls.slice(sentBefore)], ['file', rec.exportData(true, 1)]];
+    for (const [name, v] of out) assert.ok(!/other/.test(JSON.stringify(v)), name + ' holds another player\'s: ' + (JSON.stringify(v).match(/.{80}other.{20}/) || [''])[0]);
+    for (const e of [s.calls[sentBefore].records.find((x) => x.type === 'encounter').data, out[1][1].encounters[0]]) {
+        assert.deepEqual(J(e.casts.map((c) => [c.side, c.ability])), [['p', '/abilities/mine']]);
+        assert.deepEqual(J(e.trace.src).sort(), ['/abilities/fear', '/abilities/mine']);
+        assert.equal(e.trace.src[e.trace.rows.find((x) => x[2] === 0)[9]], '/abilities/mine');
+        assert.equal(unpackHits(e.hits, e.startedAt).length, 1);
+    }
+    const f = out[1][1], w = f.windows[0];
+    assert.deepEqual([...new Set(J(w.buffEvents).map((b) => b.uniqueHrid))], ['/buff_uniques/mine']);
+    assert.equal(f.encounters[1].casts.filter((c) => c.side === 'm').length, 1, 'the enemies\' casts stay');
+    assert.equal(f.encounters[1].ambiguous.length, 0, 'an event by two others only');
+    assert.deepEqual(J(f.encounters[8].ambiguous.map((a) => a.actors.map((x) => x.idx))), [[1]]);
+    // the recording itself stays whole
+    assert.equal(rec.state.encounters[0].players.length, 3);
+    assert.ok(JSON.stringify(rec.state.windows[0].buffEvents).includes('other2'));
+});
+
+await atest('sink: with only my own data on, whole rows queued before the player is known wait, and go cut once the player is known', async () => {
+    const r = fresh(), pair = () => [unit({ character: { id: 7 } }), unit({ character: { id: 8 } })];
+    let on = false;
+    const s = sinkFor(r, { selfOnlyFn: () => on, respond: (_b, k) => (k === 1 ? { ok: false, status: 0 } : { ok: true, status: 200, text: '{}' }) });
+    for (let i = 1; i <= 8; i++) { r.handle(NB(i, pair(), [mon('/monsters/m')]), 1000 + i * 100); s.sink.notify(); }
+    await tick();
+    on = true;
+    const before = s.calls.length;
+    await settle(s);
+    s.timers.filter((x) => x.ms === SINK.RETRY_MIN_MS)[0].fn(); await tick();
+    assert.equal(s.calls.length, before, 'the own slot is not known: nothing goes');
+    r.handle({ type: 'init_character_data', character: { id: 7 } }, 3000);
+    for (let i = 9; i <= 16; i++) { r.handle(NB(i, pair(), [mon('/monsters/m')]), 3000 + i * 100); s.sink.notify(); await tick(); }
+    const recs = s.calls.slice(before).flatMap((c) => c.records).filter((x) => x.type !== 'task');
+    assert.ok(recs.length > 0);
+    assert.ok(recs.every((x) => x.data.players.every((p) => p.self)));
 });
 
 await atest('sink: no names or ids travel; the window sent has no internal key', async () => {

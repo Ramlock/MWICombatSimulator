@@ -11,6 +11,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 - Recorder: the first fight after a change of zone is recorded under the new zone. Before, it went under the zone before it.
 - Recorder: a break in the connection of more than a minute is marked in the recording (a new fragment of the window). Before, the message the game sends first after a reconnect hid it.
 - "Import party from game" gives the party of the character you play. Before, until that character's first fight it could give the party another of your characters last fought with, or a party you had left.
+- "Only my own data" leaves out everything of the other party members. Before, their buff changes and casts still went into the file and to the helper, and so did whole fights that were already waiting to be sent when it was turned on.
 - New: when two fights in a row cannot be read, a notice says so and stays until a fight is read whole again.
 
 ### 0.17.0 (2026-12-27)

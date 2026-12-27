@@ -740,9 +740,24 @@
         return { ...g, export: ex, slots: (g.slots || []).filter((s) => s.self) };
     }
     const plainWin = (w) => ({ ...w, key: undefined });
-    const pickSelfWin = (w) => ({ ...w, key: undefined, players: w.players.filter((p) => p.self) });
-    const selfTrace = (tr, slots) => ({ ...tr, rows: tr.rows.filter((r) => r[2] === 1 || slots.includes(r[3])) });
-    const pickSelfEnc = (e) => ({ ...e, ...(e.trace ? { trace: selfTrace(e.trace, e.players.filter((p) => p.self).map((p) => p.slot)) } : {}), ...(e.hits ? { hits: filterHits(e.hits, e.players.filter((p) => p.self).map((p) => p.slot), e.startedAt) } : {}), players: e.players.filter((p) => p.self), ambiguous: e.ambiguous.filter((a) => (a.target.side === 'p' && e.players.some((p) => p.self && p.slot === a.target.idx)) || a.target.side === 'm') });
+    // Only the own slot's: the players, buff changes, casts, hits, trace rows and the actors of an ambiguous event (an event on a monster by other players
+    // alone goes whole). The enemies' part stays. Used for the file and, as a row goes out, for the helper.
+    const ownSlots = (r) => r.players.filter((p) => p.self).map((p) => p.slot);
+    function pickSelfWin(w) {
+        const own = ownSlots(w);
+        return { ...w, key: undefined, players: w.players.filter((p) => p.self), buffEvents: w.buffEvents.filter((b) => own.includes(b.slot)), ...(w.group ? { group: selfGroup(w.group) } : {}) };
+    }
+    function selfTrace(tr, own) {
+        const at = TRACE_FIELDS.indexOf('src'), src = [], rows = tr.rows.filter((r) => r[2] === 1 || own.includes(r[3]));
+        return { ...tr, rows: rows.map((r) => { const name = tr.src[r[at]]; if (!src.includes(name)) src.push(name); return r.map((v, i) => (i === at ? src.indexOf(name) : v)); }), src };
+    }
+    function pickSelfEnc(e) {
+        const own = ownSlots(e), mine = (x) => x.side === 'm' || own.includes(x.idx);
+        return {
+            ...e, ...(e.trace ? { trace: selfTrace(e.trace, own) } : {}), ...(e.hits ? { hits: filterHits(e.hits, own, e.startedAt) } : {}), players: e.players.filter((p) => p.self), casts: (e.casts || []).filter(mine),
+            ambiguous: e.ambiguous.filter((a) => mine(a.target) && (a.target.side === 'p' || !a.actors.length || a.actors.some(mine))).map((a) => ({ ...a, actors: a.actors.filter(mine) })),
+        };
+    }
     const hasSelf = (S) => S.windows.some((w) => w.players.some((p) => p.self)) || S.encounters.some((e) => e.players.some((p) => p.self));
 
     function createRecorder(opts) {
@@ -2180,11 +2195,15 @@
             if (st.queue.length > SINK.MAX_QUEUE) { st.queued.delete(st.queue.shift().key); st.stats.dropped++; }
         }
 
+        // Only the own data is to go but the self slot is not known yet: nothing is queued or sent until it is.
+        const held = () => !!deps.selfOnly() && !hasSelf(S);
+        // The switch is read as a row goes out, not when it was queued: a row that waited in the queue when it was turned on is cut too.
+        const outgoing = (r) => (!deps.selfOnly() || r.type === 'task' ? r : { ...r, data: r.type === 'encounter' ? pickSelfEnc(r.data) : pickSelfWin(r.data) });
+
         // Looks at the recorder and queues what is new. final: also the encounters still inside the delay and the open window.
         function scan(final) {
             if (!deps.enabled()) return;
-            const selfOnly = !!deps.selfOnly();
-            if (selfOnly && !hasSelf(S)) return; // held: the rows go once the self slot is known
+            if (held()) return;
             const lastW = S.windows[S.windows.length - 1];
             const sig = [S.stats.closed, S.windows.length, lastW ? lastW.buffEvents.length + '.' + lastW.battles + (lastW.open ? 'o' : 'c') : '', S.quests.length, S.quests.length ? S.quests[S.quests.length - 1].t : ''].join('|');
             if (!final && sig === st.sig) return;
@@ -2192,7 +2211,7 @@
             const encs = S.encounters;
             for (let i = 0; i < encs.length; i++) {
                 if (!final && encs.length - 1 - i < SINK.DELAY) break;
-                add(pre + encKey(encs[i]), 'encounter', selfOnly ? pickSelfEnc(encs[i]) : encs[i]);
+                add(pre + encKey(encs[i]), 'encounter', encs[i]);
             }
             for (const w of S.windows) {
                 const key = pre + winKeyOf(w);
@@ -2202,9 +2221,9 @@
                     if (last !== undefined && deps.now() - last < SINK.WINDOW_MS) continue;
                 }
                 st.lastWin.set(w.startedAt, deps.now());
-                const data = selfOnly ? pickSelfWin(w) : plainWin(w);
+                const data = plainWin(w);
                 const g = S.groups && S.groups.get(w.startedAt);
-                if (g) data.group = selfOnly ? selfGroup(g) : g; // the setup of that very window (recorder.setGroup)
+                if (g) data.group = g; // the setup of that very window (recorder.setGroup)
                 add(key, 'window', data);
             }
             for (const q of S.quests) add(pre + 'task:' + q.t, 'task', q);
@@ -2213,7 +2232,8 @@
         function takeBatch() {
             const out = [];
             let bytes = 32;
-            for (const r of st.queue) {
+            for (const q of st.queue) {
+                const r = outgoing(q);
                 const size = JSON.stringify(r).length + 1;
                 if (out.length >= st.maxRecords || (out.length && bytes + size > SINK.BATCH_BYTES)) break;
                 out.push(r);
@@ -2286,7 +2306,7 @@
             try {
                 while (st.queue.length) {
                     if (deps.loadSent) adoptSent(deps.loadSent());
-                    if (!st.queue.length) break;
+                    if (!st.queue.length || held()) break;
                     const batch = takeBatch();
                     let res;
                     const startedAt = deps.now();
