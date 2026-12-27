@@ -582,7 +582,7 @@
     // ================= Combat recorder (read-only) =================
     // Spec: docs/codebase/toolasha-loot-tracker.md ("Recorder spec"). Pure state machine: handle(message, nowMs) per game message,
     // exportData(selfOnly) for the file, no DOM and no network. The likelihood split, shares and closed-form checks are NOT here.
-    const REC = { MAX_ENCOUNTERS: 800, MAX_WINDOWS: 200, GAP_MS: 60000, DOT_TICK_MS: 3000, HOT_TICK_MS: 5000, MAX_AMBIGUOUS: 100, MAX_CASTS: 200, MAX_QUESTLOG: 300, MAX_PENDING_AGE: 2, MAX_HITS: 20000, MAX_TRACE: 1500, MAX_GROUPS: 8, MAX_BYTES: 8 * 1048576 };
+    const REC = { MAX_ENCOUNTERS: 800, MAX_WINDOWS: 200, GAP_MS: 60000, DOT_TICK_MS: 3000, HOT_TICK_MS: 5000, MAX_AMBIGUOUS: 100, MAX_CASTS: 200, MAX_QUESTLOG: 300, MAX_PENDING_AGE: 2, MAX_HITS: 20000, MAX_TRACE: 1500, MAX_GROUPS: 8, RIPPLE_MP: 10, MAX_BYTES: 8 * 1048576 };
     // MAX_BYTES: the most the recording of one game server may take in script storage (its encounters and windows keys together, as stored text).
     // The userscript manager hands a script all of its storage in one browser message at start, and Chrome refuses one past 64 MiB: the script then
     // cannot start at all, and neither can the other scripts of that manager. Live plus test is 16 MiB, the other keys are capped by count well under
@@ -662,8 +662,9 @@
         const dot = { ...DOT_FALLBACK };
         const heal = new Set(HEAL_FALLBACK);
         const drain = new Set(DRAIN_FALLBACK);
-        const buffAb = new Set();
+        const buffAb = new Set(), cost = {};
         for (const [h, a] of Object.entries((c && c.abilityDetailMap) || {})) {
+            if (a.manaCost > 0) cost[h] = a.manaCost;
             for (const e of a.abilityEffects || []) {
                 if (e.damageOverTimeRatio > 0) dot[h] = { ratio: e.damageOverTimeRatio, ms: e.damageOverTimeDuration / 1e6 };
                 if (String(e.effectType || '').endsWith('/heal')) heal.add(h);
@@ -672,7 +673,7 @@
             }
             if (a.buffs && a.buffs.length) buffAb.add(h);
         }
-        return { dot, heal, drain, buffAb, items: (c && c.itemDetailMap) || {} };
+        return { dot, heal, drain, buffAb, cost, items: (c && c.itemDetailMap) || {} };
     }
 
     function newPlayerRec(slot, self) {
@@ -692,11 +693,11 @@
     function unitFrom(e, gd) {
         const cs = (e.combatDetails && e.combatDetails.combatStats) || {};
         return {
-            hp: nz(e.currentHitpoints, 0), maxHp: nz(e.maxHitpoints, 0), mp: nz(e.currentManapoints, 0),
+            hp: nz(e.currentHitpoints, 0), maxHp: nz(e.maxHitpoints, 0), mp: nz(e.currentManapoints, 0), maxMp: nz(e.maxManapoints, 0),
             atk: nz(e.attackAttemptCounter, 0), dmg: nz(e.damageSplatCounter, 0), crit: nz(e.criticalDamageSplatCounter, 0),
             ab: e.preparingAbilityHrid || '', auto: !!e.isPreparingAutoAttack,
             stun: !!e.isStunned, blind: !!e.isBlinded, sil: !!e.isSilenced, since: {},
-            regenRate: nz(cs.hpRegenPer10, 0), bloom: nz(cs.bloom, 0),
+            regenRate: nz(cs.hpRegenPer10, 0), bloom: nz(cs.bloom, 0), mpRegenRate: nz(cs.mpRegenPer10, 0), lifeSteal: nz(cs.lifeSteal, 0), manaLeech: nz(cs.manaLeech, 0), ripple: nz(cs.ripple, 0),
             canHeal: (e.combatAbilities || []).some((a) => a && gd.heal.has(a.abilityHrid)), dead: false,
         };
     }
@@ -739,7 +740,7 @@
         const noTalismans = () => ({ list: [], power: null, slots: null, belt: null, from: null, savedAt: null });
         const S = {
             server, tal: noTalismans(), selfId: null, zone: null, cur: null, prev: null, win: null, windows: [], encounters: [], quests: [], lastT: 0,
-            dot: [], series: [], carry: [], idx: 0, stats: { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 },
+            dot: [], series: [], carry: [], manaFood: [], manaWait: [], idx: 0, stats: { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 },
             groups: new Map(), lastGroup: null,
         };
         // The group export of each recent window, by its start (in memory only, never in the saved record: it is about 64 KB a window).
@@ -757,7 +758,8 @@
         // carries buffs (side 'p' or 'm', after the hits of the same message), hit({ t, slot, source, monster, amount, hit, crit, from }) for each
         // damage event on a monster (slot -1 when no player can be named; from: for a damage-over-time tick, when the hit that started it landed),
         // life({ t, slot, up, revived }) when a player's HP reaches 0 (up false) or comes back (revived: by a teammate's Revive in the same message),
-        // update(t) after a battle_updated. It only listens: whatever it throws is caught here, and it is dropped and told once (failed), so it can
+        // gain({ slot, source, hp, mp }) for HP or MP a player gained (source: 'regen', 'food:' + item, an ability, 'bloom', 'lifeSteal', 'manaLeech', 'ripple',
+        // '?' when not known; food is told once the next battle start says what was eaten), update(t) after a battle_updated. It only listens: whatever it throws is caught here, and it is dropped and told once (failed), so it can
         // never stop or change the recording.
         let watcher = null;
         const watch = (w) => { watcher = w || null; };
@@ -765,6 +767,8 @@
             if (!watcher) return;
             try { watcher[what](a, b, c); } catch (err) { const w = watcher; watcher = null; try { w.failed(err); } catch { /* nothing more to tell */ } }
         }
+
+        const gain = (slot, source, hp, mp) => { if (watcher && watcher.gain) tell('gain', { slot, source, hp, mp }); };
 
         // ---- messages ----
         function handle(msg, t) {
@@ -958,6 +962,7 @@
                 });
             } else enc.diffSkipped = true;
             resolveHeals(enc, consumes);
+            resolveMana(consumes);
             finalizeSeries(t, false);
             for (const [k, u] of Object.entries(enc.pU)) {
                 for (const [f, key] of [['stun', 'stunnedMs'], ['blind', 'blindedMs'], ['sil', 'silencedMs']]) if (u[f] && u.since[f] != null) enc.players[k].status[key] += t - u.since[f];
@@ -985,13 +990,26 @@
             for (const c of consumes) {
                 if (!c.sp || c.sp.hp <= 0 || c.sp.drink) continue;
                 const s = { slot: c.slot, item: c.item, rec: c.rec, expected: c.sp.hp, n: c.sp.n, per: c.sp.hp / c.sp.n, left: c.sp.n, ageEnc: 0, endAt: null };
-                for (const p of all) if (!p.done && p.slot === c.slot && s.left > 0 && fits(p.r, p.full, s)) { p.done = true; s.left--; s.rec.credited += p.r; addHeal(enc.players[c.slot], 'food:' + c.item, p.r); }
+                for (const p of all) if (!p.done && p.slot === c.slot && s.left > 0 && fits(p.r, p.full, s)) { p.done = true; s.left--; s.rec.credited += p.r; addHeal(enc.players[c.slot], 'food:' + c.item, p.r); if (!p.told) gain(c.slot, 'food:' + c.item, p.r, 0); }
                 S.series.push(s);
             }
             for (const p of all) {
                 if (p.done) continue;
-                if (S.idx - p.idx >= REC.MAX_PENDING_AGE) { enc.players[p.slot] && (enc.players[p.slot].healed.unresolved += p.r); enc.players[p.slot] && (enc.players[p.slot].healed.total += p.r); } else S.carry.push(p);
+                if (S.idx - p.idx >= REC.MAX_PENDING_AGE) { if (!p.told) gain(p.slot, '?', p.r, 0); enc.players[p.slot] && (enc.players[p.slot].healed.unresolved += p.r); enc.players[p.slot] && (enc.players[p.slot].healed.total += p.r); } else S.carry.push(p);
             }
+        }
+
+        // The same for MP, for the watcher only: the recording keeps no source of the MP gained.
+        function resolveMana(consumes) {
+            let wait = S.manaWait;
+            for (const c of consumes) {
+                if (!c.sp || c.sp.mp <= 0 || c.sp.drink) continue;
+                const s = { slot: c.slot, item: c.item, expected: c.sp.mp, n: c.sp.n, per: c.sp.mp / c.sp.n, left: c.sp.n, ageEnc: 0 };
+                wait = wait.filter((p) => { if (p.slot !== s.slot || !(s.left > 0) || !fits(p.r, p.full, s)) return true; s.left--; gain(s.slot, 'food:' + s.item, 0, p.r); return false; });
+                S.manaFood.push(s);
+            }
+            S.manaWait = wait.filter((p) => { if (S.idx - p.idx < REC.MAX_PENDING_AGE) return true; gain(p.slot, '?', 0, p.r); return false; });
+            S.manaFood = S.manaFood.filter((s) => s.left > 0 && ++s.ageEnc < 4);
         }
 
         function finalizeSeries(t, force) {
@@ -1007,8 +1025,8 @@
 
         // ---- battle_updated ----
         function step(u, e) {
-            const p = { hp: u.hp, mp: u.mp, atk: u.atk, dmg: u.dmg, crit: u.crit, ab: u.ab, auto: u.auto, maxHp: u.maxHp };
-            u.hp = nz(e.cHP, u.hp); u.maxHp = nz(e.mHP, u.maxHp); u.mp = nz(e.cMP, u.mp);
+            const p = { hp: u.hp, mp: u.mp, maxMp: u.maxMp, atk: u.atk, dmg: u.dmg, crit: u.crit, ab: u.ab, auto: u.auto, maxHp: u.maxHp };
+            u.hp = nz(e.cHP, u.hp); u.maxHp = nz(e.mHP, u.maxHp); u.mp = nz(e.cMP, u.mp); u.maxMp = nz(e.mMP, u.maxMp);
             u.atk = nz(e.atkCounter, u.atk); u.dmg = nz(e.dmgCounter, u.dmg); u.crit = nz(e.critCounter, u.crit);
             // A record carries either the prepared ability (abilityHrid) or isAutoAtk: true; the other field is then absent.
             if (e.isAutoAtk === true) u.auto = true;
@@ -1035,7 +1053,10 @@
             for (const x of pa.concat(ma)) if (gd.buffAb.has(x.exec)) tell('cast', { t, side: x.side, slot: x.idx, ability: x.exec });
             for (const x of pe) {
                 const pr = enc.players[x.idx];
-                if (x.rise > 0) healEvent(enc, t, x, pa, pr);
+                // what this player's own hits took from the enemies in this message
+                const dealt = x.dAtk > 0 && pa.length === 1 ? me.reduce((a, m) => a + (m.dDmg > 0 ? m.drop : 0), 0) : 0;
+                if (x.rise > 0) healEvent(enc, t, x, pa, pr, dealt);
+                if (x.p.hp > 0) manaEvent(x, dealt);
                 if (x.dMp < 0) pr.mana.spent += -x.dMp; else if (x.dMp > 0) pr.mana.regained += x.dMp;
                 statusStep(x, t);
             }
@@ -1131,21 +1152,36 @@
             return hits.length === 1 ? hits[0] : hits.length > 1 ? 'many' : null;
         }
 
-        function healEvent(enc, t, x, pa, pr) {
-            const r = x.rise, full = x.u.hp >= x.u.maxHp;
+        // Coming back after a death is no heal: only a Revive is told to the watcher.
+        function healEvent(enc, t, x, pa, pr, dealt) {
+            const r = x.rise, full = x.u.hp >= x.u.maxHp, back = !(x.p.hp > 0) && !pa.some((a) => a.exec === '/abilities/revive'), told = (source) => { if (!back) gain(x.idx, source, r, 0); };
             const regen = Math.floor(x.p.maxHp * x.u.regenRate);
-            if (regen > 0 && (r === regen || (full && r < regen))) { pr.healed.total += r; pr.healed.regen += r; return; }
-            for (const s of S.series) if (s.slot === x.idx && s.left > 0 && fits(r, full, s)) { s.left--; s.rec.credited += r; addHeal(pr, 'food:' + s.item, r); return; }
+            if (regen > 0 && (r === regen || (full && r < regen))) { pr.healed.total += r; pr.healed.regen += r; told('regen'); return; }
+            for (const s of S.series) if (s.slot === x.idx && s.left > 0 && fits(r, full, s)) { s.left--; s.rec.credited += r; addHeal(pr, 'food:' + s.item, r); told('food:' + s.item); return; }
             // An ability that heals by itself: a heal ability cast in this update (Quick Aid), or the healed player's own cast of a drain ability
             // (Life Drain heals its caster). The HP gained goes under that ability's key; Bloom's heal on the same cast lands there too (the game
             // gives no source per heal, so it is not split).
             const healers = pa.filter((a) => gd.heal.has(a.exec) || (a === x && gd.drain.has(a.exec)));
-            if (healers.length === 1) { addHeal(pr, healers[0].exec, r); return; }
-            if (healers.length > 1) { healAmbiguous(enc, t, x, pa, 'multi-healer'); pr.healed.unresolved += r; pr.healed.total += r; return; }
-            if (pa.some((a) => a.dAtk >= 2 && a.u.canHeal)) { healAmbiguous(enc, t, x, pa, 'hidden-action'); pr.healed.unresolved += r; pr.healed.total += r; return; }
+            if (healers.length === 1) { addHeal(pr, healers[0].exec, r); told(healers[0].exec); return; }
+            if (healers.length > 1) { healAmbiguous(enc, t, x, pa, 'multi-healer'); told('?'); pr.healed.unresolved += r; pr.healed.total += r; return; }
+            if (pa.some((a) => a.dAtk >= 2 && a.u.canHeal)) { healAmbiguous(enc, t, x, pa, 'hidden-action'); told('?'); pr.healed.unresolved += r; pr.healed.total += r; return; }
             // Bloom: only in updates of casts whose ability does not heal by itself (a drain cast by another player is left out too).
-            if (pa.some((a) => a.u.bloom > 0 && !gd.heal.has(a.exec) && !gd.drain.has(a.exec))) { addHeal(pr, 'bloom', r, true); return; }
-            enc.pending.push({ slot: x.idx, r, t, full, idx: S.idx, done: false });
+            if (pa.some((a) => a.u.bloom > 0 && !gd.heal.has(a.exec) && !gd.drain.has(a.exec))) { addHeal(pr, 'bloom', r, true); told('bloom'); return; }
+            // Life steal: HP on the player's own auto attack, at most that share of what it took. The recording has no name for it and keeps it as before.
+            const steal = x.exec === 'auto' && dealt > 0 && x.u.lifeSteal > 0 && r <= Math.ceil(x.u.lifeSteal * dealt);
+            if (steal) told('lifeSteal');
+            enc.pending.push({ slot: x.idx, r, t, full, idx: S.idx, done: false, told: steal || back });
+        }
+        // Where a rise of MP came from, for the watcher only. A cast pays its cost in the same message, so Ripple's MP is what the cost came out too low by.
+        function manaEvent(x, dealt) {
+            if (!(watcher && watcher.gain)) return;
+            const u = x.u, r = x.dMp, cost = x.dAtk > 0 ? gd.cost[x.exec] || 0 : 0, regen = Math.floor(x.p.maxMp * u.mpRegenRate), full = u.mp >= u.maxMp;
+            if (x.dAtk > 0 && x.exec !== 'auto' && u.ripple > 0 && r + cost === REC.RIPPLE_MP) { gain(x.idx, 'ripple', 0, REC.RIPPLE_MP); return; }
+            if (!(r > 0)) return;
+            if (regen > 0 && (r === regen || (full && r < regen))) { gain(x.idx, 'regen', 0, r); return; }
+            for (const s of S.manaFood) if (s.slot === x.idx && s.left > 0 && fits(r, full, s)) { s.left--; gain(x.idx, 'food:' + s.item, 0, r); return; }
+            if (x.exec === 'auto' && dealt > 0 && u.manaLeech > 0 && r <= Math.ceil(u.manaLeech * dealt)) { gain(x.idx, 'manaLeech', 0, r); return; }
+            S.manaWait.push({ slot: x.idx, r, full, idx: S.idx });
         }
 
         function healAmbiguous(enc, t, x, pa, reason) {
@@ -1175,7 +1211,7 @@
             S.quests = S.quests.filter((x) => !q.has(x.t));
             if (S.groups) for (const t of w) S.groups.delete(t);
         }
-        function clear() { S.windows = []; S.encounters = []; S.quests = []; S.win = null; S.cur = null; S.prev = null; S.dot = []; S.series = []; S.carry = []; S.stats = { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 }; S.groups = new Map(); }
+        function clear() { S.windows = []; S.encounters = []; S.quests = []; S.win = null; S.cur = null; S.prev = null; S.dot = []; S.series = []; S.carry = []; S.manaFood = []; S.manaWait = []; S.stats = { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 }; S.groups = new Map(); }
 
         return { handle, setSelf, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
     }
@@ -1550,6 +1586,7 @@
     // - The part of a player's damage that came from teammates' buffs (createBuffCredit) is kept per giver and ability as [exact, average]; giver -1
     //   (saved as '') is a buff whose caster is not known. Every player's own part is the rest, so a bar always adds up to the damage dealt.
     // - Per player also the damage by ability (by: [damage, blows, landed, crits]; a damage-over-time tick is no blow) and by enemy (foe: [damage]).
+    // - And the HP and MP gained by what gave them (gain: [HP, MP]). A session saved before 0.17.0 has none: its time until then (gainFrom) does not count for them.
     // - A line over time is { step, pts: [[ms, damage of each player, credited damage of each player]] }. Credited: the player's own damage plus what
     //   their buffs and debuffs added to teammates (a buff of unknown origin stays with the one who dealt the damage). A session saved before 0.16.0
     //   has no credited part: its points are read with credited = dealt.
@@ -1564,7 +1601,7 @@
         // An object nested deep times whose innermost values are lists of n numbers.
         const tree = (o, deep, n, ok) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every((v) => (deep ? tree(v, deep - 1, n, ok) : Array.isArray(v) && v.length === n && v.every(ok)));
         const readable = (s) => !!s && s.v === 1 && typeof s.party === 'string' && num(s.ms) && num(s.fights) && num(s.other) && !!s.dealt && typeof s.dealt === 'object' && Object.values(s.dealt).every(num)
-            && tree(s.got, 2, 2, Number.isFinite) && tree(s.by, 1, 4, num) && tree(s.foe, 1, 1, num) && (s.mine === undefined || tree(s.mine, 1, 3, Number.isFinite))
+            && tree(s.got, 2, 2, Number.isFinite) && tree(s.by, 1, 4, num) && tree(s.foe, 1, 1, num) && (s.mine === undefined || tree(s.mine, 1, 3, Number.isFinite)) && (s.gain === undefined || (tree(s.gain, 1, 2, num) && num(s.gainFrom)))
             && !!s.line && s.line.step >= PANEL.SESSION_STEP && Array.isArray(s.line.pts) && s.line.pts.length <= PANEL.POINTS && s.line.pts.every((p) => Array.isArray(p) && [1, 2].some((k) => p.length === k * s.party.split(',').length + 1) && p.every(num));
         // A 0.15.x session's points have no credited part. It is spread from the session's own sums: a player who dealt damage gets their credited
         // total in proportion to their damage in each point, one who dealt none in proportion to the party's; the points still add up to the sums.
@@ -1579,6 +1616,7 @@
                 return [...p, ...p.slice(1).map((d, i) => Math.max(0, dealt[i] > 0 ? d * cred[i] / dealt[i] : party > 0 ? cred[i] * sum / party : d))];
             });
             if (!s.mine) s.mine = {};
+            if (!s.gain) { s.gain = {}; s.gainFrom = s.ms; }
             return s;
         };
         const zeros = (f) => [0, ...f.players.flatMap(() => [0, 0])];
@@ -1588,7 +1626,7 @@
         };
         const mix = (to, from) => { for (const [k, v] of Object.entries(from)) { if (Array.isArray(v)) put(to, k, v); else mix(to[k] || (to[k] = {}), v); } return to; };
         const idOf = (f, slot) => (f.players[slot] ? f.players[slot].id : '');
-        const KEPT = ['by', 'foe', 'got', 'mine'];
+        const KEPT = ['by', 'foe', 'got', 'mine', 'gain'];
         // Adds a fight to lists kept by player id ({ by, foe, got }); in a fight they are by place in the party.
         const merge = (to, f) => f.players.forEach((p, i) => {
             for (const k of KEPT) mix(to[k][p.id] || (to[k][p.id] = {}), k === 'got' ? Object.fromEntries(Object.entries(f.got[i]).map(([g, v]) => [idOf(f, g), v])) : f[k][i]);
@@ -1637,9 +1675,9 @@
                 if (cur) close(t);
                 if (!session || self !== selfId) { const s = self != null ? deps.load(self) : null; session = readable(s) ? widen(s) : null; }
                 selfId = self;
-                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, line: { step: PANEL.SESSION_STEP, pts: [] } };
+                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, gain: {}, gainFrom: 0, line: { step: PANEL.SESSION_STEP, pts: [] } };
                 if (!session.place) session.place = place;
-                cur = { battle, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), line: { step: PANEL.FIGHT_STEP, pts: [] }, other: 0 };
+                cur = { battle, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), gain: each(), line: { step: PANEL.FIGHT_STEP, pts: [] }, other: 0 };
                 if (!credit && players.length > 1) { const map = deps.abilities ? deps.abilities() : null; if (map) credit = createBuffCredit(map); }
                 cur.credit = !!credit && players.length > 1;
                 if (credit) credit.start(msg, t);
@@ -1662,20 +1700,21 @@
                 if (h.amount) put(cur.foe[h.slot], cur.foes[h.monster] || '?', [h.amount]);
                 for (const p of parts) put(cur.got[h.slot][p.slot] || (cur.got[h.slot][p.slot] = {}), p.ability, p.avg ? [0, p.v] : [p.v, 0]);
             },
+            gain(g) { if (cur && cur.gain[g.slot]) put(cur.gain[g.slot], g.source, [g.hp, g.mp]); },
             update(t) { if (cur) cur.last = t; },
         };
         // What to show now, in raw numbers: span 'fight' or 'session'; null while there is nothing to show yet (waiting for a fight to start).
         // id: the player whose details are wanted too. mode 'credited': each bar is the player's own damage plus what their buffs and debuffs added
         // to teammates, taken out of those teammates' bars (the sum of the bars stays the same); anything else: the damage dealt.
         function view(span, now, id, mode) {
-            let ms, fights, other, dealt, all, line, f, places;
+            let ms, fights, other, dealt, all, line, f, places, gainMs;
             const credited = mode === 'credited';
             if (span === 'session') {
                 const s = session;
                 f = cur;
                 if (!f || !s) return null;
                 const live = timeOf(f, now), sum = Object.fromEntries(KEPT.map((k) => [k, mix({}, s[k])]));
-                ms = s.ms + live; fights = s.fights + 1; other = s.other + f.other;
+                ms = s.ms + live; gainMs = ms - s.gainFrom; fights = s.fights + 1; other = s.other + f.other;
                 dealt = f.players.map((p, i) => (s.dealt[p.id] || 0) + f.dealt[i]);
                 merge(sum, f);
                 all = Object.fromEntries(KEPT.map((k) => [k, f.players.map((p) => sum[k][p.id])]));
@@ -1686,7 +1725,7 @@
             } else {
                 f = cur && last && now - cur.t0 < PANEL.NEXT_FIGHT_MS ? last : cur || last;
                 if (!f) return null;
-                ms = timeOf(f, now); fights = 1; other = f.other; dealt = f.dealt; all = f;
+                ms = gainMs = timeOf(f, now); fights = 1; other = f.other; dealt = f.dealt; all = f;
                 line = { step: f.line.step, pts: fightPoints(f, ms) }; places = f.players.map((p, i) => i);
             }
             // A last point shorter than the others is shown with the one before it: alone, a single hit in its first moment would be a peak.
@@ -1716,7 +1755,7 @@
                 return { at, ms: p[0], dealt: d, rates: span === 'session' ? run.map((x) => x / Math.max(1, at / 1000)) : d.map((x) => x / Math.max(1, p[0] / 1000)) };
             });
             const slot = rows.findIndex((r) => r.id === id);
-            return { ms, fights, total, rate: total / sec, other, otherRate: other / sec, otherShare: share(other), credit: f.credit, rows, line: { step: line.step, points }, detail: slot < 0 ? null : detailOf(slot, dealt[slot], sec, all, credited ? rows[slot] : null) };
+            return { ms, fights, total, rate: total / sec, other, otherRate: other / sec, otherShare: share(other), credit: f.credit, rows, line: { step: line.step, points }, detail: slot < 0 ? null : { ...detailOf(slot, dealt[slot], sec, all, credited ? rows[slot] : null), gain: Object.entries(all.gain[slot]).map(([key, [hp, mp]]) => ({ key, hp: hp / Math.max(1, gainMs / 1000), mp: mp / Math.max(1, gainMs / 1000) })) } };
         }
         // One player's damage by ability, by enemy and per teammate's buff, each with the most first; every share is of that player's own bar.
         // c: the player's credited row, for the credited view: by ability, each ability's own damage plus what it added to teammates (the part of
@@ -1760,15 +1799,19 @@
     // is the one the damage panel counts hit by hit (createDamageModel), so the items, the rest and the teammates add up to the recorded damage.
     // A buff that runs out counts at the share of the fight starts it was on at. The split is kept per source and enemy type, so it only has to be worked out
     // again when the stats change, not when the damage does; it is done in the page's idle time.
+    // Regeneration is split the same way, over what adds to the HP and MP of one tick: the most HP or MP times the share of it that comes back.
     // Every battle start checks the gear: when the stats built from it are not the ones the game sent, no line is shown for that fight.
     const ITEMS = { WEIGH_FIGHTS: 20, SAVE_MS: 60000, FURY_MAX: 5, ECHO: 0.5, ORDERS: 480, UPTIME_STEP: 0.05, SLICE_MS: 3 };
     // Buffs with no part in the damage.
     const NO_DAMAGE = /^(hp_regen|mp_regen|wisdom|rare_find|combat_drop_rate|combat_drop_quantity|max_hitpoints|max_manapoints|stamina_level|intelligence_level|life_steal|healing_amplify|threat|tenacity)$/;
+    // Buffs with a part in the regeneration.
+    const BODY = /^(hp_regen|mp_regen|max_hitpoints|max_manapoints|stamina_level|intelligence_level)$/;
     // The Blaze weapon effect, which the game's ability data does not list (the simulator's ability.js).
     const BLAZE = '/abilities/blaze', BLAZE_ACT = { abilityEffects: [{ targetType: 'allEnemies', effectType: '/ability_effect_types/damage', combatStyleHrid: '/combat_styles/magic', damageType: '/damage_types/fire', baseDamageRatio: 0.3 }] };
     // deps: client() = the game's data; worn() = the gear worn now (wornOf), null when not known; self() = the character id; view(now, id) = the damage of the
     // session (createDamageModel.view); ticking(now) = a fight is under way; place() as createDamageModel's; load(id) / save(id, state);
-    // idle(fn) = call fn(deadline) when the page has nothing to do (requestIdleCallback); ready() = told when a split is done.
+    // idle(fn) = call fn(deadline) when the page has nothing to do (requestIdleCallback); ready() = told when a split is done; ahead() = false: a split is only
+    // worked out once it is asked for (share, breakdown), not at every change of the stats.
     function createItemModel(deps) {
         let stats = null, acts = null, credit = null, cur = null, prev = null, who = null, savedAt = 0, wanted = null, job = null, done = null, asked = false, uptime = {};
         function setup() {
@@ -1806,7 +1849,7 @@
                 for (const { id, type, r, f } of buffs) if (credit.buff(id)) cur.timed[id] = { id, type, r, f, n: (cur.timed[id] ? cur.timed[id].n : 0) + 1 };
                 for (const m of msg.monsters || []) if (m.hrid && m.combatDetails) { cur.enemies++; cur.foes[m.hrid] = { combatDetails: m.combatDetails, combatBuffMap: m.combatBuffMap || {}, maxHitpoints: m.maxHitpoints }; }
                 const s = fits ? sumsOf(t) : null;
-                if (s) want({ ...cur, sums: s }, worn);
+                if (s && (!deps.ahead || deps.ahead())) want({ ...cur, sums: s }, worn);
             },
             cast(c) { if (cur && c.side === 'p' && c.slot === cur.slot) cur.casts[c.ability] = (cur.casts[c.ability] || 0) + 1; },
             update(t) { if (cur) cur.last = t; },
@@ -1893,17 +1936,18 @@
         const wornKey = (worn) => JSON.stringify([worn.items, worn.talismans]);
         // The player's own buffs: those that do not run out as sent, those that do at the share of the fight starts they were on at. That share is only taken
         // anew once it moved by more than a step, or it would ask for a new split at nearly every fight.
-        function ownBuffs(s) {
-            const mine = new Set(s.abilities.map((a) => a.abilityHrid)), use = (b) => !NO_DAMAGE.test(b.type) && !/\/fury_/.test(b.id);
+        const forDamage = (b) => !NO_DAMAGE.test(b.type) && !/\/fury_/.test(b.id);
+        function ownBuffs(s, use = forDamage) {
+            const mine = new Set(s.abilities.map((a) => a.abilityHrid));
             return [...s.buffs.filter((b) => use(b) && !credit.buff(b.id)).map(({ id, type, r, f, drink }) => ({ id, type, r, f, drink })),
-                ...Object.values(s.timed || {}).filter((b) => use(b) && mine.has(credit.buff(b.id).ability)).map((b) => { const now = b.n / s.fights; if (!(Math.abs(now - uptime[b.id]) <= ITEMS.UPTIME_STEP)) uptime[b.id] = now; const up = uptime[b.id]; return { id: b.id, type: b.type, r: b.r * up, f: b.f * up, drink: false }; })];
+                ...Object.values(s.timed || {}).filter((b) => use(b) && mine.has(credit.buff(b.id).ability)).map((b) => { const now = b.n / s.fights; if (!(Math.abs(now - uptime[b.id]) <= ITEMS.UPTIME_STEP)) uptime[b.id] = now; const up = uptime[b.id]; return { id: b.id, type: b.type, r: b.r * up, f: b.f * up, drink: false, ability: credit.buff(b.id).ability }; })];
         }
         // Asks for the split of this state's damage with this gear on, unless it is there or under way. A split under way is finished first, except for other gear.
         function want(s, worn) {
-            const buffs = ownBuffs(s), alive = s.enemies / s.fights, { sums } = stats.gear(worn), sources = [...new Set(['auto', ...s.abilities.map((a) => a.abilityHrid).filter(damageOf), ...recorded(s).sources.map(([k]) => k)])];
-            const key = JSON.stringify([wornKey(worn), wornKey(s.worn), s.levels, buffs, s.abilities, sources, s.foes, sums.blaze || sums.pierce || sums.mayhem ? Math.round(alive) : 0, sums.curse ? Math.round(s.sums.landed / (s.sums.fights * Math.max(1, alive))) : 0]);
+            const buffs = ownBuffs(s), body = ownBuffs(s, (b) => BODY.test(b.type)), alive = s.enemies / s.fights, { sums } = stats.gear(worn), sources = [...new Set(['auto', ...s.abilities.map((a) => a.abilityHrid).filter(damageOf), ...recorded(s).sources.map(([k]) => k)])];
+            const key = JSON.stringify([wornKey(worn), wornKey(s.worn), s.levels, buffs, body, s.abilities, sources, s.foes, sums.blaze || sums.pierce || sums.mayhem ? Math.round(alive) : 0, sums.curse ? Math.round(s.sums.landed / (s.sums.fights * Math.max(1, alive))) : 0]);
             if (done && done.key === key) { wanted = null; return; }
-            wanted = { key, worn: wornKey(worn), make: () => begin(s, worn, buffs, sources) };
+            wanted = { key, worn: wornKey(worn), make: () => ({ ...begin(s, worn, buffs, sources), body: beginBody(s, worn, body) }) };
             if (job && job.worn !== wanted.worn) job = null;
             if (!asked) { asked = true; deps.idle(work); }
         }
@@ -1921,11 +1965,19 @@
             };
             return { cells, names, parts, split: createOrderSplit(formula, parts.length, { steps: parts.map((p) => p.steps), even: true, rand: deps.rand }) };
         }
+        // The same for one tick of the regeneration: [HP, MP]. Only what changes a tick is a part.
+        function beginBody(s, worn, buffs) {
+            const tick = (list) => { const { combatDetails: d } = stats.totals(s.levels, list.filter((p) => p.buff).map((p) => p.buff), stats.gear({ items: list.filter((p) => p.item).map((p) => p.item), talismans: list.filter((p) => p.talisman).map((p) => p.talisman) })); return [d.maxHitpoints * d.combatStats.hpRegenPer10, d.maxManapoints * d.combatStats.mpRegenPer10]; };
+            const all = [...worn.items.map((item) => ({ item })), ...worn.talismans.map((talisman) => ({ talisman })), ...buffs.map((buff) => ({ buff }))], full = tick(all);
+            const parts = all.filter((p) => { const without = tick(all.filter((q) => q !== p)); return full.some((x, k) => Math.abs(x - without[k]) > 1e-9 * x); });
+            return { parts, full, split: createOrderSplit((on) => tick(parts.filter((_, i) => on[i])), parts.length, { even: true, rand: deps.rand }) };
+        }
         function work(deadline) {
             asked = false;
             do {
-                if (!job) { if (!wanted) return; const { key, worn, make } = wanted; wanted = null; job = { key, worn, ...make() }; }
-                else if (!job.parts.length || job.split.next() >= ITEMS.ORDERS) {
+                if (!job) { if (!wanted) return; const { key, worn, make } = wanted; wanted = null; job = { key, worn, ...make() }; job.todo = [job, job.body].filter((x) => x.parts.length).map((x) => x.split); }
+                else if (job.todo.length) { if (job.todo[0].next() >= ITEMS.ORDERS) job.todo.shift(); }
+                else {
                     done = job; job = null;
                     if (wanted && wanted.key === done.key) wanted = null;
                     if (deps.ready) deps.ready();
@@ -1949,7 +2001,12 @@
             const sum = (list, by) => list.reduce((a, x, i) => a + x / by * (factor[i] || 0), 0), own = s.sums.own === undefined ? 1 : s.sums.own;
             const parts = done.parts.map(({ steps, ...p }, i) => ({ ...p, steps: done.split.sums[i].map((x) => own * sum(x, orders)) }));
             const none = own * sum(done.split.none, 1), mine = none + parts.reduce((a, p) => a + p.steps.reduce((x, y) => x + y, 0), 0);
-            return { total: total + mine / own, base: none, parts };
+            return { total: total + mine / own, base: none, parts, regen: regenOf(done.body) };
+        }
+        // The share of each part in the HP and the MP of a tick: { base: [HP, MP], parts: [{ item | talisman | buff, of: [HP, MP] }] }; the shares of each add up to 1.
+        function regenOf({ parts, full, split }) {
+            const part = (list, by) => list.map((x, k) => (full[k] > 0 ? x / by / full[k] : 0));
+            return { base: part(split.none, 1), parts: parts.map((p, i) => ({ ...p, of: part(split.sums[i][0], ITEMS.ORDERS) })) };
         }
         // An item the player wears: { share (a fraction of the damage), rate (damage a second), place, live }, or { waits: true, place, live } while it is worked out.
         // null: nothing to say (not worn, no fight known, or gear that does not give the stats the game sent).
@@ -1961,7 +2018,7 @@
             const rate = r.parts.find((p) => p.item && same(p.item)).steps.reduce((x, y) => x + y, 0);
             return r.total > 0 && isFinite(rate) ? { share: rate / r.total, rate, ...at } : null;
         }
-        // All parts of the damage at once (shares), with place and live as above; null when there is nothing to say, { waits: true } while it is worked out.
+        // All parts of the damage and of the regeneration at once (shares), with place and live as above; null when there is nothing to say, { waits: true } while it is worked out.
         function breakdown(now) {
             const a = against(now), worn = a && (deps.worn() || a.s.worn);
             return worn ? { ...(shares(a.s, worn) || { waits: true }), place: a.s.place, live: a.live } : null;
@@ -2004,6 +2061,42 @@
         const row = (slot) => ({ slot, cells: v.rows.map((r) => (r.slot === slot ? { exact: r.own, avg: 0 } : r.took.find((p) => p.slot === slot) || null)) });
         return [...v.rows.map((r) => r.slot), ...(v.rows.some((r) => r.took.some((p) => p.slot < 0)) ? [-1] : [])].map(row);
     }
+    // What a buff of the player's own is, for the view "Where it comes from": [kind, name]. rooms: the game's house rooms.
+    function buffKind(b, rooms) {
+        const id = lastPart(b.id), named = (s) => plainName(s).replace(/ Buff$/, '');
+        if (b.drink) return ['drink', named(id)];
+        if (id.startsWith('labyrinth_crate_')) return ['drink', null];
+        if (id.startsWith('house_')) { const r = Object.values(rooms || {}).filter((x) => [...(x.actionBuffs || []), ...(x.globalBuffs || [])].some((y) => y.uniqueHrid === b.id)); return ['house', r.length === 1 ? r[0].name : named(id.slice(6))]; }
+        if (/^achievement_|_buff$/.test(id)) return ['world', named(id)];
+        return ['own', b.ability || b.id];
+    }
+    const lumped = (list, of) => { const m = new Map(); for (const x of list) { const had = m.get(x.key); if (had) for (const k of of) had[k] += x[k]; else m.set(x.key, x); } return [...m.values()].sort((a, b) => of.reduce((s, k) => s + b[k] - a[k], 0)); };
+    // The lines of that view for the damage, from createItemModel.breakdown and the damage panel's list of teammates' buffs (view().detail.mates): the levels,
+    // the item that brings the most and its enhancement, the rest of the gear, then the buffs by where they come from, each teammate's buff, and what no
+    // formula splits. Together they are the recorded damage. { kind, key, rate, avg (the estimated part of it), list (what the line opens into) }.
+    function sourceLines(b, mates, rooms) {
+        const all = (p) => p.steps.reduce((x, y) => x + y, 0), gear = b.parts.filter((p) => p.item || p.talisman).map((p) => ({ kind: p.item ? 'item' : 'talisman', key: p.item ? p.item.slot : 'talisman' + p.talisman.slot, item: p.item, talisman: p.talisman, rate: all(p), steps: p.steps })).sort((x, y) => y.rate - x.rate);
+        const top = gear.find((g) => g.item && g.rate > 0), rest = gear.filter((g) => g !== top), out = [{ kind: 'base', key: 'base', rate: b.base }];
+        if (top) out.push({ ...top, bare: true, rate: top.steps[0] });
+        if (top && top.steps.length > 1) out.push({ kind: 'plus', key: 'plus', item: top.item, rate: top.steps[1] });
+        if (rest.length) out.push({ kind: 'gear', key: 'gear', rate: rest.reduce((a, g) => a + g.rate, 0), list: rest });
+        const buffs = b.parts.filter((p) => p.buff).map((p) => { const [kind, name] = buffKind(p.buff, rooms); return { kind, key: kind + (name || ''), name, rate: all(p) }; }).filter((x) => Math.abs(x.rate) > 1e-6 * b.total);
+        for (const kind of ['house', 'drink', 'world', 'own']) { const list = lumped(buffs.filter((x) => x.kind === kind), ['rate']); if (list.length) out.push({ kind, key: kind, rate: list.reduce((a, x) => a + x.rate, 0), list }); }
+        for (const m of mates) out.push({ kind: 'mate', key: 'mate' + m.slot + m.key, slot: m.slot, ability: m.key, rate: m.rate, avg: m.dealt > 0 ? m.rate * m.avg / m.dealt : 0 });
+        const left = b.total - out.reduce((a, x) => a + x.rate, 0);
+        if (left > 0.0005 * b.total) out.push({ kind: 'rest', key: 'rest', rate: left });
+        return out;
+    }
+    // The same for the HP and MP gained a second, from view().detail.gain; regen: breakdown().regen, when it is there.
+    function gainLines(gain, regen, rooms) {
+        const sum = (list, k) => list.reduce((a, x) => a + x[k], 0), group = (kind, list, inside) => (list.length ? [{ kind, key: kind, hp: sum(list, 'hp'), mp: sum(list, 'mp'), list: inside || [] }] : []), named = (l) => l.map((g) => ({ ...g, kind: 'gain' }));
+        const of = (test) => gain.filter((g) => test(g.key)), back = of((k) => k === 'regen'), food = of((k) => k.startsWith('food:')), lost = of((k) => k === '?' || k === ''), heals = gain.filter((g) => ![...back, ...food, ...lost].includes(g));
+        const hp = sum(back, 'hp'), mp = sum(back, 'mp'), split = regen && back.length ? [{ kind: 'base', key: 'base', hp: hp * regen.base[0], mp: mp * regen.base[1] }, ...lumped(regen.parts.map((p) => {
+            const [kind, name] = p.buff ? buffKind(p.buff, rooms) : p.item ? ['item', p.item.slot] : ['talisman', p.talisman.slot];
+            return { kind, key: kind + (name || ''), name, item: p.item, talisman: p.talisman, hp: hp * p.of[0], mp: mp * p.of[1] };
+        }), ['hp', 'mp'])] : [];
+        return [...group('regen', back, split), ...group('food', food, lumped(named(food), ['hp', 'mp'])), ...group('heals', heals, lumped(named(heals), ['hp', 'mp'])), ...group('lost', lost)];
+    }
     // A sorted copy: most first; names from a to z; equal ones in party order.
     function sortDamageRows(rows, by) {
         const key = ['name', 'rate', 'share', 'gave'].includes(by) ? by : 'dealt';
@@ -2022,9 +2115,9 @@
     // '/abilities/rain_of_arrows' as 'Rain Of Arrows', for a name the game's data does not give.
     function plainName(hrid) { return String(hrid).split('/').pop().split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' '); }
     const PANEL_LABELS = {
-        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', gave: 'gave', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player', rateTip: 'Damage divided by the time of the fights and of the waits between them', gaveTip: "What this player's buffs added to teammates, a second", own: 'Own: ', added: 'Added by ', unknown: 'a buff of unknown origin', keyOwn: "Start of a bar: the player's own damage", keyMate: 'Other colours: added by that teammate', keyAvg: 'Striped and ≈: an estimate', keyGave: "Gave: what a player's buffs added to teammates", dealtView: 'Dealt', creditedView: 'Credited', dealtTip: 'Each bar: the damage the player dealt', creditedTip: "Each bar: the player's own damage plus what their buffs and debuffs added to teammates", keyCredit: "Credited: other colours are what the player's buffs and debuffs added to that teammate", addedTo: 'Added to ', toMates: 'Added to teammates', credTotal: 'Credited: ', over: 'Damage a second over time', overTip: 'Each point is the average of at least ', byAbility: 'by ability, damage a second', byEnemy: 'By enemy', byMates: 'Added by teammates', back: 'Back to the lines', pick: 'Click for the details', hitRate: 'Hit rate', hitTip: 'Blows on enemies that landed; damage over time is not counted', critRate: 'Crit rate', critTip: 'Crits among the blows that landed', auto: 'Auto attack', dot: 'over time', others: 'Others', grey: 'Origin not known', help: 'Who helped whom', fromTo: 'From ↓ to →', dealt: 'Damage dealt', helpNote: 'Outlined: own damage. All figures are a second.' },
-        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por seg.', share: 'parte', gave: 'deu', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador', rateTip: 'Dano dividido pelo tempo das lutas e das esperas entre elas', gaveTip: 'O que os buffs deste jogador somaram aos colegas, por segundo', own: 'Próprio: ', added: 'Somado por ', unknown: 'um buff de origem desconhecida', keyOwn: 'Início da barra: dano do próprio jogador', keyMate: 'Outras cores: somado por esse colega', keyAvg: 'Listrado e ≈: uma estimativa', keyGave: 'Deu: o que os buffs do jogador somaram aos colegas', dealtView: 'Causado', creditedView: 'Creditado', dealtTip: 'Cada barra: o dano que o jogador causou', creditedTip: 'Cada barra: o dano próprio do jogador mais o que seus buffs e debuffs somaram aos colegas', keyCredit: 'Creditado: outras cores são o que os buffs e debuffs do jogador somaram a esse colega', addedTo: 'Somado a ', toMates: 'Somado aos colegas', credTotal: 'Creditado: ', over: 'Dano por segundo ao longo do tempo', overTip: 'Cada ponto é a média de pelo menos ', byAbility: 'por habilidade, dano por segundo', byEnemy: 'Por inimigo', byMates: 'Somado pelos colegas', back: 'Voltar às linhas', pick: 'Clique para ver os detalhes', hitRate: 'Taxa de acerto', hitTip: 'Golpes em inimigos que acertaram; dano ao longo do tempo não conta', critRate: 'Taxa de crítico', critTip: 'Críticos entre os golpes que acertaram', auto: 'Ataque automático', dot: 'contínuo', others: 'Outros', grey: 'Origem desconhecida', help: 'Quem ajudou quem', fromTo: 'De ↓ para →', dealt: 'Dano causado', helpNote: 'Com contorno: dano próprio. Todos os valores são por segundo.' },
-        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', gave: '贡献', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害', rateTip: '伤害除以战斗时间与战斗间等待时间之和', gaveTip: '该玩家的增益每秒为队友增加的伤害', own: '自身：', added: '增加自 ', unknown: '来源不明的增益', keyOwn: '条形开头：玩家自身的伤害', keyMate: '其他颜色：该队友增加的伤害', keyAvg: '条纹与 ≈：估算值', keyGave: '贡献：玩家的增益为队友增加的伤害', dealtView: '造成', creditedView: '归功', dealtTip: '每条：玩家造成的伤害', creditedTip: '每条：玩家自身伤害，加上其增益与减益为队友增加的伤害', keyCredit: '归功：其他颜色为该玩家的增益与减益为该队友增加的伤害', addedTo: '增加给 ', toMates: '为队友增加', credTotal: '归功伤害：', over: '每秒伤害走势', overTip: '每个点为平均值，时长至少 ', byAbility: '按技能，每秒伤害', byEnemy: '按敌人', byMates: '队友增加', back: '返回走势图', pick: '点击查看详情', hitRate: '命中率', hitTip: '对敌人的攻击中命中的比例；持续伤害不计', critRate: '暴击率', critTip: '命中的攻击中暴击的比例', auto: '自动攻击', dot: '持续伤害', others: '其他', grey: '来源不明', help: '谁帮助了谁', fromTo: '从 ↓ 到 →', dealt: '造成伤害', helpNote: '带边框：自身伤害。所有数字均为每秒。' },
+        en: { title: 'Damage', party: 'Party', fight: 'This fight', session: 'Session', player: 'Player', rate: 'a second', share: 'share', gave: 'gave', other: 'Not attributed', waiting: 'Waiting for the next fight', fights: 'fights', oneFight: 'fight', fresh: 'New session', freshTip: 'Start the session over, from the next fight', fold: 'Fold to the title', unfold: 'Unfold', sort: 'Order by this column', drag: 'Drag to move', total: 'Damage dealt: ', otherTip: 'Damage the game does not tie to one player', rateTip: 'Damage divided by the time of the fights and of the waits between them', gaveTip: "What this player's buffs added to teammates, a second", own: 'Own: ', added: 'Added by ', unknown: 'a buff of unknown origin', keyOwn: "Start of a bar: the player's own damage", keyMate: 'Other colours: added by that teammate', keyAvg: 'Striped and ≈: an estimate', keyGave: "Gave: what a player's buffs added to teammates", dealtView: 'Dealt', creditedView: 'Credited', dealtTip: 'Each bar: the damage the player dealt', creditedTip: "Each bar: the player's own damage plus what their buffs and debuffs added to teammates", keyCredit: "Credited: other colours are what the player's buffs and debuffs added to that teammate", addedTo: 'Added to ', toMates: 'Added to teammates', credTotal: 'Credited: ', over: 'Damage a second over time', overTip: 'Each point is the average of at least ', byAbility: 'by ability, damage a second', byEnemy: 'By enemy', byMates: 'Added by teammates', back: 'Back to the lines', pick: 'Click for the details', hitRate: 'Hit rate', hitTip: 'Blows on enemies that landed; damage over time is not counted', critRate: 'Crit rate', critTip: 'Crits among the blows that landed', auto: 'Auto attack', dot: 'over time', others: 'Others', grey: 'Origin not known', help: 'Who helped whom', fromTo: 'From ↓ to →', dealt: 'Damage dealt', helpNote: 'Outlined: own damage. All figures are a second.', lists: 'By ability', sources: 'Where it comes from', srcDamage: 'Damage a second: ', srcTip: 'The damage recorded this session, split evenly between all that adds to it', base: 'Base (levels)', plus: 'its +{n}', gear: 'Other gear ({n} items)', talisman: 'Talisman {n}', house: 'House rooms', drink: 'Coffee', crates: 'Labyrinth crates', world: 'Community, guild, achievements', ownBuffs: 'Own abilities', mate: "{p}'s {a}", rest: 'Not split', hps: 'Health a second: ', mps: 'Mana a second: ', gainTip: 'What was really gained: nothing counts while it is full', regen: 'Regeneration (every 10 s)', food: 'Food and drinks', heals: 'Heals and life steal', bloom: 'Bloom', lifeSteal: 'Life steal', manaLeech: 'Mana leech', ripple: 'Ripple', srcWaits: 'Working it out', srcNone: 'Not known: the gear this page knows does not give the stats the game sent', srcNote: 'Average of the session: ' },
+        pt: { title: 'Dano', party: 'Grupo', fight: 'Esta luta', session: 'Sessão', player: 'Jogador', rate: 'por seg.', share: 'parte', gave: 'deu', other: 'Não atribuído', waiting: 'Esperando a próxima luta', fights: 'lutas', oneFight: 'luta', fresh: 'Nova sessão', freshTip: 'Recomeçar a sessão, a partir da próxima luta', fold: 'Recolher ao título', unfold: 'Abrir', sort: 'Ordenar por esta coluna', drag: 'Arraste para mover', total: 'Dano causado: ', otherTip: 'Dano que o jogo não liga a um só jogador', rateTip: 'Dano dividido pelo tempo das lutas e das esperas entre elas', gaveTip: 'O que os buffs deste jogador somaram aos colegas, por segundo', own: 'Próprio: ', added: 'Somado por ', unknown: 'um buff de origem desconhecida', keyOwn: 'Início da barra: dano do próprio jogador', keyMate: 'Outras cores: somado por esse colega', keyAvg: 'Listrado e ≈: uma estimativa', keyGave: 'Deu: o que os buffs do jogador somaram aos colegas', dealtView: 'Causado', creditedView: 'Creditado', dealtTip: 'Cada barra: o dano que o jogador causou', creditedTip: 'Cada barra: o dano próprio do jogador mais o que seus buffs e debuffs somaram aos colegas', keyCredit: 'Creditado: outras cores são o que os buffs e debuffs do jogador somaram a esse colega', addedTo: 'Somado a ', toMates: 'Somado aos colegas', credTotal: 'Creditado: ', over: 'Dano por segundo ao longo do tempo', overTip: 'Cada ponto é a média de pelo menos ', byAbility: 'por habilidade, dano por segundo', byEnemy: 'Por inimigo', byMates: 'Somado pelos colegas', back: 'Voltar às linhas', pick: 'Clique para ver os detalhes', hitRate: 'Taxa de acerto', hitTip: 'Golpes em inimigos que acertaram; dano ao longo do tempo não conta', critRate: 'Taxa de crítico', critTip: 'Críticos entre os golpes que acertaram', auto: 'Ataque automático', dot: 'contínuo', others: 'Outros', grey: 'Origem desconhecida', help: 'Quem ajudou quem', fromTo: 'De ↓ para →', dealt: 'Dano causado', helpNote: 'Com contorno: dano próprio. Todos os valores são por segundo.', lists: 'Por habilidade', sources: 'De onde vem', srcDamage: 'Dano por segundo: ', srcTip: 'O dano registrado nesta sessão, dividido por igual entre tudo o que soma a ele', base: 'Base (níveis)', plus: 'seu +{n}', gear: 'Outros equipamentos ({n} itens)', talisman: 'Talismã {n}', house: 'Cômodos da casa', drink: 'Café', crates: 'Caixas do labirinto', world: 'Comunidade, guilda, conquistas', ownBuffs: 'Habilidades próprias', mate: '{a} de {p}', rest: 'Não dividido', hps: 'Vida por segundo: ', mps: 'Mana por segundo: ', gainTip: 'O que foi de fato ganho: nada conta enquanto está cheio', regen: 'Regeneração (a cada 10 s)', food: 'Comida e bebida', heals: 'Curas e roubo de vida', bloom: 'Bloom', lifeSteal: 'Roubo de vida', manaLeech: 'Roubo de mana', ripple: 'Ripple', srcWaits: 'Calculando', srcNone: 'Não se sabe: o equipamento que esta página conhece não dá os atributos que o jogo enviou', srcNote: 'Média da sessão: ' },
+        zh: { title: '伤害', party: '队伍', fight: '本场战斗', session: '本次统计', player: '玩家', rate: '每秒', share: '占比', gave: '贡献', other: '未归属', waiting: '等待下一场战斗', fights: '场战斗', oneFight: '场战斗', fresh: '重新统计', freshTip: '从下一场战斗起重新统计', fold: '收起到标题', unfold: '展开', sort: '按此列排序', drag: '拖动以移动', total: '造成伤害：', otherTip: '游戏数据无法归到某一位玩家的伤害', rateTip: '伤害除以战斗时间与战斗间等待时间之和', gaveTip: '该玩家的增益每秒为队友增加的伤害', own: '自身：', added: '增加自 ', unknown: '来源不明的增益', keyOwn: '条形开头：玩家自身的伤害', keyMate: '其他颜色：该队友增加的伤害', keyAvg: '条纹与 ≈：估算值', keyGave: '贡献：玩家的增益为队友增加的伤害', dealtView: '造成', creditedView: '归功', dealtTip: '每条：玩家造成的伤害', creditedTip: '每条：玩家自身伤害，加上其增益与减益为队友增加的伤害', keyCredit: '归功：其他颜色为该玩家的增益与减益为该队友增加的伤害', addedTo: '增加给 ', toMates: '为队友增加', credTotal: '归功伤害：', over: '每秒伤害走势', overTip: '每个点为平均值，时长至少 ', byAbility: '按技能，每秒伤害', byEnemy: '按敌人', byMates: '队友增加', back: '返回走势图', pick: '点击查看详情', hitRate: '命中率', hitTip: '对敌人的攻击中命中的比例；持续伤害不计', critRate: '暴击率', critTip: '命中的攻击中暴击的比例', auto: '自动攻击', dot: '持续伤害', others: '其他', grey: '来源不明', help: '谁帮助了谁', fromTo: '从 ↓ 到 →', dealt: '造成伤害', helpNote: '带边框：自身伤害。所有数字均为每秒。', lists: '按技能', sources: '伤害来源', srcDamage: '每秒伤害：', srcTip: '本次统计记录的伤害，在所有加成之间平均分摊', base: '基础（等级）', plus: '其 +{n}', gear: '其他装备（{n} 件）', talisman: '护符 {n}', house: '房屋', drink: '咖啡', crates: '迷宫补给箱', world: '社区、公会、成就', ownBuffs: '自身技能', mate: '{p}的{a}', rest: '未分摊', hps: '每秒生命：', mps: '每秒法力：', gainTip: '实际获得的数值：已满时不计', regen: '恢复（每 10 秒）', food: '食物与饮料', heals: '治疗与吸血', bloom: '绽放', lifeSteal: '吸血', manaLeech: '吸取法力', ripple: '涟漪', srcWaits: '计算中', srcNone: '未知：本页所知的装备与游戏发送的属性不符', srcNote: '本次统计的平均值：' },
     };
     function panelLabels(lang) {
         const key = String(lang || '').toLowerCase().split('-')[0];
@@ -2381,7 +2474,7 @@
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
+        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, sourceLines, gainLines, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
         return;
     }
 
@@ -2895,6 +2988,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
 .dr{display:grid;grid-template-columns:128px minmax(0,1fr) 112px 52px;gap:8px;align-items:center;padding:3px 4px;border-top:1px solid #222a35}.sh+.dr{border-top:0}.dr .bar{height:8px;background:none}.dr>*{min-width:0}.dr>.r{white-space:nowrap}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
 .tb{display:grid;gap:3px;padding:0 4px;align-items:center;font-size:12px}.tb>*{min-width:0}.tb .c{padding:5px 0;text-align:center;border-radius:4px;white-space:nowrap;background:#0f131a}.tb .own{background:none;box-shadow:inset 0 0 0 1px #2a323e;color:#98a3b3}.tb .t{text-align:center}.note{font-size:12px;color:#98a3b3;padding:6px 4px 0}
 @media(max-width:430px){.tb{font-size:10px;gap:1px}}
+.view{margin:12px 4px 0}.src .dr{grid-template-columns:minmax(0,1.9fr) minmax(0,1fr) 66px 56px}.src .dr.gn{grid-template-columns:minmax(0,1fr) 84px 84px}.src .nm{padding-left:16px}.src .in .nm{padding-left:32px}.src .in{color:#b9c2ce}
+.op{cursor:pointer}.op:hover{background:#1c232e}.op:focus-visible{outline:2px solid #5b9df0;outline-offset:-2px}.src .op .nm{padding-left:0}.op .nm::before{content:'▸';display:inline-block;width:16px}.op[aria-expanded=true] .nm::before{content:'▾'}
 [hidden]{display:none!important}`;
     let panel = null;
     function panelPrefs() { try { const p = JSON.parse(GM_getValue(PANEL_KEY, '{}')); return p && typeof p === 'object' ? p : {}; } catch { return {}; } }
@@ -2912,10 +3007,11 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             abilities: () => { const c = clientData(); return (c && c.abilityDetailMap) || null; },
         });
     }
-    function createPanel(model, onError) {
+    // gear() = the item model (createPageItems), null when it is off: with it, the player whose page this is has the view "Where it comes from" in their details.
+    function createPanel(model, gear, onError) {
         const guard = (fn) => (...a) => { try { return fn(...a); } catch (err) { onError(err); } };
         const prefs = { span: 'fight', mode: 'dealt', folded: false, right: 14, top: 58, ...panelPrefs() };
-        let ui = null, timer = null, lastDraw = 0, sortBy = 'dealt', picked = null, table = false, names = null, off = false; // picked: the id of the player whose details show; table: who helped whom shows
+        let ui = null, timer = null, lastDraw = 0, sortBy = 'dealt', picked = null, table = false, names = null, off = false; const opened = new Set(); // opened: the lines of "Where it comes from" that show what is in them; picked: the id of the player whose details show; table: who helped whom shows
 
         const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
         const button = (cls, parent, text, tip, fn) => { const b = el('button', cls, parent, text); b.type = 'button'; if (tip) { b.title = tip; b.setAttribute('aria-label', tip); } b.addEventListener('click', guard(fn)); return b; };
@@ -2928,7 +3024,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
         // The game data's own names of abilities and enemies (English), read once.
         function nameOf(hrid) {
             const c = names ? null : clientData();
-            if (c) { names = new Map(); for (const map of [c.abilityDetailMap, c.combatMonsterDetailMap]) for (const [k, x] of Object.entries(map || {})) if (x && x.name) names.set(k, x.name); }
+            if (c) { names = new Map(); for (const map of [c.abilityDetailMap, c.combatMonsterDetailMap, c.itemDetailMap]) for (const [k, x] of Object.entries(map || {})) if (x && x.name) names.set(k, x.name); }
             return (names && names.get(hrid)) || plainName(hrid);
         }
         function sourceName(key) { const L = ui.L, dot = key.endsWith(':dot'); return key === '' ? L.others : key === 'auto' ? L.auto : nameOf(dot ? key.slice(0, -4) : key) + (dot ? ' (' + L.dot + ')' : ''); }
@@ -2960,7 +3056,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             const open = button('', overHead, L.help, '', () => { table = true; draw(); });
             const help = el('div', 'help', bd), helpHead = el('div', 'sh', help), grid = el('div', 'tb', help);
             el('b', '', helpHead, L.help); button('', helpHead, L.back, '', () => { table = false; draw(); }); el('div', 'note', help, L.helpNote);
-            const info = el('div', 'info', bd), lists = {};
+            const info = el('div', 'info', bd), lists = {}, view = el('div', 'seg view', info), views = {};
+            for (const k of ['lists', 'sources']) views[k] = button('', view, L[k], '', () => { save({ sources: k === 'sources' }); draw(); });
             for (const k of ['by', 'foes', 'mates']) { const sec = el('div', '', info), sh = el('div', 'sh', sec); lists[k] = { sec, title: el('b', '', sh, { by: '', foes: L.byEnemy, mates: L.byMates }[k]), sh, rows: new Map() }; }
             lists.by.title.className = 'nm';
             // By enemy folds; closed unless opened, and remembered.
@@ -2969,8 +3066,11 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             button('', lists.by.sh, L.back, '', () => { picked = null; draw(); });
             const rates = el('span', 'rates', lists.by.sh), hits = el('span', '', rates), crits = el('span', '', rates);
             hits.title = L.hitTip; crits.title = L.critTip;
+            const src = el('div', 'src', info), part = (cls) => { const sh = el('div', 'sh', src); return { sh, title: el('b', '', sh), rows: new Map(), box: el('div', cls, src) }; };
+            const dmg = part('sd'), dmgWait = el('div', 'wait', src), gains = part('sg'), srcNote = el('div', 'note', src);
+            dmg.sh.title = L.srcTip; gains.sh.title = L.gainTip; button('', dmg.sh, L.back, '', () => { picked = null; draw(); });
             const ft = el('div', 'ft', bd), span = el('span', '', ft), fresh = button('', ft, L.fresh, L.freshTip, () => { model.newSession(); draw(); });
-            ui = { host, box, hd, L, rate, sumLabel, sum, seg, spans, modeSeg, modes, keys, fold, bd, wait, list, head, titles, key, over, overHead, open, help, grid, cells: [], chart, info, lists, hits, crits, ft, span, fresh, rows: new Map() };
+            ui = { host, box, hd, L, rate, sumLabel, sum, seg, spans, modeSeg, modes, keys, fold, bd, wait, list, head, titles, key, over, overHead, open, help, grid, cells: [], chart, info, view, views, src, dmg, dmgWait, gains, srcNote, lists, hits, crits, ft, span, fresh, rows: new Map() };
             drag();
             document.body.appendChild(host);
         }
@@ -3067,6 +3167,50 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
                 }));
             }
         }
+        // Where the player's damage, health and mana come from, in the place of the lists: averages of the session, whatever the bars show.
+        function drawSources(now) {
+            const { L, dmg, gains } = ui, c = clientData() || {}, sv = model.view('session', now, picked), d = sv && sv.detail, items = gear(), b = items && d ? items.breakdown(now) : null, ready = !!b && !b.waits;
+            const put = (t, o) => t.replace(/\{(\w)\}/g, (_, k) => o[k]), amount = (v) => (Math.abs(v) < 9.95 ? v.toFixed(1) : grouped(v));
+            const itemName = (i, bare) => nameOf(i.hrid) + (i.level && !bare ? ' +' + i.level : '');
+            const nameFor = (x) => ({
+                item: () => itemName(x.item, x.bare), plus: () => put(L.plus, { n: x.item.level }), gear: () => put(L.gear, { n: x.list.length }), talisman: () => put(L.talisman, { n: x.talisman.slot }),
+                mate: () => (x.slot < 0 ? L.grey + ': ' + sourceName(x.ability) : put(L.mate, { p: sv.rows[x.slot].name, a: sourceName(x.ability) })), lost: () => L.grey, own: () => (x.name ? nameOf(x.name) : L.ownBuffs), drink: () => (x.list ? L.drink : x.name || L.crates),
+                gain: () => (x.key.startsWith('food:') ? nameOf(x.key.slice(5)) : L[x.key] || sourceName(x.key)),
+            }[x.kind] || (() => x.name || L[x.kind]))();
+            // The lines one after the other, an open one with what is in it below; a line with one thing in it is that thing.
+            const draw1 = (at, lines, prefix, write) => arrange(at.box, 0, at.rows, lines.flatMap((x) => { const one = x.list && x.list.length === 1 && x.kind !== 'regen' ? { ...x, ...x.list[0], list: null } : x, more = one.list && one.list.length > 1 ? one.list : []; return [[one, prefix + x.key, more.length], ...(opened.has(prefix + x.key) ? more.map((y) => [y, prefix + x.key + '/' + y.key, -1]) : [])]; }).map(([x, key, n]) => {
+                let r = at.rows.get(key);
+                if (!r) {
+                    r = { row: el('div', 'dr') }; r.name = el('span', 'nm', r.row); write.make(r);
+                    const flip = guard(() => { if (!r.row.classList.contains('op')) return; if (!opened.delete(key)) opened.add(key); draw(); });
+                    r.row.addEventListener('click', flip); r.row.addEventListener('keydown', guard((e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } }));
+                    at.rows.set(key, r);
+                }
+                r.row.classList.toggle('in', n < 0); r.row.classList.toggle('op', n > 0);
+                if (n > 0) { r.row.tabIndex = 0; r.row.setAttribute('role', 'button'); r.row.setAttribute('aria-expanded', String(opened.has(key))); } else for (const a of ['tabindex', 'role', 'aria-expanded']) r.row.removeAttribute(a);
+                setText(r.name, nameFor(x)); setTitle(r.row, r.name.textContent + (x.steps && x.steps.length > 1 && !x.bare ? '\n' + put(L.plus, { n: x.item.level }) + ': ' + grouped(x.steps[1]) + '/s' : ''));
+                write.fill(r, x);
+                return r.row;
+            }));
+            const lines = ready ? sourceLines(b, d.mates, c.houseRoomDetailMap) : [], top = Math.max(1, ...lines.map((x) => x.rate)), wide = (v) => (Math.max(0, v) / top * 100).toFixed(2) + '%';
+            setText(dmg.title, L.srcDamage + (ready ? grouped(b.total) : d ? grouped(sv.rows[d.slot].dealt / Math.max(1, sv.ms / 1000)) : '–'));
+            ui.dmgWait.hidden = ready; setText(ui.dmgWait, b && b.waits ? L.srcWaits : !d ? L.waiting : L.srcNone);
+            draw1(dmg, lines, 'd:', {
+                make: (r) => { r.bar = el('div', 'bar', r.row); r.sure = el('i', '', r.bar); r.guess = el('i', 'avg', r.bar); r.rate = el('span', 'r', r.row); r.share = el('span', 'r mu', r.row); },
+                fill: (r, x) => {
+                    const color = x.kind === 'mate' ? colorOf(x.slot) : x.kind === 'base' || x.kind === 'rest' ? PANEL.OTHER : colorOf(d.slot), avg = x.avg || 0;
+                    for (const [e, v] of [[r.sure, x.rate - avg], [r.guess, avg]]) { e.style.backgroundColor = color; e.style.width = wide(v); e.hidden = !(v > 0); }
+                    setText(r.rate, (avg ? '≈\u202f' : '') + grouped(x.rate)); setText(r.share, percent(b.total > 0 ? x.rate / b.total : 0));
+                },
+            });
+            const got = d ? gainLines(d.gain, ready ? b.regen : null, c.houseRoomDetailMap) : [], sum = (k) => amount(got.reduce((a, x) => a + x[k], 0));
+            gains.sh.hidden = !d; setText(gains.title, L.hps + sum('hp') + '\u2003' + L.mps + sum('mp'));
+            draw1(gains, got, 'g:', {
+                make: (r) => { r.row.classList.add('gn'); r.hp = el('span', 'r', r.row); r.mp = el('span', 'r', r.row); },
+                fill: (r, x) => { for (const [k, unit] of [['hp', '\u202fHP'], ['mp', '\u202fMP']]) setText(r[k], Math.abs(x[k]) >= 0.05 ? amount(x[k]) + unit : ''); },
+            });
+            ui.srcNote.hidden = !d; if (d) setText(ui.srcNote, L.srcNote + timeText(sv.ms) + ', ' + sv.fights + ' ' + (sv.fights === 1 ? L.oneFight : L.fights));
+        }
         // Who helped whom, in the place of the lines. The cells are kept while the table has the same size, like the rows of the bars.
         function drawHelp(v) {
             const { grid, L } = ui, list = helpTable(v), sec = Math.max(1, v.ms / 1000), n = v.rows.length, size = (n + 2) * (list.length + 2);
@@ -3129,7 +3273,12 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
                 const time = timeText(v.ms);
                 setText(ui.span, prefs.span === 'session' ? time + ', ' + v.fights + ' ' + (v.fights === 1 ? L.oneFight : L.fights) : time);
                 ui.fresh.hidden = prefs.span !== 'session';
-                if (v.detail) drawInfo(v.detail, v.rows[v.detail.slot].name, v); else if (help) drawHelp(v); else drawLines(v);
+                if (v.detail) {
+                    const own = !!gear() && String(recorder.state.selfId) === v.rows[v.detail.slot].id, sources = own && !!prefs.sources;
+                    ui.view.hidden = !own; for (const k of ['lists', 'sources']) ui.views[k].classList.toggle('on', sources === (k === 'sources'));
+                    drawInfo(v.detail, v.rows[v.detail.slot].name, v); ui.src.hidden = !sources;
+                    if (sources) { for (const l of Object.values(ui.lists)) l.sec.hidden = true; drawSources(now); }
+                } else if (help) drawHelp(v); else drawLines(v);
             }
             layout();
             if (model.ticking(now)) schedule();
@@ -3157,17 +3306,22 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
         pt: { share: 'Parte do meu dano: ', waits: 'calculando', instead: 'No lugar de {item}: ', empty: 'No espaço vazio: ', and: ' e ', now: 'contra {place}, esta luta', last: 'contra {place} (última luta)', labyrinth: 'Labirinto', combat: 'a última zona' },
         zh: { share: '占我的伤害：', waits: '计算中', instead: '替换{item}：', empty: '放入空栏位：', and: '和', now: '对比 {place}，本场战斗', last: '对比 {place}（上一场战斗）', labyrinth: '迷宫', combat: '上一个区域' },
     };
-    function createItemLines(model, onError) {
+    // The item model of this page, one for the tooltip lines and the panel. ahead, ready: createItemModel's.
+    function createPageItems(model, { ahead, ready }, onError) {
         const guard = (fn) => (...a) => { try { return fn(...a); } catch (err) { onError(err); } };
+        let off = false;
         const items = createItemModel({
+            ahead, ready,
             client: clientData, place: placeText, self: () => recorder.state.selfId, view: (now, id) => model.view('session', now, id), ticking: model.ticking,
             worn: () => (latest && latest.characterObj.character && String(latest.characterObj.character.id) === String(recorder.state.selfId) && Array.isArray(latest.characterObj.characterItems) ? wornOf(latest.characterObj.characterItems, recorder.state.tal.list) : null),
             load: (id) => { try { return JSON.parse(GM_getValue(ITEM_PREFIX + id, 'null')); } catch { return null; } },
             save: (id, s) => GM_setValue(ITEM_PREFIX + id, s ? JSON.stringify(s) : ''),
             idle: (fn) => { const run = guard((d) => { if (!off) fn(d); }); if (typeof page.requestIdleCallback === 'function') page.requestIdleCallback(run); else setTimeout(() => { const end = Date.now() + 8; run({ timeRemaining: () => end - Date.now() }); }, 50); },
-            // a share is there: the tooltips that wait for one are written again
-            ready: () => { for (const e of watched.keys()) { const x = e.querySelector('.' + ITEM_LINE + '[data-waits]'); if (x) { x.remove(); draw(e); } } },
         });
+        return { start: guard(items.watch.start), cast: guard(items.watch.cast), update: guard(items.watch.update), clear: guard(items.clear), breakdown: guard(items.breakdown), share: items.share, swap: items.swap, remove() { off = true; } };
+    }
+    function createItemLines(items, onError) {
+        const guard = (fn) => (...a) => { try { return fn(...a); } catch (err) { onError(err); } };
         const watched = new Map(); // a tooltip on the page -> the observer of its content
         let names = null, off = false;
         const itemName = (i) => { const c = clientData(), d = c && c.itemDetailMap && c.itemDetailMap[i.hrid]; return ((d && d.name) || plainName(i.hrid)) + (i.level ? ' +' + i.level : ''); };
@@ -3225,33 +3379,36 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
         const begin = guard(() => { if (!off) poppers.observe(document.body, { childList: true }); });
         if (document.body) begin(); else document.addEventListener('DOMContentLoaded', begin, { once: true });
         return {
-            start: guard(items.watch.start), cast: guard(items.watch.cast), update: guard(items.watch.update), clear: guard(items.clear),
+            // a share is there: the tooltips that wait for one are written again
+            ready: guard(() => { for (const e of watched.keys()) { const x = e.querySelector('.' + ITEM_LINE + '[data-waits]'); if (x) { x.remove(); draw(e); } } }),
             remove() { off = true; poppers.disconnect(); for (const [e, o] of watched) { o.disconnect(); const x = e.querySelector('.' + ITEM_LINE); if (x) x.remove(); } watched.clear(); },
         };
     }
     // The panel and the item lines follow their switches and the recorder's (they have nothing to read without the recorder) and share one count of the damage.
     // The panel shows itself at the first fight the page sees. An error in one of them turns only that one off; the recording goes on.
-    let damage = null, lines = null;
+    let damage = null, items = null, lines = null;
     const turnedOff = (what, drop) => (err) => { console.error('[MWI Combat Tracker] ' + new Date().toISOString() + ' ' + what + ' turned off by an error; the recording goes on', err); drop(); };
     const damageWatch = {
-        start: (msg, t, self) => { if (lines) lines.start(msg, t, self); damage.watch.start(msg, t, self); if (panel) panel.schedule(); },
-        cast: (c) => { if (lines) lines.cast(c); damage.watch.cast(c); }, life: (c) => damage.watch.life(c), hit: (h) => damage.watch.hit(h),
-        update: (t) => { if (lines) lines.update(t); damage.watch.update(t); if (panel) panel.schedule(); },
+        start: (msg, t, self) => { if (items) items.start(msg, t, self); damage.watch.start(msg, t, self); if (panel) panel.schedule(); },
+        cast: (c) => { if (items) items.cast(c); damage.watch.cast(c); }, gain: (g) => damage.watch.gain(g), life: (c) => damage.watch.life(c), hit: (h) => damage.watch.hit(h),
+        update: (t) => { if (items) items.update(t); damage.watch.update(t); if (panel) panel.schedule(); },
         failed: turnedOff('damage panel', () => { dropPanel(); dropLines(); }),
     };
     function syncPanel() {
         const wantPanel = !!recToggles.damagePanel && !!recToggles.recorder && typeof Element !== 'undefined' && !!Element.prototype.attachShadow;
         const wantLines = !!recToggles.itemLines && !!recToggles.recorder && typeof MutationObserver !== 'undefined';
         if ((wantPanel || wantLines) && !damage) { damage = createPageDamage(); recorder.watch(damageWatch); }
-        if (wantPanel && !panel) panel = createPanel(damage, turnedOff('damage panel', () => dropPanel()));
-        if (wantLines && !lines) lines = createItemLines(damage, turnedOff('item lines', () => dropLines()));
+        if ((wantPanel || wantLines) && !items) items = createPageItems(damage, { ahead: () => !!lines, ready: () => { if (lines) lines.ready(); if (panel) panel.redraw(); } }, turnedOff('item lines', () => dropItems()));
+        if (wantPanel && !panel) panel = createPanel(damage, () => items, turnedOff('damage panel', () => dropPanel()));
+        if (wantLines && !lines) lines = createItemLines(items, turnedOff('item lines', () => dropLines()));
         if (!wantPanel) dropPanel();
         if (!wantLines) dropLines();
     }
-    function dropDamage() { if (!panel && !lines && damage) { damage = null; recorder.watch(null); } }
+    function dropDamage() { if (!panel && !lines && damage) { damage = null; if (items) { items.remove(); items = null; } recorder.watch(null); } }
+    function dropItems() { const i = items; items = null; if (i) i.remove(); dropLines(); }
     function dropPanel() { const p = panel; panel = null; if (p) p.remove(); dropDamage(); }
     function dropLines() { const l = lines; lines = null; if (l) l.remove(); dropDamage(); }
-    function clearDamage() { if (damage) damage.clear(); if (lines) lines.clear(); if (panel) panel.redraw(); }
+    function clearDamage() { if (damage) damage.clear(); if (items) items.clear(); if (panel) panel.redraw(); }
 
     // On any page that is not the game this script only adds the import button to the simulator (no hook, no menu).
     if (!/(^|\.)milkywayidle\.com$/.test(typeof location !== 'undefined' ? location.hostname : 'www.milkywayidle.com')) { startSim(); return; }

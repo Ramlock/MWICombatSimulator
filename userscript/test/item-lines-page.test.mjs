@@ -14,10 +14,13 @@ const SHOTS = process.argv.includes('--shots') ? process.argv[process.argv.index
 if (process.platform === 'win32' && !fs.existsSync('C:/Program Files/Google/Chrome/Application/chrome.exe')) { console.log('SKIPPED item-lines-page: no Chrome here'); process.exit(0); }
 
 const staff = (name, magicDamage) => ({ name, equipmentDetail: { type: '/equipment_types/two_hand', combatStats: { combatStyleHrids: ['/combat_styles/magic'], damageType: '/damage_types/water', primaryTraining: '/skills/magic', attackInterval: 4e9, magicDamage }, combatEnhancementBonuses: { magicDamage: 0.02 } } });
+const ALL = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'combatsimulator', 'data', 'abilityDetailMap.json'), 'utf8'));
 const CLIENT = {
-    enhancementLevelTotalBonusMultiplierTable: [0, 1, 2, 3, 4, 5], abilityDetailMap: {}, combatMonsterDetailMap: {},
+    enhancementLevelTotalBonusMultiplierTable: [0, 1, 2, 3, 4, 5], abilityDetailMap: { '/abilities/mystic_aura': ALL['/abilities/mystic_aura'] }, combatMonsterDetailMap: {},
+    houseRoomDetailMap: { a: { name: 'Mystical Study', actionBuffs: [{ uniqueHrid: '/buff_uniques/house_magic_level' }] }, b: { name: 'Dining Room', actionBuffs: [{ uniqueHrid: '/buff_uniques/house_hp_regen' }] }, c: { name: 'Dojo', actionBuffs: [{ uniqueHrid: '/buff_uniques/house_attack_speed' }] } },
     actionDetailMap: { '/actions/combat/reed_marsh': { hrid: '/actions/combat/reed_marsh', name: 'Reed Marsh', type: '/action_types/combat', combatZoneInfo: { isDungeon: false } } },
-    itemDetailMap: { '/items/reed_staff': staff('Reed Staff', 1), '/items/river_staff': staff('River Staff', 1.2), '/items/twig': staff('Twig', 0.5), '/items/milk': { name: 'Milk' }, '/items/plain_ring': { name: 'Plain Ring', equipmentDetail: { type: '/equipment_types/ring', combatStats: { armor: 5 } } } },
+    itemDetailMap: { '/items/reed_staff': staff('Reed Staff', 1), '/items/river_staff': staff('River Staff', 1.2), '/items/twig': staff('Twig', 0.5), '/items/milk': { name: 'Milk' }, '/items/magic_coffee': { name: 'Magic Coffee', consumableDetail: { buffs: [{ uniqueHrid: '/buff_uniques/magic_coffee' }] } }, '/items/reed_cake': { name: 'Reed Cake', consumableDetail: { hitpointRestore: 120, manapointRestore: 0, recoveryDuration: 30e9, cooldownDuration: 60e9, buffs: null } },
+        '/items/marsh_ring': { name: 'Marsh Ring', equipmentDetail: { type: '/equipment_types/ring', combatStats: { magicDamage: 0.1, hpRegenPer10: 0.01 }, combatEnhancementBonuses: { magicDamage: 0.01 } } }, '/items/marsh_hat': { name: 'Marsh Hat', equipmentDetail: { type: '/equipment_types/head', combatStats: { magicAccuracy: 0.2 }, combatEnhancementBonuses: { magicAccuracy: 0.02 } } }, '/items/plain_ring': { name: 'Plain Ring', equipmentDetail: { type: '/equipment_types/ring', combatStats: { armor: 5 } } } },
 };
 const PAGE = '<!doctype html><html lang="en"><meta charset="utf-8"><title>stand-in</title><style>body{margin:0;height:100vh;background:#131419;color:#e7e7e7;font:14px/1.4 Roboto,"Segoe UI",sans-serif}.MuiTooltip-popper{position:absolute;z-index:1500;left:24px;top:24px}.MuiTooltip-tooltip{background:#2b2f3c;border:1px solid #98a7e9;border-radius:4px;padding:8px 10px;width:290px}.ItemTooltipText_name__2JAHA{font-weight:600}</style><div id="game">Game screen (stand-in)</div></html>';
 
@@ -47,6 +50,26 @@ const HARNESS = `(() => {
     text.innerHTML = '<div class="ItemTooltipText_name__2JAHA"><span>' + d.name + (level ? ' +' + level : '') + '</span></div><div>Amount: 1</div><div>Two Hand</div>';
     if (fiber !== false) text.__reactFiber$t = { memoizedProps: { children: 1 }, return: { memoizedProps: { itemHrid: '/items/' + hrid, enhancementLevel: level }, return: null } }; };
   const other = (text) => { const e = document.createElement('div'); e.className = 'other-script'; e.style.cssText = 'color:#8fd3a5;margin-top:4px'; e.textContent = 'Price: 1.2M / 1.1M'; text.appendChild(e); };
+  // Two players, the first with more gear, two rooms, a coffee and a guild buff, the second with Mystic Aura on both; n fights of 20 s, with HP and MP that move.
+  T.rich = (n) => {
+    const worn = [['two_hand', 'reed_staff', 5], ['ring', 'marsh_ring', 3], ['head', 'marsh_hat', 2]], b = (k, type, r, f, o) => ({ id: '/buff_uniques/' + k, type, r, f, drink: false, ...o });
+    T.send({ type: 'items_updated', endCharacterItems: [T.item('two_hand', 'reed_staff', 0), ...worn.map(([s, k, l]) => T.item(s, k, 1, l))] });
+    const m = T.model.createStatModel(CLIENT), L = Object.fromEntries(['stamina', 'intelligence', 'attack', 'melee', 'defense', 'ranged', 'magic'].map((k) => [k, 90])), g = m.gear({ items: worn.map(([slot, k, level]) => ({ slot, hrid: '/items/' + k, level })), talismans: [] });
+    const t = m.totals(L, [b('house_magic_level', 'magic_level', 0, 6), b('house_attack_speed', 'attack_speed', 0.03, 0), b('house_hp_regen', 'hp_regen', 0.4, 0), b('magic_coffee', 'magic_level', 0.02, 3, { drink: true }), b('damage_guild_buff', 'damage', 0.05, 0), b('mystic_aura_water_amplify', 'water_amplify', 0, 0.12, { sent: { startTime: new Date(Date.now()).toISOString(), duration: 120e9 } })], g);
+    for (let f = 0; f < n; f++) {
+      T.send({ type: 'new_battle', battleId: ++id, combatStartTime: 'run', players: [unit({ character: { id: 7, name: 'Kestrel' }, currentHitpoints: 400, maxHitpoints: t.combatDetails.maxHitpoints, currentManapoints: 400, maxManapoints: 1000, combatConsumables: [{ itemHrid: '/items/reed_cake', count: 90 - f, availableTime: new Date(1.7e12 + f * 6e4).toISOString() }], ...t }), unit({ character: { id: 8, name: 'Tomo' }, currentHitpoints: 900, maxHitpoints: 1000, combatAbilities: [{ abilityHrid: '/abilities/mystic_aura', level: 40 }], combatDetails: { combatStats: { combatStyleHrids: ['/combat_styles/magic'], damageType: '/damage_types/water' }, magicMaxDamage: 100, magicAccuracyRating: 100 } })],
+        monsters: [unit({ hrid: '/monsters/reed_crab', currentHitpoints: 1e9, maxHitpoints: 1e9, combatDetails: { magicEvasionRating: 100, smashEvasionRating: 100, totalArmor: 0, totalWaterResistance: 0, totalNatureResistance: 0, totalFireResistance: 0, combatStats: {} } })] });
+      let hp = 400, mp = 400, foe = 1e9; const back = Math.floor(t.combatDetails.maxHitpoints * t.combatDetails.combatStats.hpRegenPer10);
+      for (let i = 1; i <= 10; i++) { T.off += 2000; foe -= 10050; const p = { atkCounter: i, isAutoAtk: true };
+        T.send({ type: 'battle_updated', battleId: id, pMap: { 0: p }, mMap: { 0: { cHP: foe, dmgCounter: i, critCounter: 0 } } });
+        if (i % 5 === 0) { hp += back; mp += 10; T.send({ type: 'battle_updated', battleId: id, pMap: { 0: { cHP: hp, cMP: mp } }, mMap: {} }); }
+        if (i % 3 === 0 && f) { hp += 20; T.send({ type: 'battle_updated', battleId: id, pMap: { 0: { cHP: hp } }, mMap: {} }); } }
+    }
+  };
+  T.root = () => document.getElementById('mwics-damage-panel').shadowRoot; T.seen = (s) => [...T.root().querySelectorAll(s)].filter((e) => e.getClientRects().length);
+  T.lines = (cls) => T.seen(cls + ' .dr').map((r) => [...r.children].filter((e) => !e.classList.contains('bar')).map((e) => e.textContent).concat(r.classList.contains('in') ? ['in'] : []));
+  T.open = (name) => T.seen('.dr.op').find((r) => r.textContent.startsWith(name)).click();
+  T.cut = () => T.seen('.src *,.view *').filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className + ':' + e.textContent);
   T.hover = async (hrid, level = 0, fiber) => { T.leave(); const p = document.createElement('div'); p.className = 'MuiPopper-root MuiTooltip-popper css-1'; p.innerHTML = '<div class="MuiTooltip-tooltip"><div class="ItemTooltipText_itemTooltipText__zFq3A"></div></div>'; const text = p.querySelector('[class^=Item]'); fill(text, hrid, level, fiber); T.was = text.innerHTML; document.body.appendChild(p); await T.wait(5); other(text); await T.wait(5); return T.line(); };
   T.change = async (hrid, level = 0) => { const text = document.querySelector('[class*=itemTooltipText]'), mine = text.querySelector('.mwics-item-line'); fill(text, hrid, level); if (mine) text.appendChild(mine); await T.wait(5); return T.line(); }; // React changes the text and leaves the added line where it is
   T.leave = () => document.querySelectorAll('.MuiTooltip-popper').forEach((e) => e.remove());
@@ -122,6 +145,35 @@ try {
         await open(store); const en = await run(`return T.hover('twig')`); assert.deepEqual(en.text[1], 'vs Reed Marsh T1 (last fight)');
         await open(store, 'pt-BR'); assert.match((await run(`return T.hover('twig')`)).text.join('|'), /^No lugar de Reed Staff: -24\.9.*\|contra Reed Marsh T1 \(última luta\)$/);
         await open(store, 'zh'); assert.match((await run(`return T.hover('twig')`)).text.join('|'), /^替换Reed Staff：-24\.9.*\|对比 Reed Marsh T1（上一场战斗）$/);
+    });
+    // "3 456" as a number
+    const num = (t) => Number(t.replace(/[^0-9.-]/g, ''));
+    const toView = `T.root().querySelector('.row.pick').click(); await T.wait(20); T.seen('.view button')[1].click(); await T.wait(20); for (let i = 0; i < 400 && T.seen('.src .wait').length; i++) await T.wait(25);`;
+    await test('"Where it comes from" in the own details: the damage line by line, health and mana, each line opens into what is in it', async () => {
+        await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 2, mobile: false });
+        await open(); const r = await run(`T.rich(3); await T.wait(700); const early = T.seen('.view').length; T.root().querySelectorAll('.row.pick')[1].click(); await T.wait(20); const mate = T.seen('.view').length; ${toView}
+            const heads = T.seen('.src .sh b').map((e) => e.textContent), shut = T.lines('.sd'), body = T.lines('.sg'), lists = T.seen('.info > div > .sh').length; T.open('Other gear'); T.open('House rooms'); T.open('Regeneration'); return { early, mate, heads, shut, body, lists, open: T.lines('.sd'), regen: T.lines('.sg'), cut: T.cut(), note: T.seen('.src .note')[0].textContent, errors: T.errors }`);
+        assert.deepEqual(r.errors, []); assert.deepEqual([r.early, r.mate], [0, 0], 'only in the own details');
+        assert.deepEqual(r.shut.map((l) => l[0]), ['Base (levels)', 'Reed Staff', 'its +5', 'Other gear (2 items)', 'House rooms', 'Magic Coffee', 'Damage Guild', "Tomo's Mystic Aura"]);
+        const total = num(r.heads[0]); assert.equal(total, 5025); assert.ok(Math.abs(r.shut.reduce((a, l) => a + num(l[1]), 0) - total) <= 5, 'the lines add up: ' + JSON.stringify(r.shut)); assert.ok(Math.abs(r.shut.reduce((a, l) => a + num(l[2]), 0) - 100) < 0.5);
+        assert.deepEqual(r.open.filter((l) => l.at(-1) === 'in').map((l) => l[0]).sort(), ['Dojo', 'Marsh Hat +2', 'Marsh Ring +3', 'Mystical Study']);
+        const inside = r.open.filter((l) => l.at(-1) === 'in' && l[0].startsWith('Marsh')).reduce((a, l) => a + num(l[1]), 0); assert.ok(Math.abs(inside - num(r.shut[3][1])) <= 1.5);
+        // 1000 x (1 % + 1 %) x 1.4 = 28 HP and 10 MP twice in 20 s; three ticks of 20 HP in each of the last two of the three fights
+        assert.deepEqual(r.body.map((l) => [l[0], l[1], l[2]]).slice(0, 1), [['Regeneration (every 10 s)', '2.8\u202fHP', '1.0\u202fMP']]); assert.deepEqual(r.body[1].slice(0, 3), ['Reed Cake', '2.0\u202fHP', '']);
+        assert.deepEqual(r.regen.filter((l) => l.at(-1) === 'in').map((l) => l[0]).sort(), ['Base (levels)', 'Dining Room', 'Marsh Ring +3']); assert.match(r.note, /^Average of the session: 1\u202fmin 0\u202fs, 3 fights$/); assert.deepEqual(r.cut, []);
+        await shot('sources-open.png');
+    });
+    await test('the view is remembered over a reload, goes back to the lists, and fits in Portuguese, Chinese and a narrow window', async () => {
+        const kept = await run('return T.store'); await open(kept); assert.equal(await run(`T.rich(1); await T.wait(700); T.root().querySelector('.row.pick').click(); await T.wait(20); return T.seen('.src').length`), 1);
+        assert.deepEqual(await run(`T.seen('.view button')[0].click(); await T.wait(20); return [T.seen('.src').length, T.seen('.info .sh b')[0].textContent]`), [0, 'Kestrel: by ability, damage a second']);
+        for (const lang of ['pt-BR', 'zh']) { await open({}, lang); assert.deepEqual(await run(`T.rich(3); await T.wait(700); ${toView} T.seen('.dr.op').forEach((e) => e.click()); return [T.cut(), T.errors]`), [[], []], lang); await shot('sources-' + lang + '.png'); }
+        await page.send('Emulation.setDeviceMetricsOverride', { width: 420, height: 800, deviceScaleFactor: 2, mobile: false }); await open(); assert.deepEqual(await run(`T.rich(3); await T.wait(700); ${toView} return [T.cut(), T.errors]`), [[], []], 'narrow'); await shot('sources-narrow.png');
+        await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 420, deviceScaleFactor: 2, mobile: false });
+    });
+    await test('with the item lines switched off the view is still there; with gear that does not fit it says so, and health and mana stay', async () => {
+        await open({ mwicsRecorderToggles: JSON.stringify({ itemLines: false }) }); const r = await run(`T.rich(2); await T.wait(700); ${toView} return { lines: T.lines('.sd').length, errors: T.errors }`); assert.ok(r.lines > 5); assert.deepEqual(r.errors, []);
+        const s = await run(`T.send({ type: 'items_updated', endCharacterItems: [T.item('two_hand', 'reed_staff', 0, 5), T.item('two_hand', 'twig')] }); T.fight(); await T.wait(700); return { wait: T.seen('.src .wait').map((e) => e.textContent), lines: T.lines('.sd').length, errors: T.errors }`);
+        assert.equal(s.lines, 0); assert.match(s.wait[0], /^Not known: the gear/); assert.deepEqual(s.errors, []);
     });
     await test('the panel and the lines each have their own switch', async () => {
         const with_ = (o) => ({ mwicsRecorderToggles: JSON.stringify(o) }), look = `T.fight(); await T.wait(650); return [await T.hover('river_staff').then((l) => l !== 0), T.panel(), T.errors.length]`;

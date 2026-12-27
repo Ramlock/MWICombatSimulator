@@ -14,7 +14,7 @@ const CLIENT = {
         '/items/staff': staff({ magicDamage: 1 }), '/items/good_staff': staff({ magicDamage: 1.2 }), '/items/wand': { equipmentDetail: { ...staff({ magicDamage: 1.2 }).equipmentDetail, type: '/equipment_types/main_hand' } },
         '/items/power_ring': gear('ring', { magicDamage: 0.1 }, { magicDamage: 0.01 }), '/items/haste_ring': gear('ring', { abilityHaste: 25 }), '/items/sharp_ring': gear('ring', { magicAccuracy: 1 }), '/items/heavy_ring': gear('ring', { armor: 50 }),
         '/items/fury_ring': gear('ring', { fury: 0.1 }), '/items/curse_ring': gear('ring', { curse: 0.1 }), '/items/quick_ring': gear('ring', { attackSpeed: 0.1 }),
-        '/items/belt': gear('belt', { talismanSlots: 1 }),
+        '/items/belt': gear('belt', { talismanSlots: 1 }), '/items/life_ring': gear('ring', { maxHitpoints: 200 }), '/items/moss_boots': gear('feet', { hpRegenPer10: 0.01, mpRegenPer10: 0.005 }),
         '/items/orb': gear('off_hand', { magicDamage: 0.1 }), '/items/brush': { equipmentDetail: { type: '/equipment_types/milking_tool' } }, '/items/milk': {},
     },
     talismanModifierDetailMap: { '/talisman_modifiers/might': { groupHrid: '/talisman_modifier_groups/common', targetHrid: '/talisman_modifier_targets/combat_stat', keys: ['MagicDamage'], gradeValues: [0.2] } },
@@ -31,7 +31,7 @@ function rig(o = {}) {
     const store = o.store || {}, sums = o.sums || {}, tals = o.talismans || [], todo = [], x = { t: o.t || T0, worn: o.worn || [at('two_hand', 'staff')], place: 'zone T1', store, sums };
     const damage = createDamageModel({ place: () => x.place, load: (id) => sums[id], save: (id, s) => { sums[id] = JSON.parse(JSON.stringify(s)); } });
     const items = createItemModel({ client: () => CLIENT, worn: () => (x.worn ? wornOf(x.worn, tals) : null), self: () => 7, ticking: damage.ticking,
-        view: (now, id) => { const v = damage.view('session', now, id); if (v && o.mates) for (const r of v.rows) r.own = r.dealt * (1 - o.mates); return v; }, place: () => x.place, load: (id) => store[id] || null, save: (id, s) => { store[id] = JSON.parse(JSON.stringify(s)); }, rand: o.rand, ready: () => { x.told = (x.told || 0) + 1; },
+        view: (now, id) => { const v = damage.view('session', now, id); if (v && o.mates) for (const r of v.rows) r.own = r.dealt * (1 - o.mates); return v; }, place: () => x.place, load: (id) => store[id] || null, save: (id, s) => { store[id] = JSON.parse(JSON.stringify(s)); }, rand: o.rand, ahead: o.ahead, ready: () => { x.told = (x.told || 0) + 1; },
         idle: (fn) => { todo.push(fn); } });
     // idle: the page has nothing to do for n evaluations, or for as many as are asked for
     x.idle = (n = Infinity) => { while (todo.length && n > 0) todo.shift()({ timeRemaining: () => (--n > 0 ? 50 : 0) }); };
@@ -186,4 +186,19 @@ test('the worn gear follows the game: a swap by hash, gone at count 0, one item 
     assert.deepEqual(applyItemUpdates([it('ring', 'haste_ring', 1)], [it('ring', 'fury_ring', 1)]).map((i) => i.itemHrid), ['/items/fury_ring'], 'the old one is not named');
     assert.deepEqual(applyItemUpdates([it('inventory', 'power_ring', 2, 1)], [it('inventory', 'power_ring', 1, 2)]).length, 2, 'two enhancements are two entries'); assert.deepEqual(applyItemUpdates(null, null), []);
 });
+test('the regeneration: a tick of 1200 x 2 % for one of 1000 x 1 %, split evenly over the ring and the boots; what adds nothing to it is no part', () => {
+    const x = simple({ worn: [at('two_hand', 'staff'), at('ring', 'life_ring'), at('feet', 'moss_boots')] }); x.items.breakdown(x.t); x.idle(); const { regen } = x.items.breakdown(x.t);
+    // HP: 10 with neither, 12 with the ring, 20 with the boots, 24 with both: (2 + 4) / 2 and (10 + 12) / 2. MP: 1000 x 1 % and 1000 x 1.5 %.
+    near(regen.base[0], 10 / 24, 'base HP'); near(regen.base[1], 10 / 15, 'base MP'); assert.deepEqual(regen.parts.map((p) => p.item.slot), ['ring', 'feet']);
+    near(regen.parts[0].of[0], 3 / 24, 'ring HP'); near(regen.parts[1].of[0], 11 / 24, 'boots HP'); near(regen.parts[0].of[1], 0, 'ring MP'); near(regen.parts[1].of[1], 5 / 15, 'boots MP');
+});
+test('a buff of the regeneration is a part of it and not of the damage', () => {
+    const x = simple({}, undefined, { buffs: [{ id: '/buff_uniques/house_hp_regen', type: 'hp_regen', r: 1, f: 0 }] }); x.items.breakdown(x.t); x.idle(); const b = x.items.breakdown(x.t);
+    assert.deepEqual(b.regen.parts.map((p) => p.buff.id), ['/buff_uniques/house_hp_regen']); near(b.regen.parts[0].of[0], 0.5, 'twice the share of it'); assert.ok(b.parts.every((p) => !p.buff));
+});
+test('with the lines off nothing is worked out until it is asked for', () => {
+    const x = rig({ ahead: () => false }); x.fight(); x.hit(10050); x.pass(20000); x.fight(); x.idle(); assert.equal(x.told, undefined); assert.equal(x.items.breakdown(x.t).waits, true); x.idle(); assert.equal(x.told, 1); assert.ok(x.items.breakdown(x.t).total > 0);
+    const y = rig(); y.fight(); y.hit(10050); y.pass(20000); y.fight(); y.idle(); assert.equal(y.told, 1, 'with them on, at the fight start');
+});
+
 console.log(n + ' tests passed');
