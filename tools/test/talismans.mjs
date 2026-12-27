@@ -500,7 +500,8 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
     check(withStep === withoutStep, 'echo: without the line, a run is byte-equal with Echo\'s step taken out (no random call added)');
     // Pinned on commit 3634182, the engine before Echo; an engine change that moves this run re-pins it here. Re-pinned at the merge with loot at
     // each kill, which adds the result's killMultipliers: with that field taken out, this run still hashes to the 3634182 pin (380a7240...).
-    const sha = createHash('sha256').update(withStep.replace(/"finisher":0,/g, '')).digest('hex'); // finisher: a stat field added with fix-belt 00be8b7, 0 here
+    // The what-if payback's cast count adds the result's abilityUses (simResult.js): it is taken out here, and the run hashes to the pin below.
+    const sha = createHash('sha256').update((({ r, details }) => JSON.stringify({ r: { ...r, abilityUses: undefined }, details }))(JSON.parse(withStep.replace(/"finisher":0,/g, '')))).digest('hex'); // finisher: a stat field added with fix-belt 00be8b7, 0 here
     // Re-pinned at the merge of upstream's Dragon Planet work (fix-belt 8f50d73), which adds four fields to combatDetails (totalOverallResistance,
     // combatStats.talismanSlots, talismanPower, overallResistance): with those four taken out, this run still hashes to the pin before it (ee5bf790...),
     // on the old game data and on the merged one.
