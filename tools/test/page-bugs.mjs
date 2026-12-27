@@ -76,5 +76,26 @@ for (const [name, message] of Object.entries(ALL)) {
     });
 }
 
+// ---- M5: the trigger window closed without Save ----
+const TRIGGER = (value) => ({ dependencyHrid: '/combat_trigger_dependencies/self', conditionHrid: '/combat_trigger_conditions/current_hp', comparatorHrid: '/combat_trigger_comparators/less_than_equal', value });
+const triggerPage = () => page(['triggerModalShownHandler', 'triggerModalSaveHandler', 'triggerConditionSelectHandler', 'triggerValueInputHandler', 'triggerRemoveButtonHandler', 'triggerAddButtonHandler'],
+    { food: ['/items/a'], drinks: [], abilities: [], triggerMap: { '/items/a': [TRIGGER(10), TRIGGER(20)] }, modalTriggers: [], updateTriggerModal: () => {} });
+const BUTTON = { relatedTarget: { getAttribute: (k) => (k === 'data-bs-triggertype' ? 'food' : '0') } };
+const EDITS = { 'a value changed': (p) => p.ctx.triggerValueInputHandler({ target: { value: '99' } }, 0), 'a condition left half filled': (p) => p.ctx.triggerConditionSelectHandler({ target: { value: '' } }, 0), 'a condition removed': (p) => p.ctx.triggerRemoveButtonHandler({}, 1), 'a condition added': (p) => p.ctx.triggerAddButtonHandler({}) };
+for (const [name, edit] of Object.entries(EDITS)) {
+    await check(`M5 ${name}, then closed without Save: the setup and the window opened again show the old triggers`, () => {
+        const p = triggerPage(), before = JSON.stringify(p.ctx.triggerMap);
+        p.ctx.triggerModalShownHandler(BUTTON); edit(p);
+        const after = JSON.stringify(p.ctx.triggerMap); p.ctx.triggerModalShownHandler(BUTTON);
+        return [after === before && JSON.stringify({ '/items/a': p.ctx.modalTriggers }) === before, after];
+    });
+    await check(`M5 ${name}, then saved: the setup has it, and a later edit without Save changes nothing more`, () => {
+        const p = triggerPage(), before = JSON.stringify(p.ctx.triggerMap);
+        p.ctx.triggerModalShownHandler(BUTTON); edit(p); p.ctx.triggerModalSaveHandler();
+        const saved = JSON.stringify(p.ctx.triggerMap); p.ctx.triggerModalShownHandler(BUTTON); p.ctx.triggerRemoveButtonHandler({}, 0);
+        return [saved !== before && JSON.stringify(p.ctx.triggerMap) === saved, [saved, p.ctx.triggerMap]];
+    });
+}
+
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);

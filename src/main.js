@@ -1007,7 +1007,7 @@ function triggerModalShownHandler(event) {
 
     let triggerTargetnput = document.getElementById("inputModalTriggerTarget");
     triggerTargetnput.value = triggerTarget;
-    modalTriggers = triggerMap[triggerTarget];
+    modalTriggers = structuredClone(triggerMap[triggerTarget]); // a copy: only Save writes it to the setup
     updateTriggerModal();
 }
 
