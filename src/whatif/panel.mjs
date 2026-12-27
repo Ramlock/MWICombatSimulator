@@ -541,7 +541,7 @@ export function renderRounds(round, t, names = null) {
     const tables = round.pools.map((p) => {
         const [owner, kind] = String(p.key).includes(':') ? String(p.key).split(':') : [null, p.key];
         // The top leader's range width and the one a round earlier (the core's fields; a first round, or one with no range before, has no "was").
-        const width = Number.isFinite(p.rangeWidth) ? ' · ' + (Number.isFinite(p.rangeWidthPrev) ? t('rounds.rangeWidthWas', { now: num(p.rangeWidth), before: num(p.rangeWidthPrev) }) : t('rounds.rangeWidth', { now: num(p.rangeWidth) })) : '';
+        const width = Number.isFinite(p.rangeWidth) ? ' · ' + (Number.isFinite(p.rangeWidthPrev) ? t('rounds.rangeWidthWas', { now: plainNum(p.rangeWidth), before: plainNum(p.rangeWidthPrev) }) : t('rounds.rangeWidth', { now: plainNum(p.rangeWidth) })) : '';
         const counts = prov ? plural(t, 'rounds.poolSize', p.size, { n: p.size }) : t('rounds.poolCounts', { contending: p.contending, paused: p.paused });
         // A pool the core has not sorted yet (no row has enough runs for a figure; `sortedBy` null, the column it will sort by in `sortPending`) keeps the build order.
         const colName = (c) => t(c === 'reading' ? 'col.partyGain' : c === 'buyerNet' ? 'col.buyerGain' : 'rounds.col.' + c);

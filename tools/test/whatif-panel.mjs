@@ -385,6 +385,8 @@ const result = {
     const second = panel.renderRounds({ round: 2, simHours: 10, coverage: 1, candidates: {}, pools: [pool({ rangeWidth: 40, rangeWidthPrev: 90 })] }, t);
     const first = panel.renderRounds({ round: 1, simHours: 10, coverage: 1, candidates: {}, pools: [pool({ rangeWidth: 40 })] }, t);
     check('range width: two rounds print both widths on the pool heading (now and was)', heading(second).includes('range width 40 (was 90)'), heading(second));
+    const tips = (h) => [...h.matchAll(/data-tip="([^"]*)"/g)].map((m) => unesc(m[1]));
+    check('range width: the help mark holds plain text (its tip is written as text, so markup in it would show)', [second, first].every((h) => tips(h).some((x) => /range width 40/.test(x)) && !tips(h).some((x) => /<span/.test(x))), JSON.stringify(tips(second)));
     check('range width: a first round prints the width and no "was"', heading(first).includes('range width 40') && !heading(first).includes('was'), heading(first));
     check('range width: a pool with no width prints neither', !heading(panel.renderRounds({ round: 1, pools: [pool({})] }, t)).includes('range width'));
     const one = panel.renderRounds({ round: 1, pools: [pool({ leaders: [leader({ readingSeeds: 1, low: null, high: null, status: 'few' })] })] }, t);
