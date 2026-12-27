@@ -414,7 +414,7 @@ function stageButtons(t, acceptable, key, pressed, stopping = false) {
 export const PART_COL_WIDTHS = ['1.75rem', '10rem', '10.5rem', '4rem', '5.5rem', '6rem', '6rem', '5.5rem', '6.5rem', '8rem', null, '16rem'];
 // Markup to plain text, for a title attribute (escaped again where it is put in one).
 const plainOf = (html) => String(html).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-export function renderParts(status, t, pressed = null, stopping = false, names = null) {
+export function renderParts(status, t, pressed = null, stopping = false, names = null, charts = null) {
     const p = status.progress || {}, parts = p.parts;
     // A change a row names (the winner under check, one its check left out): the result's own wording (localizeDesc: the game's names in the page's
     // language), its player first.

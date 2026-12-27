@@ -411,10 +411,13 @@ console.log(fails ? `${fails} FAILED` : 'all passed');
 {
     const F = await import(pathToFileURL(path.join(root, 'src/whatif/figure.mjs')).href);
     check(F.showsFigure({ status: 'ok', readingSeeds: 4 }) === true && F.showsFigure({ status: 'ok', readingSeeds: 20 }) === true, 'showsFigure: four or more seeds and a clear range is shown');
-    check(F.showsFigure({ status: 'ok', readingSeeds: 3 }) === false && F.showsFigure({ status: 'ok', readingSeeds: 2 }) === false, 'showsFigure: under four seeds is not shown');
+    check(F.showsFigure({ status: 'ok', readingSeeds: 3 }) === false && F.showsFigure({ status: 'ok', readingSeeds: 2 }) === false, 'showsFigure: under four seeds is not offered');
     check(F.showsFigure({ status: 'zero', readingSeeds: 20 }) === false, 'showsFigure: a range that reaches 0 (written as ≈ 0) is not shown');
     check(F.showsFigure({ status: 'ok', readingSeeds: 20, tooFew: true }) === false, 'showsFigure: a row flagged too few is not shown');
     check(F.showsFigure({ status: 'first', seeds: 6 }) === true && F.showsFigure({ status: 'first', seeds: 3 }) === false, 'showsFigure: a first-look row counts its own seeds');
+    check(F.showsFigure({ status: 'contending', own: true, seeds: 30, readingSeeds: 2 }) === false, 'showsFigure: the race\'s own figure, standing in for fresh runs, is never offered to Accept, however many runs it has');
+    check(F.hasFigure({ status: 'first', seeds: 1 }) && F.isRough({ status: 'first', seeds: 1 }) && !F.isRough({ status: 'first', seeds: 4 }) && !F.hasFigure({ status: 'waiting', seeds: 0, readingSeeds: 0, tooFew: true }), 'hasFigure, isRough: a figure from its first run, rough under four, none with no run');
+    check(!F.isRough({ status: 'near', seeds: 8, readingSeeds: 0 }) && F.hasFigure({ status: 'near', seeds: 8, readingSeeds: 0 }) && F.hasFigure({ status: 'ok' }), 'hasFigure: a change stopped at the run limit counts its search runs; an older row with no count is drawn');
 }
 
 // Why each change went out (result.changes): stampOut keeps the round, the stage and what it was measured against when a change goes out, and drops it when

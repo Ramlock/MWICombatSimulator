@@ -125,17 +125,31 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
     const quiet = solo.rounds.filter((r) => r.pools.some((p) => led(p).length) && !readRounds.has(`${r.stage}#${r.round}`));
     check(`reading: a race whose leaders all have their verdict runs rounds of search runs only, with no reading run (${quiet.length} such rounds)`, quiet.length > 0 && quiet.every((r) => r.pools.every((p) => led(p).every((l) => l.status !== 'few' && l.readingSeeds >= 16))));
 }
-// The rows' order in every round record of the whole search: a pool with no row at 4 seeds (src/whatif/figure.mjs) stays in build order with sortedBy null (and its
-// column in sortPending); otherwise the rows with a figure sort by the column, best first, and the rows without follow in build order. Display order only.
+// The rows' order in every round record of the whole search: the firm figures sorted by the pool's column, best first, then the rough ones (src/whatif/figure.mjs isRough), then the changes with no
+// run in build order; a pool with no run at all has sortedBy null and its column in sortPending. Display order only.
 {
-    const { hasFigure } = await imp('src/whatif/figure.mjs');
+    const { hasFigure, isRough } = await imp('src/whatif/figure.mjs');
     const builtUp = (rows) => rows.every((l, i) => i === 0 || rows[i - 1].built <= l.built);
-    const good = (p) => { const fig = p.leaders.filter(hasFigure), rest = p.leaders.filter((l) => !hasFigure(l)); return fig.length === 0 ? p.sortedBy === null && ['buyerNet', 'payback', 'reading'].includes(p.sortPending) && builtUp(p.leaders) : ['buyerNet', 'payback', 'reading'].includes(p.sortedBy) && p.leaders.slice(0, fig.length).every(hasFigure) && builtUp(rest) && p.sortPending === undefined; };
+    const part = (l) => (!hasFigure(l) ? 2 : isRough(l) ? 1 : 0), cols = ['buyerNet', 'payback', 'reading'], inParts = (rows) => rows.every((l, i) => i === 0 || part(rows[i - 1]) <= part(l));
+    const good = (p) => (p.leaders.some(hasFigure) ? cols.includes(p.sortedBy) && inParts(p.leaders) && builtUp(p.leaders.filter((l) => !hasFigure(l))) && p.sortPending === undefined : p.sortedBy === null && cols.includes(p.sortPending) && builtUp(p.leaders));
     // The changes stopped at the run limit ('near') follow the leaders in a list of their own; the rule below is the leaders'.
     const pools = run.rounds.flatMap((r) => r.pools).map((p) => ({ ...p, leaders: p.leaders.filter((l) => l.status !== 'near') })).filter((p) => p.leaders.length);
-    check('order: in every round record each pool follows the rule (build order and sortedBy null while no row has 4 seeds; rows with a figure first, the rest in build order)', pools.length > 0 && pools.every(good) && pools.every((p) => p.leaders.every((l) => Number.isInteger(l.built))), String(pools.filter((p) => !good(p)).length));
-    check('order: a pool still in build order (sortedBy null) has no range width and no "was" (no figure under 4 seeds, so none from a build-order row); a sorted pool keeps its width where it had a range', pools.filter((p) => p.sortedBy === null).every((p) => p.rangeWidth === null && p.rangeWidthPrev === undefined) && pools.some((p) => p.sortedBy !== null && Number.isFinite(p.rangeWidth)));
-    check('order: the search shows both cases (some pool still in build order, some already sorted)', pools.some((p) => p.sortedBy === null) && pools.some((p) => p.sortedBy !== null && p.leaders.some((l) => !hasFigure(l))) || pools.some((p) => p.sortedBy === null) && pools.some((p) => p.sortedBy !== null));
+    check('order: in every round record each pool follows the rule (firm figures first, then rough ones, then changes with no run; build order and sortedBy null while none has a run)', pools.length > 0 && pools.every(good) && pools.every((p) => p.leaders.every((l) => Number.isInteger(l.built))), String(pools.filter((p) => !good(p)).length));
+    check('order: a pool\'s range width is a firm top row\'s, never a rough one\'s', pools.filter((p) => Number.isFinite(p.rangeWidth)).every((p) => part(p.leaders[0]) === 0) && pools.some((p) => Number.isFinite(p.rangeWidth)));
+    check('order: from round 1 on every listed change has a figure, some rough and some firm in one table', pools.every((p) => p.leaders.every(hasFigure)) && pools.some((p) => p.leaders.some(isRough) && !p.leaders.every(isRough)), String(pools.filter((p) => !p.leaders.every(hasFigure)).length));
+    check('own: a row shows the race\'s own figure exactly while it has under 4 fresh runs, and is then judged neither zero nor loses', pools.every((p) => p.leaders.every((l) => (l.own === true) === (l.readingSeeds < 4) && !(l.own && ['zero', 'loses'].includes(l.status)))) && pools.some((p) => p.leaders.some((l) => l.own)));
+}
+// The first look (round 1, while it runs): every change still standing has a row from the start; a figure from one run has no range; and the figures are the race's own, so when the round's
+// runs are in, the last first look shows what the round's record then shows.
+{
+    const looks = [], ends = [], fields = ['reading', 'low', 'high', 'buyerNet', 'netLow', 'netHigh', 'payback', 'screen', 'seeds'];
+    await runSynthetic(scenario, { levers: 'equip,foods', 'max-steps': 1 }, { onRound: (r) => { const all = r.pools.flatMap((p) => p.leaders.map((l) => ({ ...l }))); if (r.provisional) looks.push({ r, all }); else if (r.round === 1) ends.push({ all, look: looks.filter((x) => x.r.stage === r.stage).pop() }); } });
+    const start = looks[0], one = looks.flatMap((x) => x.all).filter((l) => l.status === 'first' && l.seeds === 1), more = looks.flatMap((x) => x.all).filter((l) => l.status === 'first' && l.seeds > 1);
+    check('first look: before any run every change is listed as waiting, with no figure, in build order', start.r.firstLook.have === 0 && start.all.length > 0 && start.all.every((l) => l.status === 'waiting' && l.tooFew && l.reading === null && l.buyerNet === null) && start.r.pools.every((p) => p.sortedBy === null && p.sortPending), JSON.stringify(start.r.firstLook));
+    check(`first look: a figure from one run has its value and no range, one from two has both (${one.length} and ${more.length} rows)`, one.length > 0 && one.every((l) => Number.isFinite(l.reading) && l.low === null && l.high === null) && more.length > 0 && more.every((l) => Number.isFinite(l.low) && Number.isFinite(l.high)));
+    const pairs = ends.flatMap((e) => e.all.filter((l) => l.own).map((l) => [l, e.look?.all.find((x) => x.id === l.id)])).filter(([, x]) => x);
+    const off = pairs.filter(([l, x]) => fields.some((f) => l[f] !== x[f]));
+    check(`first look: when round 1 ends, its last figures are the record's own (${pairs.length} rows on their race figure)`, pairs.length > 0 && off.length === 0, JSON.stringify(off[0]?.map((l) => fields.map((f) => l[f]))));
 }
 // One row per setting (tools/whatif/alternatives.mjs): in Each change alone every setting (free or paid) has exactly one row that is not hidden, the one first in the search's own order, and the file keeps the hidden rows.
 {

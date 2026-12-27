@@ -1,7 +1,7 @@
 // Test: the shared chart base (src/charts/base.mjs): the ± bar geometry (what is drawn where, what runs off the edge), the band runs, the dark axis and the
 // plugin's canvas calls on a fake chart (no browser). Pure; synthetic numbers only.
 // Usage: node tools/test/charts-base.mjs        Exit code 0 on pass, 1 on fail.
-import { THEME, darkAxis, clipRange, barGeometry, bandRuns, errorBarsPlugin, withAlpha, scaleAlpha } from '../../src/charts/base.mjs';
+import { THEME, darkAxis, clipRange, barGeometry, arrowTips, bandRuns, errorBarsPlugin, withAlpha, scaleAlpha } from '../../src/charts/base.mjs';
 
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
@@ -34,6 +34,13 @@ check('clipRange: the ends are given in either order', clipRange(250, 150, area)
     check('barGeometry: a bar wholly off the chart is invisible', barGeometry({ x: 400, y: 500, low: 400, high: 600 }, scaleY, area).visible === false);
     const j = barGeometry({ x: 400, y: 100, low: 60, high: 1e15 }, scaleY, area);
     check('barGeometry: a huge open end is cut at the top edge without breaking', j.visible && j.yTop === 100 && j.cutTop);
+}
+
+// ---- arrowTips ----
+{
+    const cut = arrowTips(barGeometry({ x: 400, y: 100, low: -300, high: 900 }, scaleY, area), 3), top = arrowTips(barGeometry({ x: 400, y: 100, low: 60, high: 900 }, scaleY, area), 3);
+    check('arrowTips: one arrow per cut end, its tip at that edge and its wings inside the area', cut.length === 2 && cut[0][1].x === 400 && cut[0][1].y === 101 && cut[0][0].y > cut[0][1].y && cut[1][1].y === 299 && cut[1][0].y < 299 && cut.flat().every((p) => p.y > 100 && p.y < 300), JSON.stringify(cut));
+    check('arrowTips: an end inside the area has none', top.length === 1 && top[0][1].y === 101 && arrowTips(barGeometry({ x: 400, y: 100, low: 60, high: 140 }, scaleY, area)).length === 0);
 }
 
 // ---- bandRuns ----

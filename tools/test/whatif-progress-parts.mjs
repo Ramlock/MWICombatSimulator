@@ -480,4 +480,12 @@ check('strings: placeholders match across languages', keys.every((k) => ['pt', '
 const ptHtml = panel.renderProgress({ state: 'running', progress: { parts: [{ kind: 'step', index: 2, state: 'running', runsPlanned: 4, runsDone: 1, etaSeconds: 9 }] } }, tIn('pt'));
 check('strings: pt renders without a missing key', !ptHtml.includes('#'), ptHtml);
 
+// The button that opens an ended stage's chart: only on the rows main.js names as openable, pressed while its chart is open.
+{
+    const st = { state: 'running', progress: { parts: [{ kind: 'foods', state: 'done', round: 4 }, { kind: 'step', index: 1, state: 'running', round: 2 }] } };
+    const btns = (charts) => [...panel.renderProgress(st, t, null, false, null, charts).matchAll(/data-whatif-chart="([^"]*)" aria-pressed="([^"]*)"/g)].map((m) => m[1] + ':' + m[2]).join();
+    check('chart button: none without charts to open', btns(null) === '' && btns({ openable: [], open: new Set() }) === '');
+    check('chart button: on the ended stage\'s row only, not pressed until its chart is open', btns({ openable: ['foods'], open: new Set() }) === 'foods:false' && btns({ openable: ['foods'], open: new Set(['foods']) }) === 'foods:true');
+}
+
 process.exit(failed ? 1 : 0);

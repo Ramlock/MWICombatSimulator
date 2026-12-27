@@ -27,7 +27,11 @@ const poolOf = (recs, opts) => buildHistory(recs, opts).stages[0].pools[0];
     check('0 is not in the fit when it is far from the bars (it would flatten them), the 0 line is then off the chart', ax.min > 0, JSON.stringify(ax));
     const near = poolOf([rec('foods', 4, [pool('Alice:free', [row('a', 40, 30, 8), row('b', 20, 30, 8)])])]);
     check('0 is in the fit when the bars reach it or come near', fitAxis(near).min < 0, JSON.stringify(fitAxis(near)));
-    check('no leader with a figure: no fit', fitAxis(poolOf([rec('foods', 1, [pool('Alice:free', [row('a', 40, 30, 2)])])])) === null);
+    check('no leader with a run: no fit', fitAxis(poolOf([rec('foods', 1, [pool('Alice:free', [row('a', 40, 30, 0)])])])) === null);
+    const rough = fitAxis(poolOf([rec('foods', 1, [pool('Alice:free', [row('a', 100, 5000, 2), row('b', 60, 5000, 2)])])]));
+    check('only rough figures: the fit holds their values and 0, not their ranges (many times wider)', rough.min < 0 && rough.min > -100 && rough.max > 100 && rough.max < 200, JSON.stringify(rough));
+    const mixed = fitAxis(poolOf([rec('foods', 1, [pool('Alice:free', [row('a', 1000, 20, 8), row('b', 900, 5000, 2)])])]));
+    check('a rough figure beside a firm one counts with its value alone', mixed.min < 900 && mixed.min > 800 && mixed.max > 1020 && mixed.max < 1100, JSON.stringify(mixed));
     const pay = poolOf([rec('greedy step 1', 3, [pool('paid', [{ ...row('p', 50, 10, 8), payback: 40, paybackLow: 30, paybackHigh: 55 }, { ...row('q', 50, 10, 8), payback: 80, paybackLow: 50, paybackHigh: null }], { sortedBy: 'payback' })])]);
     const pa = fitAxis(pay);
     check('a payback range open above adds no upper end to the fit (its bar runs off the chart)', pa.max < 90 && pa.min < 31, JSON.stringify(pa));
@@ -60,12 +64,13 @@ const poolOf = (recs, opts) => buildHistory(recs, opts).stages[0].pools[0];
         rec('foods', 5, [pool('Alice:free', [row('a', 126, 25, 10), row('c', 36, 25, 10), row('b', 56, 25, 10), row('e', 14, 15, 10)])]),
     ];
     const m = poolModel(poolOf(recs), { flying: ['c'] });
-    check('mode lines: two points exist', m.mode === 'lines' && m.xMin === 2 && m.xMax === 5, JSON.stringify([m.mode, m.xMin, m.xMax]));
+    check('mode lines: two points exist, from round 1 on', m.mode === 'lines' && m.xMin === 1 && m.xMax === 5, JSON.stringify([m.mode, m.xMin, m.xMax]));
     check('the datasets are the lines the latest leaders have, the worst drawn first, the line that left (d) first of all', m.datasets.map((d) => d.id).join() === 'd,e,b,c,a', m.datasets.map((d) => d.id).join());
     const by = (id) => m.datasets.find((d) => d.id === id);
     check('a line that is not among the latest leaders is grey and dashed (out), the others take their rank colour', by('d').out && by('d').color === GREY && !by('a').out && by('a').color === rankColor(1, 4));
     check('only the top BAND_TOP lines have a band (and no band for a line that left, rank null)', m.datasets.filter((d) => d.band).map((d) => d.id).sort().join() === ['a', 'b', 'c'].join() && BAND_TOP === 3, m.datasets.filter((d) => d.band).map((d) => d.id).join());
-    check('a gap or an aside point dashes the segment into it: b has rounds 2 and 4, so its second segment is dashed; d is aside in round 3', by('b').dashTo.join() === 'false,true,false', by('b').dashTo.join());
+    check('a gap dashes the segment into it: b has rounds 1, 2, 4 and 5, so only its third point\'s segment is dashed', by('b').dashTo.join() === 'false,false,true,false', by('b').dashTo.join());
+    check('a band starts at the first firm point: none at a rough one (a has 2 seeds in round 1)', by('a').band[0] === null && by('a').band.slice(1).every((b) => b && b.low < b.high), JSON.stringify(by('a').band));
     check('a point segment between consecutive rounds is solid', by('a').dashTo.every((x) => x === false));
     const h = poolModel(poolOf(recs), { hover: 'e' });
     check('hover: the hovered line is wider and has a band; every other line is dim (and loses its band)', h.datasets.find((d) => d.id === 'e').band !== null && h.datasets.find((d) => d.id === 'e').width === 3 && h.datasets.filter((d) => d.id !== 'e').every((d) => d.dim) && h.datasets.find((d) => d.id === 'e').dim === false);
@@ -85,8 +90,10 @@ const poolOf = (recs, opts) => buildHistory(recs, opts).stages[0].pools[0];
     check('a provisional that is not marked provisional is ignored (a finished record is never a first look)', buildHistory([], { firstLook: { ...first, provisional: false } }).stages.length === 0);
     const one = poolModel(poolOf([rec('foods', 2, [pool('Alice:free', [row('a', 100, 20, 8)])])]));
     check('one finished round, one point each: still bars only', one.mode === 'bars' && one.datasets.length === 0);
-    const none = poolModel(poolOf([rec('foods', 1, [pool('Alice:free', [row('a', 100, 20, 2)], { sortedBy: null })])]));
-    check('nothing has a figure: mode empty, no axis (the note, no canvas)', none.mode === 'empty' && none.axis === null && none.datasets.length === 0);
+    const none = poolModel(poolOf([rec('foods', 1, [pool('Alice:free', [row('a', 100, 20, 0)], { sortedBy: null })])]));
+    check('no change has a run: mode empty, no axis (the view draws the bare frame or the note)', none.mode === 'empty' && none.axis === null && none.datasets.length === 0);
+    const few = poolModel(poolOf([rec('foods', 1, [pool('Alice:free', [row('a', 100, 20, 8), row('b', 60, 90, 2), row('m', 3, 50, 0, { tooFew: false, status: 'near', seeds: 8 })])])]));
+    check('a rough figure\'s bar is grey and marked rough, a stopped one marked near, a firm one neither', few.mode === 'bars' && few.column.map((c) => [c.rough, c.near].join()).join(' ') === 'false,false true,false false,true' && few.column[1].color === GREY && few.column[0].color === rankColor(1, 3), JSON.stringify(few.column));
 }
 
 // ---- a paid pool ----
