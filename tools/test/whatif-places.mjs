@@ -248,6 +248,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const early = P.newRecord({ id: 'e', goal: 'profit', players: 1, places: ['A', 'B', 'C'].map((zone) => ({ zone, tier: 0 })), levers: [] });
     const homed = P.foldStep(early, P.nextStep(early), { 'A#0': fig(1), 'B#0': fig(3), 'C#0': fig(2) });
     check(split(early) === ' | A,B,C' && split(homed) === 'B | C,A', 'fold: before the 5 are known only the home place shows, once picked', split(early) + ' ; ' + split(homed));
+    {   // The Changes column counts changes, not ops: a two-hand swap (three ops) is one, each member of a set one, a player's new foods one; one left alone none.
+        const op = (o) => ({ op: o, player: 'p' }), base = P.newRecord({ id: 'c', goal: 'profit', players: 1, places: ['A', 'B'].map((zone) => ({ zone, tier: 0 })), levers: [] });
+        const home = P.searchOutcome('h', { steps: [{ ops: [op('equip'), op('equip'), op('equip')] }], best: { foods: { p: { items: [] }, q: { items: [], unchanged: true } }, drinks: {} }, confirmation: { ops: Array(7).fill(op('x')), gain: 5, cost: 1 } });
+        const own = P.searchOutcome('b', { steps: [{ ops: Array(4).fill(op('x')), members: [{}, {}] }], best: { foods: {}, drinks: { p: { items: [], unchanged: true } } }, confirmation: { ops: Array(4).fill(op('x')), gain: 5, cost: 2 } });
+        const run = (h) => { let r = P.foldStep(base, P.nextStep(base), { 'A#0': fig(3), 'B#0': fig(1) }); for (const out of [h, fig(9), { 'B#0': fig(8) }, own, fig(12)]) r = P.foldStep(r, P.nextStep(r), out); return r; };
+        const cells = (r, z) => [...renderPlacesRun({ ...r, state: 'done' }, (key) => key, (x) => x).split('<tr ').find((x) => x.includes(`data-place-row="${z}#0"`)).matchAll(/<td[^>]*>([^]*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
+        const r = run(home), { changes, ...before } = home;
+        check(cells(r, 'A')[4] === '2' && cells(r, 'B')[4] === '4' && r.rows['B#0'].cost === 3, 'changes: a place counts its changes, not the ops they are made of (the home search 2; the other place these 2 and its own 2)', JSON.stringify([cells(r, 'A'), cells(r, 'B')]));
+        check(cells(run(before), 'B')[4] === '—' && P.searchOutcome('n', { steps: [], best: {} }).changes === 0, 'changes: a record made before searches kept their count shows none; a search that took no step has 0');
+    }
     const o2 = atPlaces(looks8, { version: 2 });
     check(split(o2) === 'H,P1,P2,P3,P4,P5 | P6,P7,P8' && split(finish(o2).r) === 'H,P1,P2,P3,P4,P5,P6,P7,P8 | ', 'fold: an old record shows its home, its 5 best by the second look and any other place it searched', split(o2));
     check(!renderPlacesRun({ ...finish(o2).r, state: 'done' }, (key) => key, (z) => z).includes('whatIfPlacesRest'), 'fold: no fold when nothing is behind it');
@@ -286,7 +296,7 @@ try {
     const runner = R.createRunner({ resultsDir: path.join(tmp, 'results'), synthetic: scFile, lowPriority: false });
     const url = await runner.listen(0);
     const api = async (p, body) => { const r = await fetch(url + p.slice(1), body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0 } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
+    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0, comdrop: 0, moopass: true } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
     const bad = await api('/api/places', { ...body, deathsLimit: -1 });
     check(bad.status === 400 && /deaths limit/i.test(bad.body.error), 'places: a deaths limit that is not a positive number is refused', JSON.stringify(bad));
     const t0 = Date.now();
@@ -299,6 +309,7 @@ try {
     for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id)).body; if (s.state !== 'running') break; await sleep(200); }
     console.log(`     (run of places: ${((Date.now() - t0) / 1000).toFixed(1)} s, state ${s.state}${s.error ? ': ' + s.error : ''})`);
     check(s.state === 'done', 'places: the run finished by itself', s.error ?? s.state);
+    check(JSON.stringify(s.setups?.map((x) => x.name)) === JSON.stringify(sc.players.map((x) => x.name)), 'places: the status carries the setups the run started from (Apply writes the result measured on them)', JSON.stringify(s.setups)?.slice(0, 200));
     check(s.home === k(pB) && s.rows[k(pB)].status === 'searched' && s.rows[k(pB)].home, 'places: the home place is the best first look (B), searched');
     check(s.rows[k(pA)].status === 'searched' && s.rows[k(pA)].total && s.rows[k(pA)].search?.id, 'places: A, close behind, can still win: searched, with its total');
     check(s.rows[k(pC)].status === 'dropped' && s.rows[k(pC)].reason?.bestLo != null, 'places: C, far below, dropped by the cut', JSON.stringify(s.rows[k(pC)].reason));

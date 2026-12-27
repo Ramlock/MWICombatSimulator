@@ -63,7 +63,7 @@ export function houseCands(setup, p, { rooms = COMBAT_ROOMS, maxUp = 2, buy }) {
     for (const room of rooms) {
         const from = Number(setup.houseRooms?.[room] || 0), top = roomMaxLevel(room);
         for (let d = 1; d <= maxUp && from + d <= top; d++) {
-            out.push({ id: `${p}:house:${short(room)}+${d}`, kind: 'house', groups: [`${p}:house:${short(room)}`], player: p, monotone: true, desc: `${p} ${houseRoomDetailMap[room].name} ${from} -> ${from + d}`, ops: [{ op: 'house', player: p, room, delta: d }], cost: roomUpgradeCost(room, from, from + d, buy) });
+            out.push({ id: `${p}:house:${short(room)}=${from + d}`, kind: 'house', groups: [`${p}:house:${short(room)}`], player: p, monotone: true, desc: `${p} ${houseRoomDetailMap[room].name} ${from} -> ${from + d}`, ops: [{ op: 'house', player: p, room, delta: d }], cost: roomUpgradeCost(room, from, from + d, buy) });
         }
     }
     return out;

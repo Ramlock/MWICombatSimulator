@@ -60,7 +60,7 @@
 //                                the last part avoids Git Bash rewriting a leading /)   --trigger-fixed <owners>  skip these
 //   --trigger-cands <json>       the user's own candidates, { "<player>": { "<owner hrid>": [[terms], ...] } };
 //                                they replace the generated ones for that owner
-//   --comdrop 20 --comexp 20 --tier 4 --zone /actions/combat/infernal_abyss
+//   --comdrop 20 --comexp 20 --moopass --tier 4 --zone /actions/combat/infernal_abyss
 // Pick check (tools/whatif/sure.mjs): each greedy pick, and each player's chosen food and drink filling, is re-measured on fresh seeds
 // (20001.., 16 per arm, up to 64) against the chain (the baseline so far) before it joins; one that is not confirmed is left out
 // (result.notConfirmed, or result.overPayback when it only pays back too late) and the next best is tried. A trigger pick is refined first (tools/whatif/refine.mjs), so its row is final.

@@ -4750,8 +4750,9 @@ function whatIfReadSettings(mark) {
     for (const slot of searched) { const kept = whatIfKeptExport(slot.name); if (kept) exports[slot.name] = kept; }
     const names = slots.map((s) => s.name);
     if (new Set(names).size !== names.length) return { message: whatIfSaid('sameNames') };
+    const { comDrop, comExp, mooPass } = getSimExtra(); // the community buffs and MooPass the page's own simulation runs with
     return { params: { slots, players: searched.map((s) => s.name), goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct,
-        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules() } };
+        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules(), comDrop, comExp, mooPass } };
 }
 
 // The search request with the market prices of now: the snapshot is fetched here and sent with the request; when the fetch fails nothing
@@ -4841,9 +4842,10 @@ async function whatIfLoadResult(id = document.getElementById('selectWhatIfResult
 }
 
 // Writes ops into the page's slots, as an import does (false, with the message, when an op names a player no tab is named after: nothing applied).
+// `base`: the setups the ops were measured from; the measured result is written, so a second press changes nothing (applyMeasured).
 // The one apply path: a result's Apply buttons (whatIfApply) and a place's Apply (whatIfPlaceApplyClick).
-function whatIfApplyOps(ops) {
-    const out = whatIfApplyToSlots(whatIfSlots(false), ops);
+function whatIfApplyOps(ops, base) {
+    const out = whatIfApplyToSlots(whatIfSlots(false), ops, base);
     if (out.missing) { whatIfMessage(whatIfSaid('missingPlayer', { names: out.missing.join(', ') })); return false; }
     for (const [id, json] of Object.entries(out.slots)) playerDataMap[id] = json;
     updateNextPlayer(currentPlayerTabId);
@@ -4852,7 +4854,7 @@ function whatIfApplyOps(ops) {
     return true;
 }
 function whatIfApply(key) {
-    if (!whatIfApplyOps(whatIfOpsFor(whatIf.result, key))) return;
+    if (!whatIfApplyOps(whatIfOpsFor(whatIf.result, key), whatIf.result.setups)) return;
     whatIfMessage(whatIfSaid('applied'));
     whatIfShowDiff();
 }
@@ -5013,7 +5015,7 @@ function whatIfPlaceOpen(key) {
 // (the page's own change event, as a change in the window does).
 function whatIfPlaceApplyClick(key) {
     const a = whatIfPlaceApply(whatIf.pl.status, key);
-    if (!a || !whatIfApplyOps(a.ops)) return;
+    if (!a || !whatIfApplyOps(a.ops, a.setups)) return;
     for (const [id, pageId, value] of [['selectWhatIfZone', 'selectZone', a.zone], ['selectWhatIfTier', 'selectDifficulty', String(a.tier)]]) {
         document.getElementById(id).value = value;
         const page = document.getElementById(pageId);

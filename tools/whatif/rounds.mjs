@@ -118,6 +118,8 @@ export const poolKey = (c, byPlayer) => `${byPlayer ? c.player + ':' : ''}${c.co
 // `rank(a, b)` over the candidates (best first). A candidate is paused when its upper bound at `mult` errors is below the lowest
 // lower bound among its pool's leaders; a leader is never paused; a candidate with no estimate yet is in contention. Sets
 // `c.status` ('contending' | 'paused') and `c.bounds`; a candidate with `c.refuted` is left out of every pool and counted in none.
+// A time-only candidate (a skill level: measured and shown, never bought) costs nothing and often gains the most of the free pool, so it is judged
+// against its own kind alone: it is no leader and sets no line for the changes that can be picked, which the race would else pause for ever.
 // Returns { pools: [{ key, leaders, line, contending, paused, size }], contending, paused }.
 // The one order of the pool groups (rounds table, first look): the players in the party's own order (`order`, the names), a key without a
 // player after them, and within a player the free pool before the paid one.
@@ -137,14 +139,18 @@ export function contention(cands, { K, mult, goal, byPlayer = false, rank, order
     const pools = [];
     let contending = 0, paused = 0;
     for (const [key, list] of [...groups].sort(poolSorter(order))) {
-        const ranked = list.filter((c) => c.est).sort((a, b) => rank(a, b));
-        const leaders = ranked.slice(0, K);
-        const line = leaders.length ? Math.min(...leaders.map((c) => c.bounds.lo)) : -Infinity;
         let nc = 0, np = 0;
-        for (const c of list) {
-            c.status = !leaders.includes(c) && c.est && c.bounds.hi < line ? 'paused' : 'contending';
-            if (c.status === 'paused') np++; else nc++;
-        }
+        const judge = (part) => {
+            const leaders = part.filter((c) => c.est).sort((a, b) => rank(a, b)).slice(0, K);
+            const line = leaders.length ? Math.min(...leaders.map((c) => c.bounds.lo)) : -Infinity;
+            for (const c of part) {
+                c.status = !leaders.includes(c) && c.est && c.bounds.hi < line ? 'paused' : 'contending';
+                if (c.status === 'paused') np++; else nc++;
+            }
+            return { leaders, line };
+        };
+        const { leaders, line } = judge(list.filter((c) => !c.timeOnly));
+        judge(list.filter((c) => c.timeOnly));
         contending += nc; paused += np;
         pools.push({ key, leaders, line, contending: nc, paused: np, size: list.length });
     }

@@ -78,7 +78,7 @@ function cyrb128(str) {
     h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213); h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
     return [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
 }
-function installStreams(sim, zone, seed) {
+export function installStreams(sim, zone, seed) {
     let encounter = 0;
     let streams = new Map();
     const stream = (key) => {
@@ -99,7 +99,7 @@ function installStreams(sim, zone, seed) {
     }
     const keyOf = (u) => {
         if (!u) return 'world';
-        if (/^playerd$/.test(u.hrid)) return u.hrid;
+        if (/^player\d$/.test(u.hrid)) return u.hrid;
         const i = sim.enemies ? sim.enemies.indexOf(u) : -1;
         return i >= 0 ? 'enemy' + i : 'world';
     };

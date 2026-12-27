@@ -4483,6 +4483,7 @@ function addDerivedPrices(prices, lootMap) {
 
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   applyMeasured: () => (/* binding */ applyMeasured),
 /* harmony export */   applyOps: () => (/* binding */ applyOps)
 /* harmony export */ });
 /* harmony import */ var _guildLevels_mjs__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../guildLevels.mjs */ "./src/guildLevels.mjs");
@@ -4549,6 +4550,48 @@ function applyOps(setups, ops = []) {
             case 'trigger': s.triggerMap = { ...(s.triggerMap || {}), [o.hrid]: o.triggers }; break;
             default: throw new Error('Unknown op ' + o.op);
         }
+    }
+    return out;
+}
+
+// Puts a search's changes on the page's party as the search measured them: the ops run on the party the search started from (`base`), and what they change is
+// written over the page's own value, never added to it. So one press, two presses, or step 1 and then steps 1 to 2 all give the same setup, and what the player
+// changed on the page elsewhere since the search stays. The hands are one place (a two-hand weapon and a main or off hand never stand together), and so is a
+// food, drink or ability list that would hold one thing twice. `page` and `base` are setups with names; every player of the ops is in both.
+const HANDS = ['main_hand', 'off_hand', 'two_hand'];
+const COMBAT = '/action_types/combat';
+function applyMeasured(page, base, ops = []) {
+    const target = applyOps(base, ops), out = structuredClone(page);
+    const loc = (slot) => '/item_locations/' + slot;
+    const places = new Map(); // player and list ('food', 'drinks', 'abilities') -> the places the ops change; written once, at the end, from the final list
+    const touch = (o, list, at) => { const k = o.player + '|' + list; places.set(k, { player: o.player, list, at: [...(places.get(k)?.at ?? []), ...at] }); };
+    const listOf = (s, list) => (list === 'abilities' ? s.abilities : s[list]?.[COMBAT]) ?? [], idOf = (x) => x?.itemHrid ?? x?.abilityHrid;
+    const placeOf = (o, list) => o.index ?? listOf(base.find((x) => x.name === o.player), list).findIndex((x) => idOf(x) === o.replace);
+    for (const o of ops) {
+        const s = out.find((x) => x.name === o.player), t = target.find((x) => x.name === o.player);
+        if (!s || !t) throw new Error('No player ' + o.player);
+        switch (o.op) {
+            case 'enhance': case 'equip': case 'unequip': {
+                const slots = (HANDS.includes(o.slot) ? HANDS : [o.slot]).map(loc), worn = t.player.equipment.filter((e) => slots.includes(e.itemLocationHrid));
+                s.player.equipment = [...s.player.equipment.filter((e) => !slots.includes(e.itemLocationHrid)), ...structuredClone(worn)];
+                break;
+            }
+            case 'food': touch(o, 'food', [placeOf(o, 'food')]); break;
+            case 'drink': touch(o, 'drinks', [placeOf(o, 'drinks')]); break;
+            case 'ability': case 'abilityLevel': touch(o, 'abilities', [placeOf(o, 'abilities')]); break;
+            case 'abilityOrder': touch(o, 'abilities', o.order.flatMap((j, i) => (j !== i ? [i] : []))); break;
+            case 'level': s.player[o.skill + 'Level'] = t.player[o.skill + 'Level']; break;
+            case 'house': s.houseRooms = { ...(s.houseRooms || {}), [o.room]: t.houseRooms[o.room] }; break;
+            case 'shrine': s.guildBuffs = { ...(s.guildBuffs || {}), [o.buff]: t.guildBuffs[o.buff] }; break;
+            case 'trigger': s.triggerMap = { ...(s.triggerMap || {}), [o.hrid]: structuredClone(o.triggers) }; break;
+            default: throw new Error('Unknown op ' + o.op);
+        }
+    }
+    for (const { player, list, at } of places.values()) {
+        const s = out.find((x) => x.name === player), mine = listOf(s, list), theirs = listOf(target.find((x) => x.name === player), list);
+        const put = Array.from({ length: Math.max(mine.length, theirs.length) }, (_, i) => (at.includes(i) ? theirs : mine)[i] ?? null), held = put.map(idOf).filter(Boolean);
+        const now = structuredClone(new Set(held).size < held.length ? theirs : put); // the whole measured list when one thing would stand twice
+        if (list === 'abilities') s.abilities = now; else s[list] = { ...s[list], [COMBAT]: now };
     }
     return out;
 }
@@ -4995,18 +5038,26 @@ const COLUMNS = {
 };
 const columnOf = (col) => COLUMNS[col] ?? COLUMNS.reading;
 
-// The records of one search as one history: a stage that was run again (a resumed search replays its stages from round 1, appending to the same file)
-// keeps only its last run, in the order the stages first appeared.
+// The records of one search as one history, the stages in the order they first appeared. A stage races again after a failed check, from round 1, under the next
+// race number (`race`): its races stay, one after the other, their rounds counted on. A resumed search replays its races from round 1 under the numbers they had,
+// appending to the same file: a record takes the place of its own race's from that round on, and of the stage's later races. Records from before the race number
+// count as one race, so of those a stage run again keeps its last run alone.
 function lastRuns(records) {
     const order = [], byStage = new Map();
     for (const r of Array.isArray(records) ? records : []) {
         if (!r || typeof r.stage !== 'string' || !Number.isFinite(r.round) || !Array.isArray(r.pools) || r.provisional) continue;
         if (!byStage.has(r.stage)) { order.push(r.stage); byStage.set(r.stage, []); }
-        const list = byStage.get(r.stage);
-        if (r.round <= (list.length ? list[list.length - 1].round : 0)) list.length = 0; // a round number that does not rise starts the stage again
-        list.push(r);
+        const race = r.race ?? 0;
+        byStage.set(r.stage, [...byStage.get(r.stage).filter((x) => (x.race ?? 0) < race || ((x.race ?? 0) === race && x.round < r.round)), r]);
     }
-    return order.map((stage) => ({ stage, records: byStage.get(stage) }));
+    return order.map((stage) => {
+        let before = 0, last = null; // the rounds of the stage's races before this record's
+        return { stage, records: byStage.get(stage).map((r) => {
+            if (last && (last.race ?? 0) !== (r.race ?? 0)) before += last.round;
+            last = r;
+            return before ? { ...r, round: before + r.round } : r;
+        }) };
+    });
 }
 
 // One row's point on its pool's chart, or null when the row has no figure to draw (fewer than FIGURE_MIN_SEEDS reading seeds, or no value).
@@ -5155,6 +5206,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   API: () => (/* binding */ API),
 /* harmony export */   BOOK_BOXES_TICKED: () => (/* binding */ BOOK_BOXES_TICKED),
 /* harmony export */   CHANGE_KINDS: () => (/* binding */ CHANGE_KINDS),
+/* harmony export */   COMMUNITY_LEVEL: () => (/* binding */ COMMUNITY_LEVEL),
 /* harmony export */   EXPORT_LEVERS: () => (/* binding */ EXPORT_LEVERS),
 /* harmony export */   FAST_FOR_MS: () => (/* binding */ FAST_FOR_MS),
 /* harmony export */   FAST_POLL_MS: () => (/* binding */ FAST_POLL_MS),
@@ -5224,13 +5276,15 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _applyOps_mjs__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./applyOps.mjs */ "./src/whatif/applyOps.mjs");
 /* harmony import */ var _numberFormat_js__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../numberFormat.js */ "./src/numberFormat.js");
 /* harmony import */ var _marketplace_mjs__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../marketplace.mjs */ "./src/marketplace.mjs");
-/* harmony import */ var _payback_mjs__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./payback.mjs */ "./src/whatif/payback.mjs");
-/* harmony import */ var _figure_mjs__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./figure.mjs */ "./src/whatif/figure.mjs");
+/* harmony import */ var _guildLevels_mjs__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../guildLevels.mjs */ "./src/guildLevels.mjs");
+/* harmony import */ var _payback_mjs__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./payback.mjs */ "./src/whatif/payback.mjs");
+/* harmony import */ var _figure_mjs__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./figure.mjs */ "./src/whatif/figure.mjs");
 // The What-if window's logic, DOM-free so it is tested in Node (tools/test/whatif-panel.mjs). The window talks to the
 // local runner (docs/codebase/whatif-window.md): it sends the page's setup and the search settings, shows the runner's
 // progress, and shows the optimizer's result.json as it is. It computes no figure: every number shown is a field of the
 // result or of the progress (the UI is output only); the only thing it works out itself is which page slot an op names
 // and where the page's setup differs from the one the search ran on.
+
 
 
 
@@ -5322,7 +5376,7 @@ function pm(v, half) {
 // row (the one helper for these columns). `seeds`: the runs the figure rests on (null = not known, an older result: the figure is drawn). Fewer than
 // FIGURE_MIN_SEEDS: a dim "—" and a hover text, in every such column alike.
 function figCell(html, t, seeds = null) {
-    if (Number.isFinite(seeds) && seeds < _figure_mjs__WEBPACK_IMPORTED_MODULE_6__.FIGURE_MIN_SEEDS) return `<td class="num whatif-dim" title="${esc(t('rounds.needsMoreRuns'))}">—</td>`;
+    if (Number.isFinite(seeds) && seeds < _figure_mjs__WEBPACK_IMPORTED_MODULE_7__.FIGURE_MIN_SEEDS) return `<td class="num whatif-dim" title="${esc(t('rounds.needsMoreRuns'))}">—</td>`;
     return `<td class="num">${html}</td>`;
 }
 const pmCell = (v, half, t, seeds = null) => figCell(pm(v, half), t, seeds);
@@ -5403,7 +5457,10 @@ function noAbilityList(searched, tick) {
 // marketplace: the market snapshot fetched when the search starts ({ marketData, timestamp }), sent as it came.
 // players: the names of the players searched (the window's Search ticks), every slot when not given; the others are in the simulation as they stand.
 // The search refuses a budget of a player it does not search, so budgets and exports are those of the searched ones only.
-function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules }) {
+// comDrop, comExp (levels, 0 = off) and mooPass: the page's community buffs and MooPass, as its own simulation uses them (getSimExtra). Sent only where they
+// differ from what a search runs with when it is told nothing (COMMUNITY_LEVEL, no MooPass), so a request at those values is the one it always was: same id, same runs.
+const COMMUNITY_LEVEL = 20;
+function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
@@ -5412,6 +5469,9 @@ function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketp
     // "Rules: live / test server": a page on Test server searches on the test rules (the runner passes --rules test); live sends nothing,
     // so a live request is the one it was before the switch.
     if (rules === 'test') options.rules = 'test';
+    if (Number.isFinite(comDrop) && comDrop !== COMMUNITY_LEVEL) options.comdrop = comDrop;
+    if (Number.isFinite(comExp) && comExp !== COMMUNITY_LEVEL) options.comexp = comExp;
+    if (mooPass) options.moopass = true;
     const searched = setups.map((s) => s.name).filter((n) => !players || players.includes(n));
     const ofSearched = (map) => Object.fromEntries(Object.entries(map || {}).filter(([n]) => searched.includes(n)));
     const body = { setups, options, goal, budgets: ofSearched(budgets), levers, players: searched };
@@ -5507,12 +5567,15 @@ const settingsKey = (params) => JSON.stringify(searchBody({ ...params, marketpla
 
 // Apply ops to the page's slots. Returns { missing: [player names no slot holds] } and applies nothing when any op
 // names a player the page does not hold; else { slots: { "<slot id>": "<new slot JSON>" } } for every slot an op touched.
-function applyToSlots(slots, ops) {
+// `base`: the setups the search started from (result.setups): the ops' measured result is written (applyMeasured), so a second press
+// changes nothing. Without them (a report or a runner from before they were sent) the ops run on the page's own setups.
+function applyToSlots(slots, ops, base = null) {
     const names = new Set(slots.map((s) => s.name));
     const missing = [...new Set(ops.map((o) => o.player).filter((p) => !names.has(p)))];
     if (missing.length) return { missing };
     const touched = new Set(ops.map((o) => o.player));
-    const after = (0,_applyOps_mjs__WEBPACK_IMPORTED_MODULE_2__.applyOps)(pageSetups(slots), ops);
+    const measured = base && [...touched].every((n) => base.some((s) => s.name === n));
+    const after = measured ? (0,_applyOps_mjs__WEBPACK_IMPORTED_MODULE_2__.applyMeasured)(pageSetups(slots), base, ops) : (0,_applyOps_mjs__WEBPACK_IMPORTED_MODULE_2__.applyOps)(pageSetups(slots), ops);
     const out = {};
     slots.forEach((s, i) => {
         if (!touched.has(s.name)) return;
@@ -5553,6 +5616,10 @@ function diffSetups(page, base) {
         const rooms = (s) => Object.fromEntries(Object.entries(s.houseRooms || {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => [k, Number(v)]));
         const pr = rooms(p), br = rooms(b);
         for (const r of new Set([...Object.keys(pr), ...Object.keys(br)])) add(r, pr[r] ?? 0, br[r] ?? 0);
+        // The guild's shrines, read as the import reads them (guildLevels), each under its shrine's id, which has a name; no level is level 0.
+        const shrines = (s) => Object.fromEntries(Object.entries((0,_guildLevels_mjs__WEBPACK_IMPORTED_MODULE_5__.guildLevels)(s)).map(([k, v]) => [k.replace(/^\/guild_buffs\/(\w+)_combat$/, '/guild_shrines/$1'), Number(v) || 0]));
+        const ps = shrines(p), bs = shrines(b);
+        for (const k of new Set([...Object.keys(ps), ...Object.keys(bs)])) add(k, ps[k] ?? 0, bs[k] ?? 0);
         const pt = p.triggerMap || {}, bt = b.triggerMap || {};
         for (const h of new Set([...Object.keys(pt), ...Object.keys(bt)])) add('triggers ' + h, pt[h], bt[h]);
     }
@@ -5755,7 +5822,7 @@ function renderRounds(round, t, names = null) {
     const tables = round.pools.map((p) => {
         const [owner, kind] = String(p.key).includes(':') ? String(p.key).split(':') : [null, p.key];
         // The top leader's range width and the one a round earlier (the core's fields; a first round, or one with no range before, has no "was").
-        const width = Number.isFinite(p.rangeWidth) ? ' · ' + (Number.isFinite(p.rangeWidthPrev) ? t('rounds.rangeWidthWas', { now: num(p.rangeWidth), before: num(p.rangeWidthPrev) }) : t('rounds.rangeWidth', { now: num(p.rangeWidth) })) : '';
+        const width = Number.isFinite(p.rangeWidth) ? ' · ' + (Number.isFinite(p.rangeWidthPrev) ? t('rounds.rangeWidthWas', { now: plainNum(p.rangeWidth), before: plainNum(p.rangeWidthPrev) }) : t('rounds.rangeWidth', { now: plainNum(p.rangeWidth) })) : '';
         const counts = prov ? plural(t, 'rounds.poolSize', p.size, { n: p.size }) : t('rounds.poolCounts', { contending: p.contending, paused: p.paused });
         // A pool the core has not sorted yet (no row has enough runs for a figure; `sortedBy` null, the column it will sort by in `sortPending`) keeps the build order.
         const colName = (c) => t(c === 'reading' ? 'col.partyGain' : c === 'buyerNet' ? 'col.buyerGain' : 'rounds.col.' + c);
@@ -5783,7 +5850,7 @@ function renderRounds(round, t, names = null) {
             // One or two words that say what a user can do with the row; the counts and the internal state are the cell's tooltip (facts only).
             const sk = l.tooFew ? 'tooFew' : l.status, vals = { n: l.status === 'first' ? l.seeds : l.readingSeeds, more: Math.max(0, readingMin - (l.readingSeeds ?? 0)), min: readingMin };
             const status = t('rounds.status.' + sk), statusTip = t('rounds.status.' + sk + 'Tip', vals);
-            const figSeeds = (0,_figure_mjs__WEBPACK_IMPORTED_MODULE_6__.figureSeeds)(l);
+            const figSeeds = (0,_figure_mjs__WEBPACK_IMPORTED_MODULE_7__.figureSeeds)(l);
             const hours = Number.isFinite(l.hours) ? `<td class="num" title="${esc(t('rounds.hoursTitle', { search: (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_3__.formatNumber)(l.searchHours), fresh: (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_3__.formatNumber)(l.readHours) }))}">${num(l.hours)}</td>` : '<td class="num">—</td>';
             return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds)}${pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds)}${figCell(l.tooFew ? '—' : paybackCell({ payback: l.payback ?? null }, t, [l.buyerNet, halfOf(l.netLow, l.netHigh)]), t, figSeeds)}<td>${chip(esc(status), 'whatif-st-' + esc(l.status), esc(statusTip))}</td></tr>`;
         }).join('');
@@ -5904,7 +5971,7 @@ const confirmedPayback = (v) => (typeof v === 'number' && v > 0 ? v : null);
 // cap of 5 years) it reads "over 5 years", its note on hover. `plain`: text with no markup (a title attribute, the chart). Not a number: a dash.
 // The number is plain text, never a data-num span: the page re-renders those with its own digits (45 days would read 45.0).
 function paybackText(days, t, plain = false) {
-    const u = (0,_payback_mjs__WEBPACK_IMPORTED_MODULE_5__.paybackUnit)(days);
+    const u = (0,_payback_mjs__WEBPACK_IMPORTED_MODULE_6__.paybackUnit)(days);
     if (!u) return '—';
     const text = u.unit === 'days' ? plural(t, 'payback.days', u.n, { n: plainNum(u.n) }) : t('payback.' + u.unit, { n: plainNum(u.n) });
     return plain ? text : esc(text) + (u.unit === 'over' ? help(esc(t('payback.overTip'))) : '');
@@ -5966,7 +6033,7 @@ const isTimeOnly = (s) => s.timeOnly === true || /^time/.test(String(s.costPath
 // the buyer's gain: core.mjs, and a "so far" row's from its round record), else the party's (the EXP goal, a result saved before the buyer's net).
 const buyerPayback = (row, goalExp, t, withFresh = false, floor = null) => {
     const f = withFresh ? row.fresh : null;
-    const days = withFresh && !goalExp && !row.members ? (0,_payback_mjs__WEBPACK_IMPORTED_MODULE_5__.paybackDays)(row.cost, row.fresh?.buyerNet) : null; // a set carries its own payback (its payer's)
+    const days = withFresh && !goalExp && !row.members ? (0,_payback_mjs__WEBPACK_IMPORTED_MODULE_6__.paybackDays)(row.cost, row.fresh?.buyerNet) : null; // a set carries its own payback (its payer's)
     const net = reading(row.members ? null : f, row, 'buyerNet', 'buyerNetSe'), party = reading(f, row, 'gainPerUser', 'sePerUser');
     if (days !== null) return paybackCell({ payback: days, costBound: row.costBound, cost: row.cost }, t, net, floor);
     if (goalExp || !hasSplit(row)) return paybackCell(row, t, !goalExp && Number.isFinite(net[0]) ? net : party, floor);
@@ -6058,7 +6125,9 @@ function bestBlock(result, t, names = null, running = false, floor = null) {
                 const [gain, gainSe] = reading(e.fresh, e, 'gainPerUser', 'sePerUser'), [net, netSe] = reading(e.fresh, e, 'buyerNet', 'buyerNetSe');
                 const seeds = e.fresh?.seeds ?? e.readingSeeds;
                 nums = pmCell(gain, gainSe, t, seeds) + (Number.isFinite(net) ? pmCell(net, netSe, t, seeds) : '<td class="num">—</td>');
-                if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: e.ownSuppliesPerDay } }, p, t, gainSe, floor);
+                // The two parts of the split add up to the buyer's gain beside them, so with a fresh reading both come from it (the search's own supplies figure is from other runs).
+                const own = Number.isFinite(e.fresh?.gainPerUser) && Number.isFinite(e.fresh?.buyerNet) ? e.fresh.gainPerUser - e.fresh.buyerNet : e.ownSuppliesPerDay;
+                if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: own } }, p, t, gainSe, floor);
             }
             return `<tr><td>${esc(p)}${few}${e.acceptedAsIs ? asIsMark(t) : ''}</td>${cells}${nums}<td class="small">${note}</td></tr>`;
         });
@@ -6144,7 +6213,7 @@ function soFarSteps(round, progress, steps = []) {
     if (!round || !Array.isArray(round.pools) || !/^(screen|greedy step \d+)$/.test(String(round.stage)) || round.stage !== now) return [];
     const taken = new Set((steps || []).flatMap((s) => (Array.isArray(s.members) && s.members.length ? s.members : [s]).map((m) => m.desc)));
     return round.pools.flatMap((p) => p.leaders || [])
-        .filter((l) => l.status !== 'refuted' && !l.tooFew && (0,_figure_mjs__WEBPACK_IMPORTED_MODULE_6__.figureSeeds)(l) >= _figure_mjs__WEBPACK_IMPORTED_MODULE_6__.FIGURE_MIN_SEEDS && Number(l.reading) > 0 && !taken.has(l.desc))
+        .filter((l) => l.status !== 'refuted' && !l.tooFew && (0,_figure_mjs__WEBPACK_IMPORTED_MODULE_7__.figureSeeds)(l) >= _figure_mjs__WEBPACK_IMPORTED_MODULE_7__.FIGURE_MIN_SEEDS && Number(l.reading) > 0 && !taken.has(l.desc))
         .sort((a, b) => b.reading - a.reading)
         .map((l) => ({ player: l.player, desc: l.desc, gainPerUser: l.reading, sePerUser: halfOf(l.low, l.high), buyerNet: l.buyerNet, buyerNetSe: halfOf(l.netLow, l.netHigh), cost: l.cost, payback: l.payback, soFar: true }));
 }
@@ -6281,7 +6350,7 @@ function renderResult(result, t, now = Date.now(), names = null, running = false
     // (No chip for the changes with no known cost: their list under See details says it.)
     // notBestInSlot: the enhancement steps the best-in-slot rule never offered (tools/whatif/bestinslot.mjs, result.json notBestInSlot).
     // The Payback limit the search applied: the user's, or with none the 5-year horizon ("no limit" is a cap of 5 years).
-    const limitText = paybackText(result.options?.maxPaybackDays > 0 ? result.options.maxPaybackDays : _payback_mjs__WEBPACK_IMPORTED_MODULE_5__.HORIZON_DAYS, t, true);
+    const limitText = paybackText(result.options?.maxPaybackDays > 0 ? result.options.maxPaybackDays : _payback_mjs__WEBPACK_IMPORTED_MODULE_6__.HORIZON_DAYS, t, true);
     // The ability-book rows the plan did not buy (each with its reason, result.books[].notTaken) and those not judged (result.booksApart: casts a day unknown).
     const booksNotTaken = [...(result.books || []).filter((r) => r.notTaken), ...(result.booksApart || []).map((r) => ({ ...r, notTaken: 'castsUnknown' }))];
     const listOf = (k) => (k === 'booksNotTaken' ? booksNotTaken : result[k] || []);
@@ -6381,7 +6450,7 @@ function renderResult(result, t, now = Date.now(), names = null, running = false
         const n = new Set(result.skippedNoExport.flatMap((g) => g.players)).size;
         D.push(countList(t('result.skippedNoExportK'), plural(t, 'result.skippedNoExport', n, { n, levers: result.skippedNoExport.map(lever).join(', ') }), 'whatIfSkippedNoExport', result.skippedNoExport.map((g) => `<tr>${td(chip(esc(lever(g))))}${td(g.players.map((x) => chip(esc(x))).join(' '))}</tr>`), [[t('progress.col.stage')], H.player], t));
     }
-    if (result.apart?.length) D.push(closedList('apart', 'whatIfApart', result.apart.map((a) => `<tr>${td(shown(a))}${td(chip(esc(a.note)))}</tr>`), {}, t, [H.change, ['']]));
+    if (result.apart?.length) D.push(closedList('apart', 'whatIfApart', result.apart.map((a) => `<tr>${td(esc(a.player ?? ''))}${td(shown(a))}${td(chip(esc(a.note)))}</tr>`), {}, t, [H.player, H.change, ['']]));
     if ((result.steps || []).some(upper) || (result.singles || []).some(upper) || (result.overBudget || []).some(upper)) D.push(`<div class="mt-2">${chip('≤ ' + esc(t('result.upperChip')))}${help(esc(t('result.upperNote')))}</div>`);
     // The "See details" toggle opens the details and the search rounds (#whatIfRounds, drawn by main.js under the result) together.
     if (D.length || result.round || running) L.push(`<div class="whatif-details-line">${foldLine('whatIfDetails whatIfRounds', '', '', t('result.detailsShow'), t('result.detailsHide'))}</div><div class="whatif-more whatif-details" id="whatIfDetails" hidden>${D.join('')}</div>`);
@@ -6955,7 +7024,7 @@ function renderPlacesRun(status, t, zoneName, busy = false) {
             : row.status === 'dropped' || row.status === 'dies' ? `<button type="button" class="btn btn-outline-warning btn-sm py-0" data-place-anyway="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(k)}"${dis} title="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.anywayTip'))}">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.anyway'))}</button>` : '';
         const dl = deathsLook(row), d = dl?.deathsPerPlayerHour;
         return `<tr class="whatif-place whatif-place-${st.cls}" data-place-row="${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(k)}"><td>${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(placeName(k, zoneName))}</td><td>${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.chip)((0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(st.text), 'whatif-st-' + st.cls, st.tip ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(st.tip) : '')}</td>${figureCell(row, t)}`
-            + `<td class="num${(0,_placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.overDeathsLimit)(rec, dl) ? ' whatif-loss' : ''}">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(d)}</td><td class="num">${searched ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)((row.ops ?? []).length) : '—'}</td><td class="num">${searched ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(row.cost) : '—'}</td><td class="text-nowrap">${buttons}</td></tr>`;
+            + `<td class="num${(0,_placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.overDeathsLimit)(rec, dl) ? ' whatif-loss' : ''}">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(d)}</td><td class="num">${searched ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(row.changes) : '—'}</td><td class="num">${searched ? (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.num)(row.cost) : '—'}</td><td class="text-nowrap">${buttons}</td></tr>`;
     };
     const { shown, rest } = placesSplit(rec);
     const restFold = rest.length ? `<tbody><tr class="whatif-places-fold"><td colspan="${cols.length}">${(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.foldLine)('whatIfPlacesRest', (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.others')), (0,_panel_mjs__WEBPACK_IMPORTED_MODULE_0__.esc)(t('places.othersTip', { n: _placeKey_mjs__WEBPACK_IMPORTED_MODULE_1__.SEARCHED_PLACES })), t('places.show'), t('places.hide'), rest.length)}</td></tr></tbody><tbody id="whatIfPlacesRest" class="whatif-more" hidden>${rest.map(rowHtml).join('')}</tbody>` : '';
@@ -6970,7 +7039,7 @@ const placesEntry = (r, t, zoneName) => [(0,_panel_mjs__WEBPACK_IMPORTED_MODULE_
 function placeApply(rec, key) {
     const row = rec?.rows?.[key];
     if (!row || row.status !== 'searched') return null;
-    return { ops: row.ops ?? [], zone: row.zone, tier: row.tier };
+    return { ops: row.ops ?? [], setups: rec.setups ?? null, zone: row.zone, tier: row.tier };
 }
 
 // The block's fold line (the picker and the survival ticks behind Show / Hide).
@@ -7030,7 +7099,7 @@ const RUNNER_PORT = 8787;
 const RUNNER_URL = 'http://127.0.0.1:' + RUNNER_PORT;
 // The request and answer format. Raise it whenever a request or an answer changes shape: a new search option is one (an older runner refuses an
 // option it does not know), a new field the page cannot do without is another.
-const RUNNER_API = 1;
+const RUNNER_API = 2;
 
 const RUNNER_TIMEOUT_MS = 3000; // every request to the runner
 const RUNNER_RETRY_MS = 3000;   // how often an open window asks again for a runner that does not answer
@@ -12444,8 +12513,9 @@ function whatIfReadSettings(mark) {
     for (const slot of searched) { const kept = whatIfKeptExport(slot.name); if (kept) exports[slot.name] = kept; }
     const names = slots.map((s) => s.name);
     if (new Set(names).size !== names.length) return { message: whatIfSaid('sameNames') };
+    const { comDrop, comExp, mooPass } = getSimExtra(); // the community buffs and MooPass the page's own simulation runs with
     return { params: { slots, players: searched.map((s) => s.name), goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct,
-        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: (0,_combatsimulator_dataSet_js__WEBPACK_IMPORTED_MODULE_0__.currentRules)() } };
+        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: (0,_combatsimulator_dataSet_js__WEBPACK_IMPORTED_MODULE_0__.currentRules)(), comDrop, comExp, mooPass } };
 }
 
 // The search request with the market prices of now: the snapshot is fetched here and sent with the request; when the fetch fails nothing
@@ -12535,9 +12605,10 @@ async function whatIfLoadResult(id = document.getElementById('selectWhatIfResult
 }
 
 // Writes ops into the page's slots, as an import does (false, with the message, when an op names a player no tab is named after: nothing applied).
+// `base`: the setups the ops were measured from; the measured result is written, so a second press changes nothing (applyMeasured).
 // The one apply path: a result's Apply buttons (whatIfApply) and a place's Apply (whatIfPlaceApplyClick).
-function whatIfApplyOps(ops) {
-    const out = (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.applyToSlots)(whatIfSlots(false), ops);
+function whatIfApplyOps(ops, base) {
+    const out = (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.applyToSlots)(whatIfSlots(false), ops, base);
     if (out.missing) { whatIfMessage(whatIfSaid('missingPlayer', { names: out.missing.join(', ') })); return false; }
     for (const [id, json] of Object.entries(out.slots)) playerDataMap[id] = json;
     updateNextPlayer(currentPlayerTabId);
@@ -12546,7 +12617,7 @@ function whatIfApplyOps(ops) {
     return true;
 }
 function whatIfApply(key) {
-    if (!whatIfApplyOps((0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.opsFor)(whatIf.result, key))) return;
+    if (!whatIfApplyOps((0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.opsFor)(whatIf.result, key), whatIf.result.setups)) return;
     whatIfMessage(whatIfSaid('applied'));
     whatIfShowDiff();
 }
@@ -12707,7 +12778,7 @@ function whatIfPlaceOpen(key) {
 // (the page's own change event, as a change in the window does).
 function whatIfPlaceApplyClick(key) {
     const a = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_48__.placeApply)(whatIf.pl.status, key);
-    if (!a || !whatIfApplyOps(a.ops)) return;
+    if (!a || !whatIfApplyOps(a.ops, a.setups)) return;
     for (const [id, pageId, value] of [['selectWhatIfZone', 'selectZone', a.zone], ['selectWhatIfTier', 'selectDifficulty', String(a.tier)]]) {
         document.getElementById(id).value = value;
         const page = document.getElementById(pageId);
@@ -14170,4 +14241,8 @@ restoreImportedGroup();
 
 /******/ })()
 ;
+<<<<<<<< HEAD:dist/bundle.337ac1a2.js
 //# sourceMappingURL=bundle.337ac1a2.js.map
+========
+//# sourceMappingURL=bundle.53c8bafc.js.map
+>>>>>>>> origin/claude/whatif-bugs:dist/bundle.53c8bafc.js

@@ -173,7 +173,7 @@ const result = {
         { id: 'a', player: 'Alpha', desc: 'Ring +5 → +6', lastStage: '8x300', gain: 3000, se: 600, gainPerUser: 1500, sePerUser: 300, cost: 1e6, payback: 333.3, costPath: 'market', accepted: true, ops: [{ op: 'enhance', player: 'Alpha', slot: 'ring', delta: 1 }] },
         { id: 'd', player: 'Alpha', desc: 'Food 2 → cake', lastStage: '4x50', gain: -100, se: 900, gainPerUser: -50, sePerUser: 450, cost: 0, payback: null, costPath: 'loadout', accepted: false, ops: [{ op: 'food', player: 'Alpha', index: 1, item: '/items/cake' }] },
     ],
-    apart: [{ id: 'e', desc: 'Some token item', note: 'no seller' }],
+    apart: [{ id: 'e', player: 'Beta', desc: 'Beta Some token item', note: 'no seller' }],
     overBudget: [{ id: 'f', player: 'Beta', desc: 'Big staff +10', cost: 7e9, costPath: 'market' }, { id: 'g', player: 'Alpha', desc: 'Fireball 30 → 40 <books>', cost: 3e8, costBound: 'upper', costPath: 'books' }],
     options: { zone: '/actions/combat/x', pricesTimestamp: 1700000000, pricesSource: 'snapshot' },
 };
@@ -189,7 +189,7 @@ const result = {
         !/<tbody><tr[^]*Food 2[^]*<\/tbody><tbody class="whatif-more"/.test(html) && (html.match(/data-whatif-more="whatIfMoreSingles"/g) || []).length === 1);
     check('result: "Each change alone" starts collapsed: its heading with the count chip N and its note behind a help mark, one Show toggle, the whole table (its grey rows and their toggle too) inside one hidden body', (() => { const i = html.indexOf('whatIfEachChange'), n = result.singles.length; const fold = html.slice(html.indexOf('Each change alone'), html.indexOf('data-whatif-more="whatIfEachChange"')); return html.indexOf('Each change alone') > 0 && html.indexOf('Each change alone') < html.indexOf('data-whatif-more="whatIfEachChange"') && fold.includes(`whatif-chip-n"><span data-num="${n}"`) && fold.includes('data-tip="' + locales.en.result.singlesNote) && html.includes('data-whatif-more="whatIfEachChange" data-show="Show" data-hide="Hide">Show</button>') && /<div class="whatif-more" id="whatIfEachChange" hidden><table/.test(html) && html.indexOf('whatIfMoreSingles') > html.indexOf('<div class="whatif-more" id="whatIfEachChange"') && html.indexOf('</div>', html.indexOf('data-whatif-more="whatIfMoreSingles"')) > 0 && html.indexOf('data-whatif-more="whatIfMoreSingles"') < html.indexOf('</div>', html.indexOf('data-whatif-more="whatIfMoreSingles"')) && i > 0; })());
     check('result: the cost path cell wraps (its chip in a wrap cell, the price path in the shown language)', /<td class="wrap"><span class="whatif-chip[^"]*"[^>]*>buy<\/span><\/td>/.test(html));
-    check('result: unknown costs listed apart', /<table[^>]*id="whatIfApart"[^>]*>[^]*<tr><td>Some token item<\/td><td><span class="whatif-chip">no seller<\/span><\/td><\/tr>/.test(html));
+    check('result: unknown costs listed apart', /<table[^>]*id="whatIfApart"[^>]*>[^]*<tr><td>Beta<\/td><td>Some token item<\/td><td><span class="whatif-chip">no seller<\/span><\/td><\/tr>/.test(html));
     check('result: an older confirmation shows the party gain, the saved cost and payback', html.includes('data-num="2900"') && html.includes('data-num="450"') && html.includes('9 months'));
     check('result: no spent-of-budget line', !html.includes('Spent of budget') && !html.includes('data-num="50000000"'));
     check('result: text is escaped', html.includes('&lt;books&gt;') && !html.includes('<books>'));
@@ -337,6 +337,11 @@ const result = {
     const d2 = panel.diffSetups(panel.pageSetups([slots[0]]), result.setups);
     check('diff: a player the page lacks', d2.length === 1 && d2[0].field === 'player' && d2[0].page === 'absent');
     const lv = { ...setup(5) }; lv.abilities = [{ abilityHrid: '/abilities/heal', level: 20 }, { abilityHrid: '/abilities/fireball', level: 30 }];
+    // Guild shrines: read in the page's form (guildBuffs) and the exporters' (guildCombatBuffLevels) alike; no level is level 0.
+    const shrined = (extra) => [{ ...result.setups[0], guildBuffs: undefined, guildCombatBuffLevels: undefined, ...extra }];
+    const ds = panel.diffSetups(shrined({ guildBuffs: { '/guild_buffs/force_combat': 3, '/guild_buffs/tempo_combat': 0 } }), shrined({ guildCombatBuffLevels: { force: 2 } }));
+    check('diff: a guild shrine whose level changed since the search is listed, one at level 0 on both sides is not', JSON.stringify(ds) === JSON.stringify([{ player: 'Alpha', field: '/guild_shrines/force', page: 3, result: 2 }]), JSON.stringify(ds));
+    check('diff: the same shrine levels in the two forms are no difference', panel.diffSetups(shrined({ guildBuffs: { '/guild_buffs/force_combat': 2 } }), shrined({ guildCombatBuffLevels: { force: 2 } })).length === 0);
     check('diff: a level as a string or a number is the same', panel.diffSetups([{ ...lv, name: 'Alpha' }], [result.setups[0]]).length === 0);
     const html = panel.renderDiff(d, t);
     check('diff: rendered with both values', html.includes('Beta, ring') && html.includes('+7') && html.includes('+2'));
@@ -380,6 +385,8 @@ const result = {
     const second = panel.renderRounds({ round: 2, simHours: 10, coverage: 1, candidates: {}, pools: [pool({ rangeWidth: 40, rangeWidthPrev: 90 })] }, t);
     const first = panel.renderRounds({ round: 1, simHours: 10, coverage: 1, candidates: {}, pools: [pool({ rangeWidth: 40 })] }, t);
     check('range width: two rounds print both widths on the pool heading (now and was)', heading(second).includes('range width 40 (was 90)'), heading(second));
+    const tips = (h) => [...h.matchAll(/data-tip="([^"]*)"/g)].map((m) => unesc(m[1]));
+    check('range width: the help mark holds plain text (its tip is written as text, so markup in it would show)', [second, first].every((h) => tips(h).some((x) => /range width 40/.test(x)) && !tips(h).some((x) => /<span/.test(x))), JSON.stringify(tips(second)));
     check('range width: a first round prints the width and no "was"', heading(first).includes('range width 40') && !heading(first).includes('was'), heading(first));
     check('range width: a pool with no width prints neither', !heading(panel.renderRounds({ round: 1, pools: [pool({})] }, t)).includes('range width'));
     const one = panel.renderRounds({ round: 1, pools: [pool({ leaders: [leader({ readingSeeds: 1, low: null, high: null, status: 'few' })] })] }, t);
@@ -743,7 +750,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
         steps: result.steps.map((x, i) => (i === 0 ? { ...x, desc: boots } : x)),
         singles: result.singles.map((x, i) => (i === 0 ? { ...x, desc: boots } : x)),
         overBudget: [{ id: 'o', player: 'Alpha', desc: boots, cost: 7e9, costPath: 'market' }],
-        apart: [{ id: 'u', desc: 'Beta ability 2 empty -> learn fireball 30', note: 'no seller' }] };
+        apart: [{ id: 'u', player: 'Beta', desc: 'Beta ability 2 empty -> learn fireball 30', note: 'no seller' }] };
     const shownEn = h('en', withIds), shownPt = h('pt', withIds);
     check('names: steps, singles, the over-budget list and the unknown-cost list all show names', (shownEn.match(/Pathseeker Boots ★ \+12/g) || []).length === 3 && shownEn.includes('<span class="whatif-to">learn Fireball 30</span></td><td><span class="whatif-chip">no seller</span>') && !shownEn.includes('pathseeker_boots_refined'), shownEn.slice(0, 200));
     check('names: the same in pt', shownPt.split(pt.itemNames['/items/pathseeker_boots_refined'] + ' +12').length === 4 && !shownPt.includes('pathseeker_boots_refined'));
@@ -759,7 +766,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const leadHtml = h('en', lead);
     check('player lead: steps and singles show the player once (its column), the over-budget row once before the comma, a desc without a prefix as it is',
         leadHtml.includes('<td>Alpha</td><td class="chg"><span class="whatif-from">Feet Pathseeker Boots ★ +12') && !leadHtml.includes('Alpha Feet') && leadHtml.includes('<tr><td>Alpha</td><td><span class="whatif-from">Feet Pathseeker Boots ★ +12') && leadHtml.includes('<tr><td>Beta</td><td><span class="whatif-from">Poke 5</span><span class="whatif-arrow">→</span><span class="whatif-to">6</span>'), leadHtml.slice(0, 300));
-    check('player lead: the unknown-cost list has no player column, so its lead stays', leadHtml.includes('<span class="whatif-from">Beta ability 2 empty</span><span class="whatif-arrow">→</span><span class="whatif-to">learn Fireball 30</span></td><td><span class="whatif-chip">no seller</span>'));
+    check('player lead: the unknown-cost list names the player in his column, so its lead goes too', leadHtml.includes('<td>Beta</td><td><span class="whatif-from">ability 2 empty</span><span class="whatif-arrow">→</span><span class="whatif-to">learn Fireball 30</span></td><td><span class="whatif-chip">no seller</span>'));
     check('player lead: without names the lead is dropped too, and the ops are untouched', panel.renderResult(lead, t).includes('<td>Alpha</td><td class="chg"><span class="whatif-from">feet pathseeker_boots_refined') && JSON.stringify(lead.steps[0].ops) === JSON.stringify(result.steps[0].ops));
 
     // The "where the page differs" warning shows names for every id a difference holds (generic fixtures; diffSetups stays raw).
@@ -783,6 +790,8 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
         dEn.includes(`${en.houseRoomNames['/house_rooms/dojo']}: here 4, in the search 3`) && dEn.includes(`${en.abilityNames['/abilities/heal']} trigger: here`) &&
         dEn.includes(en.combatTriggerDependencyNames['/combat_trigger_dependencies/self']) && dEn.includes(en.combatTriggerConditionNames['/combat_trigger_conditions/current_mp']) &&
         dEn.includes(en.combatTriggerComparatorNames['/combat_trigger_comparators/greater_than_equal'].replace('>', '&gt;')) && !dEn.includes('/combat_trigger_') && !dEn.includes('/abilities/') && !dEn.includes('/house_rooms/'), dEn);
+    const shrineLine = panel.renderDiff([{ player: 'Alpha', field: '/guild_shrines/force', page: 3, result: 2 }], t, N.en);
+    check('diff names: a guild shrine shows its name', shrineLine.includes(`Alpha, ${en.guildShrineNames['/guild_shrines/force']}: here 3, in the search 2`), shrineLine);
     check('diff names: the same in pt, with the page\'s language and the locale string for the level',
         dPt.includes(pt.itemNames['/items/ring_of_rare_find']) && dPt.includes(pt.equipmentTypeNames['/equipment_types/ring']) && dPt.includes(`nível de ${pt.skillNames['/skills/magic']}: `) && dPt.includes(pt.houseRoomNames['/house_rooms/dojo']) &&
         dPt.includes(pt.abilityNames['/abilities/heal']) && pt.itemNames['/items/ring_of_rare_find'] !== en.itemNames['/items/ring_of_rare_find']);
@@ -1081,6 +1090,8 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('live: no "no steps" and no "no singles" message and no steps heading while running; the baseline line waits for both groups', !h0.includes(locales.en.result.noSteps) && !h0.includes(locales.en.result.noSingles) && !h0.includes(locales.en.result.steps) && !h0.includes(locales.en.result.singles) && !h0.includes(locales.en.result.bestBaseline));
     check('live: no totals line while running (the confirmation is not in a snapshot)', !h0.includes('data-confirm="players"'));
     check('live: the foods line shows the filling\'s fresh reading in place of the search one (party 12 ± 3.5 shows 12 ± 4, buyer 41 ± 6.5 shows 41 ± 7: rounded up), no second line and no seeds; an unchanged player has none', JSON.stringify(bodyRows(bestOf(h0, 'foods'))[0].slice(0, 4)) === JSON.stringify(['Alpha', 'donut', '12 ± 4', '41 ± 7']) && !h0.includes('whatif-fresh') && !plain(h0).includes('seeds'));
+    const note = bodyRows(bestOf(panel.renderResult({ ...live0, best: { foods: { Alpha: { ...foods.Alpha, ownSuppliesPerDay: -35 } }, drinks: {} } }, t, undefined, null, true), 'foods'))[0][4];
+    check('live: the split of the buyer gain is from the same fresh reading, so its two parts add up to it (12 + 29 = 41)', note.includes('12 loot share + 29 food and drink saved'), note);
     const old = JSON.parse(JSON.stringify(live0)); delete old.best.foods.Alpha.fresh;
     check('live: a filling with no fresh reading (an older result) shows its search reading (11 ± 3, 40 ± 6)', JSON.stringify(bodyRows(bestOf(panel.renderResult(old, t, undefined, null, true), 'foods'))[0].slice(0, 4)) === JSON.stringify(['Alpha', 'donut', '11 ± 3', '40 ± 6']));
     const step = { id: 's', player: 'Alpha', desc: 'Ring one', lastStage: '8x300', gain: 20, se: 4, gainPerUser: 10, sePerUser: 2, sharedGainPerUser: 10, sharedSePerUser: 2, buyerNet: 30, buyerNetSe: 5, ownSuppliesPerDay: -20, cost: 100, payback: 3, paybackOwn: 3, costPath: 'market', accepted: true, ops: [], fresh };

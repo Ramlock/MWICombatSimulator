@@ -79,7 +79,7 @@ async function offered(gear, extra = {}) {
     const { result } = await runSynthetic(s, { charms: true });
     return { out: [...result.overBudget, ...result.apart], not: result.notBestInSlot ?? [], result };
 }
-const steps = (o, slot) => o.out.filter((c) => c.id.startsWith(`Alice:${slot}+`)).length;
+const steps = (o, slot) => o.out.filter((c) => c.id.startsWith(`Alice:${slot}=`) && /-> \+\d+$/.test(c.desc)).length; // the enhancement steps on the worn item (a swap's text names the new item after the arrow)
 {
     const worn = { main_hand: 'infernal_battlestaff', hands: 'gemini_gloves_refined', pouch: 'giant_pouch' };
     for (const allLevels of [false, true]) {

@@ -6,7 +6,7 @@
 // Code doc: docs/codebase/whatif-places.md.
 //
 // Usage: node tools/whatif/look.mjs --out <dir> --spec <look.json> [--rules live|test] [--synthetic <scenario.json>]
-//   spec  { goal, players (how many), seeds: [..], hours, comdrop, comexp, cacheFrom: [runs.jsonl ..],
+//   spec  { goal, players (how many), seeds: [..], hours, comdrop, comexp, moopass, cacheFrom: [runs.jsonl ..],
 //           items: [{ key, zone, tier, setupsDir, prices, ops }] }
 // Writes <out>/look.json { figures: { <key>: figure }, runsMade, runsReused, seconds } and <out>/progress.json; with an IPC channel it sends
 // { type: 'progress', progress } and reads 'stop' (no new runs, the runs in flight dropped; exit code 3, the same command resumes).
@@ -44,7 +44,7 @@ const parties = new Map(); // setupsDir -> setups
 const partyOf = (dir) => { if (!parties.has(dir)) parties.set(dir, readParty(dir)); return parties.get(dir); };
 const want = []; // { item, seed, key, task }
 for (const it of spec.items) {
-    const options = runOptions({ comdrop: spec.comdrop ?? 20, comexp: spec.comexp ?? 20, tier: it.tier, zone: it.zone }, it.prices);
+    const options = runOptions({ comdrop: spec.comdrop ?? 20, comexp: spec.comexp ?? 20, moopass: spec.moopass, tier: it.tier, zone: it.zone }, it.prices);
     const key = runKey(sha1, partyOf(it.setupsDir), it.ops ?? [], keyOptionsOf(options, pricesKey(it.prices), RULES, version));
     for (const seed of spec.seeds) want.push({ item: it, seed, key, task: { variant: key, ops: it.ops ?? [], seed, options, setupsDir: it.setupsDir, tag: 'look', h: spec.hours, checkpoints: [spec.hours] } });
 }

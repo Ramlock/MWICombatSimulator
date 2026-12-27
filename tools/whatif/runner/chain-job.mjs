@@ -73,7 +73,7 @@ export function createChainJob(runner, plan, opts) {
     async function drive(id, L) {
         const req = readJson(path.join(dirOf(id), 'request.json')).request;
         const seqDir = dirOf(id), setupsDir = path.join(seqDir, 'setups'), prices = runner.searchPrices(req, seqDir) ?? opts.defaultPrices;
-        const base = { goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), rules: req.rules ?? req.options?.rules ?? null };
+        const base = { goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), moopass: req.options?.moopass === true, rules: req.rules ?? req.options?.rules ?? null };
         let rec = load(id);
         delete rec.error; // a run that failed goes on: its error is over
         for (;;) {
@@ -146,6 +146,15 @@ export function createChainJob(runner, plan, opts) {
         return { ...rec, live: { searchId: L.searchId, progress: L.progress, stopping: L.stop } };
     }
 
+    // The status the window gets: with `setups`, the party the run started from (its request's), which every row's ops are measured on (the window's Apply). Read once per run.
+    const parties = new Map();
+    function shown(id) {
+        const st = status(id);
+        if (!st) return null;
+        if (!parties.has(id)) parties.set(id, readJsonOr(path.join(dirOf(id), 'request.json'))?.request?.setups ?? null);
+        return { ...st, setups: parties.get(id) };
+    }
+
     // Stop on a running run: the step running now is stopped (its look or search keeps its runs) and the run is stopped. Stop on a stopped one, or on one that
     // failed, resumes it from its record (the step that failed runs again);
     // one of another version of the simulation starts afresh from its request, and the answer names the new run's id.
@@ -175,5 +184,5 @@ export function createChainJob(runner, plan, opts) {
     // A folder whose record does not read is left out, the rest is listed.
     const list = () => readdirSync(dir).filter((d) => /^[0-9a-f]{12}$/.test(d)).map((d) => { try { return [d, status(d)]; } catch { return [d, null]; } }).filter(([, s]) => s).map(([d, s]) => ({ id: d, state: s.state, goal: s.goal, ...plan.listed(s), updated: s.updated })).sort((a, b) => (a.updated < b.updated ? 1 : -1));
     const close = () => { for (const L of live.values()) { L.stop = true; L.child?.stop(); } };
-    return { start, status, stop, change, list, active, close, live };
+    return { start, status, shown, stop, change, list, active, close, live };
 }
