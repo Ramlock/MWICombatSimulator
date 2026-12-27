@@ -12,6 +12,9 @@
             color: #f0f0f0;
         }
 
+        /* Bootstrap's own grey for hints (#6c757d) is too dark to read on the dark page. */
+        body.dark-mode .text-secondary { --bs-secondary-rgb: 180, 180, 180; }
+
         body.dark-mode header {
             background-color: #666;
         }
@@ -169,8 +172,8 @@
         .whatif-summary .whatif-chips { flex: 1; }
         /* display: flex here, not Bootstrap's d-flex: its !important would beat the "get the runner" rule above and show the toolbar with no runner. */
         .whatif-toolbar { display: flex; padding-bottom: .5rem; border-bottom: 1px solid #495057; }
-        #whatIfLevers { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: .3rem 1.75rem; }
-        /* Two columns where four are wider than their half of the window (Portuguese needs the most), so the window never scrolls sideways. */
+        #whatIfLevers { display: grid; grid-template-columns: repeat(3, max-content); gap: .3rem 1.75rem; }
+        /* Two columns where three are wider than their half of the window (Portuguese needs the most), so the window never scrolls sideways. */
         @media (max-width: 1365px) { #whatIfLevers { grid-template-columns: repeat(2, max-content); } }
         @media (max-width: 1680px) { #whatIfLevers:lang(pt) { grid-template-columns: repeat(2, max-content); } }
         #whatIfLevers .form-check { display: flex; align-items: center; }
@@ -342,7 +345,6 @@
             <div class="card-body py-2">
                 <div class="fw-bold" data-i18n="common:rulesSwitch.unverifiedTitle">Rules not verified</div>
                 <div class="small text-secondary mb-1" data-i18n="common:rulesSwitch.unverifiedHint">No source settles these; each starts at upstream's reading.</div>
-                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedCHARGE_USES_CAST_SPEED" data-unverified-rule="CHARGE_USES_CAST_SPEED"><label class="form-check-label" for="unverifiedCHARGE_USES_CAST_SPEED" data-i18n="common:rulesSwitch.toggles.CHARGE_USES_CAST_SPEED">CHARGE_USES_CAST_SPEED</label></div>
                 <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedINTERRUPTED_CHARGE_SPENDS_COOLDOWN" data-unverified-rule="INTERRUPTED_CHARGE_SPENDS_COOLDOWN"><label class="form-check-label" for="unverifiedINTERRUPTED_CHARGE_SPENDS_COOLDOWN" data-i18n="common:rulesSwitch.toggles.INTERRUPTED_CHARGE_SPENDS_COOLDOWN">INTERRUPTED_CHARGE_SPENDS_COOLDOWN</label></div>
                 <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedSPECIAL_ONCE_AT_BEST_GRADE" data-unverified-rule="SPECIAL_ONCE_AT_BEST_GRADE"><label class="form-check-label" for="unverifiedSPECIAL_ONCE_AT_BEST_GRADE" data-i18n="common:rulesSwitch.toggles.SPECIAL_ONCE_AT_BEST_GRADE">SPECIAL_ONCE_AT_BEST_GRADE</label></div>
                 <ul id="unverifiedRulesNotes" class="small mb-0"></ul>
@@ -2510,10 +2512,10 @@
         </div>
         <!-- #endregion -->
     </div>
-    <script src="js/i18n.js?v=4aa9e099"></script>
+    <script src="js/i18n.js?v=0f8589ab"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.2.0/js/bootstrap.bundle.min.js" integrity="sha512-9GacT4119eY3AcosfWtHMsT5JyZudrexyEVzTBWV3viP/YfB9e2pEy3N7WXL3SV6ASXpTU0vzzSxsbfsuUH4sQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js" integrity="sha512-Y51n9mtKTVBh3Jbx5pZSJNDDMyY+yGe77DGtBPzRlgsf/YLCh13kSZ3JmfHGzYFCmOndraf0sQgfM654b7dJ3w==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <script src="bundle.4aa9e099.js" type="module"></script>
+    <script src="bundle.0f8589ab.js" type="module"></script>
 </body>
 <footer>
     <div style="text-align: center;">

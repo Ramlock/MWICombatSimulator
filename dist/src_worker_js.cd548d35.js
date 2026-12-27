@@ -2352,9 +2352,8 @@ class CombatSimulator extends EventTarget {
     }
 }
 
-// A cast's duration: cast speed shortens it; a charge (Dragonbreath) only under its unverified setting (patchRules.js).
+// A cast's duration: cast speed shortens it, a charge (Dragonbreath) too, as recorded live fights show (docs/codebase/engine.md).
 function castDurationOf(ability, source) {
-    if (ability.isCharged && !_patchRules__WEBPACK_IMPORTED_MODULE_27__.UNVERIFIED_RULES.CHARGE_USES_CAST_SPEED) return ability.castDuration;
     return ability.castDuration / (1 + source.combatDetails.combatStats.castSpeed);
 }
 
@@ -4151,7 +4150,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   "default": () => (__WEBPACK_DEFAULT_EXPORT__)
 /* harmony export */ });
-/* harmony import */ var heap_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! heap-js */ "../../../node_modules/heap-js/dist/heap-js.es5.js");
+/* harmony import */ var heap_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! heap-js */ "./node_modules/heap-js/dist/heap-js.es5.js");
 /* harmony import */ var _checkBuffExpirationEvent__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./checkBuffExpirationEvent */ "./src/combatsimulator/events/checkBuffExpirationEvent.js");
 /* harmony import */ var _curseExpirationEvent__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./curseExpirationEvent */ "./src/combatsimulator/events/curseExpirationEvent.js");
 /* harmony import */ var _furyExpirationEvent__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./furyExpirationEvent */ "./src/combatsimulator/events/furyExpirationEvent.js");
@@ -4817,8 +4816,6 @@ function setPatchRules(testServer) {
 // Rules no source settles, as settings marked unverified on the page, under both sets: each value is upstream's reading (its code at
 // fix-belt 8f50d73), except INTERRUPTED_CHARGE_SPENDS_COOLDOWN, whose value is the reading of the patch notes.
 const UNVERIFIED_RULES = {
-    // Cast speed shortens a charge (Dragonbreath's 5 s) like any cast: upstream has no special case (combatSimulator.js cast start).
-    CHARGE_USES_CAST_SPEED: true,
     // On (the default, the patch notes' reading, "very likely"): a stun or silence during a charge spends the ability's cooldown, counted
     // from the charge's start. Off: upstream's reading: its cooldown starts when the cast ends (tryUseAbility), and an interrupted charge
     // never gets there, so it is ready again.
@@ -4827,7 +4824,7 @@ const UNVERIFIED_RULES = {
 
 // The unverified rules the page lists with no toggle: only upstream's reading is modeled (no second reading in any source).
 // Keys of locales/<lng>/common.json rulesSwitch.notes.
-const UNVERIFIED_NOTES = ['dragonbreathHit', 'thornsCritSource', 'smiteCurve'];
+const UNVERIFIED_NOTES = ['thornsCritSource', 'smiteCurve'];
 
 
 /***/ }),
@@ -6640,4 +6637,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /***/ })
 
 }]);
-//# sourceMappingURL=src_worker_js.7e8802fb.js.map
+//# sourceMappingURL=src_worker_js.cd548d35.js.map

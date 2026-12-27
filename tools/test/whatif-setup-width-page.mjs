@@ -2,7 +2,7 @@
 // every "What to search" tick on one line, and the setup's labels in the page's language after its own language buttons and after a reload.
 // No export is loaded, so the ticks that need one show their "needs export" mark: the widest state of the list.
 // Needs a built dist/ (npx webpack) and network for the page's CDN scripts.
-// Usage: node tools/test/run-tests.mjs whatif-setup-width-page.mjs -- [--shots <dir>]   Exit code 0 on pass, 1 on fail. --shots saves a dark picture per language at 1100 px.
+// Usage: node tools/test/run-tests.mjs whatif-setup-width-page.mjs -- [--shots <dir>]   Exit code 0 on pass, 1 on fail. --shots saves a dark picture per language at 1100 and 1920 px.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -69,10 +69,10 @@ try {
                 return { over: body.scrollWidth - body.clientWidth, gridOver: grid.scrollWidth - grid.clientWidth, marks: grid.querySelectorAll('input:disabled').length, lines }; })()`);
             check(`${lng}, ${w} px: no sideways scroll, What to search inside its column`, m.marks > 0 && m.over <= 0 && m.gridOver <= 0, JSON.stringify(m));
             check(`${lng}, ${w} px: every tick's name is on one line`, m.lines.length > 0 && m.lines.every((n) => n <= 1), JSON.stringify(m));
-            if (shots && w === 1100) {
+            if (shots && (w === 1100 || w === 1920)) {
                 const s = await page.send('Page.captureScreenshot', { format: 'png' });
                 fs.mkdirSync(shots, { recursive: true });
-                fs.writeFileSync(path.join(shots, `whatif-setup-${lng}-1100.png`), Buffer.from(s.data, 'base64'));
+                fs.writeFileSync(path.join(shots, `whatif-setup-${lng}-${w}.png`), Buffer.from(s.data, 'base64'));
             }
         }
     }

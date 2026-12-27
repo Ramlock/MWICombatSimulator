@@ -735,18 +735,26 @@ const confirmedPayback = (v) => (typeof v === 'number' && v > 0 ? v : null);
 // Every payback the window shows: the one formatter (the units and the rounding: payback.mjs paybackUnit; no decimals). Past the horizon ("no limit" is a
 // cap of 5 years) it reads "over 5 years", its note on hover. `plain`: text with no markup (a title attribute, the chart). Not a number: a dash.
 // The number is plain text, never a data-num span: the page re-renders those with its own digits (45 days would read 45.0).
-export function paybackText(days, t, plain = false) {
-    const u = paybackUnit(days);
+export function paybackText(days, t, plain = false, up = false) {
+    const u = paybackUnit(days, up);
     if (!u) return '—';
     const text = u.unit === 'days' ? plural(t, 'payback.days', u.n, { n: plainNum(u.n) }) : t('payback.' + u.unit, { n: plainNum(u.n) });
     return plain ? text : esc(text) + (u.unit === 'over' ? help(esc(t('payback.overTip'))) : '');
 }
+// The Payback limit of a result, in the days the player typed (result.options.maxPaybackDays; `saved`: the limit an entry carries, for a result with no
+// options); with none typed, the horizon the search used instead, "5 years".
+const payLimitText = (result, t, saved = 0) => {
+    const typed = result.options?.maxPaybackDays > 0 ? result.options.maxPaybackDays : saved === HORIZON_DAYS ? 0 : saved;
+    return typed > 0 ? plural(t, 'payback.days', typed, { n: plainNum(typed) }) : paybackText(HORIZON_DAYS, t, true);
+};
 // A cost of exactly 0 (a free change) has nothing to pay back: that reads as words, not as the dash of a cost with no gain.
 // `gain`: [value, error] of the gain the payback rests on (with `floor`): when it reads as no change (isNoChange), a payback beside it would contradict
 // it, so the cell is a dash with the real payback as its hover title, as the gain cells do. The one helper of every Payback cell.
 const paybackCell = (row, t, gain = null, floor = null) => {
     if (row.payback === null || row.payback === undefined) return row.cost === 0 ? esc(t('result.noCost')) : '—';
-    const shown = (plain) => (upper(row) && row.payback >= 1 ? '≤ ' : '') + paybackText(row.payback, t, plain);
+    // An upper bound rounds up ("≤ 2 months" on 2.49 months would be false); past the horizon it reads "over 5 years" alone, as "≤ over" says nothing.
+    const bound = upper(row) && row.payback >= 1 && row.payback <= HORIZON_DAYS;
+    const shown = (plain) => (bound ? '≤ ' : '') + paybackText(row.payback, t, plain, bound);
     return gain && isNoChange(gain[0], gain[1], floor) ? `<span title="${esc(shown(true))}">—</span>` : shown(false);
 };
 
@@ -1015,7 +1023,7 @@ function changesBlock(result, t, shown, td) {
         if (!w) return esc(t('result.ch.state.' + e.state));
         const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
         const by = (w.by || []).map(name).join(', ');
-        const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(paybackText(w.payLimit, t, true)) }) : t('result.ch.why.' + w.out, { by });
+        const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by });
         return main + ' · ' + at;
     };
     const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];
@@ -1117,7 +1125,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     // (No chip for the changes with no known cost: their list under See details says it.)
     // notBestInSlot: the enhancement steps the best-in-slot rule never offered (tools/whatif/bestinslot.mjs, result.json notBestInSlot).
     // The Payback limit the search applied: the user's, or with none the 5-year horizon ("no limit" is a cap of 5 years).
-    const limitText = paybackText(result.options?.maxPaybackDays > 0 ? result.options.maxPaybackDays : HORIZON_DAYS, t, true);
+    const limitText = payLimitText(result, t);
     // The ability-book rows the plan did not buy (each with its reason, result.books[].notTaken) and those not judged (result.booksApart: casts a day unknown).
     const booksNotTaken = [...(result.books || []).filter((r) => r.notTaken), ...(result.booksApart || []).map((r) => ({ ...r, notTaken: 'castsUnknown' }))];
     const listOf = (k) => (k === 'booksNotTaken' ? booksNotTaken : result[k] || []);
