@@ -2,7 +2,8 @@
 // findings E1 to E7). Each section drives the engine's own event loop with made-up units, and its expectations come from the rule, not the code:
 // E1 a dead unit attacks no more; E2 a death is counted once per unit and life; E3 and E7 (its first two points)
 // a unit that comes back, by a respawn, a revive or the refill after a completed dungeon, is free of crowd control, keeps its Damage Taken, and its buffs end in time;
-// E4 a promoted pawn's new piece has a time alive of its own.
+// E4 a promoted pawn's new piece has a time alive of its own;
+// E5 an interrupted charge spends its cooldown, or not, as the unverified setting says.
 // Made-up data only. Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs engine-deaths        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -21,6 +22,8 @@ const { default: StunExpirationEvent } = await import(src('events/stunExpiration
 const { default: SilenceExpirationEvent } = await import(src('events/silenceExpirationEvent.js'));
 const { default: BlindExpirationEvent } = await import(src('events/blindExpirationEvent.js'));
 const { default: CurseExpirationEvent } = await import(src('events/curseExpirationEvent.js'));
+const { default: AwaitCooldownEvent } = await import(src('events/awaitCooldownEvent.js'));
+const { UNVERIFIED_RULES } = await import(src('patchRules.js'));
 const { killGroups } = await import(src('lootPricing.js'));
 const { default: DamageOverTimeEvent } = await import(src('events/damageOverTimeEvent.js'));
 
@@ -177,6 +180,38 @@ await check('E4 the same when the kind was there earlier in the run: only its ne
     const time = s.simResult.timeSpentAlive.find((e) => e.name === piece.hrid).timeSpentAlive / SECOND;
     return [time === 15, time];
 });
+
+// ---- E5: an interrupted charge, with the setting on and off ----
+const withSetting = async (value, fn) => { const was = UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN; UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN = value; try { return await fn(); } finally { UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN = was; } };
+// A player starts Dragonbreath (cooldown 20 s) at 0 s; `interrupt` happens at 2 s; when the next charge starts, in seconds.
+const nextCharge = async (interrupt) => {
+    const p = player(), healer = player('player2'), m = monster(), breath = new Ability('/abilities/dragonbreath', 1);
+    p.abilities = [breath, null, null, null, null];
+    const s = fight([p, healer], [m]); m.combatDetails.combatStats.abilityHaste = 0;
+    p.combatDetails.currentHitpoints = p.combatDetails.maxHitpoints = 1e7;
+    s.addNextAttackEvent(p); const charging = p.isCharged && pending(s, p, 'abilityCastEndEvent').length === 1;
+    await runTo(s, 2); await interrupt(s, p, m, healer);
+    const stopped = !p.isCharged && pending(s, p, 'abilityCastEndEvent').length === 0;
+    while (s.simulationTime < 60 * SECOND && !pending(s, p, 'abilityCastEndEvent').length) await step(s);
+    return { charging, stopped, at: s.simulationTime / SECOND, interval: p.combatDetails.combatStats.attackInterval / SECOND };
+};
+// A hit of the monster that lands with this crowd control for 3 s.
+const hitWith = (kind) => (s, p, m) => {
+    const ability = new Ability('/abilities/entangle', 1), effect = { ...ability.abilityEffects[0], stunChance: 0, silenceChance: 0, blindChance: 0, damageOverTimeRatio: 0, [kind + 'Chance']: 1e9, [kind + 'Duration']: 3 * SECOND };
+    for (const k of Object.keys(m.combatDetails)) if (/AccuracyRating$/.test(k)) m.combatDetails[k] = 1e12;
+    s.processAbilityHit(m, ability, effect, p, {});
+};
+for (const [name, interrupt, freeAt] of [
+    ['a stun', hitWith('stun'), 5],
+    ['a silence', hitWith('silence'), 5],
+]) {
+    await check(`E5 ${name}, setting off: the charge is ready again as soon as the player may act`, () => withSetting(false, async () => { const r = await nextCharge(interrupt); return [r.charging && r.stopped && r.at >= freeAt && r.at < freeAt + r.interval + 0.001, r]; }));
+    await check(`E5 ${name}, setting on: the cooldown counts from the charge's start`, () => withSetting(true, async () => { const r = await nextCharge(interrupt); return [r.charging && r.stopped && r.at >= 20 && r.at < 20 + r.interval + 0.001, r]; }));
+}
+const dieAndRevive = async (s, p, m, healer) => { doom(s, m, p, 0); await runTo(s, 2); s.simulationTime = 3 * SECOND; const back = s.addNextAttackEvent; s.addNextAttackEvent = () => {}; s.processAbilityReviveEffect(healer, revive, revive.abilityEffects[0]); s.addNextAttackEvent = back; s.eventQueue.addEvent(new AwaitCooldownEvent(4 * SECOND, p)); };
+await check('E5 its caster\'s death and a revive, setting off: the charge is ready again', () => withSetting(false, async () => { const r = await nextCharge(dieAndRevive); return [r.charging && r.stopped && r.at === 4, r]; }));
+await check('E5 its caster\'s death and a revive, setting on: the cooldown counts from the charge\'s start', () => withSetting(true, async () => { const r = await nextCharge(dieAndRevive); return [r.charging && r.stopped && r.at >= 20 && r.at < 20 + r.interval + 0.001, r]; }));
+await check('E5 control: a charge that ends spends its cooldown with the setting off too', () => withSetting(false, async () => { const r = await nextCharge(async (s) => { await runTo(s, 5.001); }); return [r.charging && r.stopped && r.at >= 20 && r.at < 20 + r.interval + 0.001, r]; }));
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);

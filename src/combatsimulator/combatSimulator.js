@@ -703,6 +703,7 @@ class CombatSimulator extends EventTarget {
     // The one place a unit's death is counted, once per life: a caster killed by a parry's counter comes here from the counter and again at its
     // cast's end. bringBack and CombatUnit.reset start a new life.
     processDeath(unit) {
+        this.interruptCharge(unit);
         this.eventQueue.clearEventsForUnit(unit);
         if (unit.deathCounted) return;
         unit.deathCounted = true;
@@ -893,10 +894,12 @@ class CombatSimulator extends EventTarget {
                     if (!skipNextAbility) {
                         const castDuration = castDurationOf(ability, source);
                         let abilityCastEndEvent = new AbilityCastEndEvent(this.simulationTime + castDuration, source, ability);
-                        abilityCastEndEvent.startTime = this.simulationTime;
                         this.eventQueue.addEvent(abilityCastEndEvent);
-                        // A charged ability's cooldown starts with its charge.
-                        if (ability.isCharged) ability.lastUsed = this.simulationTime;
+                        // A charged ability's cooldown starts with its charge; interruptCharge may give it back.
+                        if (ability.isCharged) {
+                            abilityCastEndEvent.lastUsedBefore = ability.lastUsed;
+                            ability.lastUsed = this.simulationTime;
+                        }
                         /*-if (source.isPlayer) {
                             let haste = source.combatDetails.combatStats.abilityHaste;
                             let cooldownDuration = ability.cooldownDuration;
@@ -1279,12 +1282,14 @@ class CombatSimulator extends EventTarget {
         return true;
     }
 
-    // A stun or silence ends a pending charge (the caller clears its cast event). Under the unverified setting
-    // INTERRUPTED_CHARGE_SPENDS_COOLDOWN the charged ability's cooldown counts from the charge's start; else it is ready again.
-    interruptCharge(target) {
-        if (!target.isCharged || !UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN) return;
-        const cast = this.eventQueue.getMatching((event) => event.type == AbilityCastEndEvent.type && event.source == target);
-        if (cast?.ability?.isCharged && cast.startTime != null) cast.ability.lastUsed = cast.startTime;
+    // Ends a unit's pending charge: a stun, a silence or its death (the caller clears its cast event). The charged ability's cooldown counts
+    // from the charge's start (addNextAttackEvent); with the unverified setting INTERRUPTED_CHARGE_SPENDS_COOLDOWN off it is ready again.
+    interruptCharge(unit) {
+        if (!unit.isCharged) return;
+        unit.isCharged = false;
+        if (UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN) return;
+        const cast = this.eventQueue.getMatching((event) => event.type == AbilityCastEndEvent.type && event.source == unit);
+        if (cast) cast.ability.lastUsed = cast.lastUsedBefore;
     }
 
     tryUseAbility(source, ability) {
@@ -1596,7 +1601,6 @@ class CombatSimulator extends EventTarget {
         if (parts && attackResult.didHit && abilityEffect.stunChance > 0 && Math.random() < (abilityEffect.stunChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
             target.isStunned = true;
             this.interruptCharge(target);
-            target.isCharged = false;
             target.stunExpireTime = this.simulationTime + abilityEffect.stunDuration;
             this.eventQueue.clearMatching((event) => (event.type == AutoAttackEvent.type || event.type == AbilityCastEndEvent.type || event.type == StunExpirationEvent.type) && event.source == target);
             let stunExpirationEvent = new StunExpirationEvent(target.stunExpireTime, target);
@@ -1618,7 +1622,6 @@ class CombatSimulator extends EventTarget {
         if (parts && attackResult.didHit && abilityEffect.silenceChance > 0 && Math.random() < (abilityEffect.silenceChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
             target.isSilenced = true;
             this.interruptCharge(target);
-            target.isCharged = false;
             target.silenceExpireTime = this.simulationTime + abilityEffect.silenceDuration;
             this.eventQueue.clearMatching((event) => event.type == SilenceExpirationEvent.type && event.source == target)
             if (this.eventQueue.clearMatching((event) => event.type == AbilityCastEndEvent.type && event.source == target)) {
