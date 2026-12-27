@@ -2017,8 +2017,6 @@ function setPatchRules(testServer) {
 // Rules no source settles, as settings marked unverified on the page, under both sets: each value is upstream's reading (its code at
 // fix-belt 8f50d73), except INTERRUPTED_CHARGE_SPENDS_COOLDOWN, whose value is the reading of the patch notes.
 const UNVERIFIED_RULES = {
-    // Cast speed shortens a charge (Dragonbreath's 5 s) like any cast: upstream has no special case (combatSimulator.js cast start).
-    CHARGE_USES_CAST_SPEED: true,
     // On (the default, the patch notes' reading, "very likely"): a stun or silence during a charge spends the ability's cooldown, counted
     // from the charge's start. Off: upstream's reading: its cooldown starts when the cast ends (tryUseAbility), and an interrupted charge
     // never gets there, so it is ready again.
@@ -2027,7 +2025,7 @@ const UNVERIFIED_RULES = {
 
 // The unverified rules the page lists with no toggle: only upstream's reading is modeled (no second reading in any source).
 // Keys of locales/<lng>/common.json rulesSwitch.notes.
-const UNVERIFIED_NOTES = ['dragonbreathHit', 'thornsCritSource', 'smiteCurve'];
+const UNVERIFIED_NOTES = ['thornsCritSource', 'smiteCurve'];
 
 
 /***/ }),
@@ -5983,8 +5981,8 @@ const confirmedPayback = (v) => (typeof v === 'number' && v > 0 ? v : null);
 // Every payback the window shows: the one formatter (the units and the rounding: payback.mjs paybackUnit; no decimals). Past the horizon ("no limit" is a
 // cap of 5 years) it reads "over 5 years", its note on hover. `plain`: text with no markup (a title attribute, the chart). Not a number: a dash.
 // The number is plain text, never a data-num span: the page re-renders those with its own digits (45 days would read 45.0).
-function paybackText(days, t, plain = false) {
-    const u = (0,_payback_mjs__WEBPACK_IMPORTED_MODULE_6__.paybackUnit)(days);
+function paybackText(days, t, plain = false, up = false) {
+    const u = (0,_payback_mjs__WEBPACK_IMPORTED_MODULE_6__.paybackUnit)(days, up);
     if (!u) return '—';
     const text = u.unit === 'days' ? plural(t, 'payback.days', u.n, { n: plainNum(u.n) }) : t('payback.' + u.unit, { n: plainNum(u.n) });
     return plain ? text : esc(text) + (u.unit === 'over' ? help(esc(t('payback.overTip'))) : '');
@@ -5994,7 +5992,8 @@ function paybackText(days, t, plain = false) {
 // it, so the cell is a dash with the real payback as its hover title, as the gain cells do. The one helper of every Payback cell.
 const paybackCell = (row, t, gain = null, floor = null) => {
     if (row.payback === null || row.payback === undefined) return row.cost === 0 ? esc(t('result.noCost')) : '—';
-    const shown = (plain) => (upper(row) && row.payback >= 1 ? '≤ ' : '') + paybackText(row.payback, t, plain);
+    const bound = upper(row) && row.payback >= 1; // an upper bound rounds up: "≤ 2 months" on 2.49 months would be false
+    const shown = (plain) => (bound ? '≤ ' : '') + paybackText(row.payback, t, plain, bound);
     return gain && isNoChange(gain[0], gain[1], floor) ? `<span title="${esc(shown(true))}">—</span>` : shown(false);
 };
 
@@ -6688,15 +6687,16 @@ function overPaybackLimit(cost, buyerNet, limit) {
 // ---- A payback as it is shown ----
 // Every payback a player reads, in the window and in the report file, is in the unit that reads well and has no decimals: "under" a day; under 60 days whole
 // days, the payback day (the ceiling, the first whole day the change has paid for itself); under two years whole months (30.44 days); then whole years; past
-// the horizon "over" 5 years. Display only: every comparison, sort and limit reads the days themselves. Not a number: null.
+// the horizon "over" 5 years. up: the figure is an upper bound (shown after "≤"), so months and years round up too, never below the bound itself. Display only: every comparison, sort and limit reads the days themselves. Not a number: null.
 const MONTH_DAYS = 365.25 / 12;
-function paybackUnit(days) {
+function paybackUnit(days, up = false) {
+    const round = up ? Math.ceil : Math.round;
     if (typeof days !== 'number' || !Number.isFinite(days)) return null;
     if (days > HORIZON_DAYS) return { unit: 'over', n: Math.round(HORIZON_DAYS / 365) };
     if (days < 1) return { unit: 'under', n: 1 };
     if (days < 60) return { unit: 'days', n: Math.ceil(days) };
-    if (days < 730) return { unit: 'months', n: Math.round(days / MONTH_DAYS) };
-    return { unit: 'years', n: Math.round(days / 365.25) };
+    if (days < 730) return { unit: 'months', n: round(days / MONTH_DAYS) };
+    return { unit: 'years', n: round(days / 365.25) };
 }
 
 // ---- The evenness check (section 2) ----
@@ -7635,7 +7635,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"0":"cc52d036","1":"326ca930","2":"7f0edfaa","4":"1e8e02e0","src_multiWorker_js-_004d1":"0d96c19a","src_multiWorker_js-_004d2":"0d96c19a","src_multiWorker_js-_004d3":"0d96c19a","src_multiWorker_js-_004d0":"0d96c19a","src_multiWorker_js-_004d4":"0d96c19a"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"0":"161cfc4b","1":"c9426177","2":"09067422","4":"18401fa9","src_multiWorker_js-_004d1":"a1664a25","src_multiWorker_js-_004d2":"a1664a25","src_multiWorker_js-_004d3":"a1664a25","src_multiWorker_js-_004d0":"a1664a25","src_multiWorker_js-_004d4":"a1664a25"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -10079,7 +10079,7 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        tableRow += window.prices ? price : '';
+        tableRow += window.prices ? priceText(price) : '';
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(dropAmount);
         tableRow += '</td><td data-total="' + price * dropAmount + '">';
@@ -10105,7 +10105,7 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        tableRow += window.prices ? price : '';
+        tableRow += window.prices ? priceText(price) : '';
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(dropAmount);
         tableRow += '</td><td data-total="' + price * dropAmount + '">';
@@ -10266,7 +10266,7 @@ function showConsumablesUsed(simResult, playerToDisplay) {
         tableRow += consumable;
         tableRow += '"></td><td contenteditable="true">';
         let price = marketPrice(consumable, document.getElementById('selectPrices_consumables').value);
-        tableRow += window.prices ? price : '';
+        tableRow += window.prices ? priceText(price) : '';
         tableRow += '</td><td data-amount="' + amount + '">';
         tableRow += (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.numberHtml)(amount);
         tableRow += '</td><td data-total="' + price * amount + '">';
@@ -13743,6 +13743,9 @@ document.addEventListener("focusout", (e) => {
     if (isPriceCell(e.target) && typedPrice(e.target.innerText) === undefined) e.target.innerText = e.target.dataset.price;
 });
 
+// A price as its cell shows it: at most two decimals, as a price that is worked out (a chest, a Cowbell) can end in 0.0000000002. The totals use the exact price.
+const priceText = (price) => String(Math.round(price * 100) / 100);
+
 // The results on the page drawn again at the prices and price settings of now: the last single result and the last multi-zone table, with their own
 // drops. No simulation runs. Every change of a price setting (Price Settings, a typed drop price) goes through here.
 function redrawPricedResults() {
@@ -14286,4 +14289,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.4aa9e099.js.map
+//# sourceMappingURL=bundle.0f8589ab.js.map
