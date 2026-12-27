@@ -3946,6 +3946,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   halfOf: () => (/* binding */ halfOf),
 /* harmony export */   nearestSeparation: () => (/* binding */ nearestSeparation),
 /* harmony export */   normCdf: () => (/* binding */ normCdf),
+/* harmony export */   partyLoses: () => (/* binding */ partyLoses),
 /* harmony export */   poolKey: () => (/* binding */ poolKey),
 /* harmony export */   poolSorter: () => (/* binding */ poolSorter),
 /* harmony export */   rankedOf: () => (/* binding */ rankedOf),
@@ -4144,7 +4145,8 @@ function acceptTakes(live, gainOf, { byPlayer, players, locked, cmp }) {
 //  - its upper end is below the bar of its player: 1% of his own profit per day under the unchanged setup (`bars`: player -> bar, in the unit of
 //    rankedOf(); a player without a bar above 0 has no such cut). The current setup is exempt: a change must still beat it.
 //  - (profit goal, a paid candidate) its cost over the upper end of the buyer's gain goes over the payback limit (`payLimit`, days; 0 = none):
-//    even its best case cannot pay back in time. A free candidate is never cut this way.
+//    even its best case cannot pay back in time. A free candidate is never cut this way, or
+//  - (profit goal) the upper end of the party's own gain is below 0: the current setup beats it, whatever its buyer saves (partyLoses below).
 // `out` is kept on the candidate ('beaten' | 'bar' | 'payback' | 'tied'), who returns inside the race (the caller clears it when a new race starts) only
 // as a 'tied' one whose A goes out or a 'beaten' one whose beaters have all left (releaseOut below), or as a 'beaten' or 'tied' one of a pool whose winner fails
 // its pick check (reopen below); a 'bar' or 'payback' one never does. The current setup is worked out again every round. A refuted candidate (it failed the pick check) and a time-only lever (never picked) take no
@@ -4227,6 +4229,14 @@ function cutOf(c, { goal, mult, bars, payLimit }) {
     if (goal === 'profit' && c.cost.cost > 0 && (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_0__.overPaybackLimit)(c.cost.cost, hi, payLimit)) return 'payback';
     return null;
 }
+// The party loses on this change (profit goal): even the best case of the party's shared gain is below 0. The accept rule (buyer.mjs acceptBoth) asks for a party
+// gain that is no clear loss, so it can never be a pick, however much its buyer saves: the current setup beats it, and it beats no one. Without this cut such a
+// change could lead its pool on the buyer's gain alone, be read to the pick check's last seed, fail there, and leave its place to the next one like it.
+// A monotone lever (it can only help) is never cut here, as bounds() floors it at 0.
+function partyLoses(c, { goal, mult }) {
+    const e = c.est;
+    return goal === 'profit' && !c.monotone && Number.isFinite(e?.gain) && Number.isFinite(e?.se) && e.gain + cutMult(mult, e.df) * e.se < 0;
+}
 function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), payLimit = 0, order = [] }) {
     const groups = new Map();
     for (const c of cands) {
@@ -4244,7 +4254,8 @@ function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), payL
         releaseOut(list);
         do {
             for (const c of list) if (!c.out) c.out = cutOf(c, { goal, mult, bars, payLimit }) ?? undefined;
-            standing = [CURRENT, ...list.filter((c) => c.out !== 'bar' && c.out !== 'payback')];
+            for (const c of list) if (!c.out && partyLoses(c, { goal, mult })) { c.out = 'beaten'; c.beatenBy = [CURRENT]; }
+            standing = [CURRENT, ...list.filter((c) => c.out !== 'bar' && c.out !== 'payback' && !partyLoses(c, { goal, mult }))];
             const span = new Map(standing.map((c) => [c, spanOf(c, goal, mult)])), st = standing;
             beatenBy = (c) => st.some((e) => e !== c && span.get(e).lo > spanOf(c, goal, mult).hi);
             const racing = st.filter((e) => e.out !== 'beaten'), beaters = (c) => racing.filter((e) => e !== c && span.get(e).lo > spanOf(c, goal, mult).hi);
@@ -4618,4 +4629,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"source":"the game client (main chunk
 /***/ })
 
 }]);
-//# sourceMappingURL=src_whatif_pageApi_mjs.b989b554.js.map
+//# sourceMappingURL=src_whatif_pageApi_mjs.6798c762.js.map

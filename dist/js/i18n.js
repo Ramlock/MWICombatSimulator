@@ -20528,7 +20528,7 @@ document.addEventListener('DOMContentLoaded', function () {
             ns: ['translation', 'common'],
             defaultNS: 'translation',
             backend: {
-                loadPath: 'locales/{{lng}}/common.json?v=ed66fd36'
+                loadPath: 'locales/{{lng}}/common.json?v=7640f00c'
             },
             interpolation: {
                 escapeValue: !1
