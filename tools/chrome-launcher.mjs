@@ -100,6 +100,9 @@ export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, w
     if (!userDataDir) throw new Error('userDataDir is required (a new folder of your own)');
     if (fs.existsSync(userDataDir) && fs.readdirSync(userDataDir).length) throw new Error(`userDataDir ${userDataDir} is not empty: use a fresh one`);
     fs.mkdirSync(userDataDir, { recursive: true });
+    // A fresh profile makes Chrome try a Windows logon with an empty password, once per profile (Chromium's password_manager_util_win.cc). Ten failed logons in 10 minutes lock the Windows account. This says the check is already done.
+    const checkedUntil = (BigInt(Date.now()) + 11644473600000n + 86400000n) * 1000n;   // microseconds since 1601, a day ahead
+    fs.writeFileSync(path.join(userDataDir, 'Local State'), JSON.stringify({ password_manager: { os_password_blank: false, os_password_last_changed: String(checkedUntil) } }));
     const portFile = path.join(userDataDir, 'DevToolsActivePort');
     const child = spawn(chromePath, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
         '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`, `--window-size=${width},${height}`,
