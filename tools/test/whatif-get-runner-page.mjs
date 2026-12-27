@@ -58,15 +58,16 @@ async function tab(permission, { before = '', at = '?lng=en' } = {}) {
     };
     const until = async (expression, ms = 20000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(expression)) return true; await sleep(100); } return false; };
     const load = async (query = at) => { asked = []; await page.send('Page.navigate', { url: base + query }); return until(READY, 40000); };
-    const open = async () => { await js(`document.getElementById('buttonWhatIf').click(), true`); return until(`document.getElementById('whatIfModal').classList.contains('show')`); };
+    // Opens the window and, with it, the panes on the runner ("Set up the runner"), which stay open for the page load.
+    const open = async () => { await js(`document.getElementById('buttonWhatIf').click(), true`); const shown = await until(`document.getElementById('whatIfModal').classList.contains('show')`); await js(`(() => { const b = document.getElementById('buttonWhatIfRunnerSetup'); if (b.getAttribute('aria-expanded') !== 'true') b.click(); return true; })()`); return shown; };
     const closeWindow = async () => { await js(`document.querySelector('#whatIfModal .btn-close').click(), true`); return until(`!document.getElementById('whatIfModal').classList.contains('show')`); };
     const view = (v, ms) => until(`document.getElementById('whatIfModal').dataset.runnerView === '${v}'`, ms);
     const viewNow = () => js(`document.getElementById('whatIfModal').dataset.runnerView`);
     const set = (state) => js(`window.__runnerPermission.set('${state}'), true`);
     const click = (sel) => js(`document.querySelector(${JSON.stringify(sel)}).click(), true`);
     const visible = (sel) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && e.getClientRects().length > 0; })()`);
-    // The window's body as the user reads it: the texts of its visible leaves.
-    const texts = () => js(`[...document.querySelectorAll('#whatIfModal .modal-body [data-i18n]')].filter((e) => e.getClientRects().length).map((e) => e.textContent.trim())`);
+    // The panes and notes on the runner as the user reads them: the texts of their visible leaves.
+    const texts = () => js(`[...document.querySelectorAll('#whatIfRunnerPanes [data-i18n], .whatif-runner-note [data-i18n]')].filter((e) => e.getClientRects().length).map((e) => e.textContent.trim())`);
     const shot = async (name) => {
         if (!shots) return;
         fs.mkdirSync(shots, { recursive: true });
@@ -77,10 +78,10 @@ async function tab(permission, { before = '', at = '?lng=en' } = {}) {
     return { page, js, until, load, open, closeWindow, view, viewNow, set, click, visible, texts, shot, close: () => page.send('Page.close').catch(() => {}) };
 }
 const list = (o) => JSON.stringify(o);
-// What each view shows, as the keys of its texts in order; everything else of the window is hidden.
+// What each view's pane shows, as the keys of its texts in order, and with every pane the search itself, under its strip.
 const CONNECT = ['get.why', 'get.startHeading', 'get.download', 'get.step1', 'get.step2', 'get.step3', 'get.connectHeading', 'link.connect', 'link.connectNote', 'get.linuxHeading', 'get.linuxDownload', 'get.linuxStep1', 'get.linuxStep2', 'get.linuxStep3', 'get.linuxStep4', 'get.linuxReport'];
 const at = (w, key) => key.split('.').reduce((o, k) => o[k], w);
-const shows = async (t, name, keys, w = en) => { const got = await t.texts(), want = keys.map((k) => at(w, k)); check(`${name}: the window shows that pane's texts and nothing else`, list(got) === list(want), list(got)); };
+const shows = async (t, name, keys, w = en) => { const got = await t.texts(), want = keys.map((k) => at(w, k)); check(`${name}: the window shows that pane's texts and no other pane's`, list(got) === list(want), list(got)); check(`${name}: the search is there too, under the strip, and may start`, await t.visible('#whatIfPageStrip') && await t.visible('#buttonWhatIfSearch') && !(await t.js(`document.getElementById('buttonWhatIfSearch').disabled`))); };
 
 try {
     // ---- Never connected (prompt): Connect, and nothing asked before the click ----
@@ -93,7 +94,9 @@ try {
         await sleep(RUNNER_RETRY_MS + 1000);
         check('prompt: the page has asked the runner nothing, at load or at the open', asked.length === 0, list(asked));
         check('prompt: the two links are the two constants, in a new tab that cannot reach back', list(await t.js(`['linkWhatIfRunner', 'linkWhatIfRunnerLinux'].map((id) => { const a = document.getElementById(id); return [a.href, a.target, a.rel]; })`)) === list([[RUNNER_DOWNLOAD_URL, '_blank', 'noopener'], [RUNNER_ZIP_URL, '_blank', 'noopener']]));
-        check('prompt: no state and no version in the title bar', !(await t.visible('#whatIfState')) && !(await t.visible('#whatIfVersion')));
+        check('prompt: no version in the title bar', await t.js(`document.getElementById('whatIfVersion').textContent`) === '');
+        await t.click('#buttonWhatIfRunnerSetup');
+        check('prompt: the button closes the pane, and opens it again', !(await t.visible('#whatIfGetRunner')) && (await t.click('#buttonWhatIfRunnerSetup'), await t.visible('#whatIfGetRunner')));
         check('prompt: the Connect button is in view without scrolling, and nothing scrolls sideways', await t.js(`(() => { const b = document.querySelector('#whatIfModal .modal-body'), c = document.getElementById('buttonWhatIfConnect').getBoundingClientRect(); return c.bottom <= innerHeight && b.scrollWidth <= b.clientWidth; })()`));
         check('prompt: the page is dark', await t.js(`document.body.classList.contains('dark-mode')`));
         await t.shot('01-connect.png');
@@ -171,7 +174,7 @@ try {
             version = v;
             await t.open();
             check(`${what}: the window says the runner is too old, with the link`, await t.view('old') && (await t.texts()).includes(en.link.old) && await t.visible('.whatif-runner-note[data-on-view="old"] a') && !(await t.visible('#whatIfEngineNote')));
-            check(`${what}: neither a search nor a run of places can start`, await t.js(`document.getElementById('buttonWhatIfSearch').disabled && document.getElementById('buttonWhatIfPlaces').disabled`));
+            check(`${what}: a search can start (in the page), a run of places cannot, with its reason`, await t.js(`!document.getElementById('buttonWhatIfSearch').disabled && document.getElementById('buttonWhatIfPlaces').disabled`) && await t.visible('#whatIfPlacesNeed'));
             await t.until(`document.getElementById('selectWhatIfResult').options.length === 1`);
             asked = []; await t.click('#buttonWhatIfLoad'); await sleep(500);
             check(`${what}: a finished search is still listed and loaded`, asked.includes('/api/results/' + SAVED), list(asked));
@@ -243,7 +246,7 @@ try {
         await t.page.send('Page.navigate', { url: base + 'frame' });
         const inner = (x) => `(() => { const w = document.getElementById('f')?.contentWindow, document_ = w?.document; if (!document_) return false; return ((document, window) => (${x}))(document_, w); })()`;
         check('framed: the page loads', await t.until(inner(READY), 40000));
-        await t.js(inner(`(document.getElementById('buttonWhatIf').click(), true)`));
+        await t.js(inner(`(document.getElementById('buttonWhatIf').click(), document.getElementById('buttonWhatIfRunnerSetup').click(), true)`));
         check('framed: the window says to open the page directly, with its address', await t.until(inner(`document.getElementById('whatIfModal').dataset.runnerView === 'framed' && document.getElementById('linkWhatIfPage').href === '${PAGE_URL}' && document.getElementById('linkWhatIfPage').getClientRects().length > 0`)));
         await sleep(RUNNER_RETRY_MS + 500);
         check('framed: nothing is asked, though the permission is granted', asked.length === 0, list(asked));

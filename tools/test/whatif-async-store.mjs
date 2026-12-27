@@ -48,7 +48,7 @@ const failure = await search({ storeWrap: b.wrap }).then(() => 'resolved', (e) =
 check('a failed write ends the search with its error', failure === 'disk full', failure);
 check('after a failed write no later batch is run', b.asked < plain.runs, `${b.asked} of ${plain.runs}`);
 
-const c = late(), stopped = await search({ storeWrap: c.wrap, onRound: (r, stop) => { stop.requested = true; } });
-check('a Stop: the search resolves stopped with nothing left to store', stopped.outcome.stopped === true && c.pending === 0 && c.stored.length === c.asked && c.asked > 0, `${c.pending} pending, ${c.stored.length} of ${c.asked}`);
+const c = late(), stopped = await search({ storeWrap: c.wrap, onRound: (r, stop) => { if (c.asked >= 100) stop.requested = true; } }); // the first rounds are drawn before any run
+check('a Stop: the search resolves stopped with nothing left to store', stopped.outcome.stopped === true && c.pending === 0 && c.stored.length === c.asked && c.asked >= 100 && c.asked < plain.runs, `${c.pending} pending, ${c.stored.length} of ${c.asked}`);
 console.log(failed ? `FAIL ${failed}` : 'PASS');
 process.exit(failed ? 1 : 0);

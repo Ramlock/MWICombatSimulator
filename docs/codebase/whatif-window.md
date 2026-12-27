@@ -1,10 +1,23 @@
 # The What-if window
 
-The page's What-if window runs the what-if optimizer (`tools/whatif/optimize.mjs`) through the local what-if runner: a program on the user's own PC that runs the search at low priority on every core (`whatif-runner.md`). The page itself is the public one; the window connects to the runner, and says what is missing when it cannot ("Reaching the runner").
+The page's What-if window searches with the what-if core (`tools/whatif/core.mjs`) in one of two places, its **host**: `page`, in this page itself, or `runner`, the local what-if runner, a program on the user's own PC that runs the search in the background at low priority on every core (`whatif-runner.md`). With no runner connected, Start searches in the page; with one, in the runner.
+
+## Where a search runs
+
+Both hosts answer the same routes ("The runner's interface"), so the window has one code path for both: `whatIfRequest(host, url, options)` in `src/main.js` fetches from the runner, or asks `src/whatif/pageApi.mjs`, which answers each route from `createPageSearch` (`whatif-runner.md`, "The search in the page"). That module, and the search's code with it, loads when the window first opens, never at page load.
+
+- **Which host:** Start takes the runner when the view is `search`, else the page (also with a runner too old for the page). `whatIf.host` is the watched search's host and stays with it: a runner that connects or goes during a page search changes nothing for that search.
+- **The strip** (`#whatIfPageStrip`, every view but `search`, `old` and `checking`): one line saying where the search runs and what the runner adds, the runner's download, and "Set up the runner", which opens the view's pane (`#whatIfRunnerPanes`, `whatIf.runnerOpen`).
+- **One search at a time, over every tab of the page:** a Web Lock. Start in a second tab says so (`body.otherTab`).
+- **A closed or reloaded page** ends its search; the runs and, every 5 s, the report and the rounds are stored. The next open of the window shows that search (`whatIfShowCut`), marked stopped, with Resume until a setting is changed. Resume uses the search's own stored request, so its prices are the ones it began with. A search the user stopped is not put on show again: it is in "Earlier searches".
+- **"Earlier searches"** is one list of both hosts' searches (the runner's while it is connected), each entry with its host.
+- **Search over places** is the runner's alone: without one its block shows, the button is off and says why. A run of places does not start, and none is followed, while the page searches.
 
 ## Reaching the runner
 
 The page is public (`https://ramlock.github.io/MWICombatSimulator/dist/`) and the runner answers at `http://127.0.0.1:8787` on the same PC. Both addresses, the request format and the rules below are in `src/whatif/runnerLink.mjs` (no DOM); `whatIfCheckRunner`, `whatIfPermission`, `whatIfAskVersion` and `whatIfSetView` in `src/main.js` apply them. Every request to the runner goes through `whatIfRequest` (`targetAddressSpace: 'loopback'`, 3 s at most).
+
+The views below say what the runner's side of the window shows; the search itself is there in every one but `checking`, the first look.
 
 A browser lets a public page reach this PC only with the user's permission (Chrome's `loopback-network`, asked for by that name and then by its older alias `local-network-access`). So:
 
@@ -31,7 +44,7 @@ What an answer, or none, leads to (`afterProbe`):
 | no answer, `prompt` (the prompt was dismissed) | `connect` |
 | no answer, permission unknown | `unsupported`: this browser cannot reach it; on Brave, its own setting |
 | an answer that is not a runner's | `other`: the port is used by another program |
-| an older `api` | `old`: the search pane, with earlier searches still open to read; Start is off and the download is offered |
+| an older `api` | `old`: its earlier searches still open to read, the download offered; Start searches in the page, and search over places is off |
 | a newer `api` | `newer`: reload the page |
 | the same `api` | `search`; with another `engine` hash, one warning line and nothing blocked |
 
@@ -41,7 +54,7 @@ Panes: `index.html`, shown by `data-runner-view` on `#whatIfModal` and `data-on-
 
 **The shipped page has no way to point at another address** (no query string, hash or storage key): the runner's answers are drawn as HTML, so a link that could name a server could put its own content in this page. The page tests swap the address from outside, with a script Chrome runs before the page's own (`linkRunner` in `tools/page-link.mjs`), which also stands in for the permission where a test wants one.
 
-Tests: `tools/test/whatif-link.mjs` (the rules and the strings), `tools/test/whatif-get-runner-page.mjs` (every row of both tables in the built page, with a stand-in runner and permission; `--shots <dir>` saves each view), `tools/test/whatif-public-page.mjs` (the page at its real address, a real runner, Chrome's own permission allowed and blocked).
+Tests: `tools/test/whatif-link.mjs` (the rules and the strings), `tools/test/whatif-get-runner-page.mjs` (every row of both tables in the built page, with a stand-in runner and permission; `--shots <dir>` saves each view), `tools/test/whatif-public-page.mjs` (the page at its real address, a real runner, Chrome's own permission allowed and blocked), `tools/test/whatif-page-window.mjs` (no runner: a real search in the page from Start to its result, with Stop, Resume, a reload, a second tab and a runner that connects meanwhile; `--shots <dir>` saves pictures, `--layout` stops before the first Start).
 
 ## Layout: the rule and its parts
 

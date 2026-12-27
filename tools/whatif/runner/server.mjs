@@ -37,7 +37,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, createWriteStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMarketplace } from '../../../src/marketplace.mjs';
-import { searchIdWith, checkRequest, checkSetups, budgetArgs, flagArgs } from '../../../src/whatif/request.mjs';
+import { searchIdWith, checkRequest, checkSetups, budgetArgs, flagArgs, requestShown } from '../../../src/whatif/request.mjs';
 import { PAGE_ORIGIN, PAGE_URL, RUNNER_API, RUNNER_PORT } from '../../../src/whatif/runnerLink.mjs';
 import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
 import { createPlacesJob } from './places-job.mjs';
@@ -53,11 +53,7 @@ export const DEFAULT_RESULTS = path.join(os.homedir(), 'MWI-WhatIf', 'results');
 // The request read as flags, its checks and its id: src/whatif/request.mjs (the page's own search reads it the same way).
 export const searchId = (body) => searchIdWith((t) => createHash('sha1').update(t).digest('hex'), body);
 
-// The settings of a request the window's summary bar shows (goal, zone and tier, budgets, payback limit, levers): its own fields, never the setups,
-// prices or exports. The status of a search and a saved report served by /api/results/<id> carry it as `request` (from the search's request.json).
-// simulatedOnly: the party's players the search was told not to search, only when there are any.
-const simulatedOnlyOf = (body) => (Array.isArray(body?.players) && Array.isArray(body?.setups) ? body.setups.map((s) => s?.name).filter((n) => !body.players.includes(n)) : []);
-export const requestShown = (body) => ({ goal: body?.goal ?? null, zone: body?.options?.zone ?? null, tier: body?.options?.tier ?? null, budgets: body?.budgets ?? {}, players: body?.players ?? Object.keys(body?.budgets ?? {}), levers: body?.levers ?? [], maxPayback: body?.maxPayback ?? null, ...(simulatedOnlyOf(body).length ? { simulatedOnly: simulatedOnlyOf(body) } : {}) });
+export { requestShown };
 
 // A price snapshot by file name, from tools/calibration only (default: the optimizer's own default).
 export function pricesPath(name) {
