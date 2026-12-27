@@ -75,8 +75,8 @@ async function tab(lng = 'en') {
         await sleep(700);
         fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     };
-    // The same window in the other two languages, then back.
-    const shotAll = async (name) => { if (!shots) return; for (const l of ['pt', 'zh', 'en']) { await js(`i18next.changeLanguage('${l}').then(() => { updateContent(); return true; })`); await shot(`${name}-${l}`); } };
+    // The same window in the other two languages, then back, by the page's own language buttons.
+    const shotAll = async (name) => { if (!shots) return; for (const l of ['pt', 'zh', 'en']) { await js(`[...document.querySelectorAll('button')].find((b) => b.textContent === '${{ en: 'English', pt: 'Português', zh: '中文' }[l]}').click(), true`); await shot(`${name}-${l}`); } };
     return { page, js, until, load, open, visible, click, label, reads, chip, message, earlier, shot, shotAll };
 }
 // The runs a search has stored in the page's database: { <search id>: count }.
