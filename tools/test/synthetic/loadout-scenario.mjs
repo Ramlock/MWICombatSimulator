@@ -30,7 +30,7 @@ export function scenarioOf(members, gains = {}, { sd = 100, firsts = {} } = {}) 
 export async function search(sc, extra = {}, opts = {}) {
     const players = extra.players ?? sc.players[0].name, log = console.log;
     console.log = () => {};
-    try { return await runSynthetic(sc, { ...extra, players, budgets: players.split(',').map((p) => p + '=0').join() }, opts); } finally { console.log = log; }
+    try { return await runSynthetic(sc, { ...extra, players, budgets: extra.budgets ?? players.split(',').map((p) => p + '=0').join() }, opts); } finally { console.log = log; }
 }
 export const say = console.log;
 

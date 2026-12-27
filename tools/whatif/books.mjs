@@ -19,9 +19,16 @@ export const BOOKS_FIRST_HOURS = 75;
 const short = (h) => String(h).split('/').pop();
 const meetsReq = (setup, req = []) => req.every((r) => (setup.player[short(r.skillHrid) + 'Level'] ?? 0) >= r.level);
 
-// The XP a day of an ability from its casts a day, or null when the casts are not known (a run recorded before the count existed): an
-// unknown count is never read as zero (casting would then never raise the ability, and every lead would look longer than it is).
-const perDayOf = (uses, hrid) => (uses && Number.isFinite(uses[hrid]) ? abilityClock(0, uses[hrid]).perDay : null);
+// The XP a day of an ability from the player's casts a day ({ <ability>: casts }), or null when the casts are not known (uses null: a run recorded before the
+// count existed): an unknown count is never read as zero (casting would then never raise the ability, and every lead would look longer than it is). An ability
+// the list does not name was never cast: 0.
+export const perDayOf = (uses, hrid) => (uses ? abilityClock(0, uses[hrid] ?? 0).perDay : null);
+
+// A state's reading as the ladder takes it, from its samples by seed.
+function stateOf(levels, s) {
+    const v = Object.values(s.samples), m = v.reduce((a, x) => a + x, 0) / v.length, sd = Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, v.length - 1));
+    return { levels, gain: m, se: sd / Math.sqrt(v.length), samples: s.samples, uses: s.uses };
+}
 
 // opts:
 // - player, setup (the player's setup at the start), learned (the exporter's learnedAbilities, or null: switches need it; a held ability
@@ -34,7 +41,9 @@ const perDayOf = (uses, hrid) => (uses && Number.isFinite(uses[hrid]) ? abilityC
 //   null when a run lacks them), or null when a stop ended the runs. ops: [] reads the start itself (samples all 0).
 // - firstHours, fullHours: the hours of the first block and of the pick check (ladder.mjs precisions)
 // - switches: build the switch rows too (false: the books on held abilities only)
-// Returns null on a stop, else { rows, apart }: rows (each judged by the loop) and apart (not judged, with the reason).
+// Returns null on a stop, else { rows, apart, held }: rows (each judged by the loop), apart (not judged, with the reason) and held, what each held ability gives and
+// how fast it grows, by slot (the switches and the loadouts' final check give these up): { slot, ability, xp, perDay, perLevel, knee, samples, last, bookXp }.
+// - gainsOfAll: measure a held ability nothing sells a book for too (its level still grows by casting); it is listed apart all the same
 // Where a row's change goes in the plan's setup as it is now (`abilities`: the player's list): the place of the ability the row was measured on (a held
 // ability's levels: that ability; a switch: the one it replaces), which a reorder may have moved. A switch into an empty slot: that slot while it is
 // empty. null: a step of the plan took that ability out, or filled that slot, so the row no longer applies.
@@ -45,17 +54,39 @@ export function bookSlotNow(row, abilities) {
     return i < 0 ? null : i;
 }
 
-export async function booksForPlayer({ player, setup, learned, buy, limit, measure, firstHours, fullHours, switches = true }) {
+// The ladder of one ability's levels (ladder.mjs), from the level it has (`from`, with `xp`; a first book leaves level 1, XP 0) up to the last level whose books pay
+// back by themselves. unit: one book's price, not a finite number when nothing sells it (the gain per level is measured all the same, no level is bought).
+// measure(levels, k, h): a Promise of { samples, uses } for that many levels above `from`, against `from` itself, or null on a stop.
+// Returns null on a stop, else { r (measureLadder's), books(level), bookXp, xpAfter(level), changeAt(level): the books' change at the centre gain per level,
+// samples: the gain per level by seed at the last even step, last: that step's levels, knee: the level the gain stops at, or undefined }.
+export async function abilityLadder({ ability, from, xp, unit, perDay, limit, schedule, measure }) {
+    const bookXp = BOOK_OF[ability]?.abilityBookDetail.experienceGain ?? 1, books = (L) => (L > from ? booksNeeded(xp, L, bookXp) : 0), at = new Map();
+    const shape = { xpNow: xp, perDay, costAt: (L) => (books(L) ? unit * books(L) : 0), xpAfter: (L) => xp + books(L) * bookXp };
+    const changeAt = (p, knee) => booksChangeAt({ ...shape, perLevel: p, knee: knee == null ? undefined : from + knee });
+    const r = await measureLadder({
+        room: MAX_LEVEL - from, schedule, stopAt: (p, knee) => stopOf({ from, changeAt: changeAt(p, knee), limit, table: XP }).level - from,
+        measure: async (levels, k, h) => {
+            const s = await measure(levels, k, h);
+            if (s === null) return null;
+            at.set(levels, s.samples);
+            return stateOf(levels, s);
+        },
+    });
+    if (r === null) return null;
+    const last = r.steps.at(-1)?.levels ?? 0;
+    return { r, books, bookXp, xpAfter: shape.xpAfter, changeAt: changeAt(r.perLevel, r.knee?.from), last, knee: r.knee ? from + r.knee.from : undefined, samples: last ? Object.fromEntries(Object.entries(at.get(last)).map(([s, g]) => [s, g / last])) : {} };
+}
+
+export async function booksForPlayer({ player, setup, learned, buy, limit, measure, firstHours, fullHours, switches = true, gainsOfAll = false }) {
     const schedule = precisions({ firstHours, fullHours });
     const lim = limit > 0 ? limit : HORIZON_DAYS, rows = [], apart = [], held = {};
     const start = await measure([], schedule[0].k, schedule[0].h);
     if (start === null) return null;
+    const result = () => ({ rows, apart, held: Object.values(held) });
     const usesNow = start.uses;
     const toLadder = (samplesOf) => async (levels, k, h) => {
         const s = await samplesOf(levels, k, h);
-        if (s === null) return null;
-        const v = Object.values(s.samples), m = v.reduce((a, x) => a + x, 0) / v.length, sd = Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, v.length - 1));
-        return { levels, gain: m, se: sd / Math.sqrt(v.length), samples: s.samples, uses: s.uses };
+        return s === null ? null : stateOf(levels, s);
     };
     const rowOf = (base, r, from, changeAtCentre) => {
         const to = from + r.levels, at = r.levels > 0 || base.kind === 'switch' && r.levels >= 0 ? changeAtCentre(to) : null;
@@ -71,26 +102,24 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
     for (const [i, a] of (setup.abilities || []).entries()) {
         if (!a?.abilityHrid) continue;
         const ability = a.abilityHrid, L0 = Number(a.level), book = BOOK_OF[ability], base = { kind: 'abilityLevel', player, slot: i, ability };
-        if (!(L0 < MAX_LEVEL)) continue;
-        if (!book) { apart.push({ ...base, from: L0, note: 'no ability book' }); continue; }
-        const unit = buy(book.hrid);
-        if (!Number.isFinite(unit)) { apart.push({ ...base, from: L0, note: `no seller: ${short(book.hrid)}` }); continue; }
+        if (!(L0 < MAX_LEVEL)) { held[i] = { slot: i, ability, xp: xpAt(MAX_LEVEL), perDay: 0, perLevel: 0, samples: {}, last: 0, bookXp: 1 }; continue; }
+        const unit = book ? buy(book.hrid) : Infinity, sold = Number.isFinite(unit);
+        if (!sold) apart.push({ ...base, from: L0, note: book ? `no seller: ${short(book.hrid)}` : 'no ability book' });
+        if (!sold && !gainsOfAll) continue;
         const perDay = perDayOf(usesNow, ability);
-        if (perDay === null) { apart.push({ ...base, from: L0, note: 'casts a day unknown (runs recorded before the count existed): start a new search' }); continue; }
+        if (perDay === null) { if (sold) apart.push({ ...base, from: L0, note: 'casts a day unknown (runs recorded before the count existed): start a new search' }); continue; }
         const ex = learned?.find((l) => l.abilityHrid === ability && Number(l.level) === L0), xpNow = ex ? Number(ex.experience) : xpAt(L0);
-        const bookXp = book.abilityBookDetail.experienceGain, nBooks = (L) => (L > L0 ? booksNeeded(xpNow, L, bookXp) : 0);
-        const shape = { xpNow, perDay, costAt: (L) => unit * nBooks(L), xpAfter: (L) => xpNow + nBooks(L) * bookXp };
-        const changeAt = (p, knee) => booksChangeAt({ ...shape, perLevel: p, knee: knee == null ? undefined : L0 + knee });
-        const stopAt = (p, knee) => stopOf({ from: L0, changeAt: changeAt(p, knee), limit: lim, table: XP }).level - L0;
         const ops = (levels) => [{ op: 'abilityLevel', player, index: i, delta: levels }];
-        const r = await measureLadder({ room: MAX_LEVEL - L0, measure: toLadder((levels, k, h) => measure(ops(levels), k, h)), stopAt, schedule });
-        if (r === null) return null;
-        held[i] = { ability, xp: xpNow, perDay, perLevel: r.perLevel, knee: r.knee ? L0 + r.knee.from : undefined };
+        const ladder = await abilityLadder({ ability, from: L0, xp: xpNow, unit, perDay, limit: lim, schedule, measure: (levels, k, h) => measure(ops(levels), k, h) });
+        if (ladder === null) return null;
+        const { r, books: nBooks, changeAt } = ladder;
+        held[i] = { slot: i, ability, xp: xpNow, perDay, perLevel: r.perLevel, knee: ladder.knee, samples: ladder.samples, last: ladder.last, bookXp: ladder.bookXp };
+        if (!sold) continue;
         // ops, gain: the change at the recommended level (what the plan buys when the row is taken) and its gain a day on the day bought.
-        rows.push({ ...rowOf(base, r, L0, (to) => changeAt(r.perLevel, r.knee?.from)(to)), books: nBooks(L0 + r.levels), ...(ex ? {} : { costBound: 'upper' }),
+        rows.push({ ...rowOf(base, r, L0, changeAt), books: nBooks(L0 + r.levels), ...(ex ? {} : { costBound: 'upper' }),
             ops: r.levels > 0 ? ops(r.levels) : null, gain: r.perLevel * r.levels, gainSe: r.perLevelSe * r.levels });
     }
-    if (!switches || !learned) return { rows, apart };
+    if (!switches || !learned) return result();
 
     // ---- Switches: one row per open slot and not-learned ability that fits it ----
     const known = new Set(learned.filter((l) => Number(l.level) > 0).map((l) => l.abilityHrid));
@@ -105,7 +134,7 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
             const base = { kind: 'switch', player, slot: i, ability, was };
             const unit = buy(book.hrid);
             if (!Number.isFinite(unit)) { apart.push({ ...base, note: `no seller: ${short(book.hrid)}` }); continue; }
-            const old = was ? held[i] : null;
+            const old = was && held[i]?.last ? held[i] : null;
             if (was && !old) { apart.push({ ...base, note: `the replaced ability's gain per level is not known (${apart.find((x) => x.kind === 'abilityLevel' && x.slot === i)?.note ?? 'not measured'})` }); continue; }
             // The day-one state (the new ability at level 1 in the slot) is the ladder's start: each state's gain against it is its gain
             // against the search's start minus the day-one state's, seed by seed. The day-one gain and the new ability's casts a day are read
@@ -140,5 +169,5 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
                 : { ...row, books: nBooks(row.to), dayOne: dayOne.gain, dayOneSe: dayOne.se, ops: ops(row.to), gain: dayOne.gain + r.perLevel * (row.to - 1), gainSe: Math.hypot(dayOne.se, r.perLevelSe * (row.to - 1)) });
         }
     }
-    return { rows, apart };
+    return result();
 }

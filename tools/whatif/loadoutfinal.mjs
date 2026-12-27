@@ -1,0 +1,192 @@
+// The last stage of the ability loadout search (docs/codebase/whatif-loadout.md, "The final check"): the loadouts that came out of loadoutsearch.mjs, each at
+// the character's own levels, with the books worth buying and the levels casting brings, as one change that pays back in so many days. Pure decisions: the
+// core gives it the runs (`measure`), and buys the one it recommends as a step of the plan (loadoutNow, core.mjs takeStep).
+//
+// One loadout is one change against the setup as it stands (payback.mjs):
+//   cost    the books it takes over what the character has (levers/houses.mjs booksChange): the first book of an ability it does not know, and the levels
+//           whose books each pay back by themselves (books.mjs abilityLadder, one ability at a time, the rest of the loadout held)
+//   gain    a day, on the day bought: the loadout with those levels against the setup as it is, measured as one state, so abilities that work together or
+//           against each other are in it
+//   leads   each of its abilities growing by casting from the level bought; and the held abilities, whose growth the character gives up
+// It is "in" when it pays back inside the limit even at the low end of its range (2 errors), as a level of the books stage is. All on the pick check's seeds.
+import { XP, BOOK_OF, booksChange } from './levers/houses.mjs';
+import { abilityLadder, perDayOf } from './books.mjs';
+import { worthIt, breakEven, leadDays } from '../../src/whatif/payback.mjs';
+
+export const MARGIN = 2; // errors at each end of the range, the ladder's own margin
+
+const mean = (v) => v.reduce((a, x) => a + x, 0) / v.length;
+const errorOf = (v) => { const m = mean(v); return v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1) / v.length) : 0; };
+const minus = (a, b) => Object.fromEntries(Object.keys(a).filter((s) => s in b).map((s) => [s, a[s] - b[s]]));
+
+// Reads asked for at the same time go out as one batch, so several ladders side by side keep every core busy. `ensure(list)`: runs the states [{ ops, k, h }],
+// null on a stop. Returns run(state), a Promise of what ensure answered for the batch the state was in.
+export function batched(ensure) {
+    let waiting = [], going = false;
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    async function flush() {
+        await tick();
+        while (waiting.length) {
+            const now = waiting; waiting = [];
+            try { const ok = await ensure(now.map((x) => x.state)); for (const x of now) x.done(ok); } catch (e) { for (const x of now) x.fail(e); }
+            await tick(); // the ladders that got theirs ask for their next one
+        }
+        going = false;
+    }
+    return (state) => new Promise((done, fail) => { waiting.push({ state, done, fail }); if (!going) { going = true; flush(); } });
+}
+
+// ---- The change of one loadout, as payback() takes it ----
+// row: { gain (on the day bought), slopes: [{ perLevel, knee, xp (after its books), perDay }], held: what the abilities held at the search's start give up
+// (books.mjs booksForPlayer `held`) }; xpNow: { <ability>: the XP it has in the plan so far, when an earlier step bought its books }; undone: the buyer's gain of the
+// plan's steps this loadout takes back.
+export function changeOf(row, { cost, xpNow = {}, undone = 0 }) {
+    return {
+        cost, gain: row.gain - undone,
+        leads: [
+            ...row.slopes.map((s) => ({ gainPerLevel: s.perLevel, knee: s.knee, with: { xp: s.xp, perDay: s.perDay }, without: { xp: s.xp, perDay: 0 } })),
+            ...row.held.map((h) => ({ gainPerLevel: h.perLevel, knee: h.knee, with: { xp: h.xp, perDay: 0 }, without: { xp: xpNow[h.ability] ?? h.xp, perDay: h.perDay } })),
+        ],
+    };
+}
+// `a` in place of `b`: what it costs more, and earns more.
+const instead = (a, b) => ({ cost: a.cost - b.cost, gain: a.gain - b.gain, leads: [...a.leads, ...b.leads.map((l) => ({ ...l, gainPerLevel: -l.gainPerLevel }))] });
+
+// The one loadout to recommend of [{ change }]: from the cheapest up, a dearer one takes the place of the best so far when what it costs more is worth paying by
+// itself (worthIt: the rule a next level of an ability is bought by). null when none is worth making.
+export function bestOf(list, limit) {
+    const opts = { table: XP, maxDays: limit };
+    let best = null;
+    for (const x of [...list].sort((a, b) => a.change.cost - b.change.cost)) if (worthIt(best ? instead(x.change, best.change) : x.change, opts) && worthIt(x.change, opts)) best = x;
+    return best;
+}
+
+// How sure the reading is: { status, bySlopes (whether the gains per level make its range wider than the day bought's gain does) }.
+//   in        even the low end (MARGIN errors) pays back inside the limit
+//   small     even the high end earns less a day than `floor`, the smallest gain worth showing (the pick check's rule)
+//   out       even the high end does not pay back
+//   unsettled none of them yet
+// The error of the summed difference on a day: the day bought's gain over all its days, and every lead's gain per level over its level-days, added up seed by
+// seed (they share the runs they are measured against).
+function sureOf(row, change, { limit, floor }) {
+    const all = [...row.slopes, ...row.held], knots = leadDays(change, { table: XP, maxDays: limit }), cost = Math.max(change.cost, 0);
+    const known = all.map((s, i) => ({ s, i })).filter(({ s }) => Object.keys(s.samples).length), seeds = known.length ? Object.keys(known[0].s.samples).filter((x) => known.every(({ s }) => x in s.samples)) : [];
+    const gainSe = errorOf(Object.values(row.samples));
+    const at = knots.map(({ day, levelDays }) => {
+        const sum = change.gain * day + levelDays.reduce((a, d, i) => a + d * all[i].perLevel, 0);
+        const slope = seeds.length ? errorOf(seeds.map((x) => known.reduce((a, { s, i }) => a + s.samples[x] * levelDays[i], 0))) : 0, day1 = gainSe * day;
+        return { sum, slope, day1, e: MARGIN * Math.hypot(slope, day1) };
+    }), end = at.at(-1);
+    if (!end) return { status: 'out' };
+    const covers = (sg) => (change.cost > 0 ? at.some((x) => x.sum + sg * x.e >= cost) : end.sum + sg * end.e >= 0), top = end.sum + end.e;
+    const status = covers(-1) && worthIt(change, { table: XP, maxDays: limit }) ? 'in' : !covers(1) ? 'out' : top / limit < floor ? 'small' : 'unsettled';
+    return { status, bySlopes: end.slope > end.day1 };
+}
+
+// opts:
+// - player, setup (as it stands), best (result.loadout[player].best), owned (levers/houses.mjs ownedAbilities), listed (whether the character's list of learned
+//   abilities is known: without it a book count is an upper figure), held (books.mjs booksForPlayer `held`, measured for every held ability)
+// - buy(item): the unit price; affordable(cost): whether the player can pay it; limit: days; floor: the smallest gain a day worth showing
+// - measure(ops, k, h): { samples (the buyer's gain a day by seed against the setup as it stands), uses (casts a day by ability, null when not known) }, or null
+// - schedule: the precisions (ladder.mjs precisions)
+// Returns the rows, one per loadout, the ones that pay back soonest first, or null on a stop. row.status: sureOf's, or 'noSeller' | 'castsUnknown'.
+export async function finalCheck({ player, setup, best, owned, listed, held, buy, affordable, limit, floor, measure, schedule }) {
+    const heldNow = (setup.abilities || []).filter((a) => a?.abilityHrid), first = schedule[0];
+    const rows = best.map((b) => {
+        const put = b.ops.filter((o) => o.op === 'ability' && o.ability);
+        const abilities = put.map((o) => { const own = owned[o.ability]; return { index: o.index, ability: o.ability, known: own?.level ?? 0, from: own?.level ?? 1, xp: own?.xp ?? 0 }; });
+        const opsAt = (level) => b.ops.map((o) => (o.op === 'ability' && o.ability ? { ...o, level: level[o.ability] } : o));
+        return { id: b.id, special: b.special, abilities: b.abilities, triggers: b.triggers, put: abilities, opsAt, base: Object.fromEntries(abilities.map((a) => [a.ability, a.from])) };
+    });
+    const unknown = heldNow.some((a) => !held.some((h) => h.ability === a.abilityHrid));
+    let stopped = false;
+
+    // One loadout: each ability's levels about the loadout at the levels known now, then the loadout with the levels bought, as one state.
+    async function measureRow(row) {
+        if (unknown) { row.status = 'castsUnknown'; return; }
+        const missing = row.put.find((a) => !a.known && !Number.isFinite(buy(BOOK_OF[a.ability]?.hrid)));
+        if (missing) { row.status = 'noSeller'; row.missing = missing.ability; return; }
+        const start = await measure(row.opsAt(row.base), first.k, first.h);
+        if (!start) { stopped = true; return; }
+        if (!start.uses) { row.status = 'castsUnknown'; return; }
+        const raised = (a, levels) => row.opsAt({ ...row.base, [a.ability]: a.from + levels });
+        // The gain per level by seed of one ability, `levels` above its known level, against the loadout at the known levels.
+        const stepOf = (a) => async (levels, k, h) => {
+            const [one, at] = await Promise.all([measure(row.opsAt(row.base), k, h), measure(raised(a, levels), k, h)]);
+            return one && at ? { samples: minus(at.samples, one.samples), uses: at.uses } : null;
+        };
+        const ladders = await Promise.all(row.put.map((a) => (a.from >= XP.length ? { top: true } : abilityLadder({ ability: a.ability, from: a.from, xp: a.xp, unit: BOOK_OF[a.ability] ? buy(BOOK_OF[a.ability].hrid) : Infinity, perDay: perDayOf(start.uses, a.ability), limit, schedule, measure: stepOf(a) }))));
+        if (ladders.some((l) => l === null)) { stopped = true; return; }
+        row.levels = row.put.map((a, i) => {
+            const l = ladders[i], to = l.top ? a.from : a.from + l.r.levels;
+            return { index: a.index, ability: a.ability, known: a.known, to, upTo: l.top ? to : a.from + l.r.upTo, mark: l.top ? null : l.r.mark, knee: l.r?.knee ? { from: a.from + l.r.knee.from, to: a.from + l.r.knee.to } : null, perLevel: l.r?.perLevel ?? 0, perLevelSe: l.r?.perLevelSe ?? 0 };
+        });
+        row.ops = row.opsAt(Object.fromEntries(row.levels.map((l) => [l.ability, l.to])));
+        row.loadout = [0, 1, 2, 3, 4].map((i) => { const l = row.levels.find((x) => x.index === i); return l ? { abilityHrid: l.ability, level: l.to } : row.ops.some((o) => o.op === 'ability' && o.index === i) ? null : setup.abilities?.[i] ?? null; });
+        const day = await measure(row.ops, first.k, first.h);
+        if (!day) { stopped = true; return; }
+        row.slopes = row.put.map((a, i) => { const l = ladders[i], read = stepOf(a); return l.top ? { perLevel: 0, samples: {}, xp: a.xp, perDay: 0, last: 0 } : { perLevel: l.r.perLevel, knee: l.knee, samples: l.samples, xp: l.xpAfter(a.from + l.r.levels), perDay: perDayOf(day.uses, a.ability), last: l.last, read: async (k, h) => (await read(l.last, k, h))?.samples }; });
+        row.held = held.map((h) => ({ ...h, read: async (k, hours) => (await measure([{ op: 'abilityLevel', player, index: h.slot, delta: h.last }], k, hours))?.samples }));
+        row.at = 0; row.slopesAt = 0;
+        row.price = booksChange(setup.abilities, row.loadout, owned, buy);
+        if (!listed && row.price.cost > 0 && row.put.some((a) => !a.known)) row.price.costBound = 'upper';
+        row.books = row.levels.reduce((n, l, i) => n + (row.put[i].known ? 0 : 1) + (ladders[i].top ? 0 : ladders[i].books(l.to)), 0);
+        read(row, day.samples);
+    }
+    function read(row, samples) {
+        row.samples = samples; row.gain = mean(Object.values(samples)); row.gainSe = errorOf(Object.values(samples)); row.seeds = Object.keys(samples).length; row.hours = schedule[row.at].h;
+        settle(row);
+    }
+    function settle(row) { row.change = changeOf(row, { cost: row.price.cost }); row.sure = sureOf(row, row.change, { limit, floor }); row.status = row.sure.status; }
+    // One more reading of an unsettled loadout, of what makes its range wide: the day bought's gain (up to the pick check's ceiling), or every gain per level (up
+    // to the pick check's hours on the first block's seeds: ten states a loadout). false when neither can be read better, null on a stop.
+    async function refine(row) {
+        const canDay = row.at < schedule.length - 1, canSlopes = schedule[row.slopesAt + 1]?.k === first.k && [...row.slopes, ...row.held].some((s) => s.last);
+        if (canSlopes && (row.sure.bySlopes || !canDay)) {
+            const { k, h } = schedule[++row.slopesAt], list = [...row.slopes, ...row.held].filter((s) => s.last), got = await Promise.all(list.map((s) => s.read(k, h)));
+            if (got.some((g) => !g)) return null;
+            list.forEach((s, i) => { s.samples = Object.fromEntries(Object.entries(got[i]).map(([seed, g]) => [seed, g / s.last])); s.perLevel = mean(Object.values(s.samples)); });
+            settle(row);
+            return true;
+        }
+        if (!canDay) return false;
+        const { k, h } = schedule[++row.at], day = await measure(row.ops, k, h);
+        if (!day) return null;
+        read(row, day.samples);
+        return true;
+    }
+
+    await Promise.all(rows.map(measureRow));
+    if (stopped) return null;
+    // Only what could be recommended is read again: the best of those standing until it is settled in, then, with none that pays back at its centre, the
+    // unsettled one with the highest high end.
+    const spent = new Set(), payable = rows.filter((r) => r.price?.known && affordable(r.price));
+    for (;;) {
+        const open = payable.filter((r) => !spent.has(r) && ['in', 'unsettled'].includes(r.status));
+        const next = bestOf(open, limit) ?? open.filter((r) => r.status === 'unsettled').sort((a, b) => b.gain + MARGIN * b.gainSe - a.gain - MARGIN * a.gainSe)[0];
+        if (!next || next.status === 'in') break;
+        const more = await refine(next);
+        if (more === null) return null;
+        if (!more) spent.add(next);
+    }
+    for (const r of rows) if (r.change) r.payback = breakEven(r.change, { table: XP, maxDays: limit });
+    return rows.sort((a, b) => (a.payback ?? Infinity) - (b.payback ?? Infinity) || (b.gain ?? -Infinity) - (a.gain ?? -Infinity));
+}
+
+// What to buy now of a character's checked loadouts, on the plan as it stands: { row, cost (booksChange's), change, payback }, or null. now: { abilities (the
+// plan's), xpNow, undone (changeOf), taken (the auras the other members hold), affordable(cost) }. The books the plan bought for an ability the loadout leaves out
+// are not bought after all, as for every change to a slot already changed.
+export function loadoutNow(rows, { owned, buy, limit, abilities, xpNow, undone, taken, affordable }) {
+    const list = rows.filter((r) => r.status === 'in' && !taken.has(r.special)).map((row) => {
+        const cost = { ...booksChange(abilities, row.loadout, owned, buy), ...(row.price.costBound ? { costBound: 'upper' } : {}) };
+        return { row, cost, change: changeOf(row, { cost: cost.cost, xpNow, undone }) };
+    }).filter((x) => x.cost.known && affordable(x.cost));
+    const best = bestOf(list, limit);
+    return best ? { ...best, payback: breakEven(best.change, { table: XP, maxDays: limit }) } : null;
+}
+
+// A row as the result carries it.
+export const rowOf = (player, r) => ({
+    player, id: r.id, special: r.special, abilities: r.abilities, triggers: r.triggers, status: r.status, ...(r.missing ? { missing: r.missing } : {}),
+    ...(r.change ? { levels: r.levels, books: r.books, cost: r.price.cost, note: r.price.note, ...(r.price.costBound ? { costBound: r.price.costBound } : {}), gain: r.gain, gainSe: r.gainSe, payback: r.payback, seeds: r.seeds, hours: r.hours, ops: r.ops } : {}),
+});

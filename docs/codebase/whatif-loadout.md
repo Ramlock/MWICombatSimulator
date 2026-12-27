@@ -1,6 +1,6 @@
 # What-if: the ability loadout search
 
-The search over whole sets of abilities (one special and one ability in every other unlocked slot), in place of swapping one slot at a time. Planets only. Built so far: which abilities a character may use, the sets, the cast orders, the trigger values, and the search over them (`--levers loadout` on the command line). No box in the window yet, no final check at real levels, and `--levers all` leaves it out.
+The search over whole sets of abilities (one special and one ability in every other unlocked slot), in place of swapping one slot at a time. Planets only. Built so far: which abilities a character may use, the sets, the cast orders, the trigger values, the search over them, and the final check of its best at real levels with books and payback (`--levers loadout` on the command line). No box in the window yet, and `--levers all` leaves it out.
 
 ## The pool (`tools/whatif/stylefit.mjs`)
 
@@ -57,8 +57,42 @@ Triggers are not searched: `triggerBasis` (`stylefit.mjs`) gives each ability on
 - **The cut:** a loadout leaves only when its best case is under another loadout's worst case. The setup as it is is no candidate (its abilities stand at their real levels, the loadouts at one common level), and there is no bar, tie rule, payback limit, run limit, accept together or fresh seed check. `eliminate()` takes this as `current: false` and `oneBeater: true` (a beaten one names only the best that beat it).
 - **A stage ends** (`rounds.mjs` `severalEnd`) when 10 loadouts or fewer stand, or when each one standing has 4 runs of 50 h; no loadout ever gets a fifth. `severalBest` then takes the 10 best standing. Fewer than 10 go on when fewer stand. Both trigger rows of a heal count as one loadout; in the orders stage each order counts.
 - **The buttons:** Accept current winner ends the stage with the best 10 as they stand; Skip leaves the stage out, so what stood before it goes on (nothing, for the first).
-- **What it leaves:** `result.loadout[<player>]` = `{ role, level, loadouts, stages, inputs, best }`, a section in `result.md`, every row a stage tried with what beat it in `<out>/loadouts.json`, and the measured hits and heals in `<out>/loadout-inputs.json`. **The gains of these stages are no figure to show or judge:** they compare a loadout at the common level with the setup at its real levels, and only their order counts.
+- **What it leaves:** `result.loadout[<player>]` = `{ role, level, loadouts, stages, inputs, best }`, a section in `result.md`, every row a stage tried with what beat it in `<out>/loadouts.json`, and the measured hits and heals in `<out>/loadout-inputs.json`. **The gains of these stages are no figure to show or judge:** they compare a loadout at the common level with the setup at its real levels, and only their order counts. The final check below measures the figures.
 - **Options:** `--loadout-keep` 10, `--loadout-runs` 4 (at least `--first-seeds`), `--loadout-tank-sets` 20.
+
+## The final check (`tools/whatif/loadoutfinal.mjs` `finalCheck`)
+
+The best loadouts of the search, each at the character's own levels, with the books worth buying. It is the last part of the books stage in `core.mjs`, for each character: same start (after foods and drinks), same seeds, same precisions. Profit goal only, since its rule is the payback; with another goal the list of the first stages stands.
+
+One loadout is one change against the setup as it stands, as `payback()` takes it (`changeOf`):
+
+| Part | What |
+|---|---|
+| cost | the books it takes over what the character has (`booksChange`): the first book of an ability it does not know, and the levels bought |
+| gain | on the day bought: the loadout with those levels against the setup, measured as one state, so abilities that work together or against each other are in it |
+| leads | each of its abilities growing by casting from the level bought, less the growth of every held ability (what the setup would have gained by itself) |
+
+- **Levels:** an ability the character knows starts at its own level, one it does not know at level 1. Each ability's levels are walked by `books.mjs` `abilityLadder` (the loop of the books stage), one ability at a time, the rest of the loadout at the known levels: a level is bought while it pays back by itself within the limit.
+- **No list of learned abilities** (no export): an ability not held counts as unknown, so the cost is an upper figure (`costBound: 'upper'`, "≤").
+- **Status** (`sureOf`, 2 errors each way; the error is that of the summed difference, the day bought's gain and the gains per level together):
+
+| Status | When |
+|---|---|
+| `in` | pays back within the limit even at the low end; the only one that is bought |
+| `small` | even the high end earns less a day than the pick check's smallest gain |
+| `out` | even the high end does not pay back |
+| `unsettled` | none of them at the last precision it was read at |
+| `noSeller` | nothing sells the first book of an ability it needs; not measured |
+| `castsUnknown` | the runs hold no casts a day; not measured |
+
+- **Read again** is only what could be recommended: the best of those standing until it is `in`; what makes its range wide is what is read (the day bought's gain, or the gains per level).
+- **The one to recommend** (`bestOf`): from the cheapest up, a dearer loadout takes the place of the best so far only when what it costs more pays back by itself within the limit, the rule a next level is bought by.
+- **In the plan** (`loadoutNow`, `core.mjs` `loadoutRow`): one step at most for each character, `kind: 'loadout'`, compared with the race's pick and the book rows by its payback, as a book row is (`payback.md`, "The books stage"). It is priced again after every step: books bought before it are taken off its price and off its growth, and the gain of a step it takes back (a trigger, another ability change) off its gain. One whose aura another member now holds is not bought. After it, the character's book rows are closed. With this lever the books stage builds no switch rows: a switch is a part of the loadout search.
+- **Pays back in:** `breakEven`, 0 ("better today") for a free loadout that is better from the first day.
+- **What it leaves:** `result.loadout[<player>].final`, one row per loadout (`levels` with `known` and `to`, `books`, `cost`, `gain` ± `gainSe`, `payback`, `status`, and `step` or `notTaken`: `unsettled`, `small`, `noPayback`, `noSeller`, `castsUnknown`, `overBudget`, `better`, `aura`, `stepLimit`), and its table in `result.md`. Its stage is `loadout final N`, its progress row `loadout-final`.
+- **Known limits:** a loadout whose books are over the budget is `overBudget` as a whole, no smaller number of levels is tried (the same as a book row). Like a book row, it is measured once against the start, not on top of the steps before it.
+
+Tests of the final check: `tools/test/whatif-loadout-final.mjs` (books, price, gain and payback of every row against a day-by-day simulation written in the test; the plan's step, stop and resume, the budget, the payback limit, no export, a learned ability, nothing better than today, books bought first).
 
 Tests of the search, on the synthetic pool with gains written by the test (`tools/test/synthetic/loadout-scenario.mjs`): `tools/test/whatif-loadout-search.mjs` (the cut, the candidates, a melee, the orders), `whatif-loadout-classes.mjs` (a mage, a tank in a party and alone), `whatif-loadout-stop.mjs` (stop, resume, the buttons).
 

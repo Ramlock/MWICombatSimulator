@@ -85,7 +85,7 @@ const { check, end } = createCheck();
 // ---- Two characters, one after the other ----
 {
     const r = await search(scenarioOf(PARTY, TEN), { players: 'Sword,Archer', loadoutRuns: 2 });
-    check(Object.keys(r.result.loadout).join() === 'Sword,Archer' && r.result.loadout.Archer.role === 'ranged' && r.lastProgress.parts.filter((p) => /^loadout/.test(p.kind)).map((p) => p.index).join() === '1,1,2,2', 'two characters: each has its own stages');
+    check(Object.keys(r.result.loadout).join() === 'Sword,Archer' && r.result.loadout.Archer.role === 'ranged' && r.lastProgress.parts.filter((p) => /^loadout/.test(p.kind)).map((p) => p.index).join() === '1,1,1,2,2,2', 'two characters: each has its own stages');
 }
 
 // ---- What the search refuses, and what `all` means ----
