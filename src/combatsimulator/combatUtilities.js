@@ -434,11 +434,6 @@ class CombatUtilities {
         // A revive restores its maximum, no roll.
         let heal = healingAmplify * (baseHealRatio * magicMaxDamage + baseHealFlat);
         let amountHealed = target.addHitpoints(heal);
-        target.combatDetails.currentManapoints = target.combatDetails.maxManapoints;
-        target.clearCCs();
-
-        // target.clearBuffs();
-
         return amountHealed;
     }
 

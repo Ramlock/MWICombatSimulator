@@ -161,24 +161,7 @@ const smiteThorns = (smite) => {
 };
 check(smiteThorns(0) > 0 && smiteThorns(0.1) > smiteThorns(0), 'smite: Smite raises thorns against any foe', `${smiteThorns(0.1)} ${smiteThorns(0)}`);
 
-// An interrupted charge's cooldown (unverified setting): counted from the charge's start when on; untouched (ready again) when off.
-const { default: CombatSimulator } = await import(src('combatsimulator/combatSimulator.js'));
-const { default: AbilityCastEndEvent } = await import(src('combatsimulator/events/abilityCastEndEvent.js'));
-const interrupted = (setting) => {
-    const was = UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN;
-    UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN = setting;
-    try {
-        const target = { isCharged: false };
-        const ability = { isCharged: true, lastUsed: -1e12 };
-        const cast = new AbilityCastEndEvent(7e9, target, ability);
-        cast.startTime = 2e9;
-        const queue = { getMatching: (fn) => (fn(cast) ? cast : null) };
-        CombatSimulator.prototype.interruptCharge.call({ eventQueue: queue }, target);
-        return ability.lastUsed;
-    } finally { UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN = was; }
-};
-check(interrupted(true) === 2e9, 'charge: an interrupt with the setting on starts the cooldown at the charge\'s start');
-check(interrupted(false) === -1e12, 'charge: an interrupt with the setting off leaves the cooldown as it was (upstream: ready again)');
+// An interrupted charge's cooldown (unverified setting): engine-deaths.mjs tests both values through the engine.
 check(UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN === true, 'charge: an interrupted charge spends its cooldown by default');
 
 // Cast speed on a charge (unverified setting): shortens a charge only with the setting on; a regular cast either way.

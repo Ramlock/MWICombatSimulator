@@ -15,7 +15,7 @@ One setting picks the game data set and the combat rules together. Default: live
 
 **The next test patch:** put the test server's maps in `data/*.json`; put the live server's copy of each map the patch changes in `data/live/<same name>.json` and list the two in `MAP_PAIRS`; give each changed rule its flag. **When the live server takes it over:** tag the commit before, fix each flag to its test value where it is read and drop the old branch, empty both lists, drop `data/live/`, and give `RULES_VERSION` the patch's date.
 
-Tests: `tools/test/rules-switch.mjs` (both starts the same; the swap, its hooks and the lock with an invented map pair and flag; tiers, first casts, Smite, thorns, charges), `tools/test/patch-rules-1207.mjs` (the rules of upstream's `febf252`), `tools/test/patch-notes-1223.mjs` (the final notes, line by line), `tools/test/whatif-rules.mjs`, `tools/test/top-bar-page.mjs` (the switch's line and the unverified rules on the page).
+Tests: `tools/test/rules-switch.mjs` (both starts the same; the swap, its hooks and the lock with an invented map pair and flag; tiers, first casts, Smite, thorns, a charge's cast speed), `tools/test/engine-deaths.mjs` (an interrupted charge, both values), `tools/test/patch-rules-1207.mjs` (the rules of upstream's `febf252`), `tools/test/patch-notes-1223.mjs` (the final notes, line by line), `tools/test/whatif-rules.mjs`, `tools/test/top-bar-page.mjs` (the switch's line and the unverified rules on the page).
 
 ## Typed prices for drops with no market price
 

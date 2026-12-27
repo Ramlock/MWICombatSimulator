@@ -26,6 +26,7 @@ class CombatUnit {
     isCharged = false;
 
     isOutOfMana = false;
+    deathCounted = false; // this life's death is counted (combatSimulator.js processDeath)
 
     // Base levels which don't change after initialization
     staminaLevel = 1;
@@ -195,7 +196,6 @@ class CombatUnit {
         }
         for (const [type, list] of boostsByType) boostsByType.set(type, strongestPerKind(list));
         this.boostsByType = boostsByType;
-        this.statsDirty = false;
 
         if (this.isPlayer) {
             if (this.combatDetails.combatStats.hpRegenPer10 === 0) {
@@ -523,8 +523,8 @@ class CombatUnit {
             delete this.combatBuffs[buffKey(buff)];
         });
 
-        // Nothing expired and nothing overrode a rebuilt stat since the last rebuild: the rebuild would change nothing.
-        if (expiredBuffs.length === 0 && !this.statsDirty) {
+        // Nothing expired: a rebuild would change nothing.
+        if (expiredBuffs.length === 0) {
             return;
         }
         this.updateCombatDetails();
@@ -543,10 +543,6 @@ class CombatUnit {
         this.isBlinded = false;
         this.blindExpireTime = null;
         this.isCharged = false;
-        if (this.combatDetails?.combatStats && this.combatDetails.combatStats.damageTaken !== 0) {
-            this.statsDirty = true; // a rebuild restores damageTaken from the buffs and the gear
-        }
-        this.combatDetails.combatStats.damageTaken = 0;
     }
 
     getBuffBoosts(type) {
@@ -580,6 +576,7 @@ class CombatUnit {
 
     reset(currentTime = 0) {
         this.clearCCs();
+        this.deathCounted = false;
         
         // 只有玩家在地下城团灭重开时保留buff和CD，敌人始终完全重置
         if (currentTime == 0 || !this.isPlayer) {

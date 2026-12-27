@@ -114,6 +114,9 @@ const mainSrc = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
 // (its text, `export` removed), as the real page imports it.
 const start = mainSrc.indexOf('function applyAbilitySlots');
 const end = mainSrc.indexOf('\nfunction savePreviousPlayer');
+// The two helpers doSoloImport shares with the party import and the player change sit elsewhere in the file.
+const helper = (name) => { const at = mainSrc.indexOf('function ' + name + '('); assert.ok(at > 0, name + ' not found in src/main.js'); return mainSrc.slice(at, mainSrc.indexOf('\n}', at) + 2) + '\n'; };
+const helpers = helper('keptTriggers') + helper('applyHouseRoomsToState');
 assert.ok(start > 0 && mainSrc.indexOf('function doSoloImport()') > start && end > start, 'applyAbilitySlots / doSoloImport not found in src/main.js');
 const slotNamesSrc = fs.readFileSync(path.join(ROOT, 'src', 'slotNames.mjs'), 'utf8').replace(/^export /gm, '');
 // The belts' old names (src/renamedItems.mjs) are replaced as on the page; the talismans' places are covered by tools/test/talismans.mjs.
@@ -126,7 +129,7 @@ function runImport(exportObj) {
     const ctx = {
         document: { getElementById: (id) => el(id), querySelector: (sel) => el(sel) },
         player: { houseRooms: priorHouseRooms, achievements: {} },
-        houseRoomDetailMap: {}, achievementDetailMap: {},
+        itemDetailMap: {}, houseRoomDetailMap: { a: { hrid: '/house_rooms/dojo' } }, achievementDetailMap: {},
         triggerMap: { '/abilities/prior_ability': ['prior'], '/items/prior_item': ['prior'] },
         fixTriggerMap: () => {}, importedTalismans: () => undefined, applyLabyrinthUpgradesToState: () => {}, refreshAchievementStatics: () => {},
         guildSeen: undefined, guildApplied: 0,
@@ -135,7 +138,7 @@ function runImport(exportObj) {
     ctx.getImportedGuildBuffs = (s) => { ctx.guildSeen = s.guildCombatBuffLevels; return {}; };
     ctx.applyGuildBuffsToState = () => { ctx.guildApplied++; };
     el('inputSetSolo').value = JSON.stringify(exportObj);
-    vm.runInNewContext(slotNamesSrc + renamedSrc + '\n' + mainSrc.slice(start, end) + '\ndoSoloImport();', ctx);
+    vm.runInNewContext(slotNamesSrc + renamedSrc + '\n' + helpers + mainSrc.slice(start, end) + '\ndoSoloImport();', ctx);
     return { els, ctx, priorHouseRooms };
 }
 // What each kind writes on the page, as [element id, imported value from the fixture]; a kind off must leave PRIOR there.
