@@ -1,7 +1,7 @@
 // The history of a what-if search as the chart reads it: the finished round records (the runner's `rounds`, one per round, the lines of `rounds.jsonl`) grouped by
 // stage and pool, and within a pool by candidate, so the chart is those records side by side. Data shaping only: every figure is a field of a record (the core
 // computed it), nothing is estimated here. A live search and a finished one (read from its file) go through this one function.
-import { hasFigure } from './figure.mjs';
+import { figureSeeds, hasFigure, isRough } from './figure.mjs';
 
 // The record fields the pool's table is sorted by, by the pool's sort column (`sortedBy`, or `sortPending` while the pool still keeps build order). Which column
 // a pool sorts by is the core's choice (`sortRows` in tools/whatif/core.mjs); this table only says where that column's figure and range sit in a row.
@@ -27,24 +27,24 @@ export function lastRuns(records) {
     return order.map((stage) => ({ stage, records: byStage.get(stage) }));
 }
 
-// One row's point on its pool's chart, or null when the row has no figure to draw (fewer than FIGURE_MIN_SEEDS reading seeds, or no value).
+// One row's point on its pool's chart, from its first run on, or null when the row has no figure to draw (no run yet, or no value). `rough`: figure.mjs isRough (a hollow mark).
 function pointOf(row, round, cols) {
-    if (!hasFigure(row) || row.tooFew) return null;
+    if (!hasFigure(row)) return null;
     const value = row[cols.value];
     if (!Number.isFinite(value)) return null;
     const low = row[cols.low], high = row[cols.high];
     // A payback range with no upper end (the buyer's gain's low end is not above 0: no payback at that end) is open-ended: `openHigh`, the chart lets it run off the edge.
     const openHigh = cols.better === 'lower' && Number.isFinite(low) && !Number.isFinite(high);
-    return { round, value, low: Number.isFinite(low) ? low : null, high: Number.isFinite(high) ? high : null, openHigh, seeds: row.readingSeeds ?? null, aside: row.status === 'paused' };
+    return { round, value, low: Number.isFinite(low) ? low : null, high: Number.isFinite(high) ? high : null, openHigh, seeds: figureSeeds(row) ?? null, aside: row.status === 'paused', rough: isRough(row) };
 }
 
 // stages: [{ stage, rounds, pools: [{ key, player, kind, col, better, lines, toBeat, latest, latestRound }] }]
-//   lines: one per candidate that was among the pool's leaders in some round: { id, desc, player, points: [{ round, value, low, high, openHigh, seeds, aside }],
+//   lines: one per candidate that was among the pool's leaders in some round: { id, desc, player, points: [{ round, value, low, high, openHigh, seeds, aside, rough }],
 //          rank (1-based in the latest round, null when not among its leaders), inLatest, lastRound }; the points are the rounds where the candidate had a figure.
-//   toBeat: [{ round, value }] per round, the lowest lower end among the leaders that have a figure (a change stopped at the run limit, status 'near', is no leader: it is drawn, and sets no line) (for a payback, the highest upper end: the worse end).
-//   latest: the latest round's leaders in the table's order: { id, rank, prev (the position in the round before, null when new or not given), value, low, high, openHigh }.
+//   toBeat: [{ round, value }] per round, the lowest lower end among the leaders that have a firm figure (a rough one is drawn and sets no line; so is a change stopped at the run limit, status 'near', which is no leader) (for a payback, the highest upper end: the worse end).
+//   latest: the latest round's leaders in the table's order: { id, rank, prev (the position in the round before, null when new or not given), value, low, high, openHigh, aside, rough, near }.
 // `firstLook`: the provisional record of the round being run (the first look at a stage's round 1, `provisional: true`), or null. A stage that has no finished round
-// yet gets its pools from it, with no lines and `firstLook: true`: the chart shows the first look as bars only. A stage with finished rounds ignores it.
+// yet gets its pools from it, with no lines and `firstLook: true`: the chart shows the first look as bars only (an empty frame while no change has a run). A stage with finished rounds ignores it.
 export function buildHistory(records, { firstLook = null } = {}) {
     const stages = lastRuns(records).map(({ stage, records: recs }) => {
         const keys = [];
@@ -74,7 +74,7 @@ function poolHistory(key, recs) {
             if (pt) {
                 line.points.push(pt);
                 const worse = cols.better === 'lower' ? (pt.openHigh ? null : pt.high) : pt.low;
-                if (Number.isFinite(worse) && row.status !== 'near') lows.push(worse);
+                if (Number.isFinite(worse) && row.status !== 'near' && !pt.rough) lows.push(worse);
             }
         }
         if (lows.length) toBeat.push({ round: r.round, value: cols.better === 'lower' ? Math.max(...lows) : Math.min(...lows) });
@@ -84,7 +84,7 @@ function poolHistory(key, recs) {
     const latest = latestRows.map((row, i) => {
         const line = lines.get(row.id), pt = pointOf(row, latestRound, cols);
         line.rank = i + 1; line.inLatest = true;
-        return { id: row.id, rank: i + 1, prev: Number.isFinite(row.prev) ? row.prev : null, value: pt?.value ?? null, low: pt?.low ?? null, high: pt?.high ?? null, openHigh: pt?.openHigh ?? false, aside: pt?.aside ?? row.status === 'paused' };
+        return { id: row.id, rank: i + 1, prev: Number.isFinite(row.prev) ? row.prev : null, value: pt?.value ?? null, low: pt?.low ?? null, high: pt?.high ?? null, openHigh: pt?.openHigh ?? false, aside: pt?.aside ?? row.status === 'paused', rough: pt?.rough ?? false, near: row.status === 'near' };
     });
     return { key, player, kind, col, better: cols.better, lines: [...lines.values()].filter((l) => l.points.length), toBeat, latest, latestRound };
 }

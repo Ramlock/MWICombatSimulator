@@ -50,7 +50,7 @@ import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSet
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
 import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText } from "./whatif/panel.mjs";
 import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
-import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages } from "./whatif/chartView.mjs";
+import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages, shownCharts as whatIfShownCharts } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
 import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress } from "./whatif/runnerLink.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
@@ -4091,12 +4091,13 @@ function initErrorHandling() {
 // the logic is in src/whatif/panel.mjs, the interface in docs/codebase/whatif-window.md. Every figure shown is the
 // runner's or the result's own; the window computes none.
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
-const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
+const whatIf = { searchId: null, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, chartsOpen: new Set(), chartsOpenable: [], hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
 // text typed in each player's budget box (by player name), kept the same way, also across an untick and a tick again; a box nobody typed in shows
 // whatIfBudgetDefault (that player's kept liquid Coin, else empty). whatIf.searchOff: the names whose Search toggle is off (whatIfSearchOff).
 
-// The search chart (src/whatif/chartView.mjs): one block per stage and pool, above the rounds tables. Its history is the search's round records: the status' `rounds` while the
+// The search chart (src/whatif/chartView.mjs): one block per stage and pool, above the rounds tables; only the last stage's is on screen, an earlier one opens from its row in Search progress
+// (whatIf.chartsOpen, whatIf.chartsOpenable: chartView.mjs shownCharts). Its history is the search's round records: the status' `rounds` while the
 // search runs (kept in whatIf.rounds), GET /api/results/<id>/rounds for a finished or an earlier one; both go through buildHistory, so a finished search draws what the live one drew.
 // The table row of the candidate the chart points at (hover or click) is marked; the table is drawn again every poll, so the id is kept and the mark put back after each draw.
 function whatIfMarkHot(id) {
@@ -4127,7 +4128,10 @@ function whatIfDrawChartsNow() {
     // what follows it under its name (its pick checks, the base runs of a search that picked nothing); its progress row reads Done, so its chart does too.
     const running = progress && progress.stageEnded !== progress.stage ? progress.stage ?? null : null;
     const history = whatIfBuildHistory(whatIf.rounds, { firstLook: first });
-    whatIf.charts.update(history, { running, ended: whatIfEndedStages(history, { running, live, done: whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser: (whatIf.result ?? whatIf.status?.partial)?.endedByUser });
+    const endedByUser = (whatIf.result ?? whatIf.status?.partial)?.endedByUser;
+    const shown = whatIfShownCharts(history, { open: whatIf.chartsOpen, all: whatIf.resultLoaded || !whatIf.status?.progress?.parts?.length, endedByUser });
+    whatIf.charts.update(history, { show: shown.show, running, ended: whatIfEndedStages(history, { running, live, done: whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser });
+    if (shown.openable.join('|') !== whatIf.chartsOpenable.join('|')) { whatIf.chartsOpenable = shown.openable; whatIfDrawProgress(); } // the rows' Chart buttons
 }
 
 // The round records of a search the window did not watch run (an earlier search, or one finished before the window looked): fetched once per search id.
@@ -4562,7 +4566,7 @@ function whatIfShowDiff() {
 function whatIfClearResult() {
     whatIf.round = null;
     document.getElementById('whatIfRounds').innerHTML = '';
-    whatIf.rounds = []; whatIf.roundsFor = null; whatIf.roundsLoaded = null;
+    whatIf.rounds = []; whatIf.roundsFor = null; whatIf.roundsLoaded = null; whatIf.chartsOpen.clear(); whatIf.chartsOpenable = [];
     whatIfShowResult(null);
     whatIfDrawCharts();
 }
@@ -4572,7 +4576,7 @@ function whatIfClearResult() {
 // pressed button is drawn disabled by every redraw, not only by the click; so is Stopping (whatIf.pending), which draws both disabled.
 function whatIfDrawProgress() {
     if (!whatIf.status) return;
-    whatIfMorphInto(document.getElementById('whatIfProgress'), whatIfRenderProgress(whatIf.status, whatIfT, whatIf.pressed, whatIf.pending === 'stopping', whatIfNames()));
+    whatIfMorphInto(document.getElementById('whatIfProgress'), whatIfRenderProgress(whatIf.status, whatIfT, whatIf.pressed, whatIf.pending === 'stopping', whatIfNames(), { openable: whatIf.chartsOpenable, open: whatIf.chartsOpen }));
     alignNumbers();
 }
 
@@ -5206,6 +5210,13 @@ function initWhatIf() {
     whatIfInitPlaces(fold);
     // "Accept current winner" / "Skip <stage>" (the buttons on the race stage that runs now): the runner ends that stage at once, its runs in flight ended (Accept with its pick taken as it is; Skip with nothing taken).
     document.getElementById('whatIfProgress').addEventListener('click', async (event) => {
+        const chart = event.target.closest('[data-whatif-chart]');
+        if (chart) { // an ended stage's chart, opened or closed
+            const stage = chart.dataset.whatifChart;
+            if (!whatIf.chartsOpen.delete(stage)) whatIf.chartsOpen.add(stage);
+            whatIfDrawProgress(); whatIfDrawCharts();
+            return;
+        }
         const button = event.target.closest('[data-whatif-done]');
         if (!button || !whatIf.searchId) return;
         if (button.disabled) return;
