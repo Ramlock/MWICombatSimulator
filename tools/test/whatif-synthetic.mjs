@@ -170,14 +170,14 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
     const priced = rows.filter((l) => l.cost > 0 && Number.isFinite(l.netHigh) && l.netHigh > 0);
     check('chart fields: the short end of the payback is the cost over the high end of the buyer\'s gain, the long end the cost over its low end (open, null, when that is not above 0); a free row has none', priced.length > 0 && priced.every((l) => Math.abs(l.paybackLow - l.cost / l.netHigh) < 1e-6 && (l.netLow > 0 ? Math.abs(l.paybackHigh - l.cost / l.netLow) < 1e-6 && l.paybackLow <= l.paybackHigh : l.paybackHigh === null)) && rows.filter((l) => !(l.cost > 0)).every((l) => l.paybackLow === null && l.paybackHigh === null) && rows.some((l) => l.cost > 0 && l.netLow > 0), `${priced.length} priced rows`);
     check('chart fields: no payback range where there is no reading (a row with no buyer\'s gain yet)', rows.filter((l) => l.buyerNet === null).every((l) => l.paybackLow === null && l.paybackHigh === null));
-    const byStage = new Map();
-    for (const r of run.rounds) { const k = r.stage; if (!byStage.has(k)) byStage.set(k, []); byStage.get(k).push(r); }
+    const races = []; // one list per race: a step whose set or pick failed its check races again under the same stage name, from round 1
+    for (const r of run.rounds) { if (r.round === 1) races.push([]); races.at(-1).push(r); }
     let firstOk = true, laterOk = true, anyPrev = false, anyNew = false;
-    for (const list of byStage.values()) list.forEach((r, i) => { for (const p of r.pools) { const was = i > 0 ? list[i - 1].pools.find((q) => q.key === p.key) : null; for (const l of p.leaders) {
+    for (const list of races) list.forEach((r, i) => { for (const p of r.pools) { const was = i > 0 ? list[i - 1].pools.find((q) => q.key === p.key) : null; for (const l of p.leaders) {
         const place = was ? was.leaders.findIndex((x) => x.id === l.id) + 1 : 0;
         if (i === 0) firstOk &&= l.prev === null; else { laterOk &&= l.prev === (place > 0 ? place : null); if (place > 0) anyPrev = true; else anyNew = true; }
     } } });
-    check('chart fields: prev is the leader\'s place (1 = first) in the same pool the round before, null on a stage\'s first round and when it was not among the leaders then', firstOk && laterOk && anyPrev, `${firstOk} ${laterOk} ${anyPrev} ${anyNew}`);
+    check('chart fields: prev is the leader\'s place (1 = first) in the same pool the round before, null on a race\'s first round and when it was not among the leaders then', races.every((l) => l.every((r, i) => r.round === i + 1 && r.stage === l[0].stage)) && firstOk && laterOk && anyPrev, `${firstOk} ${laterOk} ${anyPrev} ${anyNew}`);
     const ids = new Set(rows.map((l) => l.id));
     check('chart fields: progress.inFlight is { runs, ids } on every progress record, runs went above 0 and back to 0, and its ids are candidates the rounds show', [...run.seen.flightShapes].join() === 'ok' && Math.max(...run.seen.flightRuns) >= 1 && run.seen.flightRuns.has(0) && run.seen.flightIds.size > 0 && [...run.seen.flightIds].some((id) => ids.has(id)), JSON.stringify({ runs: [...run.seen.flightRuns], ids: run.seen.flightIds.size }));}
 check('search: finished by itself, not stopped; no real engine run was asked for (the trigger lever is off)', run.outcome.stopped === false && res.options.levers.join() === 'equip,foods,drinks');
