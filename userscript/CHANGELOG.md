@@ -4,6 +4,14 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.17.0 (2026-12-27)
+
+- New: on an item's tooltip, one line says what the item would do to your damage in the zone you fight in: "In place of <the item you wear>: +3.2 % (+410/s) vs <zone>, this fight", green for more and red for less. On an item you wear it says how much of your damage it brings: "Share of my damage". It works from your own recorded damage and the game's formula, with enhancement, belt, talismans, Talisman Power, levels, buffs and the enemies of the zone counted. Before the first fight it uses the last zone you fought in, and says so. "On an item's tooltip" in Settings turns it off.
+- What the line does not know: an item that would change the order of your casts or how long your mana lasts. When the gear the page knows does not give the stats the game sent, no line is shown.
+- Damage panel: a new view in your own details, "Where it comes from", beside "By ability". It splits your damage a second between levels, gear, enhancement, talismans, house rooms, coffee, other buffs and each teammate's buffs; a line opens into what is in it. Under it, the health and mana you really gained a second: regeneration, food and drinks, heals, life steal, mana leech and Ripple.
+- Your exported gear and skill levels follow the game: an item changed or a level gained after the page was loaded is in the next export. Before, both were those of the page's load.
+- A script the script manager takes for a new one, because its name changed, asks the helper for its token again by itself when this browser sent to a helper before. It works from the first run of this version on.
+
 ### 0.16.3 (2026-12-24)
 
 - The belt is in the exported gear, yours and that of a teammate whose profile you opened. Before, it was left out, so the simulator showed no belt. Open a teammate's profile once more to get their belt.

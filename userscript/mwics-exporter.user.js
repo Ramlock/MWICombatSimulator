@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.16.3
+// @version      0.17.0
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server: the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -2500,7 +2500,7 @@
         loadTalismans: (id) => { try { return JSON.parse(GM_getValue(TALISMAN_PREFIX + id, 'null')); } catch { return null; } },
         saveTalismans: (id, v) => { try { GM_setValue(TALISMAN_PREFIX + id, JSON.stringify(v)); } catch (err) { console.error('[MWI Combat Tracker] could not save the talismans', err); } },
     });
-    const VERSION = '0.16.3'; // keep equal to @version (a test checks it)
+    const VERSION = '0.17.0'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', HELPER_MARK_KEY = 'mwicsHelperPaired', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
