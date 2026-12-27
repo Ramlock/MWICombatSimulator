@@ -394,7 +394,7 @@ function applyLabyrinthUpgradesToState(labyrinth) {
 // The house rooms of an import, an equipment set or a player: a room it leaves out is 0, one the data does not know is skipped.
 function applyHouseRoomsToState(houseRooms) {
     player.houseRooms = {};
-    for (const hrid of Object.keys(houseRoomDetailMap)) {
+    for (const { hrid } of Object.values(houseRoomDetailMap)) {
         const level = parseInt(houseRooms?.[hrid]) || 0;
         document.querySelector('[data-house-hrid="' + hrid + '"]').value = level ? level : '';
         player.houseRooms[hrid] = level;

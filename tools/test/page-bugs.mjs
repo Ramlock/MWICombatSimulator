@@ -268,7 +268,7 @@ const money = (prices) => {
     const p = page(['showKills', 'showConsumablesUsed', 'getDropProfit', 'updateAllSimsModal', 'marketPrice', 'setMoneyText'], { prices, priceDrops, unitPrice, setNumberText, numberHtml, ONE_HOUR: 3600 * 1e9, ONE_SECOND: 1e9, createRow: row, showElement: nothing, alignNumbers: nothing, renderUnpricedDrops: nothing,
         itemDetailMap: { [A]: { name: 'a' }, [B]: { name: 'b' } }, calcDropMaps: () => ({ totalDropMap: drops, noRngTotalDropMap: drops }), loadTypedDropPrices: () => ({}), CHART_ONLY_KEYS: new Set(['ProfitPerDay']), mapKey: String });
     p.run(between("const NO_FIGURE = ", '\n').replace('const', 'var'));
-    const result = { simulatedTime: 3600 * 1e9, encounters: 1, deaths: {}, consumablesUsed: { player1: { [B]: 2 } } };
+    const result = { simulatedTime: 3600 * 1e9, encounters: 1, deaths: {}, debuffOnLevelGap: { player1: 0 }, consumablesUsed: { player1: { [B]: 2 } } };
     p.ctx.showKills(result, 'player1'); p.ctx.showConsumablesUsed(result, 'player1');
     p.run(between('    window.profit = window.revenue - window.expenses;', "'noRngProfitPreview'), window.noRngProfit);\n"));
     p.ctx.getDropProfit(result, 'player1');
@@ -278,7 +278,7 @@ const money = (prices) => {
     return { spans: ['revenueSpan', 'noRngRevenueSpan', 'expensesSpan', 'profitSpan', 'profitPreview', 'noRngProfitSpan', 'noRngProfitPreview'].map((id) => p.el(id).textContent), rows: ['revenueTable', 'noRngRevenueTable', 'expensesTable'].map(cells), all: body.children[0].children.slice(3).map((c) => c.textContent) };
 };
 await check('M13 no price list: every money figure is a dash, never minus the item counts, and the amounts stay', () => { const m = money(undefined); return [m.spans.every((t) => t === '—') && same(m.rows, [['', '3', '—'], ['', '3', '—'], ['', '2', '—']]) && same(m.all, ['—', '—', '—']), m]; });
-await check('M13 control: with a price list the figures are the sums', () => { const m = money({ [A]: { ask: 10, bid: 10, vendor: 1 }, [B]: { ask: 5, bid: 5, vendor: 5 } }); return [same(m.rows[2], ['5', '2', '10']) && same(m.all.length, 3) && m.spans.every((t) => /^\d+$/.test(t)) && m.all.every((t) => /^\d+$/.test(t)), m]; });
+await check('M13 control: with a price list the figures are the sums', () => { const m = money({ [A]: { ask: 10, bid: 10, vendor: 10 }, [B]: { ask: 5, bid: 5, vendor: 5 } }); return [same(m.spans, ['30', '30', '10', '20', '20', '20', '20']) && same(m.rows, [['10', '3', '30'], ['10', '3', '30'], ['5', '2', '10']]) && same(m.all, ['30', '10', '20']), m]; });
 await check('M13 the chart has no dot for a map with no profit figure, and keeps the others', async () => {
     const { pointsFor } = await import(src('xpChart.mjs')), rowOf = (ZoneName, ProfitPerDay) => ({ ZoneName, DifficultyTier: 0, Player: 'player1', TotalExperience: 5, Deaths: 0, ProfitPerDay });
     const dots = pointsFor([rowOf('/a', NaN), rowOf('/b', -4)]).map((d) => d.zone); return [same(dots, ['/b']), dots];
