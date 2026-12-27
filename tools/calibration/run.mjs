@@ -63,6 +63,8 @@ const { expectedDrops } = await import(src('combatsimulator/lootPricing.js')); /
 const { priceDrops, cleanTypedPrices } = await import(src('typedDropPrices.mjs'));
 const typedDropPrices = DROP_PRICES ? cleanTypedPrices(JSON.parse(readFileSync(DROP_PRICES, 'utf8'))) : {};
 const { default: openableLootDropMap } = await import(src('combatsimulator/data/openableLootDropMap.json'));
+const { unitPrice, addDerivedPrices } = await import(src('unitPrice.mjs'));
+const { dropValueOf } = await import('../whatif/prices.mjs');
 
 const ONE_HOUR = 3600 * 1e9;
 
@@ -101,39 +103,10 @@ for (const item of Object.values(itemDetailMap)) {
         if (market[item.hrid]['0']) { prices[item.hrid].ask = market[item.hrid]['0'].a; prices[item.hrid].bid = market[item.hrid]['0'].b; }
     }
 }
-prices['/items/coin'] = { ask: 1, bid: 1, vendor: 1 };
-for (const chest of ['/items/small_treasure_chest', '/items/medium_treasure_chest', '/items/large_treasure_chest']) {
-    const sum = (side) => openableLootDropMap[chest].map((it) => (it.itemHrid in prices ? prices[it.itemHrid][side] * it.dropRate * (it.maxCount + it.minCount) / 2 : 0)).reduce((a, b) => a + b, 0);
-    prices[chest] = { ask: sum('ask'), bid: sum('bid'), vendor: 0 };
-}
-// src/main.js:2347-2369 price choice
-function uiPrice(hrid, setting) {
-    const item = prices[hrid];
-    if (!item) return -1;
-    let p = -1;
-    if (setting == 'bid') p = item.bid !== -1 ? item.bid : item.ask !== -1 ? item.ask : -1;
-    else p = item.ask !== -1 ? item.ask : item.bid !== -1 ? item.bid : -1;
-    return p == -1 ? item.vendor : p;
-}
-// Toolasha 3.28.10 panel valuation, default "hybrid" mode: drops at ask, coins at face value, openables at
-// the expected value of their contents with 4% tax on taxable contents; consumables at ask.
-const MARKET_TAX = 0.04;
-function panelDropValue(hrid) {
-    if (hrid === '/items/coin') return 1;
-    if (openableLootDropMap[hrid]) {
-        let ev = 0;
-        for (const d of openableLootDropMap[hrid]) {
-            if (!(d.dropRate > 0)) continue;
-            const v = d.itemHrid === '/items/coin' ? 1 : (prices[d.itemHrid]?.ask ?? -1);
-            if (!(v > 0)) continue;
-            const amt = (d.minCount + d.maxCount) / 2 * d.dropRate * v;
-            ev += d.itemHrid === '/items/coin' ? amt : amt * (1 - MARKET_TAX);
-        }
-        return ev;
-    }
-    const a = prices[hrid]?.ask;
-    return a > 0 ? a : 0;
-}
+addDerivedPrices(prices, openableLootDropMap); // Coin, Cowbells and the treasure chests, as the page
+const uiPrice = (hrid, setting) => unitPrice(prices, hrid, setting);
+// Toolasha's panel valuation, default "hybrid" mode, as the what-if engine prices a drop; consumables at ask.
+const panelDropValue = (hrid) => dropValueOf(prices, hrid, openableLootDropMap).pre;
 
 const hoursForRates = (r.lastEncounterFinishTime > 0 ? r.lastEncounterFinishTime : r.simulatedTime) / ONE_HOUR; // src/main.js:2252-2257
 const simHours = r.simulatedTime / ONE_HOUR;

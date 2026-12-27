@@ -4,3 +4,4 @@ CLAUDE.local.md
 node_modules/
 docs/ground-truth/setups/
 .test-logs/
+.engines/
