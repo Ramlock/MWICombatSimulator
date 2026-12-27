@@ -145,6 +145,15 @@ try {
     const said = await bare.json();
     check(bare.status === 400 && said.noWeapon?.join() === 'Ayla' && !(await (await fetch(at + 'api/gear')).json()).length, 'run: a player with no weapon: 400 naming him, nothing kept', JSON.stringify(said));
     await plain.close();
+    // The command line of its first search, with no scenario to fill the request in: the search refuses one without a budget for every searched player.
+    let args = null;
+    const seen = R.createRunner({ resultsDir: path.join(tmp, 'seen'), lowPriority: false, launch: (a) => { args = a; const h = { stop() {}, done() {} }; setTimeout(() => h.onExit?.(1, 'not in this test'), 50); return h; } }), to = await seen.listen(0);
+    const both = [player('/items/cheese_sword'), { ...player('/items/wooden_bow'), name: 'Bram' }, { ...player('/items/wooden_bow'), name: 'Cora' }];
+    await fetch(to + 'api/gear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: { setups: both, players: ['Ayla', 'Bram'], goal: 'profit', options: { zone: '/actions/combat/fly', tier: 0 } } }) });
+    for (let i = 0; i < 100 && !args; i++) await sleep(50);
+    check(args?.[args.indexOf('--budgets') + 1] === 'Ayla=0,Bram=0' && args.includes('--budgets'), 'run: its searches carry "no limit" as the budget of every searched player', JSON.stringify(args));
+    await sleep(200);
+    await seen.close();
 } finally {
     rmSync(tmp, { recursive: true, force: true });
 }

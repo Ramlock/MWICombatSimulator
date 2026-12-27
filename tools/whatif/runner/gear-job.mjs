@@ -10,6 +10,8 @@ const plan = {
         const req = body.request, rules = req.rules ?? req.options?.rules ?? 'live', names = req.setups.map((s) => s.name);
         return newGearRecord({ id, goal: req.goal ?? 'profit', setups: req.setups, searched: req.players ?? names, items: gameMapFor('itemDetailMap', rules === 'test' ? 'test' : 'live'), zone: req.options?.zone ?? null, tier: req.options?.tier ?? null, levers: body.levers, confirm });
     },
+    // The search takes no request without a budget, and this run buys nothing: every searched player has none to keep to (0 = no limit).
+    request: (req) => ({ ...req, budgets: Object.fromEntries((req.players ?? req.setups.map((s) => s.name)).map((n) => [n, 0])) }),
     listed: (rec) => ({ zone: rec.zone, tier: rec.tier }),
 };
 

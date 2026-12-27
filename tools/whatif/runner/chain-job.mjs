@@ -42,6 +42,7 @@ export function forkLook(args, outDir) {
 //           writeSetups(setups, dir), searchPrices(body, dir) -> the prices file a search with that request in that folder uses (null: the optimizer's default) }
 //           busy(own) -> null, or the 409 body naming what runs now (a search, or a job of another kind than `own`) }
 // plan: { kind ('places', 'gear': the folder, the record's file name and the answer's field that names a running job), what (the job in words, for errors),
+//         request(request) -> the request its searches use, when it is not the posted one,
 //         refuse(body) -> null | why the body is refused (400), newRecord(id, body) -> record, nextStep(record) -> step, foldStep(record, step, outcome) -> record,
 //         listed(record) -> its own fields in the list }
 //   A step: { kind: 'look', name, places, ops } | { kind: 'search', place, levers, ops } | { kind: 'close', role, place, searchId, ops? } | { kind: 'mark', place } | { kind: 'done' };
@@ -81,7 +82,7 @@ export function createChainJob(runner, plan, opts) {
     }
 
     async function drive(id, L) {
-        const req = readJson(path.join(dirOf(id), 'request.json')).request;
+        const posted = readJson(path.join(dirOf(id), 'request.json')).request, req = plan.request?.(posted) ?? posted;
         const seqDir = dirOf(id), setupsDir = path.join(seqDir, 'setups'), prices = runner.searchPrices(req, seqDir) ?? opts.defaultPrices;
         const base = { goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), rules: req.rules ?? req.options?.rules ?? null };
         let rec = load(id);

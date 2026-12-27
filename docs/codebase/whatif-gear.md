@@ -30,6 +30,8 @@ Level 95 is the highest level a piece asks for. The ★ pieces ask for 110 (cape
 
 ## The repeat loop
 
+**Budgets:** the run buys nothing, but the search refuses a request with no budget, so `gear-job.mjs` gives every searched player "no limit" (0) in each search. The window leaves its own budgets out (`gearBody`).
+
 For each enhancement (`GEAR_PLUS`: 5, then 8):
 
 1. An ordinary search runs on the party in the invented gear, with only the kinds of change that buy nothing (`FREE_LEVERS`: foods, drinks, abilities, ability order, triggers).
