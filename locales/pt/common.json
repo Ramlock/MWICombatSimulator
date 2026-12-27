@@ -137,6 +137,7 @@
     "or": "OU",
     "import": "Importar",
     "exportGroupSolo": "Exportar grupo/solo",
+    "noZoneTicked": "Marque pelo menos uma zona para simular.",
     "noWipeEvents": "Nenhuma derrota",
     "noWipeEventsDetected": "Nenhuma derrota detectada",
     "WipeEvents": "Derrotas",

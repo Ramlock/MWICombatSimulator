@@ -3,6 +3,7 @@
 // Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs page-bugs        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { page, element, between, data, root } from '../page-code.mjs';
@@ -240,6 +241,64 @@ for (const [way, make] of Object.entries(WAYS)) {
         p.ctx.player.houseRooms = { [DOJO]: 3, [GYM]: 5 }; p.el(roomField(DOJO)).value = 3; p.el(roomField(GYM)).value = 5;
         const after = load(), r = p.ctx.player.houseRooms, seen = [r[DOJO], r[GYM], NEW_ROOM in r, p.el(roomField(DOJO)).value, p.el(roomField(GYM)).value, after];
         return [same(seen, [7, 0, false, 7, '', 'reached']), seen];
+    });
+}
+
+// ---- M13: the lower findings ----
+const ZONE = (hrid, sortIndex, more = {}) => ({ hrid, sortIndex, maxDifficulty: 1, type: '/action_types/combat', category: '/action_categories/combat/x', combatZoneInfo: { fightInfo: { randomSpawnInfo: { maxSpawnCount: 1 } } }, ...more });
+// Start pressed with these toggles and zones ticked: how often a run started, the messages shown and the state of the Stop button.
+const pressStart = (...ticked) => {
+    let started = 0; const alerts = [], start = element(), stop = element(); stop.style.display = 'none';
+    const p = page(['zonesToSim'], { actionDetailMap: { a: ZONE('/a', 2), b: ZONE('/b', 1) }, isPlanetZone: () => true, buttonStartSimulation: start, buttonStopSimulation: stop, savePreviousPlayer: nothing, currentPlayerTabId: '1', selectedPlayers: [], i18next: { t: (k) => k },
+        alert: (t) => alerts.push(t), startSimulation: () => { started++; }, document: { querySelectorAll: (q) => (q === '.player-checkbox' ? [{ checked: true, id: 'player1' }] : []) } });
+    for (const id of ticked) p.el(id).checked = true;
+    p.run(between('    buttonStartSimulation.addEventListener("click"', '\n    });\n')); start.on.click[0]({});
+    return { started, alerts, stop: stop.style.display, zones: p.ctx.zonesToSim?.() };
+};
+for (const mode of ['simAllZoneToggle', 'simAllSoloToggle']) {
+    await check(`M13 ${mode} with no zone ticked: no run starts, a message says why, no Stop button`, () => { const r = pressStart(mode); return [r.started === 0 && same(r.alerts, ['common:noZoneTicked']) && r.stop === 'none', r]; });
+    await check(`M13 ${mode} with two zones ticked starts, with every tier in the zones' order`, () => { const r = pressStart(mode, '/a', '/b'); return [r.started === 1 && r.alerts.length === 0 && same(r.zones, ['/b', '/b', '/a', '/a'].map((zoneHrid, i) => ({ zoneHrid, difficultyTier: i % 2 }))), r]; });
+}
+await check('M13 control: one zone, and all labyrinths, start with no zone ticked', () => { const one = pressStart(), all = pressStart('simAllZoneToggle', 'simAllLabyrinthsToggle'); return [one.started === 1 && all.started === 1, { one, all }]; });
+
+const { priceDrops } = await import(src('typedDropPrices.mjs')), { unitPrice } = await import(src('unitPrice.mjs')), { setNumberText, numberHtml } = await import(src('numberFormat.js'));
+// The money figures of one result (3 of A dropped, 2 of B used) with this price list: the spans, the table rows and the all-zones cells.
+const money = (prices) => {
+    const row = () => ({ firstElementChild: element() }), drops = new Map([[A, 3]]);
+    const p = page(['showKills', 'showConsumablesUsed', 'getDropProfit', 'updateAllSimsModal', 'marketPrice', 'setMoneyText'], { prices, priceDrops, unitPrice, setNumberText, numberHtml, ONE_HOUR: 3600 * 1e9, ONE_SECOND: 1e9, createRow: row, showElement: nothing, alignNumbers: nothing, renderUnpricedDrops: nothing,
+        itemDetailMap: { [A]: { name: 'a' }, [B]: { name: 'b' } }, calcDropMaps: () => ({ totalDropMap: drops, noRngTotalDropMap: drops }), loadTypedDropPrices: () => ({}), CHART_ONLY_KEYS: new Set(['ProfitPerDay']), mapKey: String });
+    p.run(between("const NO_FIGURE = ", '\n').replace('const', 'var'));
+    const result = { simulatedTime: 3600 * 1e9, encounters: 1, deaths: {}, consumablesUsed: { player1: { [B]: 2 } } };
+    p.ctx.showKills(result, 'player1'); p.ctx.showConsumablesUsed(result, 'player1');
+    p.run(between('    window.profit = window.revenue - window.expenses;', "'noRngProfitPreview'), window.noRngProfit);\n"));
+    p.ctx.getDropProfit(result, 'player1');
+    const body = element(); p.el('allZonesData').getElementsByTagName = () => [body];
+    p.ctx.updateAllSimsModal([{ ZoneName: 'z', DifficultyTier: 0, Player: 'player1', noRngRevenue: result.noRngRevenue, expenses: result.expenses, noRngProfit: result.noRngProfit }]);
+    const cells = (id) => [...p.el(`#${id} > tbody`).innerHTML.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]*>/g, '')).slice(1);
+    return { spans: ['revenueSpan', 'noRngRevenueSpan', 'expensesSpan', 'profitSpan', 'profitPreview', 'noRngProfitSpan', 'noRngProfitPreview'].map((id) => p.el(id).textContent), rows: ['revenueTable', 'noRngRevenueTable', 'expensesTable'].map(cells), all: body.children[0].children.slice(3).map((c) => c.textContent) };
+};
+await check('M13 no price list: every money figure is a dash, never minus the item counts, and the amounts stay', () => { const m = money(undefined); return [m.spans.every((t) => t === '—') && same(m.rows, [['', '3', '—'], ['', '3', '—'], ['', '2', '—']]) && same(m.all, ['—', '—', '—']), m]; });
+await check('M13 control: with a price list the figures are the sums', () => { const m = money({ [A]: { ask: 10, bid: 10, vendor: 1 }, [B]: { ask: 5, bid: 5, vendor: 5 } }); return [same(m.rows[2], ['5', '2', '10']) && same(m.all.length, 3) && m.spans.every((t) => /^\d+$/.test(t)) && m.all.every((t) => /^\d+$/.test(t)), m]; });
+await check('M13 the chart has no dot for a map with no profit figure, and keeps the others', async () => {
+    const { pointsFor } = await import(src('xpChart.mjs')), rowOf = (ZoneName, ProfitPerDay) => ({ ZoneName, DifficultyTier: 0, Player: 'player1', TotalExperience: 5, Deaths: 0, ProfitPerDay });
+    const dots = pointsFor([rowOf('/a', NaN), rowOf('/b', -4)]).map((d) => d.zone); return [same(dots, ['/b']), dots];
+});
+
+await check('M13 the wipe list holds the shown result only: a change redraws once, from the last one', () => {
+    const drawn = [], p = page(['renderWipeEvents'], { renderSelectedWipeEvent: (i, r) => drawn.push(r.name) });
+    for (const name of ['first', 'second']) p.ctx.renderWipeEvents({ name, wipeEvents: [{ wave: 1 }] });
+    drawn.length = 0; const list = p.el('wipeEventSelector'); for (const f of [...(list.on.change ?? []), list.onchange].filter(Boolean)) f();
+    return [same(drawn, ['second']), drawn];
+});
+
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+for (const input of ['#selectDrink_0', '#selectDrink_2', '#selectAbility_0', '#selectAbility_4', '#inputAbilityLevel_0', '#inputAbilityLevel_4', '#personalBuffsByPlayerBox', 'input[name="personalBuffsMode"]', '#houseRoomsList']) {
+    await check(`M13 Combat Stats is redrawn when ${input} changes${input === '#houseRoomsList' ? ' (control)' : ''}`, () => {
+        let redrawn = 0; const on = {}, p = page(['initCombatStatsRefresh'], { LabyrinthSupplyItems: {}, updateCombatStatsUI: () => { redrawn++; }, document: { addEventListener: (type, f) => { on[type] = f; } } });
+        p.run(between('const combatStatsBuffInputs = [', '].join(", ");')); p.ctx.initCombatStatsRefresh();
+        on.change({ target: { closest: (q) => (q.split(', ').includes(input) ? {} : null) } });
+        const there = html.includes(input[0] === '#' ? `id="${input.slice(1)}"` : 'name="personalBuffsMode"');
+        return [redrawn === 1 && there, { redrawn, there }];
     });
 }
 

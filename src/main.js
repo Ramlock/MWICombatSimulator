@@ -1565,11 +1565,11 @@ function showSimulationResult(simResult) {
     showDamageTaken(simResult, playerToDisplay);
     renderWipeEvents(simResult);
     window.profit = window.revenue - window.expenses;
-    setNumberText(document.getElementById('profitSpan'), window.profit);
-    setNumberText(document.getElementById('profitPreview'), window.profit);
+    setMoneyText(document.getElementById('profitSpan'), window.profit);
+    setMoneyText(document.getElementById('profitPreview'), window.profit);
     window.noRngProfit = window.noRngRevenue - window.expenses;
-    setNumberText(document.getElementById('noRngProfitSpan'), window.noRngProfit);
-    setNumberText(document.getElementById('noRngProfitPreview'), window.noRngProfit);
+    setMoneyText(document.getElementById('noRngProfitSpan'), window.noRngProfit);
+    setMoneyText(document.getElementById('noRngProfitPreview'), window.noRngProfit);
     renderUnpricedDrops();
     alignNumbers();
 
@@ -2018,12 +2018,24 @@ function calcDropMaps(simResult, playerToDisplay) {
     return { totalDropMap: rolledDrops(simResult, playerToDisplay), noRngTotalDropMap: expectedDrops(simResult, playerToDisplay) };
 }
 
+// The price of an item for the results. With no price list loaded nothing has a price: the money figures show a dash (setMoneyText), never a sum.
+function marketPrice(itemHrid, setting) {
+    return window.prices ? unitPrice(window.prices, itemHrid, setting) : 0;
+}
+
+function setMoneyText(element, value) {
+    if (window.prices) return setNumberText(element, value);
+    element.textContent = NO_FIGURE;
+    element.title = '';
+    delete element.dataset.num;
+}
+
 function getDropProfit(simResult, playerToDisplay) {
     let { totalDropMap, noRngTotalDropMap } = calcDropMaps(simResult, playerToDisplay);
 
     let noRngTotal = 0;
     const dropSetting = document.getElementById('selectPrices_drops').value;
-    const priced = priceDrops(noRngTotalDropMap, window.prices, loadTypedDropPrices(), (h) => unitPrice(window.prices, h, dropSetting));
+    const priced = priceDrops(noRngTotalDropMap, window.prices, loadTypedDropPrices(), (h) => marketPrice(h, dropSetting));
     noRngTotal = priced.marketRevenue + priced.typedRevenue;
 
     let consumablesUsed = simResult.consumablesUsed?.[playerToDisplay];
@@ -2036,10 +2048,11 @@ function getDropProfit(simResult, playerToDisplay) {
 
     let expenses = 0;
     for (const [consumable, amount] of consumablesUsed) {
-        let price = unitPrice(window.prices, consumable, document.getElementById('selectPrices_consumables').value);
+        let price = marketPrice(consumable, document.getElementById('selectPrices_consumables').value);
         expenses += price * amount;
     }
 
+    if (!window.prices) noRngTotal = expenses = NaN; // shown as a dash
     simResult["noRngRevenue"] = noRngTotal;
     simResult["expenses"] = expenses;
     simResult["noRngProfit"] = noRngTotal - expenses;
@@ -2047,6 +2060,8 @@ function getDropProfit(simResult, playerToDisplay) {
 
 // Keys of a display row that are for the chart only and never a table column.
 const CHART_ONLY_KEYS = new Set(['ProfitPerDay']);
+
+const NO_FIGURE = '—';
 
 let xpChartView = null;
 function getXpChartView() {
@@ -2070,7 +2085,8 @@ function updateAllSimsModal(data) {
             if (CHART_ONLY_KEYS.has(key)) return;
             const cell = document.createElement('td');
             if (typeof item[key] === 'number' && key !== 'DifficultyTier') {
-                setNumberText(cell, item[key]);
+                if (Number.isNaN(item[key])) cell.textContent = NO_FIGURE;
+                else setNumberText(cell, item[key]);
                 cell.dataset.sortValue = item[key];
             } else {
                 cell.textContent = item[key];
@@ -2152,7 +2168,7 @@ document.getElementById('buttonExportResults').addEventListener('click', functio
 
         cols.forEach(function (col) {
             // Numbers export as their exact value, not the display text ("12.3k"); header and text cells export their text.
-            const text = col.dataset.num ?? col.dataset.sortValue ?? col.innerText;
+            const text = col.dataset.num ?? (col.dataset.sortValue === 'NaN' ? '' : col.dataset.sortValue) ?? col.innerText;
             csvRow.push('"' + text.replace(/"/g, '""') + '"');
         });
 
@@ -2263,7 +2279,7 @@ function showKills(simResult, playerToDisplay) {
     let total = 0;
     const typedPrices = loadTypedDropPrices();
     const dropSetting = document.getElementById('selectPrices_drops').value;
-    const rolledPriced = priceDrops(totalDropMap, window.prices, typedPrices, (h) => unitPrice(window.prices, h, dropSetting));
+    const rolledPriced = priceDrops(totalDropMap, window.prices, typedPrices, (h) => marketPrice(h, dropSetting));
     for (let { itemHrid: name, amount: dropAmount, price } of rolledPriced.rows) {
         let dropRow = createRow(
             ["col-md-6", "col-md-6 text-end"],
@@ -2275,11 +2291,11 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        tableRow += price;
+        tableRow += window.prices ? price : '';
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += numberHtml(dropAmount);
         tableRow += '</td><td data-total="' + price * dropAmount + '">';
-        tableRow += numberHtml(price * dropAmount);
+        tableRow += window.prices ? numberHtml(price * dropAmount) : NO_FIGURE;
         tableRow += '</td></tr>';
         revenueModalTable.innerHTML += tableRow;
         total += price * dropAmount;
@@ -2289,7 +2305,7 @@ function showKills(simResult, playerToDisplay) {
 
     let noRngRevenueModalTable = document.querySelector("#noRngRevenueTable > tbody");
     let noRngTotal = 0;
-    const noRngPriced = priceDrops(noRngTotalDropMap, window.prices, typedPrices, (h) => unitPrice(window.prices, h, dropSetting));
+    const noRngPriced = priceDrops(noRngTotalDropMap, window.prices, typedPrices, (h) => marketPrice(h, dropSetting));
     for (let { itemHrid: name, amount: dropAmount, price } of noRngPriced.rows) {
         let noRngDropRow = createRow(
             ["col-md-6", "col-md-6 text-end"],
@@ -2301,19 +2317,19 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        tableRow += price;
+        tableRow += window.prices ? price : '';
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += numberHtml(dropAmount);
         tableRow += '</td><td data-total="' + price * dropAmount + '">';
-        tableRow += numberHtml(price * dropAmount);
+        tableRow += window.prices ? numberHtml(price * dropAmount) : NO_FIGURE;
         tableRow += '</td></tr>';
         noRngRevenueModalTable.innerHTML += tableRow;
         noRngTotal += price * dropAmount;
     }
 
-    setNumberText(document.getElementById('revenueSpan'), total);
+    setMoneyText(document.getElementById('revenueSpan'), total);
     window.revenue = total;
-    setNumberText(document.getElementById('noRngRevenueSpan'), noRngTotal);
+    setMoneyText(document.getElementById('noRngRevenueSpan'), noRngTotal);
     window.noRngRevenue = noRngTotal;
     window.noRngTypedRevenue = noRngPriced.typedRevenue;
     window.unpricedDrops = noRngPriced.unpriced;
@@ -2461,18 +2477,18 @@ function showConsumablesUsed(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + consumable + '"><td data-i18n="itemNames.';
         tableRow += consumable;
         tableRow += '"></td><td contenteditable="true">';
-        let price = unitPrice(window.prices, consumable, document.getElementById('selectPrices_consumables').value);
-        tableRow += price;
+        let price = marketPrice(consumable, document.getElementById('selectPrices_consumables').value);
+        tableRow += window.prices ? price : '';
         tableRow += '</td><td data-amount="' + amount + '">';
         tableRow += numberHtml(amount);
         tableRow += '</td><td data-total="' + price * amount + '">';
-        tableRow += numberHtml(price * amount);
+        tableRow += window.prices ? numberHtml(price * amount) : NO_FIGURE;
         tableRow += '</td></tr>';
         expensesModalTable.innerHTML += tableRow;
         total += price * amount;
     }
 
-    setNumberText(document.getElementById('expensesSpan'), total);
+    setMoneyText(document.getElementById('expensesSpan'), total);
     window.expenses = total;
 
     resultDiv.replaceChildren(...newChildren);
@@ -3062,6 +3078,11 @@ function initSimulationControls() {
             alert("You need to select at least one player to sim.");
             return;
         }
+        const isOn = (id) => document.getElementById(id).checked;
+        if (!isOn("simAllLabyrinthsToggle") && (isOn("simAllZoneToggle") || isOn("simAllSoloToggle")) && zonesToSim().length === 0) {
+            alert(i18next.t("common:noZoneTicked"));
+            return;
+        }
         // buttonStartSimulation.disabled = true;
         buttonStopSimulation.style.display = 'block';
         startSimulation(selectedPlayers);
@@ -3179,6 +3200,39 @@ function getSimZoneSpecs() {
     return { simZone, simLabyrinth };
 }
 
+// The ticked zones of an all-zones or all-solo run, each at every tier.
+function zonesToSim() {
+    let targetHrids = {};
+
+    if (document.getElementById("simAllZoneToggle").checked) {
+        Object.values(actionDetailMap)
+            .filter(a => isPlanetZone(a) && document.getElementById(a.hrid)?.checked)
+            .forEach(a => { targetHrids[a.hrid] = a; });
+    }
+
+    if (document.getElementById("simAllSoloToggle").checked) {
+        Object.values(actionDetailMap)
+            .filter(a =>
+                a.type === "/action_types/combat" &&
+                a.category !== "/action_categories/combat/dungeons" &&
+                a.combatZoneInfo.fightInfo.randomSpawnInfo.maxSpawnCount === 1 &&
+                document.getElementById(a.hrid)?.checked
+            )
+            .forEach(a => { targetHrids[a.hrid] = a; });
+    }
+
+    return Object.values(targetHrids)
+        .sort((a, b) => a.sortIndex - b.sortIndex)
+        .map(action => {
+            let result = [];
+            for (let difficultyTier = 0; difficultyTier <= action.maxDifficulty; difficultyTier++) {
+                result.push({ zoneHrid: action.hrid, difficultyTier: difficultyTier });
+            }
+            return result;
+        })
+        .flat();
+}
+
 function startSimulation(selectedPlayers) {
     let simLabyrinthToggle = document.getElementById("simLabyrinthToggle");
     let simAllLabyrinthsToggle = document.getElementById("simAllLabyrinthsToggle");
@@ -3288,41 +3342,11 @@ function startSimulation(selectedPlayers) {
         multiWorker.onmessage = onMultiWorkerMessage;
         multiWorker.postMessage(workerMessage);
     } else if (simAllZonesToggle.checked || simAllSoloToggle.checked) {
-        let targetHrids = {};
-
-        if (simAllZonesToggle.checked) {
-            Object.values(actionDetailMap)
-                .filter(a => isPlanetZone(a) && document.getElementById(a.hrid)?.checked)
-                .forEach(a => { targetHrids[a.hrid] = a; });
-        }
-
-        if (simAllSoloToggle.checked) {
-            Object.values(actionDetailMap)
-                .filter(a =>
-                    a.type === "/action_types/combat" &&
-                    a.category !== "/action_categories/combat/dungeons" &&
-                    a.combatZoneInfo.fightInfo.randomSpawnInfo.maxSpawnCount === 1 &&
-                    document.getElementById(a.hrid)?.checked
-                )
-                .forEach(a => { targetHrids[a.hrid] = a; });
-        }
-
-        let simHrids = Object.values(targetHrids)
-            .sort((a, b) => a.sortIndex - b.sortIndex)
-            .map(action => {
-                let result = [];
-                for (let difficultyTier = 0; difficultyTier <= action.maxDifficulty; difficultyTier++) {
-                    result.push({ zoneHrid: action.hrid, difficultyTier: difficultyTier });
-                }
-                return result;
-            })
-            .flat();
-
         let workerMessage = {
             type: "start_simulation_all_zones",
             workerId: Math.floor(Math.random() * 1e9).toString(),
             players: playersToSim,
-            zones: simHrids,
+            zones: zonesToSim(),
             simulationTimeLimit: simulationTimeLimit,
             extra: extra
         };
@@ -3550,9 +3574,8 @@ function renderWipeEvents(simResult) {
     selector.value = 0;
     renderSelectedWipeEvent(0, simResult);
 
-    selector.addEventListener('change', () => {
-        renderSelectedWipeEvent(selector.value, simResult);
-    });
+    // Set, not added: the list is filled again at every shown result, and an added listener would keep each older one.
+    selector.onchange = () => renderSelectedWipeEvent(selector.value, simResult);
 }
 
 // 渲染选中的团灭事件
@@ -6274,12 +6297,14 @@ function getPersonalBuffSelection() {
 
 
 // The Combat Stats panel shows the engine's time-0 stats, so every input that feeds a permanent buff
-// (house rooms, labyrinth upgrades, guild buffs, achievements, Moo Pass, community and personal buffs,
+// (house rooms, labyrinth upgrades, guild buffs, achievements, Moo Pass, community and personal buffs, drinks, abilities and their levels,
 // the zone or labyrinth and its crates) refreshes it. Element handlers run first, so the state is current.
 const combatStatsBuffInputs = [
     "#houseRoomsList", "#labyrinthUpgradesList", "#guildBuffsList", "#achievementsList",
     "#mooPassToggle", "#comExpToggle", "#comExpInput", "#comDropToggle", "#comDropInput",
-    "#personalBuffsToggle", "#personalBuffsBox",
+    "#personalBuffsToggle", "#personalBuffsBox", "#personalBuffsByPlayerBox", 'input[name="personalBuffsMode"]',
+    ...[0, 1, 2].map((i) => "#selectDrink_" + i),
+    ...[0, 1, 2, 3, 4].flatMap((i) => ["#selectAbility_" + i, "#inputAbilityLevel_" + i]),
     "#selectZone", "#selectDungeon", "#selectDifficulty", "#simDungeonToggle",
     "#simLabyrinthToggle", "#simAllLabyrinthsToggle", "#selectLabyrinth", "#inputRoomLevel",
     ...Object.keys(LabyrinthSupplyItems).map((categoryKey) => "#select" + categoryKey),

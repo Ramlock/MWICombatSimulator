@@ -136,6 +136,7 @@
     "or": "或",
     "import": "导入",
     "exportGroupSolo": "导出",
+    "noZoneTicked": "请至少勾选一个区域进行模拟。",
     "noWipeEvents": "无团灭事件",
     "noWipeEventsDetected": "未检测到团灭事件",
     "WipeEvents": "团灭日志",
