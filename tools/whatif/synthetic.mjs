@@ -7,6 +7,7 @@
 //
 // Scenario:
 //   name, players (the setups, each with its name), market ({ marketData, timestamp }), budgets { <player>: coin },
+//   exports   optional { <player>: the exporter's JSON ({ inventory, learnedAbilities }) }: what the levers that read an export get (owned, abilities, books)
 //   request   the search's own flags/levers the runner puts over the window's request (applyScenarioToRequest)
 //   places    optional { '<zone>#<tier>': { lootPerDay, deathsPerHour, ... } }: model fields that differ at that place (the places search's tests)
 //   model     { lootPerDay (party loot after tax per day), lootSd50 (its sd at 50 sim hours; falls as 1/sqrt(hours/50)), supplies { <player>: per day },
@@ -14,7 +15,8 @@
 //   effects   [{ match: { op, player, slot|index, delta|item ... }, loot, supplies, searchBonus, noiseSd, note }]: what one op of a task changes, the first match wins, an op
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
 //             searchBonus = extra loot per day on the search seeds only (1..confirmOffset): a change that looks better in the search than on fresh seeds;
-//             noiseSd = extra sd (50 h) in quadrature. A task's ops add up (the chain stacks).
+//             noiseSd = extra sd (50 h) in quadrature. A task's ops add up (the chain stacks). `when` (optional, beside `match`, the same fields): the effect
+//             counts only in a task that also holds an op it describes (a change worth something only together with another).
 import { RULES_VERSION } from '../../src/combatsimulator/rulesSetting.mjs';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -24,7 +26,7 @@ export const scenarioHash = (scenario) => createHash('sha1').update(JSON.stringi
 
 // The ops of a task that `match` describes: every field of the match equals the op's.
 export const opMatches = (op, match) => Object.entries(match).every(([k, v]) => op[k] === v);
-export const effectOf = (scenario, op) => scenario.effects.find((e) => opMatches(op, e.match)) ?? null;
+export const effectOf = (scenario, op, ops = [op]) => scenario.effects.find((e) => opMatches(op, e.match) && (!e.when || ops.some((o) => opMatches(o, e.when)))) ?? null;
 
 // Deterministic gaussian from a text (Box-Muller on two 32-bit halves of its sha1).
 export function gauss(text) {
@@ -42,7 +44,7 @@ export const walk = (text, h) => Math.sqrt(50 / h) * gauss(text);
 export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     // `places` (optional, the places search's tests): { '<zone>#<tier>': { model fields } } over the model for a run at that place.
     const m = { ...scenario.model, ...(scenario.places?.[`${task.options?.zone}#${task.options?.tier}`] ?? {}) }, names = scenario.players.map((p) => p.name);
-    const eff = task.ops.map((op) => effectOf(scenario, op));
+    const eff = task.ops.map((op) => effectOf(scenario, op, task.ops));
     const search = task.seed <= confirmOffset;
     const sdLoot50 = Math.sqrt(m.lootSd50 ** 2 + eff.reduce((a, e) => a + (e?.noiseSd ?? 0) ** 2, 0));
     const loot = m.lootPerDay + eff.reduce((a, e) => a + (e?.loot ?? 0) + (search ? (e?.searchBonus ?? 0) : 0), 0) + sdLoot50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h);
@@ -125,7 +127,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
     const pool = createSyntheticPool({ ...scenario, model: { ...scenario.model, msPerRun: 0 } }, { confirmOffset: Number(flags['confirm-seed-offset'] ?? 10000), msOf });
     const counted = poolWrap({ run: async (t) => { runs++; return pool.run(t); }, drop: pool.drop, kill: pool.kill });
     const seams = {
-        data: { setups: structuredClone(scenario.players), market: scenario.market.marketData, pricesTimestamp: scenario.market.timestamp, exportData: null, userTrig: {} },
+        data: { setups: structuredClone(scenario.players), market: scenario.market.marketData, pricesTimestamp: scenario.market.timestamp, exportData: scenario.exports ?? null, userTrig: {} },
         store: { *load() { yield* records; }, put(r) { records.push(r); }, readAux: (n) => aux.get(n) ?? null, writeAux: (n, v) => { aux.set(n, JSON.parse(JSON.stringify(v))); } },
         // The run key without the rules version (runkey.mjs keyOptionsOf): a run's noise is seeded by its key, and its figures come from the scenario,
         // not from the engine, so a new version of the game's rules leaves every draw as it was.

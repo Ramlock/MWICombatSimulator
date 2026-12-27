@@ -1,6 +1,7 @@
 // Test: a later change to an equipment slot already changed replaces the earlier one, priced as one purchase (tools/whatif/prices.mjs slotPrice, ownedInstead,
 // bookPurchases; tools/whatif/budgets.mjs spendOf). (1) The pure functions on a made-up price list. (2) The whole search (core.mjs main) on the synthetic pool, a
-// party of one: a level bought over a level bought, and a cheaper item bought over a dearer pick. Generic players and prices.
+// party of one: a level bought over a level bought, and a cheaper item bought over a dearer pick. (3) The same on ability books (levers/houses.mjs booksChange):
+// a book over a book, a learned ability over a book, two level steps on one ability. Generic players and prices.
 // Usage: node tools/test/run-tests.mjs whatif-one-purchase.mjs        Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import path from 'node:path';
@@ -90,6 +91,43 @@ const flags = { levers: 'equip', 'max-up': 1, 'max-steps': 2 };
     const [a, b] = result.steps;
     check('search: a cheaper item over a dearer pick is still offered and taken', result.steps.length === 2 && /rainbow_plate_legs/.test(b.desc), result.steps.map((x) => x.desc).join(' | '));
     check('search: it costs less than nothing, and nothing is spent in the end', near(a?.cost, 300_000) && near(b?.cost, 900_000 - 1_260_000) && b?.runningSpend.Alice === 0 && result.confirmation?.cost === 0, `${a?.cost} ${b?.cost} ${b?.runningSpend?.Alice}`);
+}
+// ---- (3) The search on ability books ----
+// Alice holds scratch 10 (XP 800; level 11 at 964, 13 at 1377; a scratch book gives 50 XP and costs 10k) and has learned crippling slash. A cleave book costs
+// 100k, a maim book 600k. A run is stored under the setup it ends in, so maim over cleave is the setup of maim alone: the second change gains the difference.
+{
+    const books = (effects) => ({
+        ...one(effects, M({ '/items/cleave': { 0: { a: 100_000, b: 0 } }, '/items/maim': { 0: { a: 600_000, b: 0 } }, '/items/scratch': { 0: { a: 10_000, b: 0 } } })),
+        players: [{ ...alice, abilities: [null, { abilityHrid: '/abilities/scratch', level: 10 }, null, null, null] }],
+        exports: { Alice: { learnedAbilities: [{ abilityHrid: '/abilities/scratch', level: 10, experience: 800 }, { abilityHrid: '/abilities/crippling_slash', level: 5, experience: 210 }] } },
+    });
+    const learn = (ability, loot, over = {}) => ({ match: { op: 'ability', player: 'Alice', index: 1, ability: `/abilities/${ability}` }, loot, ...over });
+    const say = (r) => r.steps.map((x) => `${x.desc} (${x.cost})`).join(' | ');
+    {
+        const { result, markdown } = await runSynthetic(books([learn('cleave', 40_000), learn('maim', 90_000)]), { ...flags, levers: 'books' });
+        const [a, b] = result.steps;
+        check('books: cleave is learned first, then maim in the same slot', result.steps.length === 2 && /learn cleave 1$/.test(a.desc) && /learn maim 1$/.test(b.desc), say(result));
+        check('books: the cleave book is never bought: the maim book alone is paid', near(a?.cost, 100_000) && near(b?.cost, 500_000) && near(b?.runningSpend.Alice, 600_000) && near(result.confirmation?.cost, 600_000), `${say(result)} ${b?.runningSpend.Alice}`);
+        check('books: the row and the report name the book no longer bought', b?.insteadOf?.length === 1 && b.insteadOf[0].item === '/items/cleave' && b.insteadOf[0].books === 1 && /instead of 1 x cleave, no longer bought/.test(markdown));
+    }
+    {
+        // A free change ranks first, so the learned ability must be worth something only later: it is a loss until the body is +5, then better than cleave.
+        // The budget pays for cleave and the body (800k), never for the body's next level.
+        const body = { op: 'enhance', player: 'Alice', slot: 'body', delta: 1 };
+        const s = books([learn('cleave', 60_000), learn('crippling_slash', 100_000, { when: body }), learn('crippling_slash', -20_000), { match: body, loot: 60_000 }]);
+        s.budgets = { Alice: 850_000 };
+        const { result } = await runSynthetic(s, { ...flags, levers: 'equip,books,abilities', slots: 'body', 'max-steps': 3 });
+        const [a, b, c] = result.steps;
+        check('books: cleave, then the body, then a learned ability in the slot of cleave', result.steps.length === 3 && /learn cleave 1$/.test(a.desc) && /\+4 -> \+5$/.test(b.desc) && /cleave 1 -> crippling_slash 5$/.test(c.desc), say(result));
+        check('books: then the cleave book is no longer paid for', near(c?.cost, -100_000) && near(c?.runningSpend.Alice, 1_660_000 - sellOwned) && near(result.confirmation?.cost, 1_660_000 - sellOwned) && c?.insteadOf?.[0].item === '/items/cleave', `${say(result)} ${c?.runningSpend.Alice}`);
+    }
+    {
+        const up = (delta, loot) => ({ match: { op: 'abilityLevel', player: 'Alice', index: 1, delta }, loot });
+        const { result } = await runSynthetic(books([up(1, 60_000), up(2, 25_000)]), { ...flags, levers: 'abilitylevels', 'ability-steps': '1,2' });
+        const [a, b] = result.steps;
+        check('books: two level steps on one ability, 10 to 11 to 13', result.steps.length === 2 && /10 -> 11$/.test(a.desc) && /11 -> 13$/.test(b.desc), say(result));
+        check('books: together they buy the books of one purchase, 12 (4, then 8 more), and the cost is exact', near(a?.cost, 40_000) && near(b?.cost, 80_000) && !b?.costBound && near(b?.runningSpend.Alice, 120_000), say(result));
+    }
 }
 console.log(failed ? `${failed} FAILED` : 'all passed');
 process.exit(failed ? 1 : 0);
