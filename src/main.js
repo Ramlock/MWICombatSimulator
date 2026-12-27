@@ -6097,7 +6097,7 @@ function initExtraBuffSection() {
     let mooPassToggle = document.getElementById("mooPassToggle");
     let mooPass = localStorage.getItem('mooPass');
     if (mooPass) {
-        mooPassToggle.checked = Boolean(mooPass);
+        mooPassToggle.checked = mooPass === 'true';
     }
     mooPassToggle.onchange = () => {
         localStorage.setItem('mooPass', mooPassToggle.checked);
