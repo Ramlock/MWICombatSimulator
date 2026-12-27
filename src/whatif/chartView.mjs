@@ -94,15 +94,16 @@ export function endedStages(history, { running = null, live = false, done = fals
     return (stage) => stage !== running && (live || done || stage !== last);
 }
 
-// Which stages' charts are on screen: the running or last stage's, and the earlier ones opened from their progress row (`open`, a Set of stage names); `all`: every one (a result put on show from
+// Which stages' charts are on screen: the running stage's (`running`; a resumed search replays its first stages while the later ones still have their records), or the last one's while no race runs, and the earlier ones opened from their progress row (`open`, a Set of stage names); `all`: every one (a result put on show from
 // "Earlier searches", which has no progress rows). A race over budget groups ('<stage> groups') follows its stage. endedByUser: result.endedByUser (a stage ended before its first round has only a note).
 // Returns { show: stage -> bool, openable: the stage names a button can open, in order }.
 const ownStage = (stage) => String(stage).replace(/ groups$/, '');
-export function shownCharts(history, { open = new Set(), all = false, endedByUser = {} } = {}) {
+export function shownCharts(history, { running = null, open = new Set(), all = false, endedByUser = {} } = {}) {
     const names = [...new Set([...history.stages.map((s) => s.stage), ...Object.keys(endedByUser || {}).filter((k) => endedByUser[k] === 0)].map(ownStage))];
     const last = history.stages.length ? ownStage(history.stages[history.stages.length - 1].stage) : names[names.length - 1];
+    const now = running !== null && history.stages.some((s) => ownStage(s.stage) === ownStage(running)) ? ownStage(running) : last;
     if (all) return { show: () => true, openable: [] };
-    return { show: (stage) => ownStage(stage) === last || open.has(ownStage(stage)), openable: names.filter((n) => n !== last) };
+    return { show: (stage) => ownStage(stage) === now || open.has(ownStage(stage)), openable: names.filter((n) => n !== now) };
 }
 
 const setChildren = (parent, kids) => { if (parent.childNodes.length !== kids.length || kids.some((k, i) => parent.childNodes[i] !== k)) parent.replaceChildren(...kids); };

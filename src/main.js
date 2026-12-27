@@ -4129,7 +4129,7 @@ function whatIfDrawChartsNow() {
     const running = progress && progress.stageEnded !== progress.stage ? progress.stage ?? null : null;
     const history = whatIfBuildHistory(whatIf.rounds, { firstLook: first });
     const endedByUser = (whatIf.result ?? whatIf.status?.partial)?.endedByUser;
-    const shown = whatIfShownCharts(history, { open: whatIf.chartsOpen, all: whatIf.resultLoaded || !whatIf.status?.progress?.parts?.length, endedByUser });
+    const shown = whatIfShownCharts(history, { running, open: whatIf.chartsOpen, all: whatIf.resultLoaded || !whatIf.status?.progress?.parts?.length, endedByUser });
     whatIf.charts.update(history, { show: shown.show, running, ended: whatIfEndedStages(history, { running, live, done: whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser });
     if (shown.openable.join('|') !== whatIf.chartsOpenable.join('|')) { whatIf.chartsOpenable = shown.openable; whatIfDrawProgress(); } // the rows' Chart buttons
 }

@@ -78,6 +78,7 @@ check('finished search: every stage reads the ended note', n.screen === noneCame
     const s = shownCharts(history), names = ['foods', 'screen'], shown = (x) => names.filter(x.show).join();
     check('shownCharts: only the last stage by itself, the earlier one can be opened', shown(s) === 'screen' && s.openable.join() === 'foods');
     check('shownCharts: an opened stage stands beside it, and its button stays', shown(shownCharts(history, { open: new Set(['foods']) })) === 'foods,screen' && shownCharts(history, { open: new Set(['foods']) }).openable.join() === 'foods');
+    check('shownCharts: a resumed search that replays an earlier stage shows that one; a running part with no chart (confirming picks) leaves the last', shown(shownCharts(history, { running: 'foods' })) === 'foods' && shownCharts(history, { running: 'foods' }).openable.join() === 'screen' && shown(shownCharts(history, { running: 'confirming picks' })) === 'screen');
     check('shownCharts: a loaded result shows every stage, with no buttons', shown(shownCharts(history, { all: true })) === 'foods,screen' && shownCharts(history, { all: true }).openable.length === 0);
     const grouped = shownCharts(buildHistory([rec('greedy step 1', 'free'), rec('greedy step 1 groups', 'free')]));
     check('shownCharts: a race over budget groups follows its stage', grouped.show('greedy step 1') && grouped.show('greedy step 1 groups') && grouped.openable.length === 0);
