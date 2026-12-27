@@ -12,6 +12,9 @@
             color: #f0f0f0;
         }
 
+        /* Bootstrap's own grey for hints (#6c757d) is too dark to read on the dark page. */
+        body.dark-mode .text-secondary { --bs-secondary-rgb: 180, 180, 180; }
+
         body.dark-mode header {
             background-color: #666;
         }

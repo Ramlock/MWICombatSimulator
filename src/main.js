@@ -2298,7 +2298,7 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        tableRow += window.prices ? price : '';
+        tableRow += window.prices ? priceText(price) : '';
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += numberHtml(dropAmount);
         tableRow += '</td><td data-total="' + price * dropAmount + '">';
@@ -2324,7 +2324,7 @@ function showKills(simResult, playerToDisplay) {
         let tableRow = '<tr class="' + name.replace(/\s+/g, '') + '"><td data-i18n="itemNames.';
         tableRow += name;
         tableRow += '"></td><td contenteditable="true">';
-        tableRow += window.prices ? price : '';
+        tableRow += window.prices ? priceText(price) : '';
         tableRow += '</td><td data-amount="' + dropAmount + '">';
         tableRow += numberHtml(dropAmount);
         tableRow += '</td><td data-total="' + price * dropAmount + '">';
@@ -2485,7 +2485,7 @@ function showConsumablesUsed(simResult, playerToDisplay) {
         tableRow += consumable;
         tableRow += '"></td><td contenteditable="true">';
         let price = marketPrice(consumable, document.getElementById('selectPrices_consumables').value);
-        tableRow += window.prices ? price : '';
+        tableRow += window.prices ? priceText(price) : '';
         tableRow += '</td><td data-amount="' + amount + '">';
         tableRow += numberHtml(amount);
         tableRow += '</td><td data-total="' + price * amount + '">';
@@ -5961,6 +5961,9 @@ document.addEventListener("focusin", (e) => {
 document.addEventListener("focusout", (e) => {
     if (isPriceCell(e.target) && typedPrice(e.target.innerText) === undefined) e.target.innerText = e.target.dataset.price;
 });
+
+// A price as its cell shows it: at most two decimals, as a price that is worked out (a chest, a Cowbell) can end in 0.0000000002. The totals use the exact price.
+const priceText = (price) => String(Math.round(price * 100) / 100);
 
 // The results on the page drawn again at the prices and price settings of now: the last single result and the last multi-zone table, with their own
 // drops. No simulation runs. Every change of a price setting (Price Settings, a typed drop price) goes through here.
