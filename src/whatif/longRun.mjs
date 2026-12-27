@@ -96,7 +96,7 @@ export function createLongRun(o) {
             show(body);
         } catch (err) { if (w === run.watch && !o.timedOut(err)) { o.say('runnerGone'); run.stopWatching(); } }
         if (w !== run.watch) return;
-        if (run.status && run.status.state !== 'running') { run.stopWatching(); run.loadList(); return; }
+        if (run.status && run.status.state !== 'running') { run.stopWatching(); run.loadList(run.id); return; }
         w.timer = setTimeout(() => poll(w), run.pending ? FAST_POLL_MS : POLL_MS);
     }
     function show(status) {
@@ -111,15 +111,16 @@ export function createLongRun(o) {
         o.drawButton();
     }
 
-    // The runner's list, newest first; a run still running when the window opens is followed.
-    run.loadList = async () => {
+    // The runner's list, newest first; a run still running when the window opens is followed. ended: the run whose poll just ended, which a list that still
+    // calls it running does not start again (the two would ask each other without a wait).
+    run.loadList = async (ended = null) => {
         try {
             const { ok, body } = await o.request(api.list);
             if (!ok || !Array.isArray(body)) return; // a runner from before this kind of run has no list
             run.list = body;
             o.drawList();
             const running = body.find((r) => r.state === 'running');
-            if (running && !run.watch && !o.pageRuns()) run.follow(running.id);
+            if (running && running.id !== ended && !run.watch && !o.pageRuns()) run.follow(running.id);
         } catch (err) { /* the runner is gone; the buttons report it */ }
     };
     // One of the earlier runs, picked from the list.
