@@ -67,6 +67,16 @@ const goal = 'profit';
     check(c2.contending + c2.paused === 3 && set[0].bounds && true, 'a refuted candidate is counted in no pool');
 }
 
+// Time-only rows (skill levels, never bought) stand in the free pool by their cost of 0: they lead no pool and set no line for the changes that can be picked.
+{
+    const skill = (n) => cand('s' + n, 1000 + n, 1, 0, { timeOnly: true }), skills = [skill(1), skill(2), skill(3), cand('s4', 10, 1, 0, { timeOnly: true })], real = cand('order', 100, 30), poor = cand('poor', 1, 1);
+    const all = [...skills, real, poor], c = R.contention(all, { K: 2, mult: 3, goal, rank });
+    check(real.status === 'contending' && c.pools[0].leaders.map((x) => x.id).join() === 'order,poor', 'skill levels: a free change below every one of them stays in contention, and leads', JSON.stringify(all.map((x) => [x.id, x.status])));
+    check(skills.map((x) => x.status).join() === 'contending,contending,contending,paused' && c.contending + c.paused === all.length, 'skill levels: they are paused by the leaders of their own kind, and counted');
+    const only = R.contention([skill(1)], { K: 2, mult: 3, goal, rank });
+    check(only.pools.length === 1 && only.pools[0].leaders.length === 0 && only.contending === 1, 'skill levels alone: a pool with nothing to pick');
+}
+
 // byPlayer (Stage F / D): one pool pair per player.
 {
     const set = [cand('x1', 100, 5, 0, { player: 'A' }), cand('x2', 10, 1, 0, { player: 'A' }), cand('y1', 10, 1, 0, { player: 'B' })];
