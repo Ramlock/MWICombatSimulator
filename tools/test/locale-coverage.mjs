@@ -126,6 +126,7 @@ const notTheGameWord = {
     'whatIf.progress.partStepsShort:time': "\"one at a time\" is uma a uma, not the game's Tempo (a duration)",
     'whatIf.progress.partSteps:time': "\"one at a time\" is uma a uma, not the game's Tempo (a duration)",
     'whatIf.progress.partConfirmationWaiting:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
+    'whatIf.progress.partBaseTip:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.progress.partScreen:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.progress.partStep:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.progress.col.progressTip:all': '"of all" is a count (do total), not the game\'s Tudo (a filter)',

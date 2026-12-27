@@ -65,10 +65,11 @@ for (const mode of ['accept', 'skip']) {
 
 // ---- One press on a race of changes (the screen), Accept and Skip ----
 // Round 14 of the screen: Accept takes one change there (the screen's round 15 shows one acceptable), and the screen has left a change out by its pick
-// check by then (the fall-back rule ran); the search is stopped once the screen has ended.
+// check by then (the fall-back rule ran); the search is stopped once the screen has ended. No run limit (--near-runs 0): with it this screen ends by itself after 9 rounds.
+const longScreen = { ...noSteps, 'near-runs': 0 };
 for (const mode of ['accept', 'skip']) {
-    const r1 = await search(noSteps, { presses: [{ stage: 'screen', round: 14, mode }], haltAfter: 'screen' });
-    const r2 = await search(noSteps, { haltAfter: 'screen', prior: r1 });
+    const r1 = await search(longScreen, { presses: [{ stage: 'screen', round: 14, mode }], haltAfter: 'screen' });
+    const r2 = await search(longScreen, { haltAfter: 'screen', prior: r1 });
     check(`screen ${mode}: the first search ended the screen by the press after round 14`, r1.result.endedByUser.screen === 14 && !!r1.result.endedBySkip.screen === (mode === 'skip'), diff(r1, r1));
     check(`screen ${mode}: the resumed search ends the screen at round 14 with the same outcome`, same(r1, r2) && !r2.rounds.some((x) => x.stage === 'screen' && x.round > 14), diff(r1, r2));
 }
