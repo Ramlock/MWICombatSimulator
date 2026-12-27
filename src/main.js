@@ -37,7 +37,7 @@ import achievementDetailMap from "./combatsimulator/data/achievementDetailMap.js
 import { fetchMarketplace } from "./marketplace.mjs";
 import { profitPerDay, mapKey } from "./xpChart.mjs";
 import { priceDrops, cleanTypedPrices } from "./typedDropPrices.mjs";
-import { unitPrice } from "./unitPrice.mjs";
+import { unitPrice, addDerivedPrices } from "./unitPrice.mjs";
 import { workerErrorReport, windowErrorReport } from "./errorReport.mjs";
 import { createXpChartView } from "./xpChartView.js";
 import { splitGroupImport, applyGroupSelection } from "./groupSelection.mjs";
@@ -5949,19 +5949,7 @@ async function fetchPrices() {
             }
         } 
 
-        window.prices["/items/coin"] = { "ask": 1, "bid": 1, "vendor": 1 };
-
-        for (const chest of ["/items/small_treasure_chest", "/items/medium_treasure_chest", "/items/large_treasure_chest"]) {
-            // A chest's drops are priced by unitPrice, the one function every other drop goes through; a drop with no price at all is worth nothing.
-            const chestValue = (side) => openableLootDropMap[chest].map((item) => Math.max(0, unitPrice(window.prices, item.itemHrid, side)) * item.dropRate * (item.maxCount + item.minCount) / 2).reduce((a, b) => a + b, 0);
-            window.prices[chest] = {
-                "ask": chestValue('ask'),
-                "bid": chestValue('bid'),
-                "vendor": openableLootDropMap[chest].map((item) => {
-                    return item.itemHrid in window.prices ? window.prices[item.itemHrid].vendor : 0;
-                }).reduce((a, b) => a + b, 0),
-            };
-        }
+        addDerivedPrices(window.prices, openableLootDropMap); // Coin, Cowbells and the treasure chests: no market row of their own
 
     } catch (error) {
         console.error(error);
