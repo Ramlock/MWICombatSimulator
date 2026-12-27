@@ -294,6 +294,22 @@ test('a stop of combat ends the last fight at its last update, with its window a
     }
 });
 
+test('a break in the connection splits the window into two fragments, whatever message comes first after it; a pause under the bound does not', () => {
+    const first = { init: { type: 'init_character_data', character: { id: 7 } }, quests: { type: 'quests_updated', endCharacterQuests: [] }, action: { type: 'action_completed', endCharacterAction: { actionHrid: '/actions/combat/zone_a' } }, late: BU(77, {}, {}), none: null };
+    for (const [name, m] of Object.entries(first)) for (const away of [REC.GAP_MS, REC.GAP_MS + 1, 3600e3]) {
+        const r = fresh();
+        r.handle(NB(1, [unit()], [mon('/monsters/m')]), 1000);
+        r.handle(BU(1, {}, { 0: ent(900, 0, 1, 0) }), 5000);
+        const back = 5000 + away;
+        if (m) r.handle(m, back - 200);
+        r.handle(NB(9, [unit()], [mon('/monsters/m')]), back);
+        r.handle(NB(10, [unit()], [mon('/monsters/m')]), back + 9000);
+        const fr = J(r.state.windows[0].fragments), split = away > REC.GAP_MS;
+        assert.equal(r.state.windows.length, 1);
+        assert.deepEqual(fr.map((f) => [f.startedAt, f.endedAt]), split ? [[1000, 5000], [back, back + 9000]] : [[1000, back + 9000]], name + ' ' + away);
+    }
+});
+
 test('windows: same conditions share one window, a changed drop rate or zone opens a new one', () => {
     const r = fresh();
     const nbR = (id, rate) => NB(id, [unit({ combatDetails: { combatStats: { hpRegenPer10: 0.01, combatDropRate: rate } } })], [mon('/monsters/m')]);

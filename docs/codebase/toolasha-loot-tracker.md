@@ -279,7 +279,7 @@ Encounter row: `battleId`, `startedAt` and `endedAt` (server time), `monsters[]`
 
 Format envelope: `{ "format": "mwics-loot", "version": 1, "exportedAt": ..., "selfOnly": false, "windows": [...], "encounters": [...], "lootLog": [] }`. `slot` is the index in `new_battle` `players[]`; `self` is set only when the player's character id is known from `init_character_data`. Names, character ids and user ids are never in the file. With `selfOnly` on, `players[]` holds only the `self` entry (if `self` cannot be determined, the export refuses and says so).
 
-**Windows** (proposed) start at the first `new_battle` after a change of zone, tier, `combatStartTime`, party size, or any player's `combatDropRate`, `combatRareFind`, `combatDropQuantity` or levels. The buff map is never a window key (it changes almost every encounter); buff changes go to `buffEvents`. **Fragments** split a window where messages stop for longer than a gap threshold (placeholder 60 s).
+**Windows** (proposed) start at the first `new_battle` after a change of zone, tier, `combatStartTime`, party size, or any player's `combatDropRate`, `combatRareFind`, `combatDropQuantity` or levels. The buff map is never a window key (it changes almost every encounter); buff changes go to `buffEvents`. **Fragments** split a window where messages stop for longer than a gap threshold (placeholder 60 s; since 0.17.1 counted from the last fight's own last message, since after a reconnect `init_character_data` comes before the next `new_battle`).
 
 ### Attribution rules (proposed; each tested on the capture)
 

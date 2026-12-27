@@ -742,7 +742,7 @@
         // opts.saveTalismans; savedAt says when), null (not known).
         const noTalismans = () => ({ list: [], power: null, slots: null, belt: null, from: null, savedAt: null });
         const S = {
-            server, tal: noTalismans(), selfId: null, zone: null, cur: null, prev: null, win: null, windows: [], encounters: [], quests: [], lastT: 0,
+            server, tal: noTalismans(), selfId: null, zone: null, cur: null, prev: null, win: null, windows: [], encounters: [], quests: [],
             dot: [], series: [], carry: [], manaFood: [], manaWait: [], idx: 0, stats: { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 },
             groups: new Map(), lastGroup: null,
         };
@@ -778,17 +778,14 @@
             if (!msg || typeof msg !== 'object') return;
             switch (msg.type) {
                 case 'init_character_data': setSelf(msg.character && msg.character.id); setTalismans(msg, t); setQuests(msg.characterQuests, t); break;
-                // The talisman messages only update what is known about the equipped talismans; they do not move the encounter gap clock.
-                case 'talismans_updated': updateTalismans(msg, t); return;
-                case 'character_stats_updated': setTalismanStats(msg.combatUnit && msg.combatUnit.combatDetails && msg.combatUnit.combatDetails.combatStats); return;
+                case 'talismans_updated': updateTalismans(msg, t); break;
+                case 'character_stats_updated': setTalismanStats(msg.combatUnit && msg.combatUnit.combatDetails && msg.combatUnit.combatDetails.combatStats); break;
                 case 'quests_updated': setQuests(msg.endCharacterQuests, t); break;
-                case 'items_updated': updateBelt(msg, t); return;
+                case 'items_updated': updateBelt(msg, t); break;
                 case 'action_completed': updateBelt(msg, t); onAction(msg.endCharacterAction); break;
                 case 'new_battle': gd = gameData(getClient()); onNewBattle(msg, t); break;
                 case 'battle_updated': onUpdate(msg, t); break;
-                default: return;
             }
-            S.lastT = t;
         }
 
         // ---- whose page this is ----
@@ -864,8 +861,10 @@
         // ---- encounter start: close the previous one, pick the window, take the baseline ----
         // S.cur is let go before anything here can throw, and the new fight opens also when the old one could not be closed: an error costs the fight
         // it happened in, never the ones after it. The error itself goes on to the caller.
+        // gap: the last fight's last message (lastAt), when it is more than REC.GAP_MS ago: a break in the connection, else null. Only the fight's own
+        // messages count: after a reconnect others come first (init_character_data).
         function onNewBattle(msg, t) {
-            const old = S.cur, gap = old && S.lastT && t - S.lastT > REC.GAP_MS;
+            const old = S.cur, gap = old && t - old.lastAt > REC.GAP_MS ? old.lastAt : null;
             S.cur = null;
             const snap = snapOf(msg.players || []);
             try { if (old) closeEncounter(old, snap, msg, t); } finally { openEncounter(msg, snap, t, gap); }
@@ -898,7 +897,7 @@
             const w = S.win;
             const zoneChanged = w && w.zone && S.zone && w.zone !== S.zone;
             if (w && w.key === key && !zoneChanged) {
-                if (gap) { w.fragments[w.fragments.length - 1].endedAt = S.lastT; w.fragments.push({ startedAt: t, endedAt: t, encounters: 0 }); }
+                if (gap !== null) { w.fragments[w.fragments.length - 1].endedAt = gap; w.fragments.push({ startedAt: t, endedAt: t, encounters: 0 }); }
                 monstersSeen(w, monsters);
                 diffBuffs(w, snap, t, msg.battleId);
                 return;

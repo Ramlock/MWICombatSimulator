@@ -261,9 +261,9 @@ test('garbage talisman messages change nothing and do not throw; they do not mov
     const r = mk();
     r.handle(INIT(TALS, 0.2, 3), 500);
     r.handle(NB(1, [unit(SELF)], [mon('/monsters/m')]), 1000);
-    const last = r.state.lastT;
+    const last = r.state.cur.lastAt;
     for (const m of [{ type: 'talismans_updated' }, { type: 'talismans_updated', endCharacterTalismans: [null, {}, 5], deletedTalismanIds: 'x' }, { type: 'character_stats_updated' }, { type: 'character_stats_updated', combatUnit: {} }, { type: 'character_stats_updated', combatUnit: { combatDetails: { combatStats: { talismanPower: 'x' } } } }]) r.handle(m, 999999);
-    assert.equal(r.state.lastT, last);
+    assert.equal(r.state.cur.lastAt, last);
     assert.equal(r.state.tal.power, 0.2);
     assert.deepEqual(J(r.state.tal.list.map((x) => x.id).sort()), [3197, 3203, 3233]);
 });

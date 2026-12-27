@@ -9,6 +9,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 - Recorder: an error while a battle start is read costs that fight only. Before, one such error stopped the recording, the damage panel and the sending until the page was reloaded, and nothing said so.
 - Recorder: when combat is stopped, the last fight ends at its last update. Before, it lasted until combat was started again, so a pause of hours counted as recorded time with no loot.
 - Recorder: the first fight after a change of zone is recorded under the new zone. Before, it went under the zone before it.
+- Recorder: a break in the connection of more than a minute is marked in the recording (a new fragment of the window). Before, the message the game sends first after a reconnect hid it.
 - New: when two fights in a row cannot be read, a notice says so and stays until a fight is read whole again.
 
 ### 0.17.0 (2026-12-27)
