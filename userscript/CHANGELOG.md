@@ -4,6 +4,30 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.17.2 (2026-12-27)
+
+- Damage panel: the lines of "Session" have a point each 3 s from the start, like those of "This fight". Before, each finished fight was one point, so the first minutes showed only a few. As a session grows, its points are still joined two by two, so there are never more than 60. A session already under way when the script is updated keeps the longer points it has.
+
+### 0.17.1 (2026-12-27)
+
+- Recorder: an error while a battle start is read costs that fight only. Before, one such error stopped the recording, the damage panel and the sending until the page was reloaded, and nothing said so.
+- Recorder: when combat is stopped, the last fight ends at its last update. Before, it lasted until combat was started again, so a pause of hours counted as recorded time with no loot.
+- Recorder: the first fight after a change of zone is recorded under the new zone. Before, it went under the zone before it.
+- Recorder: a break in the connection of more than a minute is marked in the recording (a new fragment of the window). Before, the message the game sends first after a reconnect hid it.
+- "Import party from game" gives the party of the character you play. Before, until that character's first fight it could give the party another of your characters last fought with, or a party you had left.
+- "Only my own data" leaves out everything of the other party members. Before, their buff changes and casts still went into the file and to the helper, and so did whole fights that were already waiting to be sent when it was turned on.
+- Recorder: the food use of the last four fights before you switch to another tab is right in the helper's file too. Before, those fights were sent the moment the tab was hidden, before the last food ticks were counted.
+- New: when two fights in a row cannot be read, a notice says so and stays until a fight is read whole again.
+- New: when a fight is under way and the game has sent nothing of it for 10 minutes, a notice says that the connection may be lost and nothing is recorded. It goes at the next battle message. Not in the Labyrinth, which has rooms with no fight.
+
+### 0.17.0 (2026-12-27)
+
+- New: on an item's tooltip, one line says what the item would do to your damage in the zone you fight in: "In place of <the item you wear>: +3.2 % (+410/s) vs <zone>, this fight", green for more and red for less. On an item you wear it says how much of your damage it brings: "Share of my damage". It works from your own recorded damage and the game's formula, with enhancement, belt, talismans, Talisman Power, levels, buffs and the enemies of the zone counted. Before the first fight it uses the last zone you fought in, and says so. "On an item's tooltip" in Settings turns it off.
+- What the line does not know: an item that would change the order of your casts or how long your mana lasts. When the gear the page knows does not give the stats the game sent, no line is shown.
+- Damage panel: a new view in your own details, "Where it comes from", beside "By ability". It splits your damage a second between levels, gear, enhancement, talismans, house rooms, coffee, other buffs and each teammate's buffs; a line opens into what is in it. Under it, the health and mana you really gained a second: regeneration, food and drinks, heals, life steal, mana leech and Ripple.
+- Your exported gear and skill levels follow the game: an item changed or a level gained after the page was loaded is in the next export. Before, both were those of the page's load.
+- A script the script manager takes for a new one, because its name changed, asks the helper for its token again by itself when this browser sent to a helper before. It works from the first run of this version on.
+
 ### 0.16.3 (2026-12-24)
 
 - The belt is in the exported gear, yours and that of a teammate whose profile you opened. Before, it was left out, so the simulator showed no belt. Open a teammate's profile once more to get their belt.
