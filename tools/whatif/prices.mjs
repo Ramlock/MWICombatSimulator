@@ -56,6 +56,43 @@ export function makePricer(market) {
     return { buy, sell, upgrade, swap, listedLevels };
 }
 
+// ---- One purchase per slot ----
+// The changes of one search are bought together, so a later change to a slot already changed replaces the earlier one: the earlier item is never
+// bought, never resold, and the slot is one purchase from the item the player owns to the last item picked.
+// A purchase: { from: { item, level } | null (the item owned; null = an empty slot), to: { item, level }, cost (buy `to`, sell `from`) }.
+// The search keeps one per changed slot, by '<player>:<slot>' (bookPurchases).
+
+// The price of putting `to` in a slot that now shows `worn` (null = empty). `bought`: the slot's purchase so far, none when the worn item is one the
+// player owns. With one, the price is the difference between the two whole purchases:
+//   cost       what the change adds to the slot's purchase (below 0 when the new item is the cheaper one);
+//   spend      what it adds to the player's spending, where a purchase that frees Coin counts 0 (budgets.mjs spendOf);
+//   purchase   the slot's whole purchase with this change in it;
+//   insteadOf  the purchases it replaces, [{ item, level, cost }].
+export function slotPrice(pricer, bought, worn, to) {
+    const from = bought ? bought.from : worn, back = from && from.item === to.item && from.level === to.level;
+    const whole = back ? { cost: 0, path: 'owned', to: to.level, known: true } : pricer.swap(from?.item ?? null, from?.level ?? 0, to.item, to.level);
+    const purchase = { from, to, cost: whole.cost };
+    if (!bought) return { ...whole, purchase };
+    return { ...whole, cost: whole.cost - bought.cost, spend: Math.max(whole.cost, 0) - Math.max(bought.cost, 0), purchase, insteadOf: [{ ...bought.to, cost: bought.cost }] };
+}
+
+// The price of wearing an item the player already owns in the slots `keys`: nothing to buy, and what the search bought for those slots is not bought
+// after all. {} when it bought nothing there.
+export function ownedInstead(purchases, keys) {
+    const dropped = keys.map((k) => purchases[k]).filter(Boolean);
+    if (!dropped.length) return {};
+    const cost = dropped.reduce((a, d) => a - Math.max(d.cost, 0), 0);
+    return { cost, spend: cost, insteadOf: dropped.map((d) => ({ ...d.to, cost: d.cost })) };
+}
+
+// The purchases once the change `m` is taken: a bought item's slot holds its purchase, an owned item's slots hold none.
+export function bookPurchases(purchases, m) {
+    const out = { ...purchases };
+    if (m.kind === 'owned') for (const g of m.groups) delete out[g];
+    else if (m.cost.purchase) out[`${m.player}:${m.slot}`] = m.cost.purchase;
+    return out;
+}
+
 // His words, 2026-11-14: "I think this limitation needs to go away, try every level. Most will fail fast on cost anyway." With no
 // --max-up and no --swap-levels, the levels offered are the levels the market sells.
 
