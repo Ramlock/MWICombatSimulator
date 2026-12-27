@@ -162,6 +162,11 @@
         .whatif-places-table td.whatif-dim span { color: inherit; } /* a look-only figure stays dim (no gain colour) */
         .whatif-places-state[data-state="running"] { background: rgba(61, 139, 253, .2); border-color: #3d8bfd; color: #9ec5fe; }
         .whatif-places-state[data-state="error"] { border-color: #c0392b; color: #ff8787; }
+        .whatif-gear-state[data-state="done"] { background: rgba(46, 158, 94, .18); border-color: #2e9e5e; color: #7bd3a4; }
+        .whatif-gear-chips { margin: .4rem 0; }
+        .whatif-gear-setup, .whatif-gear-table, .whatif-gear-found { width: 100%; }
+        .whatif-gear-setup td { white-space: normal; } /* a long item name wraps before the window scrolls sideways */
+        .whatif-gear-setup td:first-child { white-space: nowrap; }
         .whatif-help { display: inline-flex; align-items: center; justify-content: center; width: 1.15em; height: 1.15em; border-radius: 50%; border: 1px solid #6c757d; color: #adb5bd; font-size: .72rem; font-weight: 600; cursor: help; position: relative; margin-left: .35em; vertical-align: .1em; }
         .whatif-help:hover, .whatif-help:focus { border-color: #9ec5fe; color: #9ec5fe; outline: none; }
         /* The help marks' one tooltip (src/whatif/tip.mjs places it, inside the window, over everything). */
@@ -2139,6 +2144,19 @@
                             <button type="button" class="btn btn-secondary btn-sm" id="buttonWhatIfPlacesLoad" data-i18n="common:whatIf.load">Show</button>
                         </div>
                         <div id="whatIfPlacesRun"></div>
+                    </div>
+                    <!-- Search in level 95 gear (src/whatif/gearPanel.mjs, drawn by whatIfDrawGear* in src/main.js): what everyone would wear behind a fold, one button, earlier runs, the run's block -->
+                    <div id="whatIfGear" class="whatif-places">
+                        <div id="whatIfGearFold"></div>
+                        <div id="whatIfGearSetup" class="whatif-more" hidden></div>
+                        <div class="flex-wrap gap-2 align-items-center whatif-toolbar" id="whatIfGearRow">
+                            <button type="button" class="btn btn-primary btn-sm" id="buttonWhatIfGear">Search in this gear</button>
+                            <span id="whatIfGearNeed" class="small text-secondary" data-i18n="common:whatIf.gear.needsRunner" hidden>The search in level 95 gear needs the runner.</span>
+                            <span class="ms-3" data-i18n="common:whatIf.gear.earlier">Earlier runs in level 95 gear</span>
+                            <select id="selectWhatIfGearRun" class="form-select form-select-sm" style="width: auto;"></select>
+                            <button type="button" class="btn btn-secondary btn-sm" id="buttonWhatIfGearLoad" data-i18n="common:whatIf.load">Show</button>
+                        </div>
+                        <div id="whatIfGearRun"></div>
                     </div>
                     <div id="whatIfProgress"></div>
                     <div id="whatIfMessage" class="whatif-warn"></div>
