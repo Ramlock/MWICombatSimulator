@@ -587,6 +587,9 @@ export async function main(settings, seams) {
         return n;
     }
     // Swaps to an item in the exporter's inventory: no gold cost; selling it instead is its only price (after tax).
+    // The hands are one place: a two-hand weapon empties the main and the off hand, a main-hand weapon empties the two-hand slot (its row
+    // changes all three groups, so the off hand is offered its items once the step is taken), and an off-hand item waits while a two-hand
+    // weapon is worn (emptySlotOpen, the market swaps' rule): alone it would leave the player with no weapon.
     function ownedCands(setups, p, slots) {
         const ex = exportFor(p);
         if (!ex) return [];
@@ -597,18 +600,19 @@ export async function main(settings, seams) {
             const L = inv.enhancementLevel || 0, key = inv.itemHrid + '+' + L;
             if (seen.has(key)) continue;
             seen.add(key);
-            const twoHand = type === 'two_hand';
+            const twoHand = type === 'two_hand', wornTwo = slotItem(setups, p, 'two_hand'), overTwo = type === 'main_hand' && !!wornTwo;
+            if (type === 'off_hand' && !emptySlotOpen(setups, p, type)) continue;
             const slot = twoHand ? 'main_hand' : type; // a two-hand weapon replaces the main hand and empties the off hand
             if (!slots.includes(slot) || (slot === 'charm' && !charmsOn)) continue;
-            const it = slotItem(setups, p, slot) || (twoHand ? slotItem(setups, p, 'two_hand') : null);
+            const it = slotItem(setups, p, slot) || (twoHand || overTwo ? wornTwo : null);
             if (it && it.itemHrid === inv.itemHrid && it.enhancementLevel === L) continue;
             const desc = `${p} ${slot} ${it ? short(it.itemHrid) + ' +' + it.enhancementLevel : 'empty'} -> owned ${short(inv.itemHrid)} +${L}`;
             if (styleDrop(fit, item, { id: `${p}:${slot}=own:${short(inv.itemHrid)}+${L}`, player: p, kind: 'owned', slot, desc, from: it ? { item: it.itemHrid, level: it.enhancementLevel } : null, to: { item: inv.itemHrid, level: L } })) continue;
             const sale = pricer.sell(inv.itemHrid, L);
             const note = sale.noBuyer ? 'owned; no buyer' : `owned; selling it instead: ${fmt(sale.value)} ${TAX_LABEL}`;
             const ops = twoHand ? [{ op: 'unequip', player: p, slot: 'main_hand' }, { op: 'unequip', player: p, slot: 'off_hand' }, { op: 'equip', player: p, slot: 'two_hand', item: inv.itemHrid, level: L }]
-                : [{ op: 'equip', player: p, slot, item: inv.itemHrid, level: L }];
-            const groups = twoHand ? [`${p}:main_hand`, `${p}:off_hand`, `${p}:two_hand`] : [`${p}:${slot}`];
+                : [...(overTwo ? [{ op: 'unequip', player: p, slot: 'two_hand' }] : []), { op: 'equip', player: p, slot, item: inv.itemHrid, level: L }];
+            const groups = twoHand || overTwo ? [`${p}:main_hand`, `${p}:off_hand`, `${p}:two_hand`] : [`${p}:${slot}`];
             out.push({ id: `${p}:${slot}=own:${short(inv.itemHrid)}+${L}`, kind: 'owned', groups, player: p, slot, monotone: false, desc, ops, cost: { ...FREE('owned', note), ...ownedInstead(purchases, groups) } });
         }
         return out;
@@ -1393,7 +1397,7 @@ export async function main(settings, seams) {
         // A step joins the chain (one path for a lone pick and a set accepted together): every member is paid and joins the base; a set is one step whose
         // row is the members joined (" + "), their summed cost and the set's fresh reading, with `members` (each one's marginal: the set against the set
         // without it, on the same seeds). The race restarts on the new base with the survivors, rebuilt from the new setup (a survivor whose change no
-        // longer applies drops out): the equipment slots an equipment member changed get fresh candidates from the new item, as in phase 1; the other
+        // longer applies drops out): the equipment slots an equipment member changed get fresh candidates (market and owned) from the new item, as in phase 1; the other
         // groups touched keep only their survivors, so a loadout step does not re-add dozens. `orig`: the race's candidate a refined pick came from.
         // THE MERGE (the private design's section 10, placement B): each round, the books or switch row not yet taken with the shortest payback
         // is compared with the race's pick, and the shorter payback is taken; a taken row is bought through takeStep (its levels join the base,
@@ -1457,7 +1461,7 @@ export async function main(settings, seams) {
             const equipTouched = new Set(members.filter((m) => m.kind === 'equip' || m.kind === 'owned').flatMap((m) => m.groups)), ids = new Set(members.flatMap((m) => [m.id, m === members[0] ? orig.id : m.id]));
             const survivors = new Set(cur.filter((c) => !ids.has(c.id) && c !== orig && !c.timeOnly).map((c) => c.id));
             cur = (await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => !dead.has(c.id) && c.cost.known && affordable(c, budgets, spent) && (
-                c.groups.some((g) => equipTouched.has(g)) && c.kind === 'equip'
+                c.groups.some((g) => equipTouched.has(g)) && (c.kind === 'equip' || c.kind === 'owned')
                     ? (c.monotone || !onlyCands || onlyCands.includes(c.id))
                     : c.groups.some((g) => touched.has(g)) && (c.kind === 'trigger' || c.kind === 'food-fill') ? false // stale: built on the owner's old list / old foods
                         : (survivors.has(c.id) && !ids.has(c.id))));
