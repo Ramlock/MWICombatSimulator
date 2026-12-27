@@ -12,7 +12,8 @@
             "Achievements: the seven the patch added are in; the Elite tier's +2% damage now needs its three new ones too, so import again once you have them",
             "Buffs: a buff on a player who dies now ends on time after the revive",
             "What-if: a change is now ruled out only by your Smallest gain worth showing field (0.12% unless you change it), not by a hidden 1%, so small, cheap upgrades stay in; See details says which limit it was",
-            "What-if: a change still too close to your limit to call after 8 runs is not measured any further; it stays listed as about at your limit"
+            "What-if: a change still too close to your limit to call after 8 runs is not measured any further; it stays listed as about at your limit",
+            "What-if: when nothing is picked, the last measurement of your setup as it is now has its own row in Search progress, instead of minutes with nothing on screen"
         ]
     },
     "2026-12-13":

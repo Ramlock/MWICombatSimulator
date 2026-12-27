@@ -359,6 +359,8 @@
             "partHalving": "Narrowing down, round {{n}}",
             "partStep": "Change {{n}}",
             "partConfirmation": "Final check of the whole set",
+            "partBase": "Your setup as it is, last measurement",
+            "partBaseTip": "No change was picked. Longer runs of your setup as it is now give a precise profit figure; no change is tried any more.",
             "optionsLeft": "{{n}} options left",
             "optionsLeftOne": "{{n}} option left",
             "endedByYou": "ended by you",

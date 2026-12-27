@@ -1,4 +1,4 @@
-// Test: a race stage's three counts add up to its candidates at every message and every record: In the running (stageContending, the record's
+// Test: a race stage's four counts add up to its candidates at every message and every record: About at the limit (stageNear, candidates.near), In the running (stageContending, the record's
 // candidates.contending), Set aside (stagePaused, candidates.paused) and Ruled out (stageDropped, the record's refuted + out), through the cut, a leader
 // left out by its check, a change that comes back, a player whose pool has its pick, and the stage's end.
 // Runs the search on the synthetic scenario (tools/whatif/synthetic.mjs, scenario tools/test/synthetic/scenario.json) with the noise salts below, up to
@@ -32,13 +32,13 @@ async function search(name, sc, extra = { 'max-steps': 0 }, stopAt = (rec) => re
                 seq++;
                 if (rec.provisional) return;
                 const c = rec.candidates;
-                rows.push({ kind: 'record', seq, stage: rec.stage, round: rec.round, total: c.total, contending: c.contending, paused: c.paused, dropped: c.refuted + c.out, refuted: c.refuted, out: c.out, locked: c.locked, pools: rec.pools.map((q) => ({ key: q.key, contending: q.contending, paused: q.paused })) });
+                rows.push({ kind: 'record', seq, stage: rec.stage, round: rec.round, total: c.total, contending: c.contending, paused: c.paused, dropped: c.refuted + c.out, near: c.near, refuted: c.refuted, out: c.out, locked: c.locked, pools: rec.pools.map((q) => ({ key: q.key, contending: q.contending, paused: q.paused })) });
                 if (stopAt(rec)) stop.requested = true;
             },
             onProgress: (p) => {
                 seq++;
                 if (p.stageContending === undefined) return;
-                rows.push({ kind: 'message', seq, stage: p.stage, round: p.round ?? null, phase: p.phase ?? null, ended: p.stageEnded ?? null, total: p.stageCandidates, contending: p.stageContending, paused: p.stagePaused, dropped: p.stageDropped, back: p.stageBack });
+                rows.push({ kind: 'message', seq, stage: p.stage, round: p.round ?? null, phase: p.phase ?? null, ended: p.stageEnded ?? null, total: p.stageCandidates, contending: p.stageContending, paused: p.stagePaused, dropped: p.stageDropped, near: p.stageNear, back: p.stageBack });
             },
         });
     } finally { console.log = quiet; }
@@ -46,17 +46,17 @@ async function search(name, sc, extra = { 'max-steps': 0 }, stopAt = (rec) => re
     return rows;
 }
 
-const sumOf = (r) => r.contending + r.paused + r.dropped;
+const sumOf = (r) => r.contending + r.paused + r.dropped + r.near;
 let leftOut = 0, returned = 0, locked = 0;
 async function verify(name, ...args) {
     const rows = await search(name, ...args), msgs = rows.filter((r) => r.kind === 'message'), recs = rows.filter((r) => r.kind === 'record');
     for (const kind of ['message', 'record']) {
         const list = kind === 'message' ? msgs : recs, over = list.filter((r) => sumOf(r) > r.total), under = list.filter((r) => sumOf(r) < r.total);
-        check(`${name}: at every ${kind} of a race the three counts add up to the stage's candidates (${list.length} ${kind}s)`, list.length > 0 && !over.length && !under.length, `${over.length} over, ${under.length} under, e.g. ${JSON.stringify([...over.slice(0, 1), ...under.slice(0, 1)])}`);
+        check(`${name}: at every ${kind} of a race the four counts add up to the stage's candidates (${list.length} ${kind}s)`, list.length > 0 && !over.length && !under.length, `${over.length} over, ${under.length} under, e.g. ${JSON.stringify([...over.slice(0, 1), ...under.slice(0, 1)])}`);
     }
     // A record and the progress message sent just before it (the same moment) carry the same counts.
     const before = (rec) => msgs.filter((m) => m.seq < rec.seq && m.stage === rec.stage && m.round === rec.round).pop();
-    const differ = recs.filter((rec) => { const m = before(rec); return !m || ['total', 'contending', 'paused', 'dropped'].some((k) => m[k] !== rec[k]); });
+    const differ = recs.filter((rec) => { const m = before(rec); return !m || ['total', 'contending', 'paused', 'dropped', 'near'].some((k) => m[k] !== rec[k]); });
     check(`${name}: a round's record carries the counts of the progress message sent with it (${recs.length} records)`, recs.length > 0 && !differ.length, JSON.stringify(differ.slice(0, 1).map((rec) => ({ rec, message: before(rec) }))));
     // The pool chips of a record are the same counts, pool by pool: they add up to the record's own while no player has his pick (his pools have no chips then).
     const add = (rec, k) => rec.pools.reduce((a, q) => a + q[k], 0);

@@ -358,6 +358,8 @@
             "partHalving": "逐步筛选，第 {{n}} 轮",
             "partStep": "改动 {{n}}",
             "partConfirmation": "整套改动的最终检验",
+            "partBase": "你当前的配置，最后一次测量",
+            "partBaseTip": "没有选中任何改动。对你当前的配置做更长的运行，以得到精确的利润数字；不再尝试任何改动。",
             "optionsLeft": "剩余 {{n}} 个选项",
             "optionsLeftOne": "剩余 {{n}} 个选项",
             "endedByYou": "由你结束",

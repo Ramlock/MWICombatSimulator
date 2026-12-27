@@ -13,7 +13,8 @@
 // A row whose winner is under its pick check carries checking, checkWhat ({ player, desc }), checkWho (foods and drinks: { index, of }), checkDone / checkPlanned;
 // a row whose winner a check left out carries failed ([{ stage, player, desc, seeds, gainPerUser, sePerUser, buyerNet?, buyerNetSe? }], in order); a race row carries
 // candidates (all of the stage's candidates, the bar's total), back (progress.stageBack: the changes a winner left out by its check brought back into the race) and, while a resumed round runs, kept ({ kept, total }: its runs the record held).
-// A part: { kind: 'foods'|'drinks'|'screen'|'halving'|'steps'|'step'|'moreSteps'|'confirmation', index, state: 'waiting'|'running'|
+// The 'base' row (stage 'base') is there only once it runs: a search whose first race picked nothing measures the setup as it is on longer runs.
+// A part: { kind: 'foods'|'drinks'|'screen'|'halving'|'steps'|'step'|'moreSteps'|'base'|'confirmation', index, state: 'waiting'|'running'|
 // 'done'|'skipped' (a finished search: the part never started and will not), runsPlanned, runsDone, runsUpTo (waiting halving), candidatesLeft, etaSeconds, maxSteps ('steps'),
 // stepsLeft ('moreSteps'), and on a part of a race stage: round, phase ('search', the one phase of a round), contending, paused, dropped, simHours
 // (the stage's counters: runs and simHours are cumulative over the stage, dropped never falls; contending and paused are the last finished
@@ -47,7 +48,7 @@ export function createParts(plan) {
         if (m) return { kind: 'halving', index: Number(m[1]) };
         m = /^greedy step (\d+)$/.exec(stage);
         if (m) return { kind: 'step', index: Number(m[1]) };
-        if (stage === 'confirmation') return { kind: 'confirmation', index: 0 };
+        if (stage === 'confirmation' || stage === 'base') return { kind: stage, index: 0 };
         return null;
     };
     const sameRow = (r, k) => r.kind === k.kind && r.index === k.index;
@@ -109,12 +110,13 @@ export function createParts(plan) {
                 const r = rows.find((x) => x.kind === kind && x.index === si);
                 out.push(r ? { ...r } : waiting(kind, si, poolsOf()[si], stages[si].k));
             }
-            const steps = rows.filter((r) => r.kind === 'step'), conf = rows.find((r) => r.kind === 'confirmation');
+            const steps = rows.filter((r) => r.kind === 'step'), conf = rows.find((r) => r.kind === 'confirmation'), baseRow = rows.find((r) => r.kind === 'base');
             if (!steps.length) out.push({ kind: 'steps', index: 0, state: 'waiting', maxSteps });
             for (const r of steps) out.push({ ...r });
             // The row of greedy step k is named "Change k+1" (the screen is change 1), so after it maxSteps - (k+1) changes can still be chosen.
             const k = steps.length ? steps[steps.length - 1].index : 0, more = maxSteps - k - 1;
             if (steps.length && more > 0 && !conf) out.push({ kind: 'moreSteps', index: k, state: 'waiting', stepsLeft: more });
+            if (baseRow) out.push({ ...baseRow });
             out.push(conf ? { ...conf } : { kind: 'confirmation', index: 0, state: 'waiting' });
             // A finished search (progress.stage 'done'): a part that never started will not run any more, so it is 'skipped' (the window says so, with no bar), and
             // the 'moreSteps' row (the steps the search could still have taken) goes. A part that ran is as it was.

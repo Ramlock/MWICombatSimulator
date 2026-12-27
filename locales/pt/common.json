@@ -357,6 +357,8 @@
             "partHalving": "Afunilando, rodada {{n}}",
             "partStep": "Mudança {{n}}",
             "partConfirmation": "Conferência final do conjunto",
+            "partBase": "Sua configuração atual, última medição",
+            "partBaseTip": "Nenhuma mudança foi escolhida. Execuções mais longas da sua configuração atual dão um número de lucro preciso; nenhuma mudança é mais testada.",
             "optionsLeft": "{{n}} opções restantes",
             "optionsLeftOne": "{{n}} opção restante",
             "endedByYou": "encerrada por você",

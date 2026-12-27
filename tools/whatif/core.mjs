@@ -217,7 +217,7 @@ export async function main(settings, seams) {
     let checkCtx = null;
     const checkOff = () => { checkCtx = null; };
     function report(patch = {}) {
-        if (patch.stage === 'confirmation' || patch.stage === 'done') for (const k of STAGE_END) delete progress[k];
+        if (patch.stage === 'base' || patch.stage === 'confirmation' || patch.stage === 'done') for (const k of STAGE_END) delete progress[k];
         if (patch.stage === 'confirmation' || patch.stage === 'done' || patch.stage === 'stopped') checkOff();
         Object.assign(progress, patch, stageCtx ? stageCtx() : {}, checkCtx ?? {});
         const wall = wallLog.reduce((a, r) => a + r.wallSeconds, 0), hours = wallLog.reduce((a, r) => a + r.h, 0);
@@ -1422,6 +1422,9 @@ export async function main(settings, seams) {
             if (toCheck) checkOn(label, at, whatOf(toCheck));
             if (!singlesDone) {
                 singlesDone = true;
+                // With a pick, the original base's runs count on that Change's check (checkOn above). With none, they are a part of their own ('base'), so the
+                // window shows the search's last measurement and not a finished search that goes on for minutes.
+                if (!toCheck) report({ stage: 'base', candidatesLeft: 0, runsDone: 0, runsPlanned: 0 });
                 // The original base (no food or drink change), per user, in the goal's unit: the mean over the base seeds of the confirmation's block.
                 // The rows below are measured against the baseline, this figure stays the original base.
                 if (!await ensure(req([], fin.h, fin.k * baseMult, 'base'))) return stop(result);

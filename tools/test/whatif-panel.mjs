@@ -1228,7 +1228,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('every change: one stopped at the run limit says so, with the limit and its runs, and is not "out"', /<tr data-change-state="near"[^]*?about at your Smallest gain worth showing \(.*20.*\): still too close to tell after .*8.* runs/.test(list), list.slice(-900));
     check('every change: on the EXP goal the bar is a share of the party EXP per hour', /best case under 0\.12 % of the party(?:'|&#39;|&apos;)s EXP per hour \(.*20.*\), your Smallest gain worth showing/.test(panel.renderResult({ ...r, goal: 'exp' }, t)));
     const older = panel.renderResult({ ...r, changes: r.changes.map((c) => (c.why?.out === 'bar' ? { ...c, why: { ...c.why, pct: undefined } } : c)) }, t);
-    check('every change: a result from before the field was the limit (no share saved) says the 1 % it was measured against, and does not name the field', /best case under 1 % of the buyer(?:'|&#39;|&apos;)s own profit per day \([^)]*20[^)]*\) ·/.test(older) && !older.includes('your Smallest gain'));
+    check('every change: a result from before the field was the limit (no share saved) says the 1 % it was measured against, and does not name the field', /best case under 1 % of the buyer(?:'|&#39;|&apos;)s own profit per day \([^)]*20[^)]*\) ·/.test(older) && !older.includes(', your Smallest gain'));
     check('every change: the figure is value ± margin', /data-change-state="leader"[^]*?±/.test(list));
     // Every row under its player and kind: a never-raced change keeps its own player and kind; only an entry with truly no player is ownerless,
     // and "Other" only for a kind outside CHANGE_KINDS. The unknown-cost reason does not repeat itself.

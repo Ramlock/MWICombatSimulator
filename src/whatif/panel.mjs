@@ -424,9 +424,10 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
             : r.kind === 'steps' ? t('progress.partStepsShort')
             : r.kind === 'step' ? stepLabel(t, r.index)
             : r.kind === 'moreSteps' ? t('progress.partMoreSteps', { n: r.stepsLeft })
+            : r.kind === 'base' ? t('progress.partBase')
             : t('progress.partConfirmation');
         // A long stage name is a short label; its sentence (the step limit, when the final check runs) is the label's help mark.
-        const labelTip = r.kind === 'steps' ? t('progress.partSteps', { n: r.maxSteps }) : r.kind === 'confirmation' && r.state === 'waiting' ? t('progress.partConfirmationWaiting') : '';
+        const labelTip = r.kind === 'steps' ? t('progress.partSteps', { n: r.maxSteps }) : r.kind === 'base' ? t('progress.partBaseTip') : r.kind === 'confirmation' && r.state === 'waiting' ? t('progress.partConfirmationWaiting') : '';
         const rounded = r.round !== undefined && r.round !== null && r.state !== 'waiting';
         const race = rounded && r.state === 'running';
         // The row's winner under its check (one code flow for every kind of row): the row reads "Checking the winner", the Details cell names the change and

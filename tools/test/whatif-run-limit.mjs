@@ -1,5 +1,6 @@
 // Test: the run limit of the what-if race in whole searches (rounds.mjs stopNear, --near-runs): a change whose true gain sits at the smallest gain worth showing
-// stops being measured after 8 runs, is listed as about at the limit and never picked; with no limit it is measured on. On the synthetic pool, no page.
+// stops being measured after 8 runs, is listed as about at the limit and never picked; with no limit it is measured on. That search picks nothing, so it also
+// shows its last step, the runs of the setup as it is, as a row of its own (progress.mjs 'base'). On the synthetic pool, no page.
 // Usage: node tools/test/run-tests.mjs whatif-run-limit.mjs        Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import path from 'node:path';
@@ -19,12 +20,15 @@ for (const e of scenario.effects) if (e.match.op === 'enhance') { delete e.searc
 scenario.request = { ...scenario.request, levers: ['equip'] };
 const ID = 'Alice:head+1', runsOf = (run) => Math.max(0, ...run.rounds.flatMap((r) => r.pools.flatMap((p) => p.leaders)).filter((l) => l.id === ID).map((l) => l.seeds));
 
-const run = await quiet(() => runSynthetic(scenario, {}));
+const baseRows = [];
+const run = await quiet(() => runSynthetic(scenario, {}, { onProgress: (p) => { const r = p.stage === 'base' && p.parts?.find((x) => x.kind === 'base'); if (r) baseRows.push(r); } }));
 const e = run.result.changes.find((c) => c.id === ID), last = run.rounds.filter((r) => r.stage === 'screen').at(-1), row = last.pools.flatMap((p) => p.leaders).find((l) => l.id === ID);
 check('it stops after 8 runs and is saved as about at the limit, with the limit it was measured against', e?.state === 'near' && e.why.runs === 8 && Math.abs(e.why.bar / limit - 1) < 0.05 && runsOf(run) === 8, JSON.stringify([e, runsOf(run)]));
 check('it is not picked, not in a left-out list, and the search ends by itself', run.outcome.stopped === false && run.result.steps.length === 0 && !run.result.notConfirmed.some((c) => c.id === ID) && !run.result.overPayback.some((c) => c.id === ID), JSON.stringify([run.result.steps.map((s) => s.id), run.result.notConfirmed.map((c) => c.id)]));
 check('the last round still lists it, with the figure and range of its own 8 runs', row?.status === 'near' && Number.isFinite(row.buyerNet) && row.netLow < limit && row.netHigh >= limit && Math.abs(row.buyerNet - e.buyer.v) < 1e-6, JSON.stringify(row));
 check('every record counts it apart, and the counts add up to the stage\'s changes', run.rounds.filter((r) => r.stage === 'screen').every((r) => { const c = r.candidates; return c.contending + c.paused + c.near + c.refuted + c.out === c.total; }) && last.candidates.near >= 1, JSON.stringify(last.candidates));
+
+check('a search that picks nothing shows its last 64 runs as a running row, up to the last one', baseRows.length > 1 && baseRows.every((r) => r.state === 'running') && baseRows.at(-1).runsPlanned === 64 && baseRows.at(-1).runsDone === 64 && run.lastProgress.parts.some((r) => r.kind === 'base' && r.state === 'done'), JSON.stringify([baseRows.length, baseRows.at(-1)]));
 
 // Stop in the round after it stopped being measured, then resume from the stored runs: the same end.
 let stopped = false;
