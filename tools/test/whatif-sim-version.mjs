@@ -1,5 +1,5 @@
 // Test: runs of two versions of the simulation are never mixed, and a finished search is never answered with another version's result.
-// (1) The version (tools/whatif/simversion.cjs): a hash of the simulation's files, alike on Windows and Linux line ends, and the page's build has the same one.
+// (1) The version (tools/whatif/simversion.cjs): a hash of every file of ours a run process loads, alike on Windows and Linux line ends, and the page's build has the same one.
 // (2) The run key holds it. (3) The runner, with a fake search, updated between two calls: the same request is a new search, Resume starts afresh under the id
 // it answers, the old search's report and result still open. (4) The same for a run of places, and Search anyway on an old one. (5) A real look stores its run
 // under the key with the version.
@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const mod = (p) => import(pathToFileURL(path.join(root, p)).href);
-const { simVersion } = await mod('tools/whatif/simversion.cjs');
+const { simVersion, simFiles } = await mod('tools/whatif/simversion.cjs');
 const K = await mod('tools/whatif/runkey.mjs');
 const R = await mod('tools/whatif/runner/server.mjs');
 const { sha1 } = await mod('tools/whatif/node-shell.mjs');
@@ -26,21 +26,33 @@ const tmp = mkdtempSync(path.join(os.tmpdir(), 'whatif-simversion-test-'));
 const json = (f) => JSON.parse(readFileSync(f, 'utf8'));
 try {
     // ---- (1) The version ----
-    const dir = path.join(tmp, 'sim'), put = (f, text) => { mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); writeFileSync(path.join(dir, f), text); };
-    put('a.js', 'one\ntwo\n'); put('data/map.json', '{"x":1}\n');
-    const v0 = simVersion(dir);
-    check(/^[0-9a-f]{12}$/.test(v0) && simVersion(dir) === v0, 'version: 12 hex digits, the same for the same files', v0);
-    put('a.js', 'one\r\ntwo\r\n');
-    check(simVersion(dir) === v0, 'version: a checkout with Windows line ends has the same one');
-    put('data/map.json', '{"x":2}\n');
-    const v1 = simVersion(dir);
+    const dir = path.join(tmp, 'sim'), money = ['src/money.mjs'], write = (f, text) => { mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); writeFileSync(path.join(dir, f), text); };
+    const put = (f, text) => write('src/combatsimulator/' + f, text), version = () => simVersion(dir, money);
+    write(money[0], 'm\n'); put('a.js', 'one\ntwo\n'); put('data/map.json', '{"x":1}\n');
+    const v0 = version();
+    check(/^[0-9a-f]{12}$/.test(v0) && version() === v0, 'version: 12 hex digits, the same for the same files', v0);
+    put('a.js', 'one\r\ntwo\r\n'); write(money[0], 'm\r\n');
+    check(version() === v0, 'version: a checkout with Windows line ends has the same one');
+    write(money[0], 'n\n');
+    check(version() !== v0, 'version: a change of a file outside src/combatsimulator that a run goes through changes it');
+    write(money[0], 'm\n'); put('data/map.json', '{"x":2}\n');
+    const v1 = version();
     check(v1 !== v0, 'version: a change of the game data changes it');
     put('data/map.json', '{"x":1}\n'); put('b.js', '');
-    check(![v0, v1].includes(simVersion(dir)), 'version: a new file changes it, an empty one too');
-    check(throws(() => simVersion(path.join(tmp, 'none'))), 'version: a folder that is not there throws, never a version of nothing');
+    check(![v0, v1].includes(version()), 'version: a new file changes it, an empty one too');
+    check(throws(() => simVersion(path.join(tmp, 'none'))) && throws(() => simVersion(dir, ['src/none.mjs'])), 'version: a folder or a file that is not there throws, never a version of nothing');
     const now = simVersion(), require = createRequire(import.meta.url);
     const page = require(path.join(root, 'webpack.config.js')).plugins.map((p) => p.definitions?.__SIM_VERSION__).find(Boolean);
     check(page === JSON.stringify(now), 'version: the page is built with the version the runner reads from its own files', String(page));
+
+    // Every file of ours a run process loads, told by Node itself: hooks set before anything else write each resolved address down.
+    const seen = path.join(tmp, 'loaded.txt'), hooks = path.join(tmp, 'log-hooks.mjs'), reg = path.join(tmp, 'log-register.mjs');
+    writeFileSync(hooks, `import { appendFileSync } from 'node:fs';\nexport async function resolve(s, c, next) { const r = await next(s, c); appendFileSync(${JSON.stringify(seen)}, r.url + String.fromCharCode(10)); return r; }\n`);
+    writeFileSync(reg, `import { register } from 'node:module';\nregister(${JSON.stringify(pathToFileURL(hooks).href)});\n`);
+    const load = spawnSync(process.execPath, ['--import', pathToFileURL(reg).href, '--input-type=module', '-e', `process.argv.push('--child'); await import(${JSON.stringify(pathToFileURL(path.join(root, 'tools/whatif/batch.mjs')).href)}); process.exit(0);`], { encoding: 'utf8', cwd: root });
+    const loaded = [...new Set((existsSync(seen) ? readFileSync(seen, 'utf8') : '').split('\n').filter((u) => u.startsWith('file:')).map((u) => path.relative(root, fileURLToPath(u)).split(path.sep).join('/')))].filter((f) => !f.startsWith('..') && !path.isAbsolute(f) && !f.startsWith('node_modules/'));
+    const hashed = new Set(simFiles()), missing = loaded.filter((f) => !hashed.has(f));
+    check(load.status === 0 && loaded.length > 40 && ['src/unitPrice.mjs', 'src/whatif/applyOps.mjs', 'src/combatsimulator/combatSimulator.js'].every((f) => loaded.includes(f)) && !missing.length, `version: every file of ours a run process loads is hashed (${loaded.length} loaded)`, missing.join(', ') + ' ' + String(load.stderr).slice(-600));
 
     // ---- (2) The run key ----
     const generic = (name, weapon) => ({
