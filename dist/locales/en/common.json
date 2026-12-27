@@ -628,7 +628,7 @@
                 "final": "{{player}}: at your real levels, with books"
             },
             "goOn": "{{n}} best of {{of}} go on",
-            "twoPasses": "A tank in a party is searched in two passes, so a rare set can be missed.",
+            "twoPasses": "A tank is searched in two passes, so a rare set can be missed.",
             "acceptTip": "Ends this stage now; the runs already going are stopped and their work is lost. The best loadouts so far go on to the next stage.",
             "skipTip": "Ends this stage now; the runs already going are stopped and their work is lost. The loadouts of the stage before go on; with no stage before, the loadout search of this player ends.",
             "noFigure": "No gain is shown here: every loadout is tried at one common level, only to rank them. The gains come with the check at your real levels.",
