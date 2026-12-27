@@ -167,7 +167,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
         },
         sim: syntheticSim({ runParty: E.runParty, measureNeed: E.measureNeed, buildDtos: E.buildDtos, Trigger }, scenario),
     };
-    const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic' };
+    const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic', simVersion: null };
     const outcome = await main(settings, seams);
     return { outcome, result, markdown, rounds, partials, lastProgress, runs, records, aux, stop, seen };
 }

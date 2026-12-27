@@ -1,14 +1,15 @@
 # What-if over places (zones and tiers)
 
-A run of places searches one party over many places (a place is one planet zone at one tier) and compares them on one footing. Three files:
+A run of places searches one party over many places (a place is one planet zone at one tier) and compares them on one footing. Four files:
 
 | File | What it does |
 |---|---|
 | `tools/whatif/places.mjs` | Pure (no `fs`, no `process`): the place list, a look's figure, the survival rule, the cut, and the order of steps as a state machine over a record (`newRecord`, `nextStep`, `foldStep`, `forcePlace`). |
 | `tools/whatif/look.mjs` | The Node shell of a look: the base party with given changes, at each of a list of places, on given seeds and hours; one figure per place. Runs through the search's own run processes (`createNodePool`, `batch.mjs`), every core, lowest priority. |
-| `tools/whatif/runner/places-job.mjs` | The runner's job: takes the next step from the record, runs it (a look, or an ordinary search through the runner's `start()`), folds the outcome and saves the record. It goes on with the window closed. |
+| `tools/whatif/runner/places-job.mjs` | The run of places as a plan of the driver below: how its record starts, what is refused, Search anyway. |
+| `tools/whatif/runner/chain-job.mjs` | The runner's driver for a job of several steps, shared with the run in level 95 gear (`whatif-gear.md`): takes the next step from the record, runs it (a look, or an ordinary search through the runner's `start()`), folds the outcome and saves the record. It goes on with the window closed. |
 
-The run key both the search and the look use is `tools/whatif/runkey.mjs` (`runOptions`, `keyOptionsOf`, `runKey`), so a look finds a search's runs. The key holds the version of the combat rules and game data (`RULES_VERSION`, `src/combatsimulator/rulesSetting.mjs`), so no run from before a patch is reused after it; a new patch on the live server gives it a new date. Test: `tools/test/whatif-places.mjs`.
+The run key both the search and the look use is `tools/whatif/runkey.mjs` (`runOptions`, `keyOptionsOf`, `runKey`), so a look finds a search's runs. The key holds the version of the combat rules and game data (`RULES_VERSION`, `src/combatsimulator/rulesSetting.mjs`), so no run from before a patch is reused after it; a new patch on the live server gives it a new date. It also holds the version of the simulation's own code (`whatif-runner.md`, "The simulation's version"); a run of places made with another version resumes as a new run, and Search anyway on it is refused. Test: `tools/test/whatif-places.mjs`.
 
 ## The place list
 
@@ -39,13 +40,13 @@ One folder per run: `<results>/places/<id>/`. The id is a hash of the request, s
 
 | Endpoint | |
 |---|---|
-| `POST /api/places` | body `{ request, places?, survivalLevers?, deathsLimit? }`. `request` is a `/api/search` body; `deathsLimit` is null or absent (no limit) or a positive number, else 400 (`deathsLimitOf`). Answers `{ id }`, plus `resumed: true` for a stopped run. One run at a time. While it runs, a window search gets 409 `{ error, places: <id> }`, and a run of places posted while a search runs gets 409 `{ error, running }`. |
+| `POST /api/places` | body `{ request, places?, survivalLevers?, deathsLimit? }`. `request` is a `/api/search` body; `deathsLimit` is null or absent (no limit) or a positive number, else 400 (`deathsLimitOf`). Answers `{ id }`, plus `resumed: true` for a run that was stopped or failed. One run at a time. While it runs, a window search gets 409 `{ error, places: <id> }`, and a run of places posted while a search runs gets 409 `{ error, running }`. |
 | `GET /api/places` | `[{ id, state, goal, home, updated }]`, newest first |
 | `GET /api/places/<id>` | the record plus `state` (`running`, `stopped`, `done`, `error`), `error?`, `step` (the step running now) and `live: { searchId, progress, stopping } \| null` |
-| `POST /api/places/<id>/stop` | stops the run: the look or search running now keeps its runs. On a stopped run, it resumes. A stop of the inner search itself (`/api/search/<id>/stop`) also stops the run. |
-| `POST /api/places/<id>/anyway` | body `{ place: '<zone>#<tier>' }`: Search anyway. On a finished run, the run goes on for that place. |
+| `POST /api/places/<id>/stop` | stops the run: the look or search running now keeps its runs. On a stopped run, or one that failed (`error`), it resumes: the step that failed runs again, and `error` leaves the record. A stop of the inner search itself (`/api/search/<id>/stop`) also stops the run. |
+| `POST /api/places/<id>/anyway` | body `{ place: '<zone>#<tier>' }`: Search anyway. A finished run goes on for that place; one that is stopped or failed resumes with it. |
 
-**Record fields:** `version`, `goal`, `players`, `levers`, `survivalLevers`, `deathsLimit` (null: none), `confirm`, `look`, `places` (keys), `phase` (`first`, `home`, `second`, `places`, `done`), `home`, `homeOps`, `allowance`, `order`, `looks` (`{ first, second }`: `runsMade`, `runsReused`, `seconds`) and `rows`. Each `rows[<zone>#<tier>]` holds `{ zone, tier, status (waiting, searched, dropped, dies), first, second, home?, search? { id, ops, gain, se, accepted }, survival? { id, ops, gain, se, accepted, close }, total, ops, reason?, forced? }`. A step is one of `{ kind: 'look', name, places, ops }`, `{ kind: 'search', role: 'home' | 'survival' | 'search', place, levers, ops, searchId }`, `{ kind: 'close', role, place, searchId }`, `{ kind: 'mark', place, status, reason }` or `{ kind: 'done' }`. While a search step runs, `live.searchId` names it, and the window can poll `/api/search/<id>` for its own progress. A record saved as running when no job runs (the runner was closed mid-run) reads as `stopped`.
+**Record fields:** `version`, `goal`, `players`, `levers`, `survivalLevers`, `deathsLimit` (null: none), `confirm`, `look`, `places` (keys), `phase` (`first`, `home`, `second`, `places`, `done`), `home`, `homeOps`, `allowance`, `order`, `looks` (`{ first, second }`: `runsMade`, `runsReused`, `seconds`) and `rows`. Each `rows[<zone>#<tier>]` holds `{ zone, tier, status (waiting, searched, dropped, dies), first, second, home?, search? { id, ops, gain, se, accepted }, survival? { id, ops, gain, se, accepted, close }, total, ops, reason?, forced? }`. A step is one of `{ kind: 'look', name, places, ops }`, `{ kind: 'search', role: 'home' | 'survival' | 'search', place, levers, ops, searchId }`, `{ kind: 'close', role, place, searchId }`, `{ kind: 'mark', place, status, reason }` or `{ kind: 'done' }`. While a search step runs, `live.searchId` names it, and the window can poll `/api/search/<id>` for its own progress. A record saved as running when no job runs (the runner was closed mid-run) reads as `stopped`. Test of a failed run: `tools/test/whatif-places-error.mjs`.
 
 **Cost:** `searchOutcome` keeps each search's confirmation `cost` (0 when it took no step), and a searched row's `cost` is the cost of its whole change from the party as it stood: the home search's, its survival search's and its own, added (`costSum`; null for a row whose searches come from a record made before searches kept their cost). The window's Cost column reads it.
 

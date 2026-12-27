@@ -1079,6 +1079,17 @@ try {
     await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
     check('a failed search: the state chip reads Error, no element of the progress area reads Running or Searching', await until(`document.getElementById('whatIfState').textContent === 'Error'`) && await js(`(() => { const p = document.getElementById('whatIfProgress'); return ![p, ...p.querySelectorAll('*')].some((e) => /Running|Searching/.test(e.textContent)); })()`), await js(`document.getElementById('whatIfState').textContent + ' | ' + document.getElementById('whatIfProgress').textContent.slice(0, 120)`));
     failNext = false;
+    // It goes on as a stopped one does: Resume while nothing changed, the same search, no new one posted (a new one would take the market of now and none of the runs).
+    check('a failed search: the button reads Resume', (await js(readButton)) === 'Resume primary', await js(readButton));
+    await setPayback(300);
+    const changedText = await js(readButton);
+    await setPayback(365);
+    check('a failed search: Start once a setting differs, Resume again when it is changed back', changedText === 'Start primary' && (await js(readButton)) === 'Resume primary', changedText);
+    const failedSearch = search, receivedFailed = received;
+    holdRunning = true;
+    await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
+    check('a failed search: Resume goes on with the same search, no new one posted, and reads Stop', await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Stop'`) && search === failedSearch && search.state === 'running' && received === receivedFailed, await js(readButton));
+    holdRunning = false;
     search.state = 'done';
     // Kept across page loads: a reload, the page's player ticked again, the window opened.
     await page.send('Page.navigate', { url: base });
@@ -1269,6 +1280,12 @@ try {
         check('places: the run stopped by the user: the title bar\'s state chip reads Stopped by you', (await js(headChip)).startsWith('stopped:'), await js(headChip));
         await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
         check('places: Resume continues the same run (the stop endpoint again, no new run posted) and reads Stop', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 2);
+        // A run that failed: its error shows, and the button resumes it as a stopped one.
+        rec = { ...buildRec('running'), state: 'error', error: 'look first exited 1: boom', step: null, live: null };
+        check('places: a run that failed shows its error and reads Resume', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Resume'`) && await js(`document.getElementById('whatIfPlacesRun').textContent.includes('look first exited 1: boom')`), await js(`document.getElementById('buttonWhatIfPlaces').textContent`));
+        placesPosted = null;
+        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
+        check('places: Resume on it goes on with the same run, no new one posted', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 3 && placesPosted === null, String(stopsPosted));
         // Done: Apply sets the changes and the window's and page's Zone and Tier; Open shows the place's search; Search anyway goes through.
         rec = buildRec('done');
         check('places: the done run reads Done and offers Search places again', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done' && document.getElementById('buttonWhatIfPlaces').textContent === 'Search places'`));

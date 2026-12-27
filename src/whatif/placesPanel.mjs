@@ -26,7 +26,7 @@ export function placesBody(request, picked, planets, survivalLevers, deathsLimit
     const on = new Set(picked);
     return { request, places: allPlaces(planets).filter((k) => on.has(k)).map(placeOf), survivalLevers: [...survivalLevers], deathsLimit };
 }
-// What decides Resume against Start on a stopped run: the body without its market snapshot (as settingsKey does for a search).
+// What decides Resume against Start on a halted run: the body without its market snapshot (as settingsKey does for a search).
 export const placesKey = (body) => JSON.stringify({ ...body, request: { ...body.request, options: { ...(body.request?.options ?? {}), marketplace: null } } });
 
 // The picker: one row per planet, a tick per tier; a tick in a column head ticks or unticks that tier on every planet, a tick on a planet's name its
@@ -54,13 +54,15 @@ export function renderSurvival(ticked, t, deathsLimit = '') {
         + `<input type="number" min="0" step="any" class="form-control form-control-sm" style="width: 7em" id="whatIfDeathsLimit" value="${esc(deathsLimit)}" placeholder="${esc(t('places.deathsLimitNone'))}">${help(esc(t('places.deathsLimitTip')))}</div></div>`;
 }
 
-// The one Places button: what a click does now ('start' / 'stop' / 'resume'; null while a click is pending). On a stopped run it reads Resume
+// A search, or a run of places, that can go on from what it has stored: one that was stopped, or one that failed.
+export const halted = (state) => state === 'stopped' || state === 'error';
+// The one Places button: what a click does now ('start' / 'stop' / 'resume'; null while a click is pending). On a halted run it reads Resume
 // while the window's places body is the one that run was started with (sentKey), or the run was reopened (no sentKey: it goes on from its own
 // saved request); Start once a setting differs.
 export function placesAction(state, pending, sentKey, keyNow) {
     if (pending) return null;
     if (state === 'running') return 'stop';
-    if (state === 'stopped' && (!sentKey || sentKey === keyNow)) return 'resume';
+    if (halted(state) && (!sentKey || sentKey === keyNow)) return 'resume';
     return 'start';
 }
 

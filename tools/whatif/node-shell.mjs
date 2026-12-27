@@ -8,12 +8,13 @@
 //   hash   sha1 of a text (run keys)
 //   sim    the engine's own functions (engine.mjs) and the Trigger class
 import { fork } from 'node:child_process';
-import { readFileSync, existsSync, appendFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { list } from './options.mjs';
+import { lineAppender, readJsonOr, readLines, writeWhole } from './files.mjs';
 
 // The price snapshot's market table (what prices.mjs makePricer reads).
 export function loadMarket(file) {
@@ -43,25 +44,37 @@ export function createBreather(everyMs = 50) {
     };
 }
 
+// The runner's side of a tool it forked (optimize.mjs, look.mjs; fork-job.mjs is the other end). listenToRunner: `end` is called on its 'stop', and as well when the
+// runner is gone (it was closed or it crashed: the channel closes): the tool then ends as on a Stop, so it never goes on with nobody watching it, beside the one
+// a restarted runner starts in the same folder. (Windows ends the tool with the runner by itself; the other systems do not.) Any other message goes to `onMessage`. The tool's own disconnect at its normal end calls `end` too, with nothing
+// left to stop. tellRunner: a message to it, dropped when it is gone; nothing without a runner (a command line).
+export function listenToRunner(end, onMessage = () => {}) {
+    process.on('message', (m) => { if (m === 'stop') end(); else onMessage(m); });
+    process.on('disconnect', end);
+    if (process.connected) for (const s of [process.stdout, process.stderr]) s.on('error', () => {}); // the runner reads them: they end with it
+}
+export const tellRunner = (m) => { if (process.connected) process.send(m, () => {}); };
+
 export const sha1 = (text) => createHash('sha1').update(text).digest('hex');
 
 // The store seam. load() yields every saved run record: --cache-from files first (read only, each record marked `shared`), then <out>/runs.jsonl. put(record)
-// appends to <out>/runs.jsonl. readAux / writeAux keep the small cache files next to it (need.json, probe.json).
+// appends to <out>/runs.jsonl; a line that is not whole (cut when the process was ended) is skipped, its run is made again. readAux / writeAux keep the small
+// cache files next to it (need.json, probe.json, presses.json); one that is not whole reads as absent.
 export function createNodeStore(out, cacheFrom) {
-    const file = path.join(out, 'runs.jsonl');
+    const file = path.join(out, 'runs.jsonl'), append = lineAppender(file);
     return {
         *load() {
-            for (const f of [...(list(cacheFrom) || []), file]) if (existsSync(f)) for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) yield f === file ? JSON.parse(l) : { ...JSON.parse(l), shared: true };
+            for (const f of [...(list(cacheFrom) || []), file]) for (const r of readLines(f)) yield f === file ? r : { ...r, shared: true };
         },
-        put(record) { appendFileSync(file, JSON.stringify(record) + '\n'); },
-        readAux(name) { const f = path.join(out, name); return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null; },
-        writeAux(name, value) { writeFileSync(path.join(out, name), JSON.stringify(value)); },
+        put(record) { append(record); },
+        readAux(name) { return readJsonOr(path.join(out, name)); },
+        writeAux(name, value) { writeWhole(path.join(out, name), JSON.stringify(value)); },
     };
 }
 
 // The pool seam. run(task) sends the task to an idle run process (forked on demand, at this process's priority) and resolves with its
 // result message { variant, seed, wallSeconds, checkpoints }; resolves null when its process was ended by drop() or kill(). A run process that
-// exits by itself rejects. drop(test) ends the runs in flight whose task passes `test` (all of them with none; their processes are killed, the pool forks new ones for later runs); kill() ends the
+// exits by itself rejects; one that waited idle and ended meanwhile does not count: its run goes to a new process. drop(test) ends the runs in flight whose task passes `test` (all of them with none; their processes are killed, the pool forks new ones for later runs); kill() ends the
 // pool: every process, and every later run() resolves null. Both go through end(), the one way a run is ended. A run ended this way resolves
 // null at once, not when its process has exited: on a full CPU at the lowest priority a killed process takes seconds to be reaped, and a stage
 // button or a stop must not wait for that (the window's Skip, Accept and Stop act in about a second).
@@ -75,23 +88,32 @@ export function createNodePool(script = fileURLToPath(new URL('./batch.mjs', imp
         const c = fork(self, ['--child'], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
         try { os.setPriority(c.pid, os.getPriority()); } catch { /* the child exited already */ }
         all.add(c);
+        c.on('error', () => {}); // a process that ended or could not start: its run is told (below), an idle one is not used again
         c.on('exit', () => { all.delete(c); const i = idle.indexOf(c); if (i >= 0) idle.splice(i, 1); });
         return c;
     }
+    function run(task, fresh = false) {
+        if (killed) return Promise.resolve(null);
+        let c = fresh ? null : idle.pop();
+        while (c && !c.connected) c = idle.pop();
+        const reused = !!c;
+        c ??= spawn();
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const settle = (f) => { if (settled) return; settled = true; pending.delete(c); c.off('message', onMessage); c.off('exit', onExit); c.off('error', onError); f(); };
+            const onMessage = (res) => settle(() => { idle.push(c); resolve(res); });
+            const lost = (why) => settle(() => (ended.has(c) ? resolve(null) : reused ? resolve(run(task, true)) : reject(new Error(why))));
+            const onExit = (code) => lost('child exited ' + code);
+            const onError = (e) => lost('child: ' + e.message);
+            pending.set(c, { task, end: () => settle(() => resolve(null)) });
+            c.once('message', onMessage);
+            c.once('exit', onExit);
+            c.once('error', onError);
+            c.send(task, (e) => { if (e) onError(e); });
+        });
+    }
     return {
-        run(task) {
-            if (killed) return Promise.resolve(null);
-            const c = idle.pop() || spawn();
-            return new Promise((resolve, reject) => {
-                const settle = (f) => { pending.delete(c); c.off('message', onMessage); c.off('exit', onExit); f(); };
-                const onMessage = (res) => settle(() => { idle.push(c); resolve(res); });
-                const onExit = (code) => settle(() => (ended.has(c) ? resolve(null) : reject(new Error('child exited ' + code))));
-                pending.set(c, { task, end: () => settle(() => resolve(null)) });
-                c.once('message', onMessage);
-                c.once('exit', onExit);
-                c.send(task);
-            });
-        },
+        run: (task) => run(task),
         drop(test = () => true) { end([...pending].filter(([, p]) => test(p.task)).map(([c]) => c)); },
         kill() { killed = true; end(all); },
     };
@@ -122,29 +144,30 @@ export function createCountingPool(pool, log = (line) => console.log(line), ever
 
 // The sink seam: files in <out> and the runner's IPC messages (only with an IPC channel).
 export function createNodeSink(out) {
+    const appendRound = lineAppender(path.join(out, 'rounds.jsonl'));
     return {
         progress(p) {
-            writeFileSync(path.join(out, 'progress.json'), JSON.stringify(p));
-            if (process.connected) process.send({ type: 'progress', progress: p });
+            writeWhole(path.join(out, 'progress.json'), JSON.stringify(p), { passing: true });
+            tellRunner({ type: 'progress', progress: p });
         },
-        partial(snapshot) { if (process.connected) process.send({ type: 'partial', result: snapshot }); },
+        partial(snapshot) { tellRunner({ type: 'partial', result: snapshot }); },
         // One search round (rounds.jsonl, one line each, and the IPC message `round`). A provisional record (`provisional: true`, the first look at
         // round 1: figures read from the cache while the round's runs are still going) goes to the window only: rounds.jsonl holds only the
         // finished rounds, so its lines stay one per round, in round order.
         round(r) {
-            if (!r.provisional) appendFileSync(path.join(out, 'rounds.jsonl'), JSON.stringify(r) + '\n');
-            if (process.connected) process.send({ type: 'round', round: r });
+            if (!r.provisional) appendRound(r);
+            tellRunner({ type: 'round', round: r });
         },
         // A resumed search stopped while it only replayed its record (`replay`) keeps the fuller report of the stop before.
         stopped(snapshot, { replay = false } = {}) {
             const file = path.join(out, 'partial.json');
-            if (!replay || !existsSync(file)) writeFileSync(file, JSON.stringify(snapshot, null, 1));
+            if (!replay || !readJsonOr(file)) writeWhole(file, JSON.stringify(snapshot, null, 1));
         },
-        // result.json and result.md; returns the markdown file's path (the log line names it).
+        // result.md, then result.json (the search counts as finished by it); returns the markdown file's path (the log line names it).
         final(snapshot, markdown) {
-            writeFileSync(path.join(out, 'result.json'), JSON.stringify(snapshot, null, 1));
             const md = path.join(out, 'result.md');
-            writeFileSync(md, markdown);
+            writeWhole(md, markdown);
+            writeWhole(path.join(out, 'result.json'), JSON.stringify(snapshot, null, 1));
             return md;
         },
     };
