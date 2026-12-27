@@ -69,7 +69,7 @@ const HARNESS = `(() => {
   T.root = () => document.getElementById('mwics-damage-panel').shadowRoot; T.seen = (s) => [...T.root().querySelectorAll(s)].filter((e) => e.getClientRects().length);
   T.lines = (cls) => T.seen(cls + ' .dr').map((r) => [...r.children].filter((e) => !e.classList.contains('bar')).map((e) => e.textContent).concat(r.classList.contains('in') ? ['in'] : []));
   T.open = (name) => T.seen('.dr.op').find((r) => r.textContent.startsWith(name)).click();
-  T.cut = () => T.seen('.src *,.view *').filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className + ':' + e.textContent);
+  T.cut = () => T.seen('.src *,.view *').filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.className + ':' + e.textContent);
   T.hover = async (hrid, level = 0, fiber) => { T.leave(); const p = document.createElement('div'); p.className = 'MuiPopper-root MuiTooltip-popper css-1'; p.innerHTML = '<div class="MuiTooltip-tooltip"><div class="ItemTooltipText_itemTooltipText__zFq3A"></div></div>'; const text = p.querySelector('[class^=Item]'); fill(text, hrid, level, fiber); T.was = text.innerHTML; document.body.appendChild(p); await T.wait(5); other(text); await T.wait(5); return T.line(); };
   T.change = async (hrid, level = 0) => { const text = document.querySelector('[class*=itemTooltipText]'), mine = text.querySelector('.mwics-item-line'); fill(text, hrid, level); if (mine) text.appendChild(mine); await T.wait(5); return T.line(); }; // React changes the text and leaves the added line where it is
   T.leave = () => document.querySelectorAll('.MuiTooltip-popper').forEach((e) => e.remove());
@@ -167,6 +167,8 @@ try {
         const kept = await run('return T.store'); await open(kept); assert.equal(await run(`T.rich(1); await T.wait(700); T.root().querySelector('.row.pick').click(); await T.wait(20); return T.seen('.src').length`), 1);
         assert.deepEqual(await run(`T.seen('.view button')[0].click(); await T.wait(20); return [T.seen('.src').length, T.seen('.info .sh b')[0].textContent]`), [0, 'Kestrel: by ability, damage a second']);
         for (const lang of ['pt-BR', 'zh']) { await open({}, lang); assert.deepEqual(await run(`T.rich(3); await T.wait(700); ${toView} T.seen('.dr.op').forEach((e) => e.click()); return [T.cut(), T.errors]`), [[], []], lang); await shot('sources-' + lang + '.png'); }
+        // the check itself: a name one pixel too long is drawn with "…" and must be found
+        assert.equal(await run(`const n = T.seen('.src .nm')[0]; n.style.width = 'max-content'; const w = Math.ceil(n.getBoundingClientRect().width); n.style.boxSizing = 'border-box'; n.style.width = w + 'px'; const fits = T.cut().length; n.style.width = (w - 2) + 'px'; return [fits, T.cut().length].join()`), '0,1');
         await page.send('Emulation.setDeviceMetricsOverride', { width: 420, height: 800, deviceScaleFactor: 2, mobile: false }); await open(); assert.deepEqual(await run(`T.rich(3); await T.wait(700); ${toView} return [T.cut(), T.errors]`), [[], []], 'narrow'); await shot('sources-narrow.png');
         await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 420, deviceScaleFactor: 2, mobile: false });
     });
