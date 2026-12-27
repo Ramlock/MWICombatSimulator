@@ -27,24 +27,32 @@ import { createHash } from 'node:crypto';
 export const loadScenario = (file) => JSON.parse(readFileSync(file, 'utf8'));
 export const scenarioHash = (scenario) => createHash('sha1').update(JSON.stringify(scenario)).digest('hex').slice(0, 12);
 
-// The ops of a task that `match` describes: every field of the match equals the op's.
-export const opMatches = (op, match) => Object.entries(match).every(([k, v]) => op[k] === v);
+// The ops of a task that `match` describes: every field of the match equals the op's (a list, an ability order's, by its entries).
+export const opMatches = (op, match) => Object.entries(match).every(([k, v]) => op[k] === v || (Array.isArray(v) && Array.isArray(op[k]) && v.join() === op[k].join()));
 export const effectOf = (scenario, op, ops = [op]) => scenario.effects.find((e) => opMatches(op, e.match) && (!e.when || ops.some((o) => opMatches(o, e.when)))) ?? null;
 
-// The ops with the level steps of one place joined: +1 then +1 on a slot (or an ability, or a room) is the +2 it amounts to, as long as nothing else was put there in
+// The ops with the level steps of one place joined: +1 then +1 on a slot (or an ability, a room, a shrine) is the +2 it amounts to, as long as nothing else was put there in
 // between. The two are one setup under one run key, so they must have one figure whichever way the search went there (the engine runs the setup, not the way).
+// A player's ability orders are joined the same way, into the one order they amount to; exchanging two abilities and exchanging them back is no change at all.
 export function joinSteps(ops) {
     const out = [], at = new Map(); // player and place -> the index in `out` of the level step a later one there joins
     for (const op of ops) {
-        // Where the op works: an equipment slot, a house room or an ability slot; any other op on the abilities (a new order) ends every join on them.
-        const kind = op.slot !== undefined ? 'slot ' + op.slot : op.room !== undefined ? 'room ' + op.room : /^ability/.test(op.op) && op.index !== undefined ? 'ability ' + op.index : null;
+        // Where the op works: an equipment slot, a house room, a guild shrine buff or an ability slot; any other op on the abilities (a new order) ends every join on them.
+        const kind = op.slot !== undefined ? 'slot ' + op.slot : op.room !== undefined ? 'room ' + op.room : op.buff !== undefined ? 'buff ' + op.buff : /^ability/.test(op.op) && op.index !== undefined ? 'ability ' + op.index : null;
         if (kind === null && /^(abilit|order)/i.test(op.op)) for (const k of [...at.keys()]) if (k.startsWith(`${op.player}|ability `)) at.delete(k);
-        const place = `${op.player}|${kind}`, step = kind !== null && ['enhance', 'abilityLevel', 'house'].includes(op.op), i = at.get(place);
+        const place = `${op.player}|${kind}`, step = kind !== null && ['enhance', 'abilityLevel', 'house', 'shrine'].includes(op.op), i = at.get(place);
         if (step && i !== undefined && out[i].op === op.op) { out[i] = { ...out[i], delta: out[i].delta + op.delta }; continue; }
         if (step) at.set(place, out.length); else at.delete(place);
         out.push(op);
     }
-    return out;
+    const orders = new Map(); // player -> the order all of the player's orders amount to, new slot i holding old slot order[i]
+    for (const op of out) if (op.op === 'abilityOrder') { const was = orders.get(op.player); orders.set(op.player, was ? op.order.map((j) => was[j]) : op.order); }
+    return out.flatMap((op) => {
+        if (op.op !== 'abilityOrder') return [op];
+        const order = orders.get(op.player);
+        orders.delete(op.player); // one op stands for them all
+        return order?.some((j, i) => j !== i) ? [{ ...op, order }] : [];
+    });
 }
 
 // Deterministic gaussian from a text (Box-Muller on two 32-bit halves of its sha1).
@@ -167,7 +175,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
         },
         sim: syntheticSim({ runParty: E.runParty, measureNeed: E.measureNeed, buildDtos: E.buildDtos, Trigger }, scenario),
     };
-    const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic' };
+    const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic', simVersion: null };
     const outcome = await main(settings, seams);
     return { outcome, result, markdown, rounds, partials, lastProgress, runs, records, aux, stop, seen };
 }

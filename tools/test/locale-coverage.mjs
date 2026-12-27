@@ -189,6 +189,7 @@ const notTheGameWord = {
     'whatIf.places.placesRunning:stop': "Pare is the imperative of the game's Parar",
     'whatIf.places.searchRunning:stop': "Pare is the imperative of the game's Parar",
     'whatIf.places.anywayBusy:stop': "Pare is the imperative of the game's Parar",
+    'priceSettings.countCowbells:count': '"Count" is the verb (contar), not the game\'s Quantidade (a number of things)',
     'whatIf.shrineCapFrom:filled': "\"filled from\" is how the field got its value (preenchido), not the game's Completado (a filled order)",
     'whatIf.shrineCapFrom:type': "\"type over\" is the verb (digite), not the game's Tipo (a kind)",
     'whatIf.shrineCapFrom:change': "\"to change it\" is the plain verb (mudar), not the game's button Alterar",

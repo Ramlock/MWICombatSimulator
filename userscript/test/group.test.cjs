@@ -143,10 +143,29 @@ test('the party list of the character data is the fallback for slot order', () =
     assert.deepEqual(r.slots.map((s) => [s.slot, s.self]), [[2, true]], 'a member nothing is known about is left out, never emptied');
 });
 
-test('self missing from a stale battle is added in the first free slot', () => {
-    const stale = { players: [battle.players[0], battle.players[2]] };
-    const r = buildGroupExport(ctx({ members: trimBattle(stale) }));
-    assert.deepEqual(r.slots.map((s) => [s.slot, s.self]), [[1, false], [2, false], [3, true]]);
+test('a battle the character was not in (another character of this browser fought it) gives nobody: the party the game lists, else the character alone', () => {
+    const others = trimBattle({ players: [battle.players[0], battle.players[2]] }), five = trimBattle({ players: [1, 2, 3, 4, 5].map((i) => unitOf(100 + i, 'P' + i, [], [])) });
+    const ids = (r) => r.slots.map((s) => [s.slot, s.name, s.self]);
+    for (const members of [others, five]) {
+        assert.deepEqual(ids(buildGroupExport(ctx({ members }))), [[1, 'SelfName', true]]);
+        const party = { party: { status: 'battling' }, partySlotMap: { 1: { characterID: 12 }, 2: { characterID: 10 } } }, profiles = [trimProfile(profileMsg(12, 'Charlie'))];
+        for (const o of [{ partyInfo: party }, { characterObj: { ...self, partyInfo: party } }]) assert.deepEqual(ids(buildGroupExport(ctx({ members, profiles, fightStart: Date.now() + 1e6, ...o }))), [[1, 'Charlie', false], [2, 'SelfName', true]]);
+        assert.equal(buildGroupExport(ctx({ members, profiles, partyInfo: party, fightStart: Date.now() + 1e6 })).slots[0].old, undefined, 'the other fight dates no profile');
+    }
+});
+
+test('a party that came after the last battle says who is in the group; those still in it keep what the battle showed', () => {
+    const ids = (partyInfo) => buildGroupExport(ctx({ partyInfo, profiles: [trimProfile(profileMsg(14, 'Delta'))] })).slots.map((s) => [s.slot, s.name, s.self]);
+    const of = (...list) => ({ party: { status: 'battling' }, partySlotMap: Object.fromEntries(list.map((id, i) => [i + 1, { characterID: id }])) });
+    const whole = [[1, 'Bravo', false], [2, 'SelfName', true], [3, 'Charlie', false]];
+    assert.deepEqual(ids(undefined), whole, 'the battle is the newer');
+    assert.deepEqual(ids(of(10, 11, 12)), whole, 'the same people: the battle gives the slot order');
+    assert.deepEqual(ids(of()), whole, 'a party that lists nobody says nothing');
+    assert.deepEqual(ids(null), [[1, 'SelfName', true]], 'left the party');
+    assert.deepEqual(ids({ party: { status: 'disbanded' }, partySlotMap: {} }), [[1, 'SelfName', true]]);
+    assert.deepEqual(ids(of(10, 14, 12)), [[1, 'SelfName', true], [2, 'Delta', false], [3, 'Charlie', false]], 'one left, one came');
+    const r = buildGroupExport(ctx({ partyInfo: of(10, 12) }));
+    assert.equal(r.group['2'].abilities[1].abilityHrid, '/abilities/z');
 });
 
 test('trimProfile and trimBattle drop everything the import does not read', () => {

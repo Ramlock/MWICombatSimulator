@@ -1,9 +1,10 @@
 // The what-if search, as a function (docs/codebase/whatif-runner.md): rounds that keep refining every single change still in contention (two pools,
 // K leaders each, readings on fresh seeds for the leaders), greedy stacking with a pick check on fresh seeds, one confirmation. It was tools/whatif/optimize.mjs; that file is now the Node shell (command line, files, forked run processes).
 // This file imports no fs, process, os or child_process, so any shell can drive it. A shell hands it:
-//   settings  { flags, argsText, jobs, pricesFile, pricesKey, setupsDir }: the flags as data (options.mjs; the flags are listed in optimize.mjs),
+//   settings  { flags, argsText, jobs, pricesFile, pricesKey, setupsDir, simVersion }: the flags as data (options.mjs; the flags are listed in optimize.mjs),
 //             the command line for the report, the run processes to use, the price snapshot's name (opaque; the run processes read it) and
-//             its name inside the run keys, the setups folder name (opaque, passed to the run processes)
+//             its name inside the run keys, the setups folder name (opaque, passed to the run processes), the version of the simulation the runs are made with
+//             (simversion.cjs, in the run keys and in the result; null when a scenario answers the runs)
 //   seams     { data, store, pool, sink, stop, hash, sim }:
 //     data   { setups, market, pricesTimestamp, exportData, userTrig }: the party, the price snapshot, the exporter JSON, the user's trigger candidates
 //     store  load() yields every saved run record; put(record) saves one; readAux(name) / writeAux(name, value) keep need.json, probe.json and presses.json
@@ -119,7 +120,7 @@ export async function main(settings, seams) {
     // The pick check (confirmPick): seeds above the final confirmation's block (10001..20000), blocks of SURE_BLOCK per arm, at most SURE_MAX.
     const sureOffset = confirmOffset + 10000;
     const setupsDir = settings.setupsDir, pricesFile = settings.pricesFile;
-    const options = runOptions({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), tier: Number(arg('tier', 4)), zone: zoneOf(arg('zone', '/actions/combat/infernal_abyss')) }, pricesFile);
+    const options = runOptions({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), moopass: arg('moopass', false) === true, tier: Number(arg('tier', 4)), zone: zoneOf(arg('zone', '/actions/combat/infernal_abyss')), cowbells: arg('cowbells', false) === true }, pricesFile);
     const LEVERS = ['equip', 'foods', 'drinks', 'owned', 'abilities', 'order', 'triggers', 'skills', ...UPGRADE_LEVERS, 'shrines'];
     const shrineOpts = { cap: parseShrineCap(arg('shrine-cap', null)), steps: parseShrineSteps(arg('shrine-steps', null)) }; // the guild's shrine levels (null = the game's maximum; a number = every shrine; else { <slug>: level }) and the jumps
     const skillOpts = { maxUp: Number(arg('skill-up', 2)), left: parseSkillLeft(arg('skill-left', null)), items: itemDetailMap, styles: combatStyleDetailMap };
@@ -183,7 +184,7 @@ export async function main(settings, seams) {
         for (const r of reqs) { const key = keyOf(r.ops), id = key + '#' + r.seed; asked.add(id); if (cache.has(id)) show(key, r.seed); }
     }
     // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
-    const keyOptions = keyOptionsOf(options, settings.pricesKey, RULES); // a test-rules run never matches a live one (runkey.mjs)
+    const keyOptions = keyOptionsOf(options, settings.pricesKey, RULES, settings.simVersion); // a test-rules run never matches a live one (runkey.mjs)
     // The snapshot's own time (marketplace.json timestamp, seconds) and where it came from, for result.json (not in the key).
     // "committed": a file of tools/calibration (the repo's saved snapshot); "snapshot": any other file, such as the one the
     // runner saves from the window's request.
@@ -472,6 +473,9 @@ export async function main(settings, seams) {
     const charmsOn = goal === 'exp' || arg('charms', false) === true;
     // Each candidate names the groups it changes (`<player>:<slot>`, `:food<i>`, `:drink<i>`, `:ability<i>`); after a
     // greedy step, candidates touching the accepted change's groups are rebuilt from the new setup.
+    // An id names what the change ends at (`head=crimson_helmet+6`, `house:dojo=5`, `order=2:fireball/3:entangle`), never the way from the
+    // setup of the moment ("one level up"): the search keeps ids over its steps (a refused change, the changes still in the race, the
+    // lists of the report), and after a step the same way would name another change.
     // An empty slot offers the market items of the slot's own type at +0 (cost = the buy price, nothing sold), through the same swap
     // loop below (pricer.swap with no old item). The weapon slots are left alone while any of them holds a weapon (a two-hand weapon
     // empties the main and off hand; a main-hand weapon leaves the two-hand slot empty), and the two-hand slot is never filled here.
@@ -493,7 +497,7 @@ export async function main(settings, seams) {
             const worn = it ? { item: it.itemHrid, level: it.enhancementLevel } : null, priceOf = (item, level) => slotPrice(pricer, purchases[`${p}:${slot}`], worn, { item, level });
             const bar = it ? barOf(itemDetailMap[it.itemHrid], itemDetailMap) : null;
             for (const to of it ? upgradeLevels(pricer, it.itemHrid, it.enhancementLevel, maxUp, upAllListed) : []) {
-                const d = to - it.enhancementLevel, id = `${p}:${slot}+${d}`, desc = `${p} ${slot} ${name} +${it.enhancementLevel} -> +${it.enhancementLevel + d}`;
+                const d = to - it.enhancementLevel, id = `${p}:${slot}=${name}+${to}`, desc = `${p} ${slot} ${name} +${it.enhancementLevel} -> +${it.enhancementLevel + d}`;
                 if (styleDrop(fit, itemDetailMap[it.itemHrid], { id, player: p, kind: 'equip', slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: it.itemHrid, level: it.enhancementLevel + d } })) continue;
                 if (bar) {
                     if (!notBestKeys.has(desc)) { notBestKeys.add(desc); notBest.push({ id, player: p, kind: 'equip', slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: it.itemHrid, level: to }, reason: bar }); }
@@ -589,6 +593,9 @@ export async function main(settings, seams) {
         return n;
     }
     // Swaps to an item in the exporter's inventory: no gold cost; selling it instead is its only price (after tax).
+    // The hands are one place: a two-hand weapon empties the main and the off hand, a main-hand weapon empties the two-hand slot (its row
+    // changes all three groups, so the off hand is offered its items once the step is taken), and an off-hand item waits while a two-hand
+    // weapon is worn (emptySlotOpen, the market swaps' rule): alone it would leave the player with no weapon.
     function ownedCands(setups, p, slots) {
         const ex = exportFor(p);
         if (!ex) return [];
@@ -599,18 +606,19 @@ export async function main(settings, seams) {
             const L = inv.enhancementLevel || 0, key = inv.itemHrid + '+' + L;
             if (seen.has(key)) continue;
             seen.add(key);
-            const twoHand = type === 'two_hand';
+            const twoHand = type === 'two_hand', wornTwo = slotItem(setups, p, 'two_hand'), overTwo = type === 'main_hand' && !!wornTwo;
+            if (type === 'off_hand' && !emptySlotOpen(setups, p, type)) continue;
             const slot = twoHand ? 'main_hand' : type; // a two-hand weapon replaces the main hand and empties the off hand
             if (!slots.includes(slot) || (slot === 'charm' && !charmsOn)) continue;
-            const it = slotItem(setups, p, slot) || (twoHand ? slotItem(setups, p, 'two_hand') : null);
+            const it = slotItem(setups, p, slot) || (twoHand || overTwo ? wornTwo : null);
             if (it && it.itemHrid === inv.itemHrid && it.enhancementLevel === L) continue;
             const desc = `${p} ${slot} ${it ? short(it.itemHrid) + ' +' + it.enhancementLevel : 'empty'} -> owned ${short(inv.itemHrid)} +${L}`;
             if (styleDrop(fit, item, { id: `${p}:${slot}=own:${short(inv.itemHrid)}+${L}`, player: p, kind: 'owned', slot, desc, from: it ? { item: it.itemHrid, level: it.enhancementLevel } : null, to: { item: inv.itemHrid, level: L } })) continue;
             const sale = pricer.sell(inv.itemHrid, L);
             const note = sale.noBuyer ? 'owned; no buyer' : `owned; selling it instead: ${fmt(sale.value)} ${TAX_LABEL}`;
             const ops = twoHand ? [{ op: 'unequip', player: p, slot: 'main_hand' }, { op: 'unequip', player: p, slot: 'off_hand' }, { op: 'equip', player: p, slot: 'two_hand', item: inv.itemHrid, level: L }]
-                : [{ op: 'equip', player: p, slot, item: inv.itemHrid, level: L }];
-            const groups = twoHand ? [`${p}:main_hand`, `${p}:off_hand`, `${p}:two_hand`] : [`${p}:${slot}`];
+                : [...(overTwo ? [{ op: 'unequip', player: p, slot: 'two_hand' }] : []), { op: 'equip', player: p, slot, item: inv.itemHrid, level: L }];
+            const groups = twoHand || overTwo ? [`${p}:main_hand`, `${p}:off_hand`, `${p}:two_hand`] : [`${p}:${slot}`];
             out.push({ id: `${p}:${slot}=own:${short(inv.itemHrid)}+${L}`, kind: 'owned', groups, player: p, slot, monotone: false, desc, ops, cost: { ...FREE('owned', note), ...ownedInstead(purchases, groups) } });
         }
         return out;
@@ -644,7 +652,7 @@ export async function main(settings, seams) {
                 slots.forEach((slot, k) => { order[slot] = pm[k]; });
                 const moved = order.map((j, i) => (j !== i ? i : -1)).filter((i) => i >= 0);
                 if (!moved.length) continue;
-                out.push({ id: `${p}:order=${order.join('')}`, kind: 'order', groups: moved.map((i) => `${p}:ability${i}`), player: p, monotone: false, desc: `${p} ability order ${order.slice(1).map((j) => name(ab[j]).split(' ')[0]).join(', ')}`, ops: [{ op: 'abilityOrder', player: p, order }], cost: FREE('loadout tweak') });
+                out.push({ id: `${p}:order=${moved.map((i) => `${i + 1}:${short(ab[order[i]].abilityHrid)}`).join('/')}`, kind: 'order', groups: moved.map((i) => `${p}:ability${i}`), player: p, monotone: false, desc: `${p} ability order ${order.slice(1).map((j) => name(ab[j]).split(' ')[0]).join(', ')}`, ops: [{ op: 'abilityOrder', player: p, order }], cost: FREE('loadout tweak') });
             }
         }
         return out;
@@ -729,9 +737,10 @@ export async function main(settings, seams) {
         const judged = judgeFood(c, vcp, bcp, bcpSame);
         return { judged, stage: `${st.k}x${st.h}`, seeds: vSeeds, baseSeeds: bSeeds, gain, se, df, shared, own, ...(goal === 'profit' ? { net, netSe, netSeSame, netDf } : {}), base: mean(bs), score, payback, accepted: accepted && !judged };
     }
-    // The sim as judge for a food filling: refused when, on the same series and error rule as the gain, the party's deaths per
-    // hour are higher than the base's by more than z x the error, or its encounters per hour (the kills) are lower by that much.
-    // Other candidate kinds are never judged here. Returns 'deaths', 'kills' or null.
+    // A mark on a food filling: 'deaths' when, on the same series and error rule as the gain, the party's deaths per hour are higher than the base's by
+    // more than z x the error, 'kills' when its encounters per hour are lower by that much, else null (and for every other kind of candidate). It refuses
+    // nothing: deaths cost what they take from the party's profit or experience per hour, which the gain already measures, so a marked filling stays in the
+    // race and can win it. The mark only puts it after the accepted ones where the race sorts them (`accepted` false, rankAcceptedFirst).
     function judgeFood(c, vcp, bcp, bcpSame) {
         if (c.kind !== 'food-fill') return null;
         const d = diffStat(vcp.map((cp) => cp.party.deathsPerHour), bcp.map((cp) => cp.party.deathsPerHour), bcpSame.map((cp) => cp.party.deathsPerHour)), k = diffStat(vcp.map((cp) => cp.encountersPerHour), bcp.map((cp) => cp.encountersPerHour), bcpSame.map((cp) => cp.encountersPerHour));
@@ -740,7 +749,7 @@ export async function main(settings, seams) {
     // Order: the buyer's score (1 / his payback), a tie by the larger buyer net, then the larger party gain.
     const rank = (a, b) => rankEst(a.est, b.est);
     const rankFirst = (a, b) => rankAcceptedFirst(a.est, b.est);
-    const logCandidates = (n, list) => { for (const c of list) console.log(`  step ${n} candidate: ${c.desc}, gain ${fmt(c.est.gain)} ± ${fmt(c.est.se)}, buyer ${fmt(c.est.net)} ± ${fmt(c.est.netSe)}, ${c.est.accepted ? 'accepted' : c.est.judged ? 'refused (' + c.est.judged + ')' : 'not accepted'}`); };
+    const logCandidates = (n, list) => { for (const c of list) console.log(`  step ${n} candidate: ${c.desc}, gain ${fmt(c.est.gain)} ± ${fmt(c.est.se)}, buyer ${fmt(c.est.net)} ± ${fmt(c.est.netSe)}, ${c.est.accepted ? 'accepted' : c.est.judged ? 'marked (' + c.est.judged + ')' : 'not accepted'}`); };
 
     // ---- Rounds (anytime-search-design.md) ----
     // One race of a set of candidates against `base` (ops of the baseline so far). Round 1 gives every candidate `firstK` seeds of
@@ -1123,7 +1132,8 @@ export async function main(settings, seams) {
             const poolsNow = [...cont.pools, ...[...nearIn.keys()].filter((key) => !cont.pools.some((p) => p.key === key)).map((key) => ({ key, size: 0, line: null, leaders: [] }))].sort((a, b) => poolSorter(players)([a.key], [b.key]));
             const counts = countsOf(cands);
             const wallH = wallLog.reduce((a, r) => a + r.h, 0);
-            const rec = { round: stageRound, stage, simHours: wallH, simHoursAll: [...cache.values()].reduce((a, r) => a + r.hours, 0), unitHours: H, coverage, pauseMult, leadersK, goal, readingMin: readMin,
+            // race: which race of the search this is, counted from 1 (a stage races again after a failed check, from round 1); a resumed search counts them alike.
+            const rec = { round: stageRound, stage, race: raceAt, simHours: wallH, simHoursAll: [...cache.values()].reduce((a, r) => a + r.hours, 0), unitHours: H, coverage, pauseMult, leadersK, goal, readingMin: readMin,
                 candidates: { total: cands.length, contending: counts.contending, paused: counts.paused, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => c.out && c.out !== 'near').length, near: counts.near, locked: lockedBy.size, leftOut: { ...leftOutBy } },
                 nearRuns, limit: limitOf(barsNow.bars, cands),
                 // rangeWidth: the width (high minus low, per user per day) of the pool's top leader's range (none while its figure is a rough one); rangeWidthPrev: the same pool's width one round
@@ -1423,8 +1433,8 @@ export async function main(settings, seams) {
         // A step joins the chain (one path for a lone pick and a set accepted together): every member is paid and joins the base; a set is one step whose
         // row is the members joined (" + "), their summed cost and the set's fresh reading, with `members` (each one's marginal: the set against the set
         // without it, on the same seeds). The race restarts on the new base with the survivors, rebuilt from the new setup (a survivor whose change no
-        // longer applies drops out): the equipment slots an equipment member changed get fresh candidates from the new item, as in phase 1; the other
-        // groups touched keep only their survivors, so a loadout step does not re-add dozens. `orig`: the race's candidate a refined pick came from.
+        // longer applies drops out): a place the step changed (an equipment slot, a room, a shrine, the ability order) gets every change of its REBUILT kinds from
+        // the new setup, the next level included; the other changes keep only their survivors, so a loadout step does not re-add dozens. `orig`: the race's candidate a refined pick came from.
         // THE MERGE (the private design's section 10, placement B): each round, the books or switch row not yet taken with the shortest payback
         // is compared with the race's pick, and the shorter payback is taken; a taken row is bought through takeStep (its levels join the base,
         // its cost leaves its player's budget) and the race runs again on top of it. Both paybacks come from payback() (books.mjs for a row,
@@ -1446,6 +1456,7 @@ export async function main(settings, seams) {
             payback: b.est.payback, paybackLow: null, paybackHigh: null, book: { mark: b.book.mark, knee: b.book.knee, to: b.book.to, upTo: b.book.upTo } })));
         const pickPayback = (list) => { const cost = list.reduce((a, m) => a + m.cost.cost, 0); return cost <= 0 ? 0 : paybackDays(cost, list.reduce((a, m) => a + (m.est?.net ?? 0), 0)) ?? Infinity; };
         let step = 0;
+        const REBUILT = new Set(['equip', 'owned', 'house', 'shrine', 'order']);
         const takeStep = async (members, fresh, asIs, marginals, orig = members[0]) => {
             checkOff(); // the pick is taken: its row is done
             for (const m of members) { spent = pay(spent, m); purchases = bookPurchases(purchases, m); }
@@ -1484,13 +1495,13 @@ export async function main(settings, seams) {
                 else { b.ops = b.book.ops.map((o) => ({ ...o, index: at })); b.groups = [`${b.player}:ability${at}`]; }
             }
             const touched = new Set(members.flatMap((m) => m.groups));
-            const equipTouched = new Set(members.filter((m) => m.kind === 'equip' || m.kind === 'owned').flatMap((m) => m.groups)), ids = new Set(members.flatMap((m) => [m.id, m === members[0] ? orig.id : m.id]));
+            const ids = new Set(members.flatMap((m) => [m.id, m === members[0] ? orig.id : m.id]));
             const survivors = new Set(cur.filter((c) => !ids.has(c.id) && c !== orig && !c.timeOnly).map((c) => c.id));
             cur = (await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => !dead.has(c.id) && c.cost.known && affordable(c, budgets, spent) && (
-                c.groups.some((g) => equipTouched.has(g)) && c.kind === 'equip'
+                c.groups.some((g) => touched.has(g)) && REBUILT.has(c.kind)
                     ? (c.monotone || !onlyCands || onlyCands.includes(c.id))
                     : c.groups.some((g) => touched.has(g)) && (c.kind === 'trigger' || c.kind === 'food-fill') ? false // stale: built on the owner's old list / old foods
-                        : (survivors.has(c.id) && !ids.has(c.id))));
+                        : survivors.has(c.id)));
             // (The owner's coordinate-wise rounds ran before the pick was confirmed: refineTrigger.)
             cur = guard(cur).filter((c) => !c.timeOnly);
         };

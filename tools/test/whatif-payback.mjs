@@ -183,7 +183,9 @@ const dayByDay = (ch, maxT = 20000) => {
     check(names.every((n, i) => Object.entries(r.abilityUses['player' + (i + 1)]).every(([h, u]) => Math.abs(cp.players[n].abilityUsesPerDay[h] - u / cp.simHours * 24) < 1e-9)) && run.checkpoints[0].players.Ann.abilityUsesPerDay['/abilities/fireball'] > 0, 'counter: the what-if run record carries each player\'s casts per day per ability');
     const strip = run.checkpoints.map((c) => ({ ...c, players: Object.fromEntries(Object.entries(c.players).map(([k, v]) => [k, { ...v, abilityUsesPerDay: undefined }])) }));
     const hash = createHash('sha256').update(JSON.stringify(strip)).digest('hex');
-    check(hash === '57c092bb669db64f71d0bd884859898a83339d77b4f063f26afb74a8cb85f8ee', 'counter: the run\'s figures are the same as before the counter (hash of the record without the new field, taken on next-release e591a2bd, which has no counter)', hash);
+    // Re-pinned when a dead unit's Curse became a plain buff check that stays in the queue (eventQueue.js clearEventsForUnit). No rule moves this run: a
+    // cast and an auto attack of the same instant (first at 12.54 s) change places, as the queue's order between equal times follows what else is in it.
+    check(hash === '769f45a5557d752bd8c57b25bcf5074c9d635388e0eed7b2de6673c60fdc2819', 'counter: the run\'s figures are the same as before the counter (hash of the record without the new field, taken on 01c3b453, which has no counter)', hash);
 }
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');

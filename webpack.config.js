@@ -1,6 +1,7 @@
 const path = require('path');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
-const { Compilation, sources } = require('webpack');
+const { Compilation, DefinePlugin, sources } = require('webpack');
+const { simVersion } = require('./tools/whatif/simversion.cjs');
 
 // Cache busting (fork): GitHub Pages serves every file with max-age=600, so fixed names kept a plain reload on old files.
 // Bundles and worker chunks carry a content hash in their names; this rewrites dist/index.html to point at the new main bundle
@@ -46,6 +47,8 @@ module.exports = {
     open: true,
   },
   plugins: [
+    // The simulation's version, as the runner reads it from its own files: a search in the page puts it in its run keys.
+    new DefinePlugin({ __SIM_VERSION__: JSON.stringify(simVersion()) }),
     new CacheBustIndexHtml(),
     new CopyWebpackPlugin({
       patterns: [

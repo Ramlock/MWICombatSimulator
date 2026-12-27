@@ -7,7 +7,7 @@ export const RUNNER_PORT = 8787;
 export const RUNNER_URL = 'http://127.0.0.1:' + RUNNER_PORT;
 // The request and answer format. Raise it whenever a request or an answer changes shape: a new search option is one (an older runner refuses an
 // option it does not know), a new field the page cannot do without is another.
-export const RUNNER_API = 1;
+export const RUNNER_API = 2;
 
 export const RUNNER_TIMEOUT_MS = 3000; // every request to the runner
 export const RUNNER_RETRY_MS = 3000;   // how often an open window asks again for a runner that does not answer

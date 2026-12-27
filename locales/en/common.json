@@ -3,7 +3,9 @@
     "priceSettings": {
         "title": "Price Settings",
         "consumablePrices": "Consumable Prices",
-        "dropPrices": "Drop Prices"
+        "dropPrices": "Drop Prices",
+        "countCowbells": "Count a loose Cowbell as a tenth of a Bag of 10 Cowbells, less its 18% market tax",
+        "countCowbellsHint": "Off, it counts 0: a loose Cowbell can be neither sold nor put in a bag. The Cowbells in treasure chests and the What-if follow this too."
     },
     "talismans": {
         "title": "Talismans",
@@ -137,6 +139,7 @@
     "or": "OR",
     "import": "Import",
     "exportGroupSolo": "Export Group/Solo",
+    "noZoneTicked": "Tick at least one zone to simulate.",
     "noWipeEvents": "No Wipe Events",
     "noWipeEventsDetected": "No Wipe Events Detected",
     "WipeEvents": "Wipe Events",
@@ -625,6 +628,8 @@
             "skippedNoExportOne": "{{n}} player skipped by {{levers}}",
             "pricesSnapshot": "Prices: market snapshot of {{when}} ({{elapsed}} old when shown).",
             "pricesCommitted": "Prices: the simulator's own saved snapshot of {{when}} ({{elapsed}} old), not the market of now.",
+            "cowbells": "Cowbells counted",
+            "cowbellsTip": "Each loose Cowbell counts here as a tenth of a Bag of 10 Cowbells, less its 18% market tax: the switch in Price Settings was on when this was started.",
             "upperNote": "≤: the cost is only an upper bound (ability books without the experience already inside the level)."
         },
         "payback": { "under": "< {{n}} day", "days": "{{n}} days", "daysOne": "{{n}} day", "months": "{{n}} months", "years": "{{n}} years", "over": "over {{n}} years", "overTip": "Past 5 years, market prices alone will have moved too far for this figure to mean anything." },
@@ -675,12 +680,10 @@
         "unverifiedTitle": "Rules not verified",
         "unverifiedHint": "No source settles these; each starts at upstream's reading.",
         "toggles": {
-            "CHARGE_USES_CAST_SPEED": "Cast speed shortens a charge (Dragonbreath)",
             "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "A stun or silence during a charge spends its cooldown",
             "SPECIAL_ONCE_AT_BEST_GRADE": "Each special talisman modifier counts once, at its best grade"
         },
         "notes": {
-            "dragonbreathHit": "Dragonbreath's hit: the usual hit chance with 10 + Attack level against 10 + Defense level.",
             "thornsCritSource": "Thorns and retaliation crit with their owner's critical rate and damage.",
             "smiteCurve": "Smite grows in a straight line with the target's max HP, full at 10,000."
         }

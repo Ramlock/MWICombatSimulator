@@ -17,7 +17,7 @@ $NodeUrl = "https://nodejs.org/dist/v$NodeVersion/win-x64/node.exe"
 
 $repo = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
 $sha = (git -C $repo rev-parse --verify "$Commit^{commit}").Trim()
-$short = (git -C $repo rev-parse --short $sha).Trim()
+$short = (git -C $repo rev-parse --short=7 $sha).Trim()
 
 # node.exe: cached by version, verified every run.
 New-Item -ItemType Directory -Force $Cache | Out-Null

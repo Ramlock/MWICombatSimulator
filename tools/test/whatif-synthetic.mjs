@@ -201,13 +201,13 @@ check('search: the losers (Alice legs) are never taken', !steps.some((s) => hasO
 check('search: the change past the payback limit (Alice head +3) is never taken', !steps.some((s) => hasOp(s, 'Alice', 'head', 3)));
 {
     // 3K a day against a limit of about 1K: eight runs cannot tell the two apart, so the run limit stops it ('near'), and the limit itself never rules it out; with no run limit it is measured on and taken.
-    const e0 = res.changes.find((c) => c.id === 'Alice:head+1');
+    const e0 = res.changes.find((c) => c.id === 'Alice:head=crimson_helmet+5');
     check('search: a small gain above the smallest gain worth showing (Alice head +1, 3K a day, limit about 1K) is not ruled out by that limit', !!e0 && e0.why?.out !== 'bar', JSON.stringify(e0));
     const long = await runSynthetic(scenario, { levers: 'equip', 'near-runs': 0 });
     check('search: with no run limit (--near-runs 0) the same change is taken', long.result.steps.some((s) => hasOp(s, 'Alice', 'head', 1)), JSON.stringify(long.result.steps.map((s) => s.desc)));
 }
 {
-    const at1 = await runSynthetic(scenario, { levers: 'equip', 'min-gain-pct': 1 }), e = at1.result.changes.find((c) => c.id === 'Alice:head+1');
+    const at1 = await runSynthetic(scenario, { levers: 'equip', 'min-gain-pct': 1 }), e = at1.result.changes.find((c) => c.id === 'Alice:head=crimson_helmet+5');
     check('search: with the field set to 1 % (8.5K) the same change is never taken, and the winner still is', !at1.result.steps.some((s) => hasOp(s, 'Alice', 'head', 1)) && at1.result.steps.some((s) => hasOp(s, 'Alice', 'body', 2)) && e?.state !== 'chosen', JSON.stringify([at1.result.steps.map((s) => s.desc), e?.state]));
 }
 // (Accept together: Bob's head now joins the screen's set with Alice's body, one level of it: the tied pair still gives one step from Bob's worn +4, not both; a later step from the new level is a new change.)
@@ -242,7 +242,7 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
 
 // ---- The payback list: scenario-payback.json (make-scenario.mjs --slow): every paid change loses except Cara legs +3, which pays back in 400 days ----
 {
-    const payScenario = loadScenario(path.join(root, 'tools/test/synthetic/scenario-payback.json')), LATE = 'Cara:legs+3';
+    const payScenario = loadScenario(path.join(root, 'tools/test/synthetic/scenario-payback.json')), LATE = 'Cara:legs=burble_plate_legs+7', LATE_NOTE = 'Cara:legs+3'; // the search's id and the scenario's own name of the same change
     // Runs a search and follows one pick: `log` has, in order, each round it leads with its stage and status, and each time a check refuses it as late (afterRace: its race had ended, so it was locked first).
     // A pick that leads a race again after it was refused in it (the same stage, so the same base) ends the search: the test fails instead of hanging on a loop.
     const follow = async (sc, id, extra = {}) => {
@@ -262,10 +262,10 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
     check('payback list: refused after the race with no step after it, it is not raced again on the same base: one refusal, then no round it leads, and the search ends by itself', slow.late.length === 1 && slow.log.at(-1).late === true && slow.outcome.stopped === false, lists(slow));
     // The same scenario with a good change behind the late one: Cara legs +3 looks best on the search seeds (searchBonus), is refused as late at step 1, Bob head +1 is
     // taken, and the race of step 2 has Cara legs +3 again on the new base. Its true payback is near the limit, so the noise (`salt`) says how each check reads it.
-    const near = (salt, loot) => { const sc = structuredClone(payScenario); sc.model.noiseSalt = salt; for (const e of sc.effects) { if (e.note === LATE) Object.assign(e, { loot, noiseSd: 60000, searchBonus: 300000 }); if (e.note === 'Bob:head+1') e.loot = 40000; } return sc; };
+    const near = (salt, loot) => { const sc = structuredClone(payScenario); sc.model.noiseSalt = salt; for (const e of sc.effects) { if (e.note === LATE_NOTE) Object.assign(e, { loot, noiseSd: 60000, searchBonus: 300000 }); if (e.note === 'Bob:head+1') e.loot = 40000; } return sc; };
     // No run limit: the small effects of this scenario need far more than 8 runs to be told from the limit, and what is tested here is the payback list.
     const ONLY = { levers: 'equip', 'max-steps': 2, 'near-runs': 0 };
-    const again = await follow(near('t99', 22500), LATE, ONLY), firstStep = (r) => r.result.steps[0]?.id === 'Bob:head+1';
+    const again = await follow(near('t99', 22500), LATE, ONLY), firstStep = (r) => r.result.steps[0]?.id === 'Bob:head=rainbow_helmet+5';
     check('payback list: refused as late after the race at step 1, it is tried again after the step taken, and refused twice it is still listed once', again.afterRace === true && again.late[0].stage === 'screen' && firstStep(again) && again.late.length === 2 && again.late[1].stage === 'greedy step 1' && again.result.overPayback.filter((x) => x.id === LATE).length === 1 && noSlowNc(again), lists(again));
     const gone = await follow(near('t9', 16000), LATE, ONLY), goneNc = gone.result.notConfirmed.filter((x) => x.id === LATE);
     check('payback list: refused as late at step 1 and for another reason at step 2, it is in notConfirmed only, with what came back', gone.late.length === 1 && gone.late[0].stage === 'screen' && firstStep(gone) && goneNc.length === 1 && goneNc[0].step === 2 && goneNc[0].ending !== 'slow' && Array.isArray(goneNc[0].back) && !gone.result.overPayback.some((x) => x.id === LATE), lists(gone) + JSON.stringify(goneNc.map((x) => [x.step, x.ending])));
@@ -273,7 +273,7 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
         const r = await follow(near(salt, loot), LATE, ONLY);
         check(`payback list: refused as late at step 1 (${after ? 'after the race' : 'in the race'}) and taken at step 2, it is a step and in no left-out list`, r.late.length === 1 && r.late[0].stage === 'screen' && r.afterRace === after && firstStep(r) && r.result.steps[1]?.id === LATE && !r.result.overPayback.some((x) => x.id === LATE) && !r.result.notConfirmed.some((x) => x.id === LATE), lists(r));
     }
-    { const ch = slow.result.changes || [], ids = new Set(ch.map((e) => e.id)), outs = ch.filter((e) => e.state === 'out'), legs = ch.find((e) => e.id === 'Cara:legs+3');
+    { const ch = slow.result.changes || [], ids = new Set(ch.map((e) => e.id)), outs = ch.filter((e) => e.state === 'out'), legs = ch.find((e) => e.id === LATE);
       check('result.changes: one saved entry per change the search built, each out one with its reason, round and stage, and the paid one with its figure and payback', ch.length > 0 && (slow.result.candidateList || []).every((c) => ids.has(c.id)) && ids.size === ch.length && outs.every((e) => ['bar', 'payback', 'beaten', 'tied'].includes(e.why?.out) && e.why.round >= 1 && e.why.stage) && !!legs?.buyer && Number.isFinite(legs.buyer.v) && legs.buyer.pm > 0 && legs.payback?.v > 0, JSON.stringify({ n: ch.length, outs: outs.length, legs })); }
 }
 

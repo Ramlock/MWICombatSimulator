@@ -18,7 +18,8 @@ const scenario = structuredClone(loadScenario(path.join(root, 'tools/test/synthe
 const M = scenario.model, n = scenario.players.length, limit = 0.0012 * (M.lootPerDay / n - M.supplies.Alice);
 for (const e of scenario.effects) if (e.match.op === 'enhance') { delete e.searchBonus; e.loot = e.match.player === 'Alice' && e.match.slot === 'head' && e.match.delta === 1 ? limit * n : -60_000; }
 scenario.request = { ...scenario.request, levers: ['equip'] };
-const ID = 'Alice:head+1', runsOf = (run) => Math.max(0, ...run.rounds.flatMap((r) => r.pools.flatMap((p) => p.leaders)).filter((l) => l.id === ID).map((l) => l.seeds));
+const headUp = (p) => { const h = scenario.players.find((x) => x.name === p).player.equipment.find((e) => e.itemLocationHrid.endsWith('/head')); return `${p}:head=${h.itemHrid.split('/').pop()}+${h.enhancementLevel + 1}`; }; // the search's id of a player's head one level up
+const ID = headUp('Alice'), runsOf = (run) => Math.max(0, ...run.rounds.flatMap((r) => r.pools.flatMap((p) => p.leaders)).filter((l) => l.id === ID).map((l) => l.seeds));
 
 const baseRows = [], looks = [];
 const run = await quiet(() => runSynthetic(scenario, {}, { onRound: (r) => { if (r.provisional && r.stage === 'screen' && r.firstLook.have > 0) looks.push(r); }, onProgress: (p) => { const r = p.stage === 'base' && p.parts?.find((x) => x.kind === 'base'); if (r) baseRows.push(r); } }));
@@ -44,6 +45,20 @@ check('stop and resume: the resumed search ends the same, change by change', sto
 // With no run limit the same change is measured past 8 runs (the round cap ends this search).
 const free = await quiet(() => runSynthetic(scenario, { 'near-runs': 0, 'max-rounds': 12 }));
 check('with --near-runs 0 it is measured past 8 runs', runsOf(free) > 8, String(runsOf(free)));
+
+// A player with no profit of his own has a limit of 0: a change of his whose gain is 0 stops after 8 runs too, and the search ends by itself (it went on for ever). First with only Cara's
+// profit below 0 (her supplies cost more than her share of the loot), then with every player's, as in a dungeon that loses Coin; there a clear gain is still picked.
+const noGain = (loot, clear = 0) => { const s = structuredClone(scenario); if (loot) s.model.lootPerDay = loot; for (const x of s.effects) if (x.match.op === 'enhance' && x.match.slot === 'head' && x.match.delta === 1) x.loot = x.match.player === 'Cara' || (loot && x.match.player === 'Alice') ? 0 : clear && x.match.player === 'Bob' ? clear : -60_000; return s; };
+const CAP = 60, stagesOf = (r) => Math.max(...r.rounds.map((x) => x.round)), entry = (r, id) => r.result.changes.find((c) => c.id === id), short = (r) => JSON.stringify([stagesOf(r), r.result.steps.map((s) => s.id), ...['Alice', 'Cara'].map((p) => entry(r, headUp(p)))]);
+const atZero = (r, p) => { const x = entry(r, headUp(p)); return x?.state === 'near' && x.why.runs === 8 && x.why.bar === 0; };
+const cara = await quiet(() => runSynthetic(noGain(0), { 'max-rounds': CAP }));
+check('a player with no profit: his change with no gain stops after 8 runs against a limit of 0, and the search ends by itself', M.supplies.Cara > M.lootPerDay / n && atZero(cara, 'Cara') && stagesOf(cara) < CAP && cara.result.steps.length === 0, short(cara));
+const LOW = 0.5 * n * Math.min(...Object.values(M.supplies)), all = await quiet(() => runSynthetic(noGain(LOW), { 'max-rounds': CAP }));
+check('no player with a profit: the same for every one of them, and nothing is picked', scenario.players.every((p) => LOW / n < M.supplies[p.name]) && atZero(all, 'Alice') && atZero(all, 'Cara') && stagesOf(all) < CAP && all.result.steps.length === 0, short(all));
+const won = await quiet(() => runSynthetic(noGain(LOW, 300_000), { 'max-rounds': CAP }));
+check('no player with a profit: a clear gain is still picked, and the search ends by itself', won.result.steps[0]?.id === headUp('Bob') && stagesOf(won) < CAP, short(won));
+const never = await quiet(() => runSynthetic(noGain(LOW), { 'near-runs': 0, 'max-rounds': CAP }));
+check('with --near-runs 0 that search runs into the round cap, so the run limit is what ends it', stagesOf(never) === CAP, short(never));
 
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

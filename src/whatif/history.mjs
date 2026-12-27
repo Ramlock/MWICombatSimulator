@@ -24,18 +24,26 @@ function limitOn(rec, player, cols) {
     return values.length ? { low: Math.min(...values), high: Math.max(...values) } : null;
 }
 
-// The records of one search as one history: a stage that was run again (a resumed search replays its stages from round 1, appending to the same file)
-// keeps only its last run, in the order the stages first appeared.
+// The records of one search as one history, the stages in the order they first appeared. A stage races again after a failed check, from round 1, under the next
+// race number (`race`): its races stay, one after the other, their rounds counted on. A resumed search replays its races from round 1 under the numbers they had,
+// appending to the same file: a record takes the place of its own race's from that round on, and of the stage's later races. Records from before the race number
+// count as one race, so of those a stage run again keeps its last run alone.
 export function lastRuns(records) {
     const order = [], byStage = new Map();
     for (const r of Array.isArray(records) ? records : []) {
         if (!r || typeof r.stage !== 'string' || !Number.isFinite(r.round) || !Array.isArray(r.pools) || r.provisional) continue;
         if (!byStage.has(r.stage)) { order.push(r.stage); byStage.set(r.stage, []); }
-        const list = byStage.get(r.stage);
-        if (r.round <= (list.length ? list[list.length - 1].round : 0)) list.length = 0; // a round number that does not rise starts the stage again
-        list.push(r);
+        const race = r.race ?? 0;
+        byStage.set(r.stage, [...byStage.get(r.stage).filter((x) => (x.race ?? 0) < race || ((x.race ?? 0) === race && x.round < r.round)), r]);
     }
-    return order.map((stage) => ({ stage, records: byStage.get(stage) }));
+    return order.map((stage) => {
+        let before = 0, last = null; // the rounds of the stage's races before this record's
+        return { stage, records: byStage.get(stage).map((r) => {
+            if (last && (last.race ?? 0) !== (r.race ?? 0)) before += last.round;
+            last = r;
+            return before ? { ...r, round: before + r.round } : r;
+        }) };
+    });
 }
 
 // One row's point on its pool's chart, from its first run on, or null when the row has no figure to draw (no run yet, or no value). `rough`: figure.mjs isRough (a hollow mark).

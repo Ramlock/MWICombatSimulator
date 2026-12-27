@@ -76,6 +76,18 @@ const rec = (stage, round, pools, extra = {}) => ({ round, stage, simHours: roun
     check('a duplicated round (the same number twice in a row) keeps the later one', buildHistory([rec('foods', 1, [pool('free', [row('a', 1, 1, 8)])]), rec('foods', 1, [pool('free', [row('a', 99, 1, 8)])])]).stages[0].pools[0].lines[0].points[0].value === 99);
 }
 
+// ---- a stage raced again after a failed check: both races stay, the second's rounds after the first's; a resume replaces what it replays ----
+{
+    const both = (race, n, keys) => Array.from({ length: n }, (_, i) => rec('foods', i + 1, keys.map((k) => pool(k + ':free', [row(k + '1', 10 * race + i, 5, 8)])), { race }));
+    const first = both(1, 3, ['Alice', 'Bob']), again = both(2, 2, ['Alice']), h = buildHistory([...first, ...again]).stages[0];
+    const rounds = (stage, key) => stage.pools.find((p) => p.key === key + ':free')?.lines[0].points.map((x) => `${x.round}=${x.value}`).join();
+    check('raced again: the player whose pick was confirmed keeps the chart of the first race', rounds(h, 'Bob') === '1=10,2=11,3=12', JSON.stringify(h.pools.map((p) => p.key)));
+    check('raced again: the other player\'s chart goes on, the second race\'s rounds after the first\'s', rounds(h, 'Alice') === '1=10,2=11,3=12,4=20,5=21' && h.rounds === 5, rounds(h, 'Alice'));
+    const resumed = buildHistory([...first, ...again, ...both(1, 3, ['Alice', 'Bob']), ...both(2, 1, ['Alice'])]).stages[0];
+    check('raced again, then stopped and resumed: every race stands once, as it was last run', rounds(resumed, 'Alice') === '1=10,2=11,3=12,4=20' && rounds(resumed, 'Bob') === '1=10,2=11,3=12', rounds(resumed, 'Alice'));
+    check('resumed in its first race: the second race of the run before is gone until it is run again', rounds(buildHistory([...first, ...again, ...both(1, 2, ['Alice', 'Bob'])]).stages[0], 'Alice') === '1=10,2=11');
+}
+
 // ---- no records, a provisional record, junk ----
 {
     check('no records give no stages', buildHistory([]).stages.length === 0 && buildHistory(null).stages.length === 0 && buildHistory(undefined).stages.length === 0);

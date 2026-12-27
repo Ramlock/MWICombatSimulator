@@ -67,6 +67,16 @@ const goal = 'profit';
     check(c2.contending + c2.paused === 3 && set[0].bounds && true, 'a refuted candidate is counted in no pool');
 }
 
+// Time-only rows (skill levels, never bought) stand in the free pool by their cost of 0: they lead no pool and set no line for the changes that can be picked.
+{
+    const skill = (n) => cand('s' + n, 1000 + n, 1, 0, { timeOnly: true }), skills = [skill(1), skill(2), skill(3), cand('s4', 10, 1, 0, { timeOnly: true })], real = cand('order', 100, 30), poor = cand('poor', 1, 1);
+    const all = [...skills, real, poor], c = R.contention(all, { K: 2, mult: 3, goal, rank });
+    check(real.status === 'contending' && c.pools[0].leaders.map((x) => x.id).join() === 'order,poor', 'skill levels: a free change below every one of them stays in contention, and leads', JSON.stringify(all.map((x) => [x.id, x.status])));
+    check(skills.map((x) => x.status).join() === 'contending,contending,contending,paused' && c.contending + c.paused === all.length, 'skill levels: they are paused by the leaders of their own kind, and counted');
+    const only = R.contention([skill(1)], { K: 2, mult: 3, goal, rank });
+    check(only.pools.length === 1 && only.pools[0].leaders.length === 0 && only.contending === 1, 'skill levels alone: a pool with nothing to pick');
+}
+
 // byPlayer (Stage F / D): one pool pair per player.
 {
     const set = [cand('x1', 100, 5, 0, { player: 'A' }), cand('x2', 10, 1, 0, { player: 'A' }), cand('y1', 10, 1, 0, { player: 'B' })];
@@ -119,6 +129,21 @@ const goal = 'profit';
     // out is kept: a candidate out stays out in a later call.
     set = [cand('l', 100, 5), cand('m', 60, 5)]; E(set); set[0].est = { ...set[0].est, net: 0, gain: 0 }; E(set);
     check(set[1].out === 'beaten', 'eliminate: a candidate that is out never returns inside the race');
+    // The party's own gain: a change whose party range lies wholly below 0 can never be accepted (acceptBoth), however much its buyer saves. It is out against
+    // the current setup, beats no other change, never returns, and does not put the current setup out.
+    const lossy = (id, net, gain, se = 1, extra = {}) => { const c = cand(id, net, 1, 0, extra); c.est.gain = gain; c.est.se = se; return c; };
+    set = [lossy('x', 100, -20), cand('y', 30, 1)]; r = E(set);
+    check(set[0].out === 'beaten' && set[0].beatenBy[0] === R.CURRENT && !set[1].out && ids(r[0]) === 'y' && r[0].noChange === false, 'eliminate: a change the party clearly loses on is out and beats no other change, whatever its buyer saves', JSON.stringify(r.map((p) => [ids(p), p.noChange])));
+    set = [lossy('x', 100, -20), lossy('x2', 90, -10)]; r = E(set);
+    check(ids(r[0]) === '' && r[0].noChange === true, 'eliminate: only changes the party loses on: the pool ends as no change');
+    set = [lossy('x', 100, -20), lossy('z', 60, -2), cand('y', 30, 1)]; r = E(set); set[1].refuted = true; R.reopen(set, set[1], { goal, mult: 3, byPlayer: false, bars: new Map() });
+    check(set[0].out === 'beaten' && !set[2].out, 'eliminate: a change the party loses on does not come back when a failed pick reopens its pool; the one only that pick had put out does');
+    set = [lossy('u', 100, -2)]; E(set);
+    check(!set[0].out, 'eliminate: a party range that reaches 0 (-5..+1) is not cut');
+    set = [lossy('v', 100, -20, 1, { monotone: true })]; E(set);
+    check(!set[0].out, 'eliminate: a monotone lever is not cut by the party range');
+    set = [lossy('w', 100, -4, 1)]; set[0].est.df = 1; E(set);
+    check(!set[0].out, 'eliminate: the party range uses the multiplier of its own degrees of freedom (two seeds: too wide to cut)');
 }
 
 // The tie rule (eliminate, tieOf): the higher change A and each other standing change B are tied when A's upper end minus B's lower end (raw units, 3 errors)
