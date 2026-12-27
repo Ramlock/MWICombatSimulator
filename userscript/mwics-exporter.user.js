@@ -2361,7 +2361,7 @@
             if (deps.enabled()) armIdle();
         }
 
-        // Page hidden or closing: everything not yet queued goes into the queue and one send is tried.
+        // Page closing: everything not yet queued goes into the queue and one send is tried.
         function finish() { scan(true); return flush(); }
 
         // Rows the storage cap took out (capRecorded): one this tab neither sent nor still holds in its queue is lost to the helper, and counts as dropped.
@@ -3492,7 +3492,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     markHelper();
     askForToken();
     page.addEventListener('pagehide', () => { saveRecorded(); sink.finish(); });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { saveRecorded(); sink.finish(); } });
+    // Hidden is not closed: the fights go on, and the last ones may still be corrected (SINK.DELAY), so they are saved but not sent yet. A tab that ends
+    // with no pagehide sends them from the saved copy at the next load.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveRecorded(); });
     GM_registerMenuCommand('Copy character export (player, gear, inventory)', copyExport);
     GM_registerMenuCommand('Copy group export (party, for Group Combat import)', copyGroup);
     GM_registerMenuCommand('Copy combat recording (clipboard)', copyRecording);

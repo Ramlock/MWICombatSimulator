@@ -16,12 +16,13 @@ function boot(store, opts) {
     class ME { constructor(d, url) { this._d = d; this.currentTarget = { url }; } get data() { return this._d; } }
     const commands = {}, clip = [], toasts = [], reqs = [], tokenReqs = [], removed = [], timers = [], downloads = [], intervals = [], created = [];
     const el = () => { const e = { style: {}, remove() { removed.push(this._t); }, appendChild(c) { (this.kids = this.kids || []).push(c); }, addEventListener(ev, fn) { this.on = fn; }, click() { downloads.push({ href: this.href, name: this.download }); }, set textContent(v) { this._t = v; toasts.push(v); } }; created.push(e); return e; };
+    const listeners = {}, listen = (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); };
     const blobs = [], docEl = { lang: opts.lang === undefined ? 'en' : opts.lang };
     const sandbox = {
         console, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, JSON, Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class { constructor(parts) { blobs.push(parts.join('')); } },
         URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
-        unsafeWindow: { MessageEvent: ME, addEventListener() {}, prompt: () => opts.prompt, localStorage: opts.local && { getItem: (k) => (k in opts.local ? opts.local[k] : null), setItem: (k, v) => { opts.local[k] = String(v); }, removeItem: (k) => { delete opts.local[k]; } } },
-        document: { documentElement: docEl, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener() {}, getElementById: (id) => (opts.dom && opts.dom[id]) || null, visibilityState: 'visible' }, location: opts.location, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: (i) => { intervals[i - 1] = null; },
+        unsafeWindow: { MessageEvent: ME, addEventListener: listen, localStorageUtil: opts.client && { getInitClientData: () => opts.client }, prompt: () => opts.prompt, localStorage: opts.local && { getItem: (k) => (k in opts.local ? opts.local[k] : null), setItem: (k, v) => { opts.local[k] = String(v); }, removeItem: (k) => { delete opts.local[k]; } } },
+        document: { documentElement: docEl, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener: listen, getElementById: (id) => (opts.dom && opts.dom[id]) || null, visibilityState: 'visible' }, location: opts.location, setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: (i) => { intervals[i - 1] = null; },
         GM_registerMenuCommand: (n, f) => { commands[n] = f; },
         GM_setClipboard: (t) => clip.push(t),
         GM_getValue: (k, d) => (k in store ? store[k] : d),
@@ -41,7 +42,8 @@ function boot(store, opts) {
     };
     vm.runInNewContext(SRC, sandbox);
     const send = (msg, url) => new ME(typeof msg === 'string' ? msg : JSON.stringify(msg), url || 'wss://api.milkywayidle.com/ws').data;
-    return { commands, clip, toasts, send, reqs, tokenReqs, removed, timers, downloads, blobs, intervals, created, docEl };
+    const fire = (ev, state) => { if (state) sandbox.document.visibilityState = state; for (const fn of listeners[ev] || []) fn({}); };
+    return { commands, clip, toasts, send, reqs, tokenReqs, removed, timers, downloads, blobs, intervals, created, docEl, fire };
 }
 const tick = () => new Promise((r) => setImmediate(r));
 
@@ -137,6 +139,33 @@ await test('the party snapshot is the character\'s own: not that of another char
     assert.deepEqual(who(), ['C3*'], 'left the party, no fight since');
     b.send(fight(3, 8));
     assert.deepEqual(who(), ['C3*', 'C8'], 'a battle start after it is the newer');
+});
+
+await test('hiding the tab saves but does not send the last fights: food credited to a fight afterwards reaches the helper; closing the page sends them', async () => {
+    const client = { itemDetailMap: { '/items/cake': { consumableDetail: { hitpointRestore: 300, manapointRestore: 0, recoveryDuration: 30e9, cooldownDuration: 60e9, buffs: null } } } };
+    const store = { mwicsRecorderToggles: JSON.stringify({ recorder: true, sendToHelper: true }), mwicsHelperToken: 'secret-token' };
+    const b = boot(store, { client }), rows = () => b.reqs.flatMap((q) => JSON.parse(q.data).records).filter((r) => r.type === 'encounter').map((r) => r.data);
+    const fight = (id, avail) => ({ ...NB(id), players: [unit({ character: { id: 1 }, currentHitpoints: 10, maxHitpoints: 1000, combatConsumables: [{ itemHrid: '/items/cake', count: 9, availableTime: avail }] })] });
+    const heal = (id, hp) => ({ type: 'battle_updated', battleId: id, pMap: { 0: { cHP: hp, mHP: 1000, cMP: 10, mMP: 10, atkCounter: 0, dmgCounter: 0, critCounter: 0 } }, mMap: {} });
+    b.send({ type: 'init_character_data', character: { id: 1 } });
+    b.send(fight(1, '2026-01-01T00:01:00Z')); b.send(fight(2, '2026-01-01T00:02:00Z')); // the cake eaten in fight 1, known now
+    b.fire('visibilitychange', 'hidden'); await tick();
+    assert.equal(rows().length, 0, 'hidden: fight 1 may still be corrected');
+    assert.equal(JSON.parse(store.mwicsRecorderEncounters).length, 1, 'but it is saved');
+    b.send(heal(2, 60)); b.send(heal(2, 110));
+    for (const id of [3, 4, 5, 6]) b.send(fight(id, '2026-01-01T00:02:00Z'));
+    await tick();
+    const sent = rows();
+    assert.deepEqual(sent.map((e) => e.battleId), [1]);
+    assert.equal(sent[0].players[0].consumes[0].credited, 100);
+    b.fire('pagehide'); await tick();
+    assert.deepEqual(rows().map((e) => e.battleId), [1, 2, 3, 4, 5]);
+    // a tab that ended while hidden, with no pagehide: the next load sends what it saved
+    const store2 = { ...store, mwicsSinkSent: '[]' };
+    const c = boot(store2, { client });
+    c.send({ type: 'init_character_data', character: { id: 1 } });
+    c.fire('pagehide'); await tick();
+    assert.ok(c.reqs.flatMap((q) => JSON.parse(q.data).records).some((r) => r.type === 'encounter' && r.data.battleId === 5));
 });
 
 await test('Clear recorded combat data empties the record and the stored keys; the record survives a reload', () => {
