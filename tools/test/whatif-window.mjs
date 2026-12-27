@@ -248,9 +248,9 @@ try {
     check('a player ticked in the window gets a budget row; the page takes the window\'s zone and tier at once and keeps its own ticks', await js(`!!document.querySelector('#whatIfBudgets input[data-player="Player 2"]') && document.querySelectorAll('#whatIfBudgets input').length === 2`) &&
         pageNow.ticks === pageChoices.ticks && pageNow.zone !== pageChoices.zone && pageNow.zone === windowZoneNow && pageNow.tier === '1', JSON.stringify(pageNow));
     await js(`document.getElementById('whatIfPlayer_2').click(), document.getElementById('whatIfPlayer_1').click(), true`);
-    check('unticking every player shows the message and no budget rows', await js(`document.getElementById('whatIfMessage').textContent === 'Tick at least one player to simulate.' && document.querySelectorAll('#whatIfBudgets input').length === 0`));
+    check('unticking every player shows the message and no budget rows', await js(`document.getElementById('whatIfMessage').textContent === 'Turn on Simulate for at least one player.' && document.querySelectorAll('#whatIfBudgets input').length === 0`));
     await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
-    check('Start with none ticked sends nothing', received === null && (await js(`document.getElementById('whatIfMessage').textContent`)) === 'Tick at least one player to simulate.');
+    check('Start with none ticked sends nothing', received === null && (await js(`document.getElementById('whatIfMessage').textContent`)) === 'Turn on Simulate for at least one player.');
     await js(`document.getElementById('whatIfPlayer_1').click(), true`);
     check('ticking a player again clears the message and brings the budget row back', await js(`document.getElementById('whatIfMessage').textContent === '' && document.querySelectorAll('#whatIfBudgets input').length === 1`));
     // The page's ticks do not decide the window's: every player ticked on the page still gives a window with only the player that holds data.
@@ -263,7 +263,7 @@ try {
     // A close and reopen forgets none of the window's picks: an untick stays, a player with no data ticked stays ticked, a typed budget stays (also across an untick and a tick again).
     await js(`document.getElementById('whatIfPlayer_1').click(), true`);
     await js(reopen);
-    check('opening again keeps the window\'s own untick of the player that holds data', await js(`!document.getElementById('whatIfPlayer_1').checked && document.getElementById('whatIfMessage').textContent === 'Tick at least one player to simulate.' && document.querySelectorAll('#whatIfBudgets input').length === 0`));
+    check('opening again keeps the window\'s own untick of the player that holds data', await js(`!document.getElementById('whatIfPlayer_1').checked && document.getElementById('whatIfMessage').textContent === 'Turn on Simulate for at least one player.' && document.querySelectorAll('#whatIfBudgets input').length === 0`));
     await js(`(() => { document.getElementById('whatIfPlayer_2').click(); const b = document.querySelector('#whatIfBudgets input[data-player="Player 2"]'); b.value = '777'; b.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     await js(reopen);
     check('opening again keeps a player with no data ticked in the window, and the budget typed for it', await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-simulate')].map((b) => b.checked).join() === 'false,true,false,false,false' && document.querySelector('#whatIfBudgets input[data-player="Player 2"]')?.value === '777'`));
