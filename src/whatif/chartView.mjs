@@ -2,7 +2,7 @@
 // (chartModel.mjs). The ± bars, the bands and the faded ends are the shared base's plugin (src/charts/base.mjs); this file adds the two reference levels, the pulse on a bar whose
 // candidate has a run in flight, the slide of the axis, the hover (one line isolated, its table row marked through `onHover`) and the click (`onPick`). Output only.
 import { THEME, darkAxis, errorBarsPlugin, withAlpha } from '../charts/base.mjs';
-import { poolModel, columnLayout } from './chartModel.mjs';
+import { poolModel, columnLayout, paybackTicks } from './chartModel.mjs';
 import { FIGURE_MIN_SEEDS } from './figure.mjs';
 
 const SLIDE_MS = 350, PULSE_MS = 1300, CHART_HEIGHT = 280;
@@ -95,9 +95,9 @@ export function endedStages(history, { running = null, live = false, done = fals
 const setChildren = (parent, kids) => { if (parent.childNodes.length !== kids.length || kids.some((k, i) => parent.childNodes[i] !== k)) parent.replaceChildren(...kids); };
 
 // The host: `container` gets one block per stage and pool, kept across updates (a canvas is never recreated while its pool is shown).
-// opts: { t, format, stageLabel(stage), labelOf({ id, label (the candidate's desc), player }) (the shown text), onHover(id|null), onPick(id), Chart (default: the global) }.
+// opts: { t, format (a gain), formatPayback (days, in the unit every payback is shown in), stageLabel(stage), labelOf({ id, label (the candidate's desc), player }) (the shown text), onHover(id|null), onPick(id), Chart (default: the global) }.
 export function createChartHost(container, opts) {
-    const { t, format } = opts, stages = new Map(), blocks = new Map();
+    const { t } = opts, stages = new Map(), blocks = new Map();
     const ChartCtor = () => opts.Chart || globalThis.Chart;
     const labelOf = (d) => (opts.labelOf ? opts.labelOf(d) : d.label ?? d.id);
 
@@ -139,12 +139,13 @@ export function createChartHost(container, opts) {
         if (empty) { block.pulseOff(); return; }
         block.xMax = model.xMax; // read by the x axis' tick labels (also while the chart is being built)
         if (!block.chart) build(block);
+        const payback = model.better === 'lower', format = payback ? opts.formatPayback : opts.format; // a paid pool's figures are paybacks (days)
         const chart = block.chart, plotPx = Math.max((box.clientWidth || 800) - 70, 200), layout = columnLayout(model.column.length, plotPx, model.xMin, model.xMax);
         const colored = model.column.filter((c) => Number.isFinite(c.value)).length;
         chart.$view = {
             xMax: model.xMax, sepX: colored ? layout.sepX : NaN, pulse: new Set(model.column.filter((c) => c.pulse).map((c) => c.id)),
             levels: [
-                { value: 0, text: format(0), color: THEME.zero, dash: [] },
+                { value: 0, text: opts.format(0), color: THEME.zero, dash: [] },
                 ...(Number.isFinite(model.toBeat) ? [{ value: model.toBeat, text: t('chart.toBeat') + ' ' + format(model.toBeat), color: 'rgba(255, 190, 90, 0.8)', dash: [6, 4] }] : []),
             ],
         };
@@ -153,10 +154,11 @@ export function createChartHost(container, opts) {
         x.min = model.xMin; x.max = colored ? layout.xEnd : model.xMax;
         x.title = { display: true, text: t('chart.round'), color: THEME.text }; // renewed on every draw, as the y title is: a language change redraws the chart
         x.ticks.stepSize = Math.max(1, Math.ceil((model.xMax - model.xMin) / 12)); x.ticks.includeBounds = false; // a tick per round (or every few), none at the column's odd end
-        const title = (model.better === 'lower' ? t('chart.paybackUp', { col: t('rounds.col.payback') }) : t(model.col === 'buyerNet' ? 'col.buyerGain' : 'col.partyGain'));
+        const title = (payback ? t('chart.paybackUp', { col: t('rounds.col.payback') }) : t(model.col === 'buyerNet' ? 'col.buyerGain' : 'col.partyGain'));
         const next = { min: model.axis.min, max: model.axis.max };
         y.reverse = model.reverse; y.title = { display: true, text: title, color: THEME.text };
-        y.ticks = { color: THEME.text, includeBounds: false, callback: (v) => format(v) };
+        y.ticks = { color: THEME.text, includeBounds: false, callback: (v) => (v === 0 ? opts.format(0) : format(v)) };
+        y.afterBuildTicks = payback ? (axis) => { axis.ticks = paybackTicks(axis.min, axis.max).map((value) => ({ value })); } : undefined;
         const from = block.axis;
         block.axis = next;
         if (block.slideFrame) { cancelAnimationFrame?.(block.slideFrame); block.slideFrame = 0; }

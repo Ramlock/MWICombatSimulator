@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import levelTable from '../whatif/levelExperienceTable.json' with { type: 'json' };
-import { ABILITY_XP_PER_USE, levelAt, abilityClock, skillClock, levelOn, abilityLevelOn, skillLevelOn, payback, paybackDays, overPaybackLimit, evenness, stoppingLevel } from '../../src/whatif/payback.mjs';
+import { ABILITY_XP_PER_USE, levelAt, abilityClock, skillClock, levelOn, abilityLevelOn, skillLevelOn, payback, paybackDays, overPaybackLimit, evenness, stoppingLevel, paybackUnit } from '../../src/whatif/payback.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const XP = levelTable.table, TOP = XP.length;
@@ -155,6 +155,14 @@ const dayByDay = (ch, maxT = 20000) => {
     check(none.level === from && none.levels === 0 && none.cost === 0 && none.payback === null && none.pastMeasured === false, 'stopping level: not one level paying back stops at today\'s level, no cost, no payback');
     const longer = stoppingLevel({ from, changeAt: at(g), limit: 3 * 365, measuredTo: 60, table: XP });
     check(longer.level > s.level, 'stopping level: a longer limit recommends more levels');
+}
+
+// ---- A payback as it is shown: whole days, months or years, never a decimal ----
+{
+    const u = (d) => { const x = paybackUnit(d); return x && `${x.unit} ${x.n}`; };
+    const want = [[0, 'under 1'], [0.99, 'under 1'], [1, 'days 1'], [1.01, 'days 2'], [59.9, 'days 60'], [60, 'months 2'], [101, 'months 3'], [729.9, 'months 24'], [730, 'years 2'], [1300, 'years 4'], [1825, 'years 5'], [1825.1, 'over 5'], [Infinity, null], [null, null], [undefined, null], [NaN, null]];
+    check(want.every(([d, w]) => u(d) === w), 'shown payback: under a day, days (the payback day), months, years, over 5 years; not a number: none', JSON.stringify(want.map(([d]) => u(d))));
+    check(Array.from({ length: 4000 }, (_, i) => paybackUnit(i / 2)).every((x) => Number.isInteger(x.n)), 'shown payback: every figure is a whole number');
 }
 
 // ---- The use counter: tryUseAbility -> simResult -> the what-if run record ----

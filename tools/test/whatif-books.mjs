@@ -1,8 +1,10 @@
 // Test: the books stage of the what-if search (tools/whatif/books.mjs) and its place in the search (core.mjs, on the synthetic pool): every row's
 // payback is payback() of its own change; casts a day missing from the runs are never read as zero; a switch whose favourable end does not pay back
 // gets no more runs; the switch rows of a made-up party; under the books levers the rows are in result.books and result.md, and none of them races.
+// A search stopped in the books stage or after its step resumes to the same picks; a confirmed step carries the pick check's own `accepted`.
 // Made-up players only. Usage: node tools/test/run-tests.mjs whatif-books.mjs        Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { booksForPlayer } from '../whatif/books.mjs';
@@ -104,6 +106,30 @@ const buy = () => 20000, limit = 365;
     check(JSON.stringify(ms?.ops) === JSON.stringify(mb?.ops) && mb.ops[0].delta === mb.to - mb.from, 'merge: the step buys the row\'s recommended levels');
     check(m.books.filter((x) => !x.step).every((x) => ['unsettled', 'noPayback', 'slotTaken', 'overBudget', 'stepLimit'].includes(x.notTaken)), 'merge: every row not taken says why', JSON.stringify(m.books.map((x) => [x.step, x.notTaken])));
     check(/books: before the race's pick/.test(merged.markdown) && /measured once against the baseline after foods and drinks, not on top of the steps before it/.test(merged.markdown), 'merge: result.md marks the books step and says its weak point');
+
+    // Stop and resume: stopped in the middle of the books stage's runs, and again in the race after the books step, the resumed search takes the same
+    // picks from the same rows, and runs only what the stopped one had not run.
+    const picks = (x) => JSON.stringify({ steps: x.steps.map((s) => [s.id, s.desc, s.payback, s.cost, s.versus ?? null, s.accepted]), books: x.books });
+    const isBooks = (t) => t.ops.some((o) => o.op === 'abilityLevel');
+    const watched = (onBooks) => ({ poolWrap: (p) => ({ ...p, run: (t) => { if (isBooks(t)) onBooks(); return p.run(t); } }) });
+    let total = 0;
+    await runSynthetic(scen, { 'max-steps': 4 }, watched(() => { total++; }));
+    for (const [where, n] of [['in the first books block', 5], ['later, at 9 of 10 of the runs that hold a book', Math.floor(total * 0.9)]]) {
+        let stop = null, seen = 0;
+        const part = await runSynthetic(scen, { 'max-steps': 4 }, { onStart: (s) => { stop = s; }, ...watched(() => { if (++seen === n) stop.requested = true; }) });
+        const back = await runSynthetic(scen, { 'max-steps': 4 }, { records: part.records, aux: part.aux });
+        check(part.runs < merged.runs && picks(back.result) === picks(m) && back.runs < merged.runs, `stop and resume, stopped ${where}: the same steps and the same books rows (${part.runs} runs, then ${back.runs}; ${merged.runs} with no stop)`, picks(back.result).slice(0, 600));
+    }
+    check(readFileSync(path.join(root, 'tools/whatif/core.mjs'), 'utf8').includes('await takeStep([rowNext]'), 'merge: the race after a books step waits for its rebuilt list of changes (takeStep is awaited)');
+}
+
+// ---- A confirmed step whose search seeds read it worse than the fresh ones: the step is accepted, as its pick check decided ----
+{
+    const scen = structuredClone(scenario);
+    scen.request = { ...scen.request, levers: ['equip'] };
+    scen.effects = scen.effects.map((e) => (e.loot > 0 ? { ...e, searchBonus: -3 * e.loot } : e));
+    const r = (await runSynthetic(scen, { 'max-steps': 2 })).result, own = r.steps.filter((s) => s.fresh);
+    check(own.length > 0 && own.every((s) => s.accepted === true && s.fresh.accepted === true), 'a confirmed step carries accepted from its fresh reading, whatever the search seeds read', JSON.stringify(r.steps.map((s) => [s.desc, s.accepted, s.fresh?.accepted, s.gain, s.fresh?.gain])));
 }
 
 console.log(fails ? `${fails} FAILED` : 'all passed');

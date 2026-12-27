@@ -181,7 +181,7 @@ const result = {
 {
     const html = panel.renderResult(result, t);
     check('result: the party gain per user and its error show in the first two gain columns (an older result: the buyer\'s two are dashes)', html.includes('data-num="1500"') && html.includes('data-num="300"') && !html.includes('data-num="3000"'));
-    check('result: "≤" on an upper-bound cost and its payback', /≤ <span data-num="400000"/.test(html) && /≤ 6.6 months/.test(html));
+    check('result: "≤" on an upper-bound cost and its payback', /≤ <span data-num="400000"/.test(html) && /≤ 7 months/.test(html));
     check('result: no running spend per player, no Spent columns', !html.includes('Spent') && !html.includes('data-num="600000"'));
     check('result: Apply on each step, "Apply 1 to n" from step 2', html.includes('data-whatif-apply="steps:1"') && html.includes('Apply 1 to 3') && html.includes('data-whatif-apply="steps:3"'));
     check('result: a single the rule does not accept is grey', /<tr class="whatif-weak"><td>Alpha<\/td><td class="chg"><span class="whatif-from">Food 2<\/span><span class="whatif-arrow">→<\/span><span class="whatif-to">cake<\/span>/.test(html));
@@ -190,7 +190,7 @@ const result = {
     check('result: "Each change alone" starts collapsed: its heading with the count chip N and its note behind a help mark, one Show toggle, the whole table (its grey rows and their toggle too) inside one hidden body', (() => { const i = html.indexOf('whatIfEachChange'), n = result.singles.length; const fold = html.slice(html.indexOf('Each change alone'), html.indexOf('data-whatif-more="whatIfEachChange"')); return html.indexOf('Each change alone') > 0 && html.indexOf('Each change alone') < html.indexOf('data-whatif-more="whatIfEachChange"') && fold.includes(`whatif-chip-n"><span data-num="${n}"`) && fold.includes('data-tip="' + locales.en.result.singlesNote) && html.includes('data-whatif-more="whatIfEachChange" data-show="Show" data-hide="Hide">Show</button>') && /<div class="whatif-more" id="whatIfEachChange" hidden><table/.test(html) && html.indexOf('whatIfMoreSingles') > html.indexOf('<div class="whatif-more" id="whatIfEachChange"') && html.indexOf('</div>', html.indexOf('data-whatif-more="whatIfMoreSingles"')) > 0 && html.indexOf('data-whatif-more="whatIfMoreSingles"') < html.indexOf('</div>', html.indexOf('data-whatif-more="whatIfMoreSingles"')) && i > 0; })());
     check('result: the cost path cell wraps (its chip in a wrap cell, the price path in the shown language)', /<td class="wrap"><span class="whatif-chip[^"]*"[^>]*>buy<\/span><\/td>/.test(html));
     check('result: unknown costs listed apart', /<table[^>]*id="whatIfApart"[^>]*>[^]*<tr><td>Some token item<\/td><td><span class="whatif-chip">no seller<\/span><\/td><\/tr>/.test(html));
-    check('result: an older confirmation shows the party gain, the saved cost and payback', html.includes('data-num="2900"') && html.includes('data-num="450"') && html.includes('9.1 months'));
+    check('result: an older confirmation shows the party gain, the saved cost and payback', html.includes('data-num="2900"') && html.includes('data-num="450"') && html.includes('9 months'));
     check('result: no spent-of-budget line', !html.includes('Spent of budget') && !html.includes('data-num="50000000"'));
     check('result: text is escaped', html.includes('&lt;books&gt;') && !html.includes('<books>'));
     check('result: no payback shows a dash, never NaN', !html.includes('NaN') && !html.includes('undefined'));
@@ -445,9 +445,9 @@ const result = {
 // Payback in the unit that reads well (one formatter), and the ability-book rows: a step bought from them, their marks, the rows not bought.
 {
     const p = (d) => panel.paybackText(d, t, true);
-    check('payback text: under 60 days the payback day (the ceiling) in days, 1 day singular; months to one decimal under two years; years after; past 5 years "over 5 years"; not a number a dash',
-        p(0.2) === '1 day' && p(12) === '12 days' && p(12.01) === '13 days' && p(59.5) === '60 days' && p(60) === '2 months' && p(365) === '12 months' && p(729) === '24 months' && p(730) === '2 years' && p(1825) === '5 years' && p(1826) === 'over 5 years' && p(null) === '—' && p(Infinity) === '—',
-        [0.2, 12, 12.01, 59.5, 60, 365, 729, 730, 1825, 1826].map(p).join('|'));
+    check('payback text: under 60 days the payback day (the ceiling) in days, under a day "< 1 day", 1 day singular; whole months under two years; years after; past 5 years "over 5 years"; not a number a dash',
+        p(0.2) === '< 1 day' && p(1) === '1 day' && p(100) === '3 months' && p(12) === '12 days' && p(12.01) === '13 days' && p(59.5) === '60 days' && p(60) === '2 months' && p(365) === '12 months' && p(729) === '24 months' && p(730) === '2 years' && p(1825) === '5 years' && p(1826) === 'over 5 years' && p(null) === '—' && p(Infinity) === '—',
+        [0.2, 1, 100, 12, 12.01, 59.5, 60, 365, 729, 730, 1825, 1826].map(p).join('|'));
     check('payback text: past 5 years the html carries the note on hover', panel.paybackText(4000, t).includes('data-tip="Past 5 years, market prices alone'));
     const book = { mark: 'notEven', knee: { from: 30, to: 40 }, to: 30, upTo: 34 };
     const stepB = { player: 'Alpha', desc: 'Alpha fireball 20 -> 30', cost: 2e6, payback: 45, buyerNet: 5e4, buyerNetSe: 1e4, gainPerUser: null, sePerUser: null, costPath: 'books', accepted: true, ops: [], book, versus: 90 };
@@ -1172,9 +1172,9 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     // gain: shared loot reading "no change" beside a clear buyer's gain shows the days; both reading "no change" keeps the dash with the days on hover (row 170).
     const payOf = (leads) => { const x = panel.renderResult({ ...result, steps: [], confirmation: undefined }, t, Date.now(), null, true, panel.soFarSteps(round('greedy step 2', leads), pr, [])); const m = x.match(/<tr[^>]*data-so-far[^>]*>([^]*?)<\/tr>/); return m ? m[1].match(/<td[^>]*>[^]*?<\/td>/g)[6] : ''; };
     const clearBuyer = payOf([lead('p', 'Alpha', 'Alpha Earrings +7 → +8', 30, { low: -70, high: 130, buyerNet: 490000, netLow: 332000, netHigh: 648000, payback: 1377.6 })]);
-    check('so far: shared loot "no change" beside a clear buyer\'s gain shows the payback days, not a dash', clearBuyer.includes('data-num="1377.6"') && !/<span title="[^"]*">—<\/span>/.test(clearBuyer), clearBuyer);
+    check('so far: shared loot "no change" beside a clear buyer\'s gain shows the payback days, not a dash', clearBuyer.includes('>4 years<') && !/<span title="[^"]*">—<\/span>/.test(clearBuyer), clearBuyer);
     const bothNone = payOf([lead('q', 'Alpha', 'Alpha Earrings +7 → +8', 30, { low: -70, high: 130, buyerNet: 40, netLow: -260, netHigh: 340, payback: 1377.6 })]);
-    check('so far: "no change" in both gain columns keeps the dash with the days on hover', /<span title="1377.6">—<\/span>/.test(bothNone), bothNone);
+    check('so far: "no change" in both gain columns keeps the dash with the days on hover', /<span title="4 years">—<\/span>/.test(bothNone), bothNone);
     check('so far: with no confirmed change yet, the heading and the "so far" rows show', (() => { const x = panel.renderResult({ ...result, steps: [], confirmation: undefined }, t, Date.now(), null, true, rows); return x.includes(locales.en.result.steps) && (x.match(/data-so-far/g) || []).length === 2 && !x.includes('data-no-steps'); })());
     check('so far: none drawn without the rows (a finished report, a stopped one)', !panel.renderResult(result, t).includes('data-so-far'));
     for (const [l, tl] of [['pt', (key, p = {}) => lookup(locales.pt, key).replace(/\{\{(\w+)\}\}/g, (_, k) => String(p[k]))], ['zh', (key, p = {}) => lookup(locales.zh, key).replace(/\{\{(\w+)\}\}/g, (_, k) => String(p[k]))]]) {
@@ -1248,7 +1248,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const ids = [...list.matchAll(/<tr data-change-state[^>]*>[^]*?<\/tr>/g)].map((m) => m[0]);
     const order = ids.map((x) => (/(h1|h2|h3|s1|e1|e2|ap)/.exec(x) || [])[1]);
     check('every change: sorted by figure within a group, the apart one in its own group', JSON.stringify(order) === JSON.stringify(['s1', 'e2', 'e1', 'h3', 'h2', 'h1', 'ap']), JSON.stringify(order));
-    check('every change: each out reason in plain words with what it was measured against, the round and the stage', /smallest gain worth showing \(.*20/.test(list) && /cannot pay back within .*365/.test(list) && /beaten by h3/.test(list) && /tied with e2/.test(list) && /round .*4.*, Change 1|round .*4.*, /.test(list) && /unknown cost: Item X/.test(list) && /leading/.test(list) && /in the running/.test(list), list.slice(0, 600));
+    check('every change: each out reason in plain words with what it was measured against, the round and the stage', /smallest gain worth showing \(.*20/.test(list) && /cannot pay back within 12 months/.test(list) && /beaten by h3/.test(list) && /tied with e2/.test(list) && /round .*4.*, Change 1|round .*4.*, /.test(list) && /unknown cost: Item X/.test(list) && /leading/.test(list) && /in the running/.test(list), list.slice(0, 600));
     check('every change: the figure is value ± margin', /data-change-state="leader"[^]*?±/.test(list));
     // Every row under its player and kind: a never-raced change keeps its own player and kind; only an entry with truly no player is ownerless,
     // and "Other" only for a kind outside CHANGE_KINDS. The unknown-cost reason does not repeat itself.
