@@ -1,0 +1,41 @@
+// Test: the run limit of the what-if race in whole searches (rounds.mjs stopNear, --near-runs): a change whose true gain sits at the smallest gain worth showing
+// stops being measured after 8 runs, is listed as about at the limit and never picked; with no limit it is measured on. On the synthetic pool, no page.
+// Usage: node tools/test/run-tests.mjs whatif-run-limit.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const imp = (f) => import(pathToFileURL(path.join(root, f)).href);
+const { loadScenario, runSynthetic } = await imp('tools/whatif/synthetic.mjs');
+let failed = 0;
+const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
+const quiet = async (f) => { const orig = console.log; console.log = () => {}; try { return await f(); } finally { console.log = orig; } };
+
+// Every paid change loses, but Alice's head +1: its true gain is her limit itself (0.12 % of her profit), so no number of runs tells it from the limit.
+const scenario = structuredClone(loadScenario(path.join(root, 'tools/test/synthetic/scenario.json')));
+const M = scenario.model, n = scenario.players.length, limit = 0.0012 * (M.lootPerDay / n - M.supplies.Alice);
+for (const e of scenario.effects) if (e.match.op === 'enhance') { delete e.searchBonus; e.loot = e.match.player === 'Alice' && e.match.slot === 'head' && e.match.delta === 1 ? limit * n : -60_000; }
+scenario.request = { ...scenario.request, levers: ['equip'] };
+const ID = 'Alice:head+1', runsOf = (run) => Math.max(0, ...run.rounds.flatMap((r) => r.pools.flatMap((p) => p.leaders)).filter((l) => l.id === ID).map((l) => l.seeds));
+
+const run = await quiet(() => runSynthetic(scenario, {}));
+const e = run.result.changes.find((c) => c.id === ID), last = run.rounds.filter((r) => r.stage === 'screen').at(-1), row = last.pools.flatMap((p) => p.leaders).find((l) => l.id === ID);
+check('it stops after 8 runs and is saved as about at the limit, with the limit it was measured against', e?.state === 'near' && e.why.runs === 8 && Math.abs(e.why.bar / limit - 1) < 0.05 && runsOf(run) === 8, JSON.stringify([e, runsOf(run)]));
+check('it is not picked, not in a left-out list, and the search ends by itself', run.outcome.stopped === false && run.result.steps.length === 0 && !run.result.notConfirmed.some((c) => c.id === ID) && !run.result.overPayback.some((c) => c.id === ID), JSON.stringify([run.result.steps.map((s) => s.id), run.result.notConfirmed.map((c) => c.id)]));
+check('the last round still lists it, with the figure and range of its own 8 runs', row?.status === 'near' && Number.isFinite(row.buyerNet) && row.netLow < limit && row.netHigh >= limit && Math.abs(row.buyerNet - e.buyer.v) < 1e-6, JSON.stringify(row));
+check('every record counts it apart, and the counts add up to the stage\'s changes', run.rounds.filter((r) => r.stage === 'screen').every((r) => { const c = r.candidates; return c.contending + c.paused + c.near + c.refuted + c.out === c.total; }) && last.candidates.near >= 1, JSON.stringify(last.candidates));
+
+// Stop in the round after it stopped being measured, then resume from the stored runs: the same end.
+let stopped = false;
+const part = await quiet(() => runSynthetic(scenario, {}, { onRound: (rec, stop) => { if (!rec.provisional && rec.stage === 'screen' && rec.round === 5) { stopped = true; stop.requested = true; } } }));
+const again = await quiet(() => runSynthetic(scenario, {}, { records: part.records }));
+const sig = (r) => JSON.stringify(r.result.changes.map((c) => [c.id, c.state, c.seeds, c.why?.out, c.why?.round]));
+check('stop and resume: the resumed search ends the same, change by change', stopped && sig(again) === sig(run));
+
+// With no run limit the same change is measured past 8 runs (the round cap ends this search).
+const free = await quiet(() => runSynthetic(scenario, { 'near-runs': 0, 'max-rounds': 12 }));
+check('with --near-runs 0 it is measured past 8 runs', runsOf(free) > 8, String(runsOf(free)));
+
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);

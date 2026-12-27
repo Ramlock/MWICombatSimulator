@@ -95,7 +95,7 @@ export function createParts(plan) {
                 if (rk && parse(rk.stage) && sameRow(row, parse(rk.stage)) && (rk.round ?? null) === (progress.round ?? null)) row.kept = { kept: rk.kept, total: rk.total };
                 else if (row.kept && (progress.round ?? null) !== row.keptRound) delete row.kept;
                 if (row.kept) row.keptRound = progress.round ?? null;
-                if (progress.round !== undefined) Object.assign(row, { round: progress.round, phase: progress.phase, candidates: progress.stageCandidates ?? null, contending: progress.stageContending, paused: progress.stagePaused, dropped: progress.stageDropped, back: progress.stageBack ?? 0, acceptable: progress.stageAcceptable ?? 0, separate: progress.stageSeparate ?? null, runs: progress.stageRuns, simHours: progress.stageSimHours });
+                if (progress.round !== undefined) Object.assign(row, { round: progress.round, phase: progress.phase, candidates: progress.stageCandidates ?? null, contending: progress.stageContending, paused: progress.stagePaused, dropped: progress.stageDropped, near: progress.stageNear ?? 0, back: progress.stageBack ?? 0, acceptable: progress.stageAcceptable ?? 0, separate: progress.stageSeparate ?? null, runs: progress.stageRuns, simHours: progress.stageSimHours });
             }
             // 'stopped', 'probe' and 'start' change no row.
             for (const r of rows) if (r.state === 'done') { r.runsDone = r.runsPlanned; r.etaSeconds = 0; }

@@ -82,6 +82,7 @@ export async function main(settings, seams) {
     const leadersK = Number(arg('leaders', 10)); // K leaders per pool
     const pauseMult = Number(arg('pause-mult', 3)); // errors: a candidate is paused when its upper bound at this many errors is below the leaders' line
     const coverage = Number(arg('coverage', 0.99)); // the displayed range is a t range at this coverage
+    const nearRuns = Number(arg('near-runs', 8)); // a change whose range is still on both sides of the smallest gain worth showing after this many runs stops being measured (rounds.mjs stopNear; 0 = never)
     const readStep = Number(arg('reading-step', 2)); // reading seeds added per leader per round (0 = none)
     const readMin = Number(arg('reading-min', 8)); // a leader with fewer reading seeds is shown as too few
     const lockRule = String(arg('lock-rule', 'both')); // 'both': the elimination rule's last candidate standing whose reading seeds pass the pick check; 'reading': the pick check only
@@ -89,7 +90,7 @@ export async function main(settings, seams) {
     const maxRounds = Number(arg('max-rounds', 0)); // rounds per race (0 = no limit: the search ends by stop, --max-minutes, or when nothing can still help)
     const finK = Number(arg('confirm-seeds', 16)); // seeds of the pick check, the foods and drinks confirmation, the final confirmation (and a trigger refinement's judgement)
     const finH = Number(arg('confirm-hours', 300)); // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours)
-    if (!(firstK >= 2 && roundSeeds >= 1 && leadersK >= 1 && pauseMult > 0 && coverage > 0 && coverage < 1 && readStep >= 0 && aheadRounds >= 0 && ['both', 'reading'].includes(lockRule))) throw new Error('rounds options: --first-seeds >= 2, --round-seeds >= 1, --leaders >= 1, --pause-mult > 0, 0 < --coverage < 1, --reading-step >= 0, --ahead >= 0, --lock-rule both|reading');
+    if (!(firstK >= 2 && roundSeeds >= 1 && leadersK >= 1 && pauseMult > 0 && coverage > 0 && coverage < 1 && readStep >= 0 && nearRuns >= 0 && aheadRounds >= 0 && ['both', 'reading'].includes(lockRule))) throw new Error('rounds options: --first-seeds >= 2, --round-seeds >= 1, --leaders >= 1, --pause-mult > 0, 0 < --coverage < 1, --reading-step >= 0, --ahead >= 0, --lock-rule both|reading');
     if (errorRule === 'unpaired' && firstK < 2) throw new Error('unpaired rule: at least 2 runs per variant (his pick, relaxed from 4)');
     const stages = [{ k: firstK, h: unitH }]; // the one fixed stage left: round 1, today's screen
     const fin = { k: finK, h: finH }; // the measurement of the pick checks, the confirmation and the trigger refinement
@@ -204,7 +205,7 @@ export async function main(settings, seams) {
     // the refined change's measurement, the original base the first step's single rows need, a budget-group race; a run is done once (doneIds).
     const sure = { planned: 0, done: 0, counted: new Set(), doneIds: new Set() };
     let partsTracker = null; // stacked parts (progress.mjs), created once the candidates are known
-    const STAGE_FIELDS = ['round', 'phase', 'stageCandidates', 'stageContending', 'stagePaused', 'stageAcceptable', 'stageSeparate', 'stageDropped', 'stageBack', 'stageRuns', 'stageSimHours', 'roundsAhead', 'runsAhead', 'runsEnded', 'stageEnded', 'stageSkipped']; // the progress fields of a race stage
+    const STAGE_FIELDS = ['round', 'phase', 'stageCandidates', 'stageContending', 'stagePaused', 'stageAcceptable', 'stageSeparate', 'stageDropped', 'stageNear', 'stageBack', 'stageRuns', 'stageSimHours', 'roundsAhead', 'runsAhead', 'runsEnded', 'stageEnded', 'stageSkipped']; // the progress fields of a race stage
     // The end mark of a race stage outlives the race: the pick checks that follow report under the same stage name, and the row must stay done (no
     // stage buttons) through them. It goes when the next race starts, and at the confirmation and the end (they carry no stage field).
     const STAGE_END = ['stageEnded', 'stageSkipped'];
@@ -803,6 +804,14 @@ export async function main(settings, seams) {
         const cur = (now?.[kind === 'foods' ? 'food' : 'drinks']?.['/action_types/combat'] || []).map((x) => x?.itemHrid || null);
         return (c.change = { kind, current: cur, slots: ops.map((o) => { const t = kind === 'foods' && trig.some((x) => x.hrid === o.item) ? triggerText(effectiveTriggers(setup, o.item)) : null; return { index: o.index, item: o.item, trigger: t !== null && t !== slotTrigger(now, o.index, o.item) ? t : null }; }) });
     }
+    // The race's own figure of a change, from its estimate (its search runs): the reading's shape (readingOf), so one row code draws both. The range is Student's t at the
+    // estimate's own degrees of freedom, as changeEntry's margin (rounds.mjs).
+    function raceFigure(c) {
+        const e = c.est, n = setups0.length, half = (se, df) => tMult(coverage, Number.isFinite(df) ? df : e.seeds.length - 1) * se, g = half(e.se / n, e.df);
+        const out = { k: e.seeds.length, figure: e.gain / n, low: e.gain / n - g, high: e.gain / n + g };
+        if (goal === 'profit') { const q = half(e.netSe, e.netDf); Object.assign(out, { net: e.net, netLow: e.net - q, netHigh: e.net + q, payback: e.net > 0 && c.cost.cost > 0 ? paybackDays(c.cost.cost, e.net) : null }); }
+        return out;
+    }
     // A range that reaches 0 (the buyer's gain's on the profit goal, the figure's otherwise) is not a result yet: status 'zero', never 'confirmed'.
     const zeroed = (r) => { const lo = goal === 'profit' ? r.netLow : r.low, hi = goal === 'profit' ? r.netHigh : r.high; return r.k >= 2 && Number.isFinite(lo) && Number.isFinite(hi) && lo <= 0 && hi >= 0; };
     // A shared loot gain whose whole range is below 0 (profit goal): the party loses on this row, whatever the buyer's gain reads. Status 'loses' only (the search's choice is unchanged).
@@ -811,7 +820,7 @@ export async function main(settings, seams) {
     // `built`: the candidate's place in the list the race was built from, the order of a pool's table while no row has the runs for a figure (display only).
     function rowShape(base, c, r, { seeds, readingSeeds, few, status, screen, built }) {
         const has = !!r && r.net !== undefined, searchHours = seeds * unitH, readHours = readingSeeds * unitH;
-        return { id: c.id, built, player: c.player, desc: c.desc, change: changeOf(base, c), cost: c.cost.cost, seeds, readingSeeds, searchHours, readHours, hours: searchHours + readHours, tooFew: !r, few, status: status !== 'refuted' && r && loses(r) ? 'loses' : status !== 'refuted' && r && zeroed(r) ? 'zero' : status, screen,
+        return { id: c.id, built, player: c.player, desc: c.desc, change: changeOf(base, c), cost: c.cost.cost, seeds, readingSeeds, searchHours, readHours, hours: searchHours + readHours, tooFew: !r, few, status: status === 'refuted' || status === 'near' || !r ? status : loses(r) ? 'loses' : zeroed(r) ? 'zero' : status, screen,
             reading: r ? r.figure : null, low: r ? r.low : null, high: r ? r.high : null,
             buyerNet: has ? r.net : null, netLow: has ? r.netLow : null, netHigh: has ? r.netHigh : null, payback: r ? r.payback ?? null : null,
             // The payback's own range (days), for the window's chart: the cost over the buyer's gain at each end of its range. The short end is the cost over the high end of the gain
@@ -917,7 +926,7 @@ export async function main(settings, seams) {
         const placePrev = new Map(); // pool key -> { candidate id -> its place (1 = first) in the pool's table last round }: the leader rows' `prev`, for the window's chart
         let stageCont = { acceptable: 0 };
         let stageBack = 0; // the changes that came back into this race after a failed pick check (reopen), counted once per return
-        stageCtx = () => { const counts = countsOf(cands); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageBack, stageRuns: wallLog.length + takenLog.length - runs0, stageSimHours: stageLogs().reduce((a, r) => a + r.h, 0) - hours0, roundsAhead: aheadLog.furthest, runsAhead: aheadLog.done, runsEnded: aheadLog.ended }; };
+        stageCtx = () => { const counts = countsOf(cands); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageNear: counts.near, stageBack, stageRuns: wallLog.length + takenLog.length - runs0, stageSimHours: stageLogs().reduce((a, r) => a + r.h, 0) - hours0, roundsAhead: aheadLog.furthest, runsAhead: aheadLog.done, runsEnded: aheadLog.ended }; };
         // The stage's end (the one path): its last figures and its end go to the progress record at once (stageEnded names the stage), so the row stops
         // reading "running" and drops the buttons however long the pick checks take. A stage that stops (return null) is not ended: it stays the part that was running, drawn halted.
         let prevLive = [], prevTakes = new Map(); // the leaders of the last finished round and what its Accept would take (what a press before the next round finishes returns)
@@ -934,7 +943,7 @@ export async function main(settings, seams) {
         // The leaders this race's pick check left out, by ending (the round record's candidates.leftOut, the Search rounds table).
         const leftOutBy = { loss: 0, small: 0, unsure: 0 };
         const fallBack = (failed, limits) => {
-            const back = reopen(cands, failed, { goal, mult: pauseMult, byPlayer, ...limits, payLimit, order: players });
+            const back = reopen(cands, failed, { goal, mult: pauseMult, byPlayer, ...limits, payLimit, nearRuns, order: players });
             stageBack += back.length;
             console.log(`  ${stage}: ${failed.desc} left out by its pick check; ${back.length ? `back in the race: ${back.map((c) => c.desc).join(', ')}` : 'nothing it had put out comes back'}`);
             onBack?.(failed, back);
@@ -1035,7 +1044,7 @@ export async function main(settings, seams) {
             // The elimination rule (rounds.mjs eliminate): per pool, the changes and the current setup; who is out leaves the race (c.out), until what put it out has left (releaseOut).
             // The bar of each player is worked out from the base runs this round already has (no run of its own).
             const barsNow = barsOf(base, maxK * baseMult);
-            const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, ...barsNow, payLimit, order: players });
+            const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, ...barsNow, payLimit, nearRuns, order: players });
             stampOut(cands, { round: stageRound, stage, bars: barsNow.bars, barPct: minGainPct, payLimit }); // why each change that is out went out (result.changes)
             const cont = contention(active.filter((c) => !c.out), { K: leadersK, mult: pauseMult, goal, byPlayer, rank: rankFirst, order: players });
             // The progress row and the table follow the cut at once, not after the leaders' check below (which may take minutes): "In the running" and
@@ -1079,21 +1088,28 @@ export async function main(settings, seams) {
                 return rowShape(base, c, r, { seeds: c.k, readingSeeds: r ? r.k : 0, few, status: c.refuted ? 'refuted' : few ? 'few' : peek.get(c).verdict === 'pass' ? 'confirmed' : c.status, screen: goal === 'profit' ? c.est.net / n : c.est.gain / n, built: builtAt.get(c) });
             };
             const rows = (p) => p.leaders.map(rowFor);
+            // The changes stopped at the run limit (rounds.mjs stopNear) stay listed under their pool's leaders, with the race's own figure and range, at most as many as the
+            // leaders; a pool whose every change stopped or went out has only them.
+            const nearIn = new Map();
+            for (const c of cands) if (!c.refuted && c.out === 'near') { const key = poolKey(c, byPlayer); (nearIn.get(key) || nearIn.set(key, []).get(key)).push(c); }
+            const nearRows = (key) => { const list = (nearIn.get(key) || []).map((c) => rowShape(base, c, raceFigure(c), { seeds: c.k, readingSeeds: readCount(base, c, H), few: false, status: 'near', screen: goal === 'profit' ? c.est.net / n : c.est.gain / n, built: builtAt.get(c) })); sortRows(list, key); return list.slice(0, leadersK); };
+            const poolsNow = [...cont.pools, ...[...nearIn.keys()].filter((key) => !cont.pools.some((p) => p.key === key)).map((key) => ({ key, size: 0, line: null, leaders: [] }))].sort((a, b) => poolSorter(players)([a.key], [b.key]));
             const counts = countsOf(cands);
             const wallH = wallLog.reduce((a, r) => a + r.h, 0);
             const rec = { round: stageRound, stage, simHours: wallH, simHoursAll: [...cache.values()].reduce((a, r) => a + r.hours, 0), unitHours: H, coverage, pauseMult, leadersK, goal, readingMin: readMin,
-                candidates: { total: cands.length, contending: counts.contending, paused: counts.paused, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => c.out).length, locked: lockedBy.size, leftOut: { ...leftOutBy } },
+                candidates: { total: cands.length, contending: counts.contending, paused: counts.paused, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => c.out && c.out !== 'near').length, near: counts.near, locked: lockedBy.size, leftOut: { ...leftOutBy } },
                 // rangeWidth: the width (high minus low, per user per day) of the pool's top leader's range; rangeWidthPrev: the same pool's width one round
                 // earlier of this race (absent on the stage's first round, or when that round had no range). Computed here once; the panel only prints them.
-                pools: cont.pools.map((p) => {
+                pools: poolsNow.map((p) => {
                     const now = countsOf(cands.filter((c) => poolKey(c, byPlayer) === p.key)); // the pool's counts after the leaders' check, as the record's
                     const lr = rows(p), order = sortRows(lr, p.key), t = lr[0], w = order.sortedBy !== null && t && t.low !== null && t.high !== null ? t.high - t.low : null, was = widthPrev.get(p.key) ?? null;
                     widthPrev.set(p.key, w);
                     // `prev` on each leader row: its place in this pool's table the round before (null when it was not among the leaders then, or on the stage's first round).
                     const placed = placePrev.get(p.key);
+                    lr.push(...nearRows(p.key));
                     for (const l of lr) l.prev = placed?.get(l.id) ?? null;
                     placePrev.set(p.key, new Map(lr.map((l, i) => [l.id, i + 1])));
-                    return { key: p.key, size: p.size, contending: now.contending, paused: now.paused, line: Number.isFinite(p.line) ? p.line : null, rangeWidth: w, ...(was !== null ? { rangeWidthPrev: was } : {}), ...order, leaders: lr };
+                    return { key: p.key, size: p.size, contending: now.contending, paused: now.paused, near: now.near, line: Number.isFinite(p.line) ? p.line : null, rangeWidth: w, ...(was !== null ? { rangeWidthPrev: was } : {}), ...order, leaders: lr };
                 }) };
             lastRound = rec;
             { const lead = new Set(live); for (const c of cands) changeLog.set(c.id, changeEntry(c, { goal, n, coverage, leaders: lead })); }
@@ -1101,7 +1117,7 @@ export async function main(settings, seams) {
             outSink.round(rec);
             onRound?.(rec, live);
             const top = rec.pools.map((p) => { const l = p.leaders[0]; return l ? `${p.key} ${l.desc.slice(0, 48)} ${l.tooFew ? `(${l.readingSeeds} reading seeds, too few)` : `${fmt(l.reading)} [${fmt(l.low)}, ${fmt(l.high)}] n=${l.readingSeeds}`}` : `${p.key} none`; }).join('; ');
-            console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] round ${stageRound} ${stage}: ${counts.contending} in contention, ${counts.paused} paused, ${rec.candidates.refuted} refuted, ${rec.simHours} sim h; ${top}`);
+            console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] round ${stageRound} ${stage}: ${counts.contending} in contention, ${counts.paused} paused, ${counts.near} about at the limit, ${rec.candidates.refuted} refuted, ${rec.simHours} sim h; ${top}`);
             // Locks: a pool's last candidate standing (a change, with the current setup out) whose reading seeds pass the pick check (peek) is the pool's
             // pick. lockRule 'reading': the best leader whose reading seeds pass the pick check, standing or not.
             const sure = (c) => !c.timeOnly && peek.get(c)?.verdict === 'pass';
@@ -1215,7 +1231,7 @@ export async function main(settings, seams) {
         const result = { args: settings.argsText, goal, errorRule, baseMult, z, stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: TAX_LABEL, players, partySize: setups0.length, options: { ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: SURE_BLOCK, maxSeeds: SURE_MAX, firstSeed: sureOffset + 1, minGainPct } };
         notConfirmedList = result.notConfirmed;
         searchResult = result;
-        result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
+        result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, nearRuns, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
         let baseOps = [], spent = zeroSpend(budgets);
         const kinds = ['foods', 'drinks'].filter((k) => levers.has(k)); // the ticked ones, foods first
         partsTracker = createParts({ stages, keep, candidates: null, maxSteps, kinds });

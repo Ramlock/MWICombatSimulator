@@ -41,7 +41,7 @@ function pointOf(row, round, cols) {
 // stages: [{ stage, rounds, pools: [{ key, player, kind, col, better, lines, toBeat, latest, latestRound }] }]
 //   lines: one per candidate that was among the pool's leaders in some round: { id, desc, player, points: [{ round, value, low, high, openHigh, seeds, aside }],
 //          rank (1-based in the latest round, null when not among its leaders), inLatest, lastRound }; the points are the rounds where the candidate had a figure.
-//   toBeat: [{ round, value }] per round, the lowest lower end among the leaders that have a figure (for a payback, the highest upper end: the worse end).
+//   toBeat: [{ round, value }] per round, the lowest lower end among the leaders that have a figure (a change stopped at the run limit, status 'near', is no leader: it is drawn, and sets no line) (for a payback, the highest upper end: the worse end).
 //   latest: the latest round's leaders in the table's order: { id, rank, prev (the position in the round before, null when new or not given), value, low, high, openHigh }.
 // `firstLook`: the provisional record of the round being run (the first look at a stage's round 1, `provisional: true`), or null. A stage that has no finished round
 // yet gets its pools from it, with no lines and `firstLook: true`: the chart shows the first look as bars only. A stage with finished rounds ignores it.
@@ -74,7 +74,7 @@ function poolHistory(key, recs) {
             if (pt) {
                 line.points.push(pt);
                 const worse = cols.better === 'lower' ? (pt.openHigh ? null : pt.high) : pt.low;
-                if (Number.isFinite(worse)) lows.push(worse);
+                if (Number.isFinite(worse) && row.status !== 'near') lows.push(worse);
             }
         }
         if (lows.length) toBeat.push({ round: r.round, value: cols.better === 'lower' ? Math.max(...lows) : Math.min(...lows) });

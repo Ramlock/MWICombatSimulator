@@ -277,6 +277,37 @@ const goal = 'profit';
     check(near([P(cand('a', 100, 10), cand('b', 80, 10), cand('c', 85, 10))])?.rounds === 150, 'nearest: three standing use the top two by mean (100 and 85: margins 60 over a gap 15 at 10 rounds: 150)');
 }
 
+// The run limit (eliminate, stopNear): a change still standing after `nearRuns` runs with its range on both sides of its player's bar stops being measured ('near').
+{
+    const runs = (k) => Array.from({ length: k }, (_, i) => i + 1), at = (id, q, se, k, extra = {}) => { const c = cand(id, q, se, 0, extra); c.est.seeds = runs(k); return c; };
+    const E = (list, extra = {}) => R.eliminate(list, { goal, mult: 3, bars: new Map([['A', 10]]), ties: new Map(), nearRuns: 8, ...extra });
+    // 12 +- 3 is 9 to 15: on both sides of a bar of 10.
+    let c = at('c', 12, 1, 8), r = E([c]);
+    check(c.out === 'near' && r[0].changes.length === 0 && r[0].noChange === true, 'run limit: after 8 runs with the range on both sides of the bar it stops, and the pool ends with no change', JSON.stringify([c.out, r[0].noChange]));
+    c = at('c', 12, 1, 7); E([c]); check(!c.out, 'run limit: 7 runs, still measured');
+    c = at('c', 12, 1, 8); E([c], { nearRuns: 0 }); check(!c.out, 'run limit: 0 is no limit');
+    c = at('c', 13, 1, 8); E([c]); check(!c.out, 'run limit: a range from exactly the bar up (10 to 16) is a clear gain and goes on');
+    c = at('c', 7, 1, 8); E([c]); check(c.out === 'near', 'run limit: a range up to exactly the bar (4 to 10) is still undecided');
+    c = at('c', 6.9, 1, 8); E([c]); check(c.out === 'bar', 'run limit: a range wholly under the bar is ruled out, not undecided');
+    c = at('c', 12, 1, 8, { player: 'Z' }); E([c]); check(!c.out, 'run limit: a player with no bar has none');
+    // Another change's worst case above its best case comes first: it is ruled out, not undecided.
+    let s = [at('w', 100, 1, 8), at('c', 12, 1, 8)]; E(s);
+    check(s[1].out === 'beaten' && !s[0].out, 'run limit: a change another one beats is ruled out, whatever its runs', s.map((x) => x.out).join());
+    // A paid pool ranks per coin: cheap (12 +- 3 for 1 coin, 9 to 15 a coin) beats dear (200 +- 3 for 100 coins, 2 a coin); cheap stops at the run limit, so dear comes back and stands.
+    s = [at('cheap', 12, 1, 8), at('dear', 200, 1, 3)]; s[0].cost = { cost: 1 }; s[1].cost = { cost: 100 };
+    E(s, { nearRuns: 0 }); const beaten = s[1].out === 'beaten';
+    r = E(s);
+    check(beaten && s[0].out === 'near' && !s[1].out && r[0].changes.map((x) => x.id).join() === 'dear' && r[0].noChange === false, 'run limit: a change that stops has left the race, so what only it had beaten comes back in the same round', s.map((x) => x.out).join());
+    // It never comes back by itself, nor when a winner's check fails; and it is counted apart.
+    s = [at('w', 100, 1, 8), at('c', 12, 1, 8), at('b', 80, 1, 8)]; s[1].out = 'near'; E(s); s[0].refuted = true;
+    const back = R.reopen(s, s[0], { goal, mult: 3, bars: new Map([['A', 10]]), ties: new Map(), nearRuns: 8 }), n = R.countsOf(s);
+    check(back.map((x) => x.id).join() === 'b' && s[1].out === 'near', 'run limit: a failed winner brings back what it had beaten, not a change that had stopped', back.map((x) => x.id).join());
+    check(n.near === 1 && n.dropped === 1 && n.contending === 1 && n.paused === 0, 'run limit: counted apart, neither ruled out nor in the running', JSON.stringify(n));
+    R.stampOut(s, { round: 7, stage: 'screen', bars: new Map([['A', 10]]), barPct: 0.12 });
+    const e = R.changeEntry({ desc: 'c', kind: 'house', ...s[1], est: { ...s[1].est, gain: 12, se: 1 } }, { goal, n: 1 });
+    check(e.state === 'near' && e.why.out === 'near' && e.why.runs === 8 && e.why.bar === 10 && e.why.pct === 0.12 && e.why.round === 7, 'run limit: the saved entry says so, with the bar, its share and the runs', JSON.stringify([e.state, e.why]));
+}
+
 // The bar of each player (buyer.mjs barsFrom, the function core.mjs and a script on saved runs both use): 1% of his own loot-per-user-minus-supplies mean.
 {
     const B = await import(pathToFileURL(path.join(root, 'tools/whatif/buyer.mjs')).href);

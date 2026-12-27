@@ -4,9 +4,9 @@
 // (tools/whatif/core.mjs), so the two read the same rule from one place. Display only: no choice of the search reads either.
 export const FIGURE_MIN_SEEDS = 4;
 
-// The runs a rounds-table row's figure rests on: the first look's rows (status 'first') rest on the search's own seeds, any other row on its fresh
+// The runs a rounds-table row's figure rests on: the first look's rows (status 'first') and the changes stopped at the run limit ('near') rest on the search's own seeds, any other row on its fresh
 // reading seeds; a row with no reading has none.
-export const figureSeeds = (row) => (row.tooFew ? 0 : row.status === 'first' ? row.seeds : row.readingSeeds);
+export const figureSeeds = (row) => (row.tooFew ? 0 : row.status === 'first' || row.status === 'near' ? row.seeds : row.readingSeeds);
 
 // True when the row's figure has enough runs to be drawn (a row with an unknown count, from an older result, counts as drawn).
 export const hasFigure = (row) => { const n = figureSeeds(row); return !(Number.isFinite(n) && n < FIGURE_MIN_SEEDS); };

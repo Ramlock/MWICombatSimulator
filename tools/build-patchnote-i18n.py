@@ -17,6 +17,7 @@ ZH = {
         "成就：已加入本次更新新增的七个成就；精英阶级的 +2% 伤害现在还需要其中三个新成就，完成后请重新导入",
         "增益：玩家死亡时身上的增益，在复活后现在会按时结束",
         "假设分析：现在只有你填写的“值得显示的最小收益”（不改则为 0.12%）会排除改动，不再是隐藏的 1%，因此小而便宜的升级会留在搜索中；查看详情会说明是哪个界限",
+        "假设分析：运行 8 次后仍与你的界限太接近、无法判断的改动不再继续测量；它仍会列出，标为“接近你的界限”",
     ],
     "2026-12-13": [
         "假设分析：仅因回本太慢而被拒绝的改动，现在始终列在超出回本上限的列表中，并显示其回本天数；在之后选定其他改动后，它可以再次被尝试，若随后被选中则从该列表移除",
@@ -325,6 +326,7 @@ PT = [
         "Conquistas: as sete que a atualização trouxe já estão incluídas; os +2% de dano do nível Elite agora exigem também as três novas dele, então importe de novo quando as tiver",
         "Bônus: um bônus em um jogador que morre agora termina na hora certa depois que ele revive",
         "Análise hipotética: agora só o seu campo Menor ganho que vale mostrar (0,12% se você não mudar) descarta uma mudança, e não mais um limite oculto de 1%, então melhorias pequenas e baratas continuam na busca; Ver detalhes diz qual foi o limite",
+        "Análise hipotética: uma mudança que depois de 8 execuções ainda está perto demais do seu limite para decidir não é mais medida; ela continua na lista como bem perto do seu limite",
     ],
     [
         "Análise hipotética: uma mudança recusada só porque demora demais para se pagar agora fica sempre na lista acima do limite de retorno, com os seus dias; ela pode ser testada de novo depois que outra mudança for escolhida, e sai da lista se for escolhida então",
