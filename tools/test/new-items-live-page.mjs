@@ -76,7 +76,7 @@ try {
     await js(`(() => { document.getElementById('buttonImportExport').click(); document.getElementById('group-combat-tab').click(); document.getElementById('inputSetGroupCombatAll').value = ${JSON.stringify(JSON.stringify(group))}; document.getElementById('buttonImportSet').click(); return true; })()`);
     await until(`document.getElementById('inputLevel_attack').value === '80'`);
     await js(`document.getElementById('buttonWhatIf').click(), true`);
-    await until(`document.querySelectorAll('#whatIfPlayers input:checked').length === 2`);
+    await until(`document.querySelectorAll('#whatIfPlayers .whatif-simulate:checked').length === 2`);
     const search = async () => {
         received = null;
         await until(`!document.getElementById('buttonWhatIfSearch').disabled`);

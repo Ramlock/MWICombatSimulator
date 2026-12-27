@@ -60,9 +60,9 @@ const own = { inventory: [{ itemHrid: '/items/x', count: 1 }], learnedAbilities:
 // ---- The strings ----
 for (const l of ['en', 'pt', 'zh']) {
     const w = JSON.parse(fs.readFileSync(path.join(root, 'locales', l, 'common.json'), 'utf8')).whatIf;
-    const keys = ['searchTick', 'searchTickFor', 'simulatedOnly', 'noSearched', 'noAbilities', 'exportItemsOnly', 'exportAbilitiesOnly'];
-    check(`strings (${l}): each is there, the notice and the tick's name hold their player, and the notice has no "|" of its own (main.js splits on it)`, keys.every((k) => typeof w[k] === 'string' && w[k]) && w.noAbilities.split('{{players}}').length === 2 && w.searchTickFor.includes('{{player}}') && !w.noAbilities.includes('|'));
-    check(`strings (${l}): the Players help says what the Search tick does, by the tick's own name`, w.choicesNote.includes(w.searchTick));
+    const keys = ['simulateTick', 'simulateTickFor', 'searchTick', 'searchTickFor', 'simulatedOnly', 'noSearched', 'noAbilities', 'exportItemsOnly', 'exportAbilitiesOnly'];
+    check(`strings (${l}): each is there, the notice and the tick's name hold their player, and the notice has no "|" of its own (main.js splits on it)`, keys.every((k) => typeof w[k] === 'string' && w[k]) && w.noAbilities.split('{{players}}').length === 2 && w.searchTickFor.includes('{{player}}') && w.simulateTickFor.includes('{{player}}') && !w.noAbilities.includes('|'));
+    check(`strings (${l}): the Players help says what the two toggles do, by their own names`, w.choicesNote.includes(w.simulateTick) && w.choicesNote.includes(w.searchTick));
 }
 
 // ---- The search, on the synthetic scenario (Alice, Bob, Cara), three rounds a stage ----

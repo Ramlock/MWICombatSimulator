@@ -59,10 +59,10 @@ try {
     const screen = () => js(`({ attack: document.getElementById('inputLevel_attack').value, stamina: document.getElementById('inputLevel_stamina').value, food: document.getElementById('selectFood_0').value, ability: document.getElementById('selectAbility_1').value, abilityLevel: document.getElementById('inputAbilityLevel_1').value })`);
     const whatIfNames = async () => {
         await js(`document.getElementById('buttonWhatIf').click(), true`);
-        await until(`document.querySelectorAll('#whatIfPlayers label').length > 0`);
+        await until(`document.querySelectorAll('#whatIfPlayers .whatif-player-name').length > 0`);
         await sleep(400);
-        const names = await js(`[...document.querySelectorAll('#whatIfPlayers label')].map((l) => l.textContent)`);
-        await js(`(() => { for (const c of document.querySelectorAll('#whatIfPlayers input')) { if (!c.checked) c.click(); } return true; })()`);
+        const names = await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-player-name')].map((l) => l.textContent)`);
+        await js(`(() => { for (const c of document.querySelectorAll('#whatIfPlayers .whatif-simulate')) { if (!c.checked) c.click(); } return true; })()`);
         await sleep(500);
         const budgets = await js(`[...document.querySelectorAll('#whatIfBudgets .whatif-pname')].map((l) => l.textContent)`);
         return { names, budgets };

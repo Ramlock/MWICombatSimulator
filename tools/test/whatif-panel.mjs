@@ -1224,7 +1224,8 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const ids = [...list.matchAll(/<tr data-change-state[^>]*>[^]*?<\/tr>/g)].map((m) => m[0]);
     const order = ids.map((x) => (/(h1|h2|h3|s1|e1|e2|ap)/.exec(x) || [])[1]);
     check('every change: sorted by figure within a group, the apart one in its own group', JSON.stringify(order) === JSON.stringify(['s1', 'e2', 'e1', 'h3', 'h2', 'h1', 'ap']), JSON.stringify(order));
-    check('every change: each out reason in plain words with what it was measured against, the round and the stage', /smallest gain worth showing \(.*20/.test(list) && /cannot pay back within .*365/.test(list) && /beaten by h3/.test(list) && /tied with e2/.test(list) && /round .*4.*, Change 1|round .*4.*, /.test(list) && /unknown cost: Item X/.test(list) && /leading/.test(list) && /in the running/.test(list), list.slice(0, 600));
+    check('every change: each out reason in plain words with what it was measured against, the round and the stage', /best case under 1 % of the buyer(?:'|&#39;|&apos;)s own profit per day \(.*20/.test(list) && /cannot pay back within .*365/.test(list) && /beaten by h3/.test(list) && /tied with e2/.test(list) && /round .*4.*, Change 1|round .*4.*, /.test(list) && /unknown cost: Item X/.test(list) && /leading/.test(list) && /in the running/.test(list), list.slice(0, 600));
+    check('every change: on the EXP goal the bar is a share of the party EXP per hour', /best case under 1 % of the party(?:'|&#39;|&apos;)s EXP per hour \(.*20/.test(panel.renderResult({ ...r, goal: 'exp' }, t)));
     check('every change: the figure is value ± margin', /data-change-state="leader"[^]*?±/.test(list));
     // Every row under its player and kind: a never-raced change keeps its own player and kind; only an entry with truly no player is ownerless,
     // and "Other" only for a kind outside CHANGE_KINDS. The unknown-cost reason does not repeat itself.
