@@ -324,9 +324,9 @@ export function createRunner(opts = {}) {
             if (req.method === 'GET' && (m = /^\/api\/search\/([^/]+)$/.exec(p))) { const s = status(m[1], Number(url.searchParams.get('since')) || 0); return s ? send(res, 200, s) : send(res, 404, { error: 'no such search' }); }
             if (req.method === 'POST' && (m = /^\/api\/search\/([^/]+)\/stop$/.exec(p))) {
                 const s = searches.get(m[1]);
-                // Stop on a stopped search resumes it from its own request (the window's Resume button); the same
-                // request posted to /api/search again does the same.
-                if ((!s || s.state !== 'running') && status(m[1])?.state === 'stopped') {
+                // Stop on a search that was stopped, or that failed, resumes it from its own request and prices (the window's Resume button); the
+                // same request posted to /api/search again does the same.
+                if (['stopped', 'error'].includes(status(m[1])?.state)) {
                     const r = start(readJsonOr(path.join(dirOf(m[1]), 'request.json')));
                     return send(res, r.status, r.status === 200 ? { ...r.body, resumed: true } : r.body);
                 }

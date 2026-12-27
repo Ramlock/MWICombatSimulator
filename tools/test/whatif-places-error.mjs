@@ -1,4 +1,4 @@
-// Test: a run of places (or in level 95 gear) that failed goes on from its record, like one that was stopped: the window's button reads Resume, the runner's
+// Test: a search that failed, and a run of places (or in level 95 gear) that failed, goes on from what it has stored, like one that was stopped: the window's button reads Resume, the runner's
 // stop call resumes it, Search anyway starts it, and the old error is gone. The runner is real, its looks and searches are fakes that fail when told to.
 // Usage: node tools/test/run-tests.mjs whatif-places-error.mjs        Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
@@ -59,6 +59,22 @@ try {
             }
         } else { await call(at + '/stop', {}); await until(call, at, 'stopped'); }
     }
+    // ---- A plain search ----
+    // Its runs and its prices are the ones of its own folder: a new Start would send the market of now, which is another search with no runs.
+    const market = (t) => ({ marketData: { '/items/cheese': { 0: { a: t, b: t } } }, timestamp: t }), asked = (t) => ({ ...request, options: { ...request.options, marketplace: market(t) } });
+    const id = (await call('/api/search', asked(1700000000))).json.id, at = '/api/search/' + id, dir = started.at(-1).dir;
+    const kept = () => readFileSync(path.join(dir, 'runs.jsonl'), 'utf8') === 'a run\n' && JSON.parse(readFileSync(path.join(dir, 'marketplace.json'), 'utf8')).timestamp === 1700000000;
+    writeFileSync(path.join(dir, 'runs.jsonl'), 'a run\n');
+    started.at(-1).onExit(1, 'Error: boom');
+    const failed = (await call(at)).json, n = started.length;
+    check(failed.state === 'error' && /boom/.test(failed.error), 'search: one that fails reads error, with its reason', JSON.stringify(failed));
+    const again = await call(at + '/stop', {}), s = (await call(at)).json;
+    check(again.status === 200 && again.json.resumed && again.json.id === id && started.length === n + 1 && started.at(-1).dir === dir && s.state === 'running' && !('error' in s), 'search: Resume on it goes on in the same folder, with the same runner, and the error is gone', JSON.stringify([again, started.length - n, s.state, s.error]));
+    check(started.length === n + 1 && kept() && JSON.stringify(started[n].args) === JSON.stringify(started[n - 1].args), 'search: with the runs it has and the prices it was started with');
+    if (s.state === 'running') { await call(at + '/stop', {}); await until(call, at, 'stopped'); }
+    const other = await call('/api/search', asked(1700009999));
+    check(other.status === 200 && other.json.id !== id && kept(), 'search: a Start with the market of now is another search, the failed one keeps its runs', JSON.stringify(other));
+    started.at(-1).onExit(1, 'Error: boom');
     await r.close();
 } finally {
     rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

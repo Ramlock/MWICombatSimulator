@@ -54,15 +54,15 @@ export function renderSurvival(ticked, t, deathsLimit = '') {
         + `<input type="number" min="0" step="any" class="form-control form-control-sm" style="width: 7em" id="whatIfDeathsLimit" value="${esc(deathsLimit)}" placeholder="${esc(t('places.deathsLimitNone'))}">${help(esc(t('places.deathsLimitTip')))}</div></div>`;
 }
 
-// A run that can go on from its record: one that was stopped, or one that failed.
-export const placesHalted = (state) => state === 'stopped' || state === 'error';
+// A search, or a run of places, that can go on from what it has stored: one that was stopped, or one that failed.
+export const halted = (state) => state === 'stopped' || state === 'error';
 // The one Places button: what a click does now ('start' / 'stop' / 'resume'; null while a click is pending). On a halted run it reads Resume
 // while the window's places body is the one that run was started with (sentKey), or the run was reopened (no sentKey: it goes on from its own
 // saved request); Start once a setting differs.
 export function placesAction(state, pending, sentKey, keyNow) {
     if (pending) return null;
     if (state === 'running') return 'stop';
-    if (placesHalted(state) && (!sentKey || sentKey === keyNow)) return 'resume';
+    if (halted(state) && (!sentKey || sentKey === keyNow)) return 'resume';
     return 'start';
 }
 
