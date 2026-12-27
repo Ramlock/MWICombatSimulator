@@ -77,7 +77,7 @@ export function createPlacesJob(runner, opts) {
     async function drive(id, L) {
         const req = readJson(path.join(dirOf(id), 'request.json')).request;
         const seqDir = dirOf(id), setupsDir = path.join(seqDir, 'setups'), prices = runner.searchPrices(req, seqDir) ?? opts.defaultPrices;
-        const base = { goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), rules: req.rules ?? req.options?.rules ?? null };
+        const base = { goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), moopass: req.options?.moopass === true, rules: req.rules ?? req.options?.rules ?? null };
         let rec = load(id);
         for (;;) {
             if (L.stop) { rec.state = 'stopped'; rec.step = null; save(id, rec); return; }

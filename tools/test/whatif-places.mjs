@@ -286,7 +286,7 @@ try {
     const runner = R.createRunner({ resultsDir: path.join(tmp, 'results'), synthetic: scFile, lowPriority: false });
     const url = await runner.listen(0);
     const api = async (p, body) => { const r = await fetch(url + p.slice(1), body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0 } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
+    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0, comdrop: 0, moopass: true } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
     const bad = await api('/api/places', { ...body, deathsLimit: -1 });
     check(bad.status === 400 && /deaths limit/i.test(bad.body.error), 'places: a deaths limit that is not a positive number is refused', JSON.stringify(bad));
     const t0 = Date.now();
@@ -299,6 +299,7 @@ try {
     for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id)).body; if (s.state !== 'running') break; await sleep(200); }
     console.log(`     (run of places: ${((Date.now() - t0) / 1000).toFixed(1)} s, state ${s.state}${s.error ? ': ' + s.error : ''})`);
     check(s.state === 'done', 'places: the run finished by itself', s.error ?? s.state);
+    check(JSON.stringify(s.setups?.map((x) => x.name)) === JSON.stringify(sc.players.map((x) => x.name)), 'places: the status carries the setups the run started from (Apply writes the result measured on them)', JSON.stringify(s.setups)?.slice(0, 200));
     check(s.home === k(pB) && s.rows[k(pB)].status === 'searched' && s.rows[k(pB)].home, 'places: the home place is the best first look (B), searched');
     check(s.rows[k(pA)].status === 'searched' && s.rows[k(pA)].total && s.rows[k(pA)].search?.id, 'places: A, close behind, can still win: searched, with its total');
     check(s.rows[k(pC)].status === 'dropped' && s.rows[k(pC)].reason?.bestLo != null, 'places: C, far below, dropped by the cut', JSON.stringify(s.rows[k(pC)].reason));

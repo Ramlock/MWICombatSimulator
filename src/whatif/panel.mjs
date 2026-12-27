@@ -175,7 +175,10 @@ export function noAbilityList(searched, tick) {
 // marketplace: the market snapshot fetched when the search starts ({ marketData, timestamp }), sent as it came.
 // players: the names of the players searched (the window's Search ticks), every slot when not given; the others are in the simulation as they stand.
 // The search refuses a budget of a player it does not search, so budgets and exports are those of the searched ones only.
-export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules }) {
+// comDrop, comExp (levels, 0 = off) and mooPass: the page's community buffs and MooPass, as its own simulation uses them (getSimExtra). Sent only where they
+// differ from what a search runs with when it is told nothing (COMMUNITY_LEVEL, no MooPass), so a request at those values is the one it always was: same id, same runs.
+export const COMMUNITY_LEVEL = 20;
+export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
@@ -184,6 +187,9 @@ export function searchBody({ slots, players, goal, budgets, levers, zone, tier, 
     // "Rules: live / test server": a page on Test server searches on the test rules (the runner passes --rules test); live sends nothing,
     // so a live request is the one it was before the switch.
     if (rules === 'test') options.rules = 'test';
+    if (Number.isFinite(comDrop) && comDrop !== COMMUNITY_LEVEL) options.comdrop = comDrop;
+    if (Number.isFinite(comExp) && comExp !== COMMUNITY_LEVEL) options.comexp = comExp;
+    if (mooPass) options.moopass = true;
     const searched = setups.map((s) => s.name).filter((n) => !players || players.includes(n));
     const ofSearched = (map) => Object.fromEntries(Object.entries(map || {}).filter(([n]) => searched.includes(n)));
     const body = { setups, options, goal, budgets: ofSearched(budgets), levers, players: searched };
