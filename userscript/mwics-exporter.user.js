@@ -384,18 +384,21 @@
         if (resort) list.sort((a, b) => (a.partyID !== 0 && b.partyID === 0 ? -1 : a.partyID === 0 && b.partyID !== 0 ? 1 : a.ordinal - b.ordinal));
         return list;
     }
-    // ctx: { actions (characterActions), partyInfo, clientObj, now }. Returns { zone, tier, kind, status, source, t }, or null when
-    // nothing is known. A battling party names the fight (source 'party'); otherwise the character's current action does ('action').
-    // Idle (no action) is kind 'idle'; the Labyrinth has no zone or tier. A dungeon is told by the client data's category.
-    function currentFight(ctx) {
+    // The action under way: a battling party names it (source 'party'), otherwise the character's current action does ('action'); hrid null when there
+    // is none. ctx: { actions (characterActions), partyInfo }. The one place that decides it, for currentFight and for the recorder's zone.
+    function currentAction(ctx) {
         const party = ctx.partyInfo && ctx.partyInfo.party || null;
         const status = party && typeof party.status === 'string' ? party.status : null;
         const first = Array.isArray(ctx.actions) && ctx.actions.length ? ctx.actions[0] : null;
-        let hrid = null, tier = null, source = null;
-        if (party && status === 'battling' && party.actionHrid) { hrid = party.actionHrid; tier = party.difficultyTier; source = 'party'; }
-        else if (first && first.actionHrid) { hrid = first.actionHrid; tier = first.difficultyTier; source = 'action'; }
-        else if (Array.isArray(ctx.actions) || party) return { zone: null, tier: null, kind: 'idle', status, source: party ? 'party' : 'action', t: ctx.now };
-        else return null;
+        if (party && status === 'battling' && party.actionHrid) return { hrid: party.actionHrid, tier: party.difficultyTier, status, source: 'party' };
+        if (first && first.actionHrid) return { hrid: first.actionHrid, tier: first.difficultyTier, status, source: 'action' };
+        return { hrid: null, tier: null, status, source: party ? 'party' : 'action' };
+    }
+    // ctx: { actions, partyInfo (currentAction's), clientObj, now }. Returns { zone, tier, kind, status, source, t }, or null when nothing is known.
+    // Idle (no action) is kind 'idle'; the Labyrinth has no zone or tier. A dungeon is told by the client data's category.
+    function currentFight(ctx) {
+        const { hrid, tier, status, source } = currentAction(ctx);
+        if (!hrid) return Array.isArray(ctx.actions) || (ctx.partyInfo && ctx.partyInfo.party) ? { zone: null, tier: null, kind: 'idle', status, source, t: ctx.now } : null;
         const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
         if (String(hrid).startsWith('/actions/labyrinth')) return { zone: null, tier: null, kind: 'labyrinth', status, source, t: ctx.now };
         if (!String(hrid).startsWith('/actions/combat/')) return { zone: null, tier: null, kind: 'idle', status, source, t: ctx.now };
@@ -853,7 +856,10 @@
 
         // A combat zone or a labyrinth run is the zone of the fights that follow (the labyrinth has no /actions/combat/ action: without it its fights kept the previous combat zone).
         const isFightAction = (hrid) => /^\/actions\/(combat|labyrinth)\//.test(String(hrid));
-        function onAction(a) { if (a && a.actionHrid && isFightAction(a.actionHrid)) { S.zone = a.actionHrid; if (S.win && !S.win.zone) S.win.zone = S.zone; } }
+        // action_completed names it only when a fight ends; at a battle start the browser part tells the action under way (setZone), or the first fight after
+        // a change of zone would go under the zone before it.
+        function setZone(hrid) { if (isFightAction(hrid)) S.zone = hrid; }
+        function onAction(a) { if (!a || !isFightAction(a.actionHrid)) return; setZone(a.actionHrid); if (S.win && !S.win.zone) S.win.zone = S.zone; }
 
         // ---- encounter start: close the previous one, pick the window, take the baseline ----
         // S.cur is let go before anything here can throw, and the new fight opens also when the old one could not be closed: an error costs the fight
@@ -1222,7 +1228,7 @@
         }
         function clear() { S.windows = []; S.encounters = []; S.quests = []; S.win = null; S.cur = null; S.prev = null; S.dot = []; S.series = []; S.carry = []; S.manaFood = []; S.manaWait = []; S.stats = { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 }; S.groups = new Map(); }
 
-        return { handle, setSelf, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
+        return { handle, setSelf, setZone, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
     }
 
     // ================= Live damage panel: whose buffs were in a hit (pure; no DOM) =================
@@ -2636,7 +2642,9 @@
     // Several game tabs share this key: the profiles saved are the stored ones merged with this tab's (mergeProfiles); this tab's own list in memory is not changed.
     function saveGroup() { try { let stored = null; try { stored = JSON.parse(GM_getValue(GROUP_KEY, 'null')); } catch { /* no stored copy */ } GM_setValue(GROUP_KEY, JSON.stringify({ ...grp, profiles: mergeProfiles(stored && stored.profiles, grp.profiles) })); } catch (err) { console.error('[MWI Combat Tracker] could not save the party data', err); } }
     // The game's own current actions and party, kept live from init_character_data, actions_updated, action_completed and party_updated.
-    let liveActions = null, livePartyInfo = null;
+    // actionsWhole: the list began with init_character_data. On a page whose script started late it holds only what changed since, so its first entry may be
+    // an action still waiting in the queue: the recorder is not told a zone from it.
+    let liveActions = null, livePartyInfo = null, actionsWhole = false;
     function noteAction(obj) { const ea = obj && obj.endCharacterAction; if (ea && Array.isArray(liveActions)) liveActions = liveActions.map((a) => (a && a.id === ea.id ? ea : a)); }
     // The worn gear and the inventory follow the game's own change lists; before, they stayed those of the page's load. A change of a worn slot is published.
     function noteItems(obj) {
@@ -2736,7 +2744,7 @@
                     const type = m ? m[1] : null;
                     if (type === 'init_character_data' || message.includes('"init_character_data"')) {
                         const obj = JSON.parse(message);
-                        if (obj.type === 'init_character_data') { latest = { characterObj: obj, receivedAt: new Date() }; liveActions = Array.isArray(obj.characterActions) ? obj.characterActions.slice() : null; livePartyInfo = obj.partyInfo || null; publishSnapshot(); if (recToggles.recorder) { recorder.handle(obj, Date.now()); recordGroup(); sink.notify(); } }
+                        if (obj.type === 'init_character_data') { latest = { characterObj: obj, receivedAt: new Date() }; liveActions = Array.isArray(obj.characterActions) ? obj.characterActions.slice() : null; actionsWhole = !!liveActions; livePartyInfo = obj.partyInfo || null; publishSnapshot(); if (recToggles.recorder) { recorder.handle(obj, Date.now()); recordGroup(); sink.notify(); } }
                     } else if (type === 'profile_shared') {
                         noteProfile(JSON.parse(message));
                     } else if (type === 'party_updated' || type === 'actions_updated') {
@@ -2752,6 +2760,7 @@
                         if (recToggles.recorder) {
                             const who = SOCKET_CHARACTER_RE.exec(String(socket.url));
                             if (who) recorder.setSelf(Number(who[1]));
+                            if (type === 'new_battle') recorder.setZone(currentAction({ actions: actionsWhole ? liveActions : null, partyInfo: livePartyInfo }).hrid);
                             recorder.handle(obj, Date.now());
                             if (type === 'new_battle') recordGroup(); // after the recorder picked the window this battle belongs to
                             if (recorder.state.dirty >= 20) saveRecorded();

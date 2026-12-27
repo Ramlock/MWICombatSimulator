@@ -88,6 +88,36 @@ await test('reads that fail two fights in a row show a notice until a fight is r
     assert.deepEqual(JSON.parse(b.clip[0]).encounters.map((e) => e.battleId), [1, 3, 4, 9, 10]);
 });
 
+await test('the first fight after a change of zone is recorded under the new zone, solo and in a party; a queued action seen by a late script names no zone', () => {
+    const act = (id, zone, o) => ({ id, partyID: 0, ordinal: id, actionHrid: zone, difficultyTier: 0, isDone: false, ...o }), A = '/actions/combat/zone_a', B = '/actions/combat/zone_b', LAB = '/actions/labyrinth/explore';
+    const zones = (b) => { b.commands['Copy combat recording (clipboard)'](); return JSON.parse(b.clip[b.clip.length - 1]).windows.map((w) => [w.zone, w.battles]); };
+    const fight = (id, s) => ({ ...NB(id), combatStartTime: s }), ended = (id, zone) => ({ type: 'action_completed', endCharacterAction: act(id, zone) });
+    // solo: zone A, then the player goes to B, to the labyrinth, and back to A
+    const b = boot({});
+    b.send({ type: 'init_character_data', character: { id: 1 }, characterActions: [act(1, A)] });
+    b.send(fight(1, 's1')); b.send(ended(1, A)); b.send(fight(2, 's1')); b.send(ended(1, A));
+    let id = 1;
+    for (const zone of [B, LAB, A]) {
+        b.send({ type: 'actions_updated', endCharacterActions: [act(id, '', { isDone: true }), act(++id, zone)] });
+        b.send(fight(1, 's' + id)); b.send(ended(id, zone)); b.send(fight(2, 's' + id));
+    }
+    b.send(fight(3, 's' + id));
+    assert.deepEqual(zones(b), [[A, 2], [B, 2], [LAB, 2], [A, 2]]);
+    // a party goes from A to B
+    const p = boot({}), party = (zone) => ({ party: { status: 'battling', actionHrid: zone, difficultyTier: 0 }, partySlotMap: {} });
+    p.send({ type: 'init_character_data', character: { id: 1 }, characterActions: [], partyInfo: party(A) });
+    p.send(fight(1, 's1')); p.send(ended(1, A));
+    p.send({ type: 'party_updated', partyInfo: party(B) });
+    p.send(fight(1, 's2')); p.send(ended(2, B)); p.send(fight(2, 's2'));
+    assert.deepEqual(zones(p), [[A, 1], [B, 1]]);
+    // the script started after init_character_data: the list knows only the newly queued B while the fights are in A
+    const late = boot({});
+    late.send({ type: 'actions_updated', endCharacterActions: [act(2, B)] });
+    for (const n of [1, 2, 3]) { late.send(fight(n, 's1')); late.send(ended(1, A)); }
+    late.send(fight(4, 's1'));
+    assert.deepEqual(zones(late), [[A, 3]]);
+});
+
 await test('Clear recorded combat data empties the record and the stored keys; the record survives a reload', () => {
     const store = {};
     const b = boot(store);
