@@ -588,6 +588,7 @@ class CombatUnit {
     rareDropTable = [];
     abilityManaCosts = new Map();
     lastDamageDone = 0; // the last ability hit's damage, for a buff given per damage dealt (isPerDamageDealt)
+    abilityUses = new Map(); // casts per ability hrid, counted on the same line as abilityManaCosts (combatSimulator.js tryUseAbility)
 
     // Calculated combat stats including temporary buffs
     combatDetails = {
@@ -758,11 +759,12 @@ class CombatUnit {
         let maxHitpointsRatio = this.getBuffBoost("/buff_types/max_hitpoints").ratioBoost;
         let maxManapointsRatio = this.getBuffBoost("/buff_types/max_manapoints").ratioBoost;
 
-        this.combatDetails.maxHitpoints = Math.floor(
+        // Rounded to the nearest, as the game sends them (docs/codebase/toolasha-loot-tracker.md, "Max HP and MP rounding").
+        this.combatDetails.maxHitpoints = Math.round(
             (10 * (10 + this.combatDetails.staminaLevel) + this.combatDetails.combatStats.maxHitpoints)
             * (1 + this.combatDetails.combatStats.maxHitpointsRatio + maxHitpointsRatio)
         );
-        this.combatDetails.maxManapoints = Math.floor(
+        this.combatDetails.maxManapoints = Math.round(
             (10 * (10 + this.combatDetails.intelligenceLevel) + this.combatDetails.combatStats.maxManapoints)
             * (1 + this.combatDetails.combatStats.maxManapointsRatio + maxManapointsRatio)
         );
@@ -4439,6 +4441,7 @@ function priceDrops(drops, prices, typed, marketPrice) {
 
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   addDerivedPrices: () => (/* binding */ addDerivedPrices),
 /* harmony export */   unitPrice: () => (/* binding */ unitPrice)
 /* harmony export */ });
 // The unit price of an item for a price setting ('bid' or 'ask'): that side if it has orders, else the other side, else the vendor price.
@@ -4451,6 +4454,22 @@ function unitPrice(prices, name, setting) {
     if (first && item[first] !== -1) return item[first];
     if (second && item[second] !== -1) return item[second];
     return item['vendor'];
+}
+
+const CHESTS = ['/items/small_treasure_chest', '/items/medium_treasure_chest', '/items/large_treasure_chest'];
+
+// Adds the prices no market row gives to a price list ({ itemHrid: { ask, bid, vendor } }, -1 = no order), for the page's window.prices and
+// the Node tools' lists alike: Coin (1); a Cowbell (0: a loose one can be neither sold nor bagged, whatever a Bag of 10 Cowbells sells for); the
+// treasure chests, the expected value of their contents by unitPrice (a content with no price is worth nothing).
+// lootMap: openableLootDropMap.json.
+function addDerivedPrices(prices, lootMap) {
+    prices['/items/coin'] = { ask: 1, bid: 1, vendor: 1 };
+    prices['/items/cowbell'] = { ask: 0, bid: 0, vendor: 0 };
+    for (const chest of CHESTS) {
+        const value = (side) => lootMap[chest].map((d) => Math.max(0, unitPrice(prices, d.itemHrid, side)) * d.dropRate * (d.maxCount + d.minCount) / 2).reduce((a, b) => a + b, 0);
+        prices[chest] = { ask: value('ask'), bid: value('bid'), vendor: lootMap[chest].map((d) => prices[d.itemHrid]?.vendor ?? 0).reduce((a, b) => a + b, 0) };
+    }
+    return prices;
 }
 
 
@@ -4551,14 +4570,17 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   GREY: () => (/* binding */ GREY),
 /* harmony export */   columnLayout: () => (/* binding */ columnLayout),
 /* harmony export */   fitAxis: () => (/* binding */ fitAxis),
+/* harmony export */   paybackTicks: () => (/* binding */ paybackTicks),
 /* harmony export */   poolModel: () => (/* binding */ poolModel),
 /* harmony export */   rankColor: () => (/* binding */ rankColor),
 /* harmony export */   toBeatNow: () => (/* binding */ toBeatNow)
 /* harmony export */ });
 /* harmony import */ var _charts_base_mjs__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../charts/base.mjs */ "./src/charts/base.mjs");
+/* harmony import */ var _payback_mjs__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./payback.mjs */ "./src/whatif/payback.mjs");
 // What one pool's chart draws, as plain data (no canvas, no Chart.js): from a pool of the history (`buildHistory`, history.mjs) to the datasets, the right-edge column
 // of the latest round's ± bars, the axis fit and the two reference levels. Pure, tested in Node (`tools/test/whatif-chart-model.mjs`); the view (chartView.mjs) turns it into
 // canvas calls. Every figure is a field of the history; the only numbers made here are the axis fit and the colours.
+
 
 
 // The lines that get a ± band: the best BAND_TOP by their latest rank, and the line under the mouse.
@@ -4590,6 +4612,18 @@ function fitAxis(pool) {
     if (levels.length) { lo = Math.min(lo, ...levels); hi = Math.max(hi, ...levels); }
     const pad = Math.max(hi - lo, 1e-9) * 0.06;
     return { min: lo - pad, max: hi + pad };
+}
+
+// The tick values (days) of a payback axis: whole days, months or years (the units a payback is shown in, payback.mjs paybackUnit), so no two ticks read
+// the same; none below 0 or past the horizon. At most 9; an axis too narrow to hold a whole unit gets one tick in its middle.
+const MONTH = 365.25 / 12, TICK_STEPS = [1, 2, 5, 10, 20, MONTH, 2 * MONTH, 3 * MONTH, 6 * MONTH, 365];
+function paybackTicks(min, max) {
+    const lo = Math.max(min, 0), hi = Math.min(max, _payback_mjs__WEBPACK_IMPORTED_MODULE_1__.HORIZON_DAYS);
+    if (!(hi > lo)) return [];
+    const smallest = hi < 60 ? 1 : hi < 730 ? MONTH : 365; // the unit the axis' high end is shown in
+    const step = TICK_STEPS.find((s) => s >= smallest && (hi - lo) / s <= 8) ?? 365, out = [];
+    for (let i = Math.ceil(lo / step); i * step <= hi; i++) out.push(i * step);
+    return out.length ? out : [(lo + hi) / 2];
 }
 
 // The to-beat level of the latest round (null when the latest round has none).
@@ -4757,9 +4791,9 @@ function endedStages(history, { running = null, live = false, done = false } = {
 const setChildren = (parent, kids) => { if (parent.childNodes.length !== kids.length || kids.some((k, i) => parent.childNodes[i] !== k)) parent.replaceChildren(...kids); };
 
 // The host: `container` gets one block per stage and pool, kept across updates (a canvas is never recreated while its pool is shown).
-// opts: { t, format, stageLabel(stage), labelOf({ id, label (the candidate's desc), player }) (the shown text), onHover(id|null), onPick(id), Chart (default: the global) }.
+// opts: { t, format (a gain), formatPayback (days, in the unit every payback is shown in), stageLabel(stage), labelOf({ id, label (the candidate's desc), player }) (the shown text), onHover(id|null), onPick(id), Chart (default: the global) }.
 function createChartHost(container, opts) {
-    const { t, format } = opts, stages = new Map(), blocks = new Map();
+    const { t } = opts, stages = new Map(), blocks = new Map();
     const ChartCtor = () => opts.Chart || globalThis.Chart;
     const labelOf = (d) => (opts.labelOf ? opts.labelOf(d) : d.label ?? d.id);
 
@@ -4801,12 +4835,13 @@ function createChartHost(container, opts) {
         if (empty) { block.pulseOff(); return; }
         block.xMax = model.xMax; // read by the x axis' tick labels (also while the chart is being built)
         if (!block.chart) build(block);
+        const payback = model.better === 'lower', format = payback ? opts.formatPayback : opts.format; // a paid pool's figures are paybacks (days)
         const chart = block.chart, plotPx = Math.max((box.clientWidth || 800) - 70, 200), layout = (0,_chartModel_mjs__WEBPACK_IMPORTED_MODULE_1__.columnLayout)(model.column.length, plotPx, model.xMin, model.xMax);
         const colored = model.column.filter((c) => Number.isFinite(c.value)).length;
         chart.$view = {
             xMax: model.xMax, sepX: colored ? layout.sepX : NaN, pulse: new Set(model.column.filter((c) => c.pulse).map((c) => c.id)),
             levels: [
-                { value: 0, text: format(0), color: _charts_base_mjs__WEBPACK_IMPORTED_MODULE_0__.THEME.zero, dash: [] },
+                { value: 0, text: opts.format(0), color: _charts_base_mjs__WEBPACK_IMPORTED_MODULE_0__.THEME.zero, dash: [] },
                 ...(Number.isFinite(model.toBeat) ? [{ value: model.toBeat, text: t('chart.toBeat') + ' ' + format(model.toBeat), color: 'rgba(255, 190, 90, 0.8)', dash: [6, 4] }] : []),
             ],
         };
@@ -4815,10 +4850,11 @@ function createChartHost(container, opts) {
         x.min = model.xMin; x.max = colored ? layout.xEnd : model.xMax;
         x.title = { display: true, text: t('chart.round'), color: _charts_base_mjs__WEBPACK_IMPORTED_MODULE_0__.THEME.text }; // renewed on every draw, as the y title is: a language change redraws the chart
         x.ticks.stepSize = Math.max(1, Math.ceil((model.xMax - model.xMin) / 12)); x.ticks.includeBounds = false; // a tick per round (or every few), none at the column's odd end
-        const title = (model.better === 'lower' ? t('chart.paybackUp', { col: t('rounds.col.payback') }) : t(model.col === 'buyerNet' ? 'col.buyerGain' : 'col.partyGain'));
+        const title = (payback ? t('chart.paybackUp', { col: t('rounds.col.payback') }) : t(model.col === 'buyerNet' ? 'col.buyerGain' : 'col.partyGain'));
         const next = { min: model.axis.min, max: model.axis.max };
         y.reverse = model.reverse; y.title = { display: true, text: title, color: _charts_base_mjs__WEBPACK_IMPORTED_MODULE_0__.THEME.text };
-        y.ticks = { color: _charts_base_mjs__WEBPACK_IMPORTED_MODULE_0__.THEME.text, includeBounds: false, callback: (v) => format(v) };
+        y.ticks = { color: _charts_base_mjs__WEBPACK_IMPORTED_MODULE_0__.THEME.text, includeBounds: false, callback: (v) => (v === 0 ? opts.format(0) : format(v)) };
+        y.afterBuildTicks = payback ? (axis) => { axis.ticks = (0,_chartModel_mjs__WEBPACK_IMPORTED_MODULE_1__.paybackTicks)(axis.min, axis.max).map((value) => ({ value })); } : undefined;
         const from = block.axis;
         block.axis = next;
         if (block.slideFrame) { cancelAnimationFrame?.(block.slideFrame); block.slideFrame = 0; }
@@ -5117,6 +5153,7 @@ function morphNode(o, n) {
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   API: () => (/* binding */ API),
+/* harmony export */   BOOK_BOXES_TICKED: () => (/* binding */ BOOK_BOXES_TICKED),
 /* harmony export */   CHANGE_KINDS: () => (/* binding */ CHANGE_KINDS),
 /* harmony export */   EXPORT_LEVERS: () => (/* binding */ EXPORT_LEVERS),
 /* harmony export */   FAST_FOR_MS: () => (/* binding */ FAST_FOR_MS),
@@ -5159,6 +5196,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   parseExport: () => (/* binding */ parseExport),
 /* harmony export */   parseSearchOff: () => (/* binding */ parseSearchOff),
 /* harmony export */   partKey: () => (/* binding */ partKey),
+/* harmony export */   paybackText: () => (/* binding */ paybackText),
 /* harmony export */   pmHtml: () => (/* binding */ pm),
 /* harmony export */   pollDelay: () => (/* binding */ pollDelay),
 /* harmony export */   pricePath: () => (/* binding */ pricePath),
@@ -5202,10 +5240,12 @@ __webpack_require__.r(__webpack_exports__);
 
 
 // The optimizer's levers (tools/whatif/optimize.mjs LEVERS), in the order the window lists them. Seals and the
-// Labyrinth are not levers. Books (ability levels, new abilities) are left out until the long-term model can say what
-// waiting for the XP is worth (the optimizer keeps both levers, see tools/whatif/levers/houses.mjs). The window no longer offers `pairs`
+// Labyrinth are not levers. Ability books are two boxes: `abilitylevels` (books on the abilities held) and `books` (a new ability in a slot,
+// a switch); the search measures each row's levels by their payback day (docs/codebase/payback.md). The window no longer offers `pairs`
 // (the foods and drinks race tries whole combinations; the optimizer ignores the name) nor `skills` (the optimizer keeps the lever, only the
 // window stops offering it). `def` = checked by default: every box starts ticked (a lever that needs an export stays ticked, its player is skipped and listed).
+// Whether the two ability-book boxes start ticked: the one place their default is set.
+const BOOK_BOXES_TICKED = true;
 const LEVERS = [
     { id: 'equip', def: true },
     { id: 'foods', def: true },
@@ -5215,6 +5255,8 @@ const LEVERS = [
     { id: 'order', def: true },
     { id: 'triggers', def: true },
     { id: 'houses', def: true },
+    { id: 'abilitylevels', def: BOOK_BOXES_TICKED },
+    { id: 'books', def: BOOK_BOXES_TICKED },
     { id: 'shrines', def: true }, // guild shrines, capped by the guild's shrine level field (shrineCap)
 ];
 
@@ -5391,9 +5433,9 @@ function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketp
 // The character export (the userscript's "Copy character export"): a JSON object with an inventory or a learned-ability list.
 // The levers that skip a player with none (the optimizer's skippedNoExport). Ability levels are not among them: without
 // the export they keep their labelled upper-bound cost.
-const EXPORT_LEVERS = ['owned', 'abilities'];
-// Whether a kept export (or null) holds what a lever reads: the inventory for owned, the learned-ability list for abilities. An export may carry one only.
-const EXPORT_FIELD = { owned: 'inventory', abilities: 'learnedAbilities' };
+const EXPORT_LEVERS = ['owned', 'abilities', 'books'];
+// Whether a kept export (or null) holds what a lever reads: the inventory for owned, the learned-ability list for abilities and books (New abilities, a switch). An export may carry one only.
+const EXPORT_FIELD = { owned: 'inventory', abilities: 'learnedAbilities', books: 'learnedAbilities' };
 const exportHolds = (kept, lever) => Array.isArray(kept?.[EXPORT_FIELD[lever]]);
 const exportKey = (name) => 'whatIfExport:' + name;
 // The boxes of the levers that need a character export ("Items you own", "Abilities"): off, unticked and not interactable (with a tooltip
@@ -5575,6 +5617,13 @@ function stageLabel(stage, t) {
 // parts, each "a -> b" and joined by ", " like a shrine row's all five, splits each part, so no raw "->" is left).
 const chip = (html, cls = '', tip = '') => `<span class="whatif-chip${cls ? ' ' + cls : ''}"${tip ? ` title="${tip}"` : ''}>${html}</span>`;
 const help = (tip) => (tip ? `<span class="whatif-help" tabindex="0" data-tip="${tip}">?</span>` : '');
+// A books or switch row's marks (its `book`: mark, knee, to, upTo; docs/codebase/payback.md): "not even" with the knee's levels, "evenness
+// assumed", and "up to N" when the gain's range leaves levels unsettled. Html, each mark a chip after the change (empty for any other row).
+const bookMarks = (b, t) => (!b ? '' : [
+    b.mark === 'notEven' && b.knee ? chip(esc(t('books.notEven', { from: b.knee.from, to: b.knee.to })), 'whatif-chip-warn', esc(t('books.notEvenTip', { from: b.knee.from, to: b.knee.to }))) : '',
+    b.mark === 'assumed' ? chip(esc(t('books.assumed')), '', esc(t('books.assumedTip'))) : '',
+    b.upTo > b.to ? chip(esc(t('books.upTo', { n: b.upTo })), '', esc(t('books.upToTip', { n: b.upTo }))) : '',
+].filter(Boolean).map((h) => ' ' + h).join(''));
 const fig = (k, v) => `<span class="whatif-fig"><span class="whatif-fig-k">${esc(k)}</span> <span class="whatif-fig-v">${v}</span></span>`;
 const arrowOne = (html) => html.replace(/^(.*?)\s*(?:-&gt;|→)\s*(.*)$/, '<span class="whatif-from">$1</span><span class="whatif-arrow">→</span><span class="whatif-to">$2</span>');
 const ARROW = /-&gt;|→/g;
@@ -5724,7 +5773,7 @@ function renderRounds(round, t, names = null) {
                 const s = l.change.slots.find((x) => x.index === i), cur = (l.change.current || [])[i];
                 return `<td class="chg">${s ? itemLabel(s, names) : cur ? greyed(itemLabel({ item: cur }, names)) : i < (l.change.current || []).length ? emptyWord(t) : ''}</td>`;
             }).join('')
-            : `<td class="chg">${!owner && l.player ? chip(esc(who(l.player))) + ' ' : ''}${arrowed(esc(localizeDesc(l.desc, names, players, owner || l.player)))}</td>`);
+            : `<td class="chg">${!owner && l.player ? chip(esc(who(l.player))) + ' ' : ''}${arrowed(esc(localizeDesc(l.desc, names, players, owner || l.player)))}${bookMarks(l.book, t)}</td>`);
         // The pool's title is the header of its own table: it takes the place of the first column's header (the Change column). A table with one
         // column per slot puts it over the slot columns (a header row of its own), the slot names under it; the other columns span both rows.
         const titleTh = `<th class="whatif-pool-title"${bySlot ? ` colspan="${nSlots}"` : ''} data-pool="${esc(p.key)}"><b>${title}</b></th>`;
@@ -5736,7 +5785,7 @@ function renderRounds(round, t, names = null) {
             const status = t('rounds.status.' + sk), statusTip = t('rounds.status.' + sk + 'Tip', vals);
             const figSeeds = (0,_figure_mjs__WEBPACK_IMPORTED_MODULE_6__.figureSeeds)(l);
             const hours = Number.isFinite(l.hours) ? `<td class="num" title="${esc(t('rounds.hoursTitle', { search: (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_3__.formatNumber)(l.searchHours), fresh: (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_3__.formatNumber)(l.readHours) }))}">${num(l.hours)}</td>` : '<td class="num">—</td>';
-            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds)}${pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds)}${figCell(l.tooFew ? '—' : paybackCell({ payback: l.payback ?? null }, null, [l.buyerNet, halfOf(l.netLow, l.netHigh)]), t, figSeeds)}<td>${chip(esc(status), 'whatif-st-' + esc(l.status), esc(statusTip))}</td></tr>`;
+            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds)}${pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds)}${figCell(l.tooFew ? '—' : paybackCell({ payback: l.payback ?? null }, t, [l.buyerNet, halfOf(l.netLow, l.netHigh)]), t, figSeeds)}<td>${chip(esc(status), 'whatif-st-' + esc(l.status), esc(statusTip))}</td></tr>`;
         }).join('');
         const head2 = `<th class="num c-cost">${esc(t('rounds.col.cost'))}</th><th class="num c-hours">${esc(t('rounds.col.hours'))}</th>${gainTh(t, 'partyGain', ' c-gain')}${gainTh(t, 'buyerGain', ' c-gain')}<th class="num c-pay">${esc(t('rounds.col.payback'))}</th><th class="c-status">${esc(t('rounds.col.status'))}</th>`;
         const thead = bySlot ? `<tr>${titleTh}${head2.replace(/<th /g, '<th rowspan="2" ')}</tr><tr>${slotHead}</tr>` : `<tr>${titleTh}${head2}</tr>`;
@@ -5851,13 +5900,22 @@ const supplyNote = (c, p, t, se, floor) => {
 const costCell = (row) => (upper(row) ? '≤ ' : '') + num(row.cost);
 // In the confirmation lines, a payback that is not a number above 0 (a saved 0 means nothing was bought) is missing.
 const confirmedPayback = (v) => (typeof v === 'number' && v > 0 ? v : null);
+// Every payback the window shows: the one formatter (the units and the rounding: payback.mjs paybackUnit; no decimals). Past the horizon ("no limit" is a
+// cap of 5 years) it reads "over 5 years", its note on hover. `plain`: text with no markup (a title attribute, the chart). Not a number: a dash.
+// The number is plain text, never a data-num span: the page re-renders those with its own digits (45 days would read 45.0).
+function paybackText(days, t, plain = false) {
+    const u = (0,_payback_mjs__WEBPACK_IMPORTED_MODULE_5__.paybackUnit)(days);
+    if (!u) return '—';
+    const text = u.unit === 'days' ? plural(t, 'payback.days', u.n, { n: plainNum(u.n) }) : t('payback.' + u.unit, { n: plainNum(u.n) });
+    return plain ? text : esc(text) + (u.unit === 'over' ? help(esc(t('payback.overTip'))) : '');
+}
 // A cost of exactly 0 (a free change) has nothing to pay back: that reads as words, not as the dash of a cost with no gain.
-// `gain`: [value, error] of the gain the payback rests on (with `floor`): when it reads as no change (isNoChange), days beside it would contradict
-// it, so the cell is a dash with the real days as its hover title, as the gain cells do. The one helper of every Payback cell.
+// `gain`: [value, error] of the gain the payback rests on (with `floor`): when it reads as no change (isNoChange), a payback beside it would contradict
+// it, so the cell is a dash with the real payback as its hover title, as the gain cells do. The one helper of every Payback cell.
 const paybackCell = (row, t, gain = null, floor = null) => {
-    if (row.payback === null || row.payback === undefined) return row.cost === 0 && t ? esc(t('result.noCost')) : '—';
-    const days = (upper(row) ? '≤ ' : '') + num(row.payback);
-    return gain && isNoChange(gain[0], gain[1], floor) ? `<span title="${esc((upper(row) ? '≤ ' : '') + String(Number(row.payback.toFixed(1))))}">—</span>` : days;
+    if (row.payback === null || row.payback === undefined) return row.cost === 0 ? esc(t('result.noCost')) : '—';
+    const shown = (plain) => (upper(row) && row.payback >= 1 ? '≤ ' : '') + paybackText(row.payback, t, plain);
+    return gain && isNoChange(gain[0], gain[1], floor) ? `<span title="${esc(shown(true))}">—</span>` : shown(false);
 };
 
 // The split of a row: the party's gain per user and its error, then the buyer's gain per day and its error (profit goal; "—" on the EXP
@@ -6123,7 +6181,7 @@ function changesBlock(result, t, shown, td) {
         if (!w) return esc(t('result.ch.state.' + e.state));
         const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
         const by = (w.by || []).map(name).join(', ');
-        const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: num(w.payLimit) }) : t('result.ch.why.' + w.out, { by });
+        const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(paybackText(w.payLimit, t, true)) }) : t('result.ch.why.' + w.out, { by });
         return main + ' · ' + at;
     };
     const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];
@@ -6133,7 +6191,7 @@ function changesBlock(result, t, shown, td) {
         const g = (e.player ?? '') + '|' + changeKind(e);
         if (g !== group) { group = g; out.push(`<tr class="whatif-group"><th colspan="5">${esc(e.player ?? '')}${e.player ? ' · ' : ''}${esc(t('result.ch.kind.' + changeKind(e)))}</th></tr>`); }
         const f = e.buyer ?? e.party, pb = e.payback;
-        const pbHtml = pb && Number.isFinite(pb.v) ? num(pb.v) + (Number.isFinite(pb.lo) ? ` <span class="whatif-pm">(${num(pb.lo)}–${Number.isFinite(pb.hi) ? num(pb.hi) : '∞'})</span>` : '') : e.cost === 0 ? esc(t('result.noCost')) : '—';
+        const pbHtml = pb && Number.isFinite(pb.v) ? paybackText(pb.v, t) + (Number.isFinite(pb.lo) ? ` <span class="whatif-pm">(${esc(paybackText(pb.lo, t, true))}–${Number.isFinite(pb.hi) ? esc(paybackText(pb.hi, t, true)) : '∞'})</span>` : '') : e.cost === 0 ? esc(t('result.noCost')) : '—';
         out.push(`<tr data-change-state="${esc(e.state)}"${e.why ? ` data-out="${esc(e.why.out)}"` : ''}>${td(shown(e))}${td(f ? pm(f.v, f.pm) : '—', true)}${td(Number.isFinite(e.cost) ? num(e.cost) : '—', true)}${td(pbHtml, true)}<td class="text-start whatif-why">${reason(e)}</td></tr>`);
     }
     return closedList('ch.list', 'whatIfChanges', out, { n: rows.length }, t, head);
@@ -6174,16 +6232,19 @@ function renderResult(result, t, now = Date.now(), names = null, running = false
             `<th>${esc(t('col.costPath'))}</th><th></th></tr></thead><tbody>`);
         // One row of the chosen changes: a confirmed step (its number, its fresh reading, its Apply button) or a "so far" row (no number, its figure so far,
         // the "so far" mark where the Apply button stands: it can never be applied or read as final).
+        // A step the merge bought from the ability-book rows (s.book; tools/whatif/core.mjs bookPool): its marks, and on hover how it was bought (before
+        // the race's pick, whose payback it beat: s.versus) and that it was measured once against the start, not on top of the steps before it.
+        const bookStep = (s) => (s.book ? bookMarks(s.book, t) + help(esc(t(s.versus != null ? 'books.stepTip' : 'books.stepTipAlone', { versus: paybackText(s.versus, t, true) }))) : '');
         const stepRow = (s, i) => {
             // A step that holds a set accepted together: its members joined, each worded alone, the players joined, and each member's own gain (its marginal) in the tooltip.
             const set = Array.isArray(s.members) && s.members.length > 1;
             const tip = set ? ` title="${esc([t('result.setMarginals'), ...s.members.map((m) => `${localizeDesc(m.desc, names, [m.player, ...known], m.player)}: ${m.marginal ? `${plainNum(m.marginal.gainPerUser)} ± ${plainNum(m.marginal.sePerUser)}` : '—'}`),
-                ...(s.buyers && Object.keys(s.buyers).length > 1 ? Object.entries(s.buyers).map(([p, b]) => t('result.setBuyer', { who: p, net: plainNum(b.buyerNet), days: Number.isFinite(b.payback) ? b.payback.toFixed(1) : '—' })) : [])].join(String.fromCharCode(10)))}" data-set="${s.members.length}"` : '';
+                ...(s.buyers && Object.keys(s.buyers).length > 1 ? Object.entries(s.buyers).map(([p, b]) => t('result.setBuyer', { who: p, net: plainNum(b.buyerNet), days: paybackText(b.payback, t, true) })) : [])].join(String.fromCharCode(10)))}" data-set="${s.members.length}"` : '';
             const who = set ? [...new Set(s.members.map((m) => m.player))].join(', ') : s.player, what = set ? s.members.map((m) => shown(m)).join(' + ') : shown(s);
             const cls = s.soFar ? ' class="whatif-so-far" data-so-far' : s.accepted === false ? ' class="whatif-weak"' : '';
             const end = s.soFar ? `<td>${chip(esc(t('result.soFar')), 'whatif-st-running', esc(t('result.soFarRowTip')))}</td>`
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
-            return `<tr${cls}><td>${s.soFar ? '' : i + 1}</td><td>${esc(who)}</td><td class="chg"${tip}>${what}${s.acceptedAsIs ? asIsMark(t) : ''}</td>` +
+            return `<tr${cls}><td>${s.soFar ? '' : i + 1}</td><td>${esc(who)}</td><td class="chg"${tip}>${what}${s.acceptedAsIs ? asIsMark(t) : ''}${bookStep(s)}</td>` +
                 gainCells(s, goalExp, t, floor, true) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t, true, floor)}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
         };
         (result.steps || []).forEach((s, i) => L.push(stepRow(s, i)));
@@ -6205,7 +6266,7 @@ function renderResult(result, t, now = Date.now(), names = null, running = false
             const party = `<tr data-confirm-row="party"><td>${esc(t('result.confirmedPartyRow'))}</td>${gainCell(c.gainPerUser, c.sePerUser, t, floor)}<td class="num">—</td><td class="small">${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}</td></tr>`;
             const body = party + Object.entries(c.buyerByPlayer).map(([p, b]) => {
                 const free = c.runningSpend?.[p] === 0;
-                const payback = free ? esc(t('result.noCost')) : paybackCell({ payback: confirmedPayback(b.payback), costBound: bound }, null, [b.gain, b.se], floor);
+                const payback = free ? esc(t('result.noCost')) : paybackCell({ payback: confirmedPayback(b.payback), costBound: bound }, t, [b.gain, b.se], floor);
                 return `<tr><td>${esc(p)}</td>${gainCell(b.gain, b.se, t, floor)}<td class="num${free ? ' whatif-free' : ''}">${payback}</td><td class="small">${supplyNote(c, p, t, c.sePerUser, floor)}</td></tr>`;
             }).join('');
             L.push(`<table class="table table-sm whatif-table whatif-confirm" data-confirm="players"><thead><tr><th>${esc(t('col.player'))}</th><th class="num">${esc(t('result.gainPerDay'))}</th><th class="num">${esc(t('result.paysBackIn'))}</th><th></th></tr></thead><tbody>${body}</tbody></table>`);
@@ -6219,8 +6280,13 @@ function renderResult(result, t, now = Date.now(), names = null, running = false
     // What a limit or a missing price left out, and stale prices: one row of chips under the answer, each opening its list under See details.
     // (No chip for the changes with no known cost: their list under See details says it.)
     // notBestInSlot: the enhancement steps the best-in-slot rule never offered (tools/whatif/bestinslot.mjs, result.json notBestInSlot).
-    const leftOut = [['overPayback', 'leftOutPayback', 'whatIfOverPayback', { days: (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_3__.formatNumber)(result.options?.maxPaybackDays) }], ['overBudget', 'leftOutBudget', 'whatIfOverBudget', {}], ['notBestInSlot', 'leftOutNotBest', 'whatIfNotBestInSlot', {}]]
-        .filter(([k]) => result[k]?.length).map(([k, key, id, p]) => { const n = result[k].length; return `<button type="button" class="whatif-chip whatif-chip-warn" data-left-out="${k}" data-whatif-more="${id} whatIfDetails" title="${esc(t('result.' + k + 'Note', { n, ...p }))}">${esc(plural(t, 'result.' + key, n, { n }))}</button>`; });
+    // The Payback limit the search applied: the user's, or with none the 5-year horizon ("no limit" is a cap of 5 years).
+    const limitText = paybackText(result.options?.maxPaybackDays > 0 ? result.options.maxPaybackDays : _payback_mjs__WEBPACK_IMPORTED_MODULE_5__.HORIZON_DAYS, t, true);
+    // The ability-book rows the plan did not buy (each with its reason, result.books[].notTaken) and those not judged (result.booksApart: casts a day unknown).
+    const booksNotTaken = [...(result.books || []).filter((r) => r.notTaken), ...(result.booksApart || []).map((r) => ({ ...r, notTaken: 'castsUnknown' }))];
+    const listOf = (k) => (k === 'booksNotTaken' ? booksNotTaken : result[k] || []);
+    const leftOut = [['overPayback', 'leftOutPayback', 'whatIfOverPayback', { days: limitText }], ['overBudget', 'leftOutBudget', 'whatIfOverBudget', {}], ['booksNotTaken', 'leftOutBooks', 'whatIfBooksNotTaken', {}], ['notBestInSlot', 'leftOutNotBest', 'whatIfNotBestInSlot', {}]]
+        .filter(([k]) => listOf(k).length).map(([k, key, id, p]) => { const n = listOf(k).length; return `<button type="button" class="whatif-chip whatif-chip-warn" data-left-out="${k}" data-whatif-more="${id} whatIfDetails" title="${esc(t('result.' + k + 'Note', { n, ...p }))}">${esc(plural(t, 'result.' + key, n, { n }))}</button>`; });
     const under = answer.length ? [...leftOut, pricesChip].filter(Boolean) : [];
     if (!answer.length) topChips.push(...leftOut, ...(pricesChip ? [pricesChip] : []));
     const chipsRow = under.length ? [`<div class="whatif-chips mb-2">${under.join('')}</div>`] : [];
@@ -6274,8 +6340,13 @@ function renderResult(result, t, now = Date.now(), names = null, running = false
     }
     if (result.overPayback?.length) {
         // The changes the payback limit left out (result.options.maxPaybackDays): each with its cost and the days it would take to pay back.
-        const days = (a) => (Number.isFinite(a.paybackDays) ? num(a.paybackDays) : chip(esc(t('result.overPaybackNever'))));
-        D.push(closedList('overPayback', 'whatIfOverPayback', result.overPayback.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}${td(costCell(a) + pathAfter(a, t), true)}${td(days(a), true)}</tr>`), { days: (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_3__.formatNumber)(result.options?.maxPaybackDays) }, t, [H.player, H.change, H.cost, H.payback]));
+        const days = (a) => (Number.isFinite(a.paybackDays) ? paybackText(a.paybackDays, t) : chip(esc(t('result.overPaybackNever'))));
+        D.push(closedList('overPayback', 'whatIfOverPayback', result.overPayback.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}${td(costCell(a) + pathAfter(a, t), true)}${td(days(a), true)}</tr>`), { days: limitText }, t, [H.player, H.change, H.cost, H.payback]));
+    }
+    if (booksNotTaken.length) {
+        // The ability-book rows not bought: each with its levels' marks, its cost, its payback and why it was not taken (the reason's sentence on hover).
+        const why = (r) => `<span data-not-taken="${esc(r.notTaken)}">${chip(esc(t('books.reason.' + r.notTaken)), '', esc(t('books.reason.' + r.notTaken + 'Tip', { days: limitText })))}</span>`;
+        D.push(closedList('booksNotTaken', 'whatIfBooksNotTaken', booksNotTaken.map((r) => `<tr>${td(esc(r.player))}${td(shown(r) + bookMarks(r, t))}${td(r.cost > 0 ? costCell(r) : '—', true)}${td(paybackCell({ ...r, cost: r.cost > 0 ? r.cost : null }, t), true)}${td(why(r))}</tr>`), {}, t, [H.player, H.change, H.cost, H.payback, [t('result.endingCol')]]));
     }
     if (result.notBestInSlot?.length) {
         // The enhancement steps on a worn item that is not best in slot (row 166's rule): never offered, so no cost or payback; the reason is the list's own.
@@ -6410,15 +6481,115 @@ const fmtRaw = (v) => (v === null || v === undefined ? '—' : typeof v === 'obj
 
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   ABILITY_XP_PER_USE: () => (/* binding */ ABILITY_XP_PER_USE),
+/* harmony export */   HORIZON_DAYS: () => (/* binding */ HORIZON_DAYS),
+/* harmony export */   abilityClock: () => (/* binding */ abilityClock),
+/* harmony export */   abilityLevelOn: () => (/* binding */ abilityLevelOn),
+/* harmony export */   evenness: () => (/* binding */ evenness),
+/* harmony export */   levelAt: () => (/* binding */ levelAt),
+/* harmony export */   levelOn: () => (/* binding */ levelOn),
 /* harmony export */   overPaybackLimit: () => (/* binding */ overPaybackLimit),
-/* harmony export */   paybackDays: () => (/* binding */ paybackDays)
+/* harmony export */   payback: () => (/* binding */ payback),
+/* harmony export */   paybackDays: () => (/* binding */ paybackDays),
+/* harmony export */   paybackUnit: () => (/* binding */ paybackUnit),
+/* harmony export */   skillClock: () => (/* binding */ skillClock),
+/* harmony export */   skillLevelOn: () => (/* binding */ skillLevelOn),
+/* harmony export */   stoppingLevel: () => (/* binding */ stoppingLevel)
 /* harmony export */ });
-// The buyer's payback, in one place: the report window (src/whatif/panel.mjs) and the search (tools/whatif/optimize.mjs,
-// tools/whatif/sure.mjs) both read it from here, so the figure shown and the figure the limit is checked on are the same.
+// The buyer's payback, in one place: the report window (src/whatif/panel.mjs) and the search (tools/whatif/core.mjs, optimize.mjs,
+// sure.mjs, rounds.mjs) read it from here, so the figure shown and the figure the limit is checked on are the same.
+// The rule (docs/proposals/break-even-payback.md in the project's records, sections 1 and 2; docs/codebase/payback.md):
+// - Today is the base: levels, uses per day and XP per hour are today's; nothing else is bought; prices stay today's.
+// - The level clock: an ability's level moves by its uses per day (0.1 XP per use), a combat skill's by its XP per hour, against
+//   the game's experience table; whole levels only, up to the game's top level (200).
+// - A change is a cost, a gain on day one (per day, may be negative) and, for each ability or skill it touches, a lead: whole levels
+//   ahead (or behind) on each later day against not making the change, worth a gain per whole level per day.
+// - The payback is the first point at which the summed difference (day-one gain plus gain per level times the lead, day by day,
+//   losing days counted) covers the cost. One function, payback(); paybackDays and overPaybackLimit are its no-lead case.
 
-// The payback in days: the cost over the buyer's gain per day. null unless both are above 0 (a free change has nothing to pay back,
-// a change with no positive buyer's gain never does).
-const paybackDays = (cost, buyerNet) => (Number.isFinite(cost) && cost > 0 && Number.isFinite(buyerNet) && buyerNet > 0 ? cost / buyerNet : null);
+// XP one cast of an ability gives that ability.
+const ABILITY_XP_PER_USE = 0.1;
+
+// The horizon (design section 5): "no limit" on the Payback limit is a cap of 5 years; past it market prices alone will have moved
+// too far for a payback to mean anything.
+const HORIZON_DAYS = 5 * 365;
+
+// ---- The level clock ----
+// table: the game's experience table (tools/whatif/levelExperienceTable.json `table`): table[i - 1] is the total XP to reach level i,
+// so its length is the top level. Passed in, not imported, so this file stays plain for the page's bundle.
+
+// The whole level for a total XP: the highest level whose total the XP reaches (1 at XP 0), never past the table's top.
+function levelAt(xp, table) {
+    let lo = 0, hi = table.length - 1; // the last index whose total is reached
+    if (!(xp >= table[0])) return 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (table[mid] <= xp) lo = mid; else hi = mid - 1; }
+    return lo + 1;
+}
+
+// A clock: XP now and XP gained per day. The two ways the game gives XP to what the payback follows.
+const abilityClock = (xp, usesPerDay) => ({ xp, perDay: usesPerDay * ABILITY_XP_PER_USE });
+const skillClock = (xp, xpPerHour) => ({ xp, perDay: xpPerHour * 24 });
+
+// The whole level of a clock `day` days from now (a day may be fractional).
+const levelOn = (clock, day, table) => levelAt(clock.xp + clock.perDay * day, table);
+const abilityLevelOn = (xp, usesPerDay, day, table) => levelOn(abilityClock(xp, usesPerDay), day, table);
+const skillLevelOn = (xp, xpPerHour, day, table) => levelOn(skillClock(xp, xpPerHour), day, table);
+
+// The first whole day index after `day` on which the clock's level, read at the middle of that day, differs from its level at the
+// middle of `day`; Infinity when it never moves again (no XP coming in, or the top level reached).
+function nextMove(clock, day, table) {
+    const lv = levelOn(clock, day + 0.5, table);
+    if (!(clock.perDay > 0) || lv >= table.length) return Infinity;
+    let d = Math.max(day + 1, Math.ceil((table[lv] - clock.xp) / clock.perDay - 0.5));
+    while (d - 1 > day && levelOn(clock, d - 0.5, table) > lv) d--; // floating safety: the analytic day, checked against the clock itself
+    while (levelOn(clock, d + 0.5, table) === lv) d++;
+    return d;
+}
+
+// ---- The one function ----
+// change: { cost, gain, leads: [{ gainPerLevel, with: clock, without: clock }] }
+//   cost: what the change costs, once. gain: the gain per day on day one, before any lead (may be negative; 0 for books alone).
+//   leads: one per ability or skill the change touches; its lead on a day is levelOn(with) - levelOn(without), read at the middle
+//   of the day (whole levels), worth gainPerLevel per whole level per day. A lead's `knee` (optional, a level): the gain stops there
+//   (design 9.1 point 8), so a level past it counts as the knee itself, for the levels bought and the levels that come by themselves alike.
+// opts: { table (needed when there are leads), maxDays (the most days looked at; default no end) }.
+// Returns the payback in days, or null: null for no cost, a gain that is not a number, or a summed difference that never covers
+// the cost within maxDays. Each day's difference accrues evenly through that day, so the figure is the exact crossing point:
+// for a change with no lead it is cost / gain (today's figure), and with a lead its ceiling is the first whole day whose summed
+// difference covers the cost (the books report's break-even day). The design's "payback day" is the ceiling of what this returns;
+// the limit is checked on the figure itself.
+function payback(change, { table, maxDays = Infinity } = {}) {
+    const { cost, gain } = change;
+    if (!(Number.isFinite(cost) && cost > 0) || !Number.isFinite(gain)) return null;
+    let sum = 0;
+    for (const { from, to, perDay } of spans(change, { table, maxDays })) {
+        if (perDay > 0 && sum + perDay * (to - from) >= cost) return from + (cost - sum) / perDay;
+        if (to === Infinity) return null;
+        sum += perDay * (to - from);
+    }
+    return null;
+}
+
+// The days of a change from its first on, in stretches of one gain per day: { from, to, perDay }, up to maxDays (the last one ends at Infinity with no
+// maxDays and no clock that moves again). None when a lead's gain per level is not a number.
+function* spans({ gain, leads = [] }, { table, maxDays = Infinity }) {
+    if (leads.length && !table) throw new Error('payback: a change with a lead needs the experience table');
+    if (leads.some((l) => !Number.isFinite(l.gainPerLevel))) return;
+    const clocks = leads.flatMap((l) => [l.with, l.without]);
+    const lv = (l, clock, mid) => Math.min(levelOn(clock, mid, table), l.knee ?? Infinity);
+    let day = 0;
+    while (day < maxDays) {
+        const mid = day + 0.5;
+        const perDay = leads.reduce((a, l) => a + l.gainPerLevel * (lv(l, l.with, mid) - lv(l, l.without, mid)), gain);
+        const end = Math.min(maxDays, ...clocks.map((c) => nextMove(c, day, table))); // the difference holds from `day` up to `end`
+        yield { from: day, to: end, perDay };
+        day = end;
+    }
+}
+
+// The payback in days for a change with no lead: the cost over the buyer's gain per day. null unless both are above 0 (a free change
+// has nothing to pay back, a change with no positive buyer's gain never does).
+const paybackDays = (cost, buyerNet) => payback({ cost, gain: buyerNet });
 
 // Whether a change pays back too slowly for the limit (days; 0, null or undefined = no limit). A free change (cost 0) always passes;
 // a change with a cost and no positive buyer's gain has no payback and is over the limit.
@@ -6426,6 +6597,95 @@ function overPaybackLimit(cost, buyerNet, limit) {
     if (!(limit > 0) || !(cost > 0)) return false;
     const days = paybackDays(cost, buyerNet);
     return days === null || days > limit;
+}
+
+// ---- A payback as it is shown ----
+// Every payback a player reads, in the window and in the report file, is in the unit that reads well and has no decimals: "under" a day; under 60 days whole
+// days, the payback day (the ceiling, the first whole day the change has paid for itself); under two years whole months (30.44 days); then whole years; past
+// the horizon "over" 5 years. Display only: every comparison, sort and limit reads the days themselves. Not a number: null.
+const MONTH_DAYS = 365.25 / 12;
+function paybackUnit(days) {
+    if (typeof days !== 'number' || !Number.isFinite(days)) return null;
+    if (days > HORIZON_DAYS) return { unit: 'over', n: Math.round(HORIZON_DAYS / 365) };
+    if (days < 1) return { unit: 'under', n: 1 };
+    if (days < 60) return { unit: 'days', n: Math.ceil(days) };
+    if (days < 730) return { unit: 'months', n: Math.round(days / MONTH_DAYS) };
+    return { unit: 'years', n: Math.round(days / 365.25) };
+}
+
+// ---- The evenness check (section 2) ----
+// steps: the measured steps of one ability or skill, by level step ascending: [{ levels, gain, se, samples? }] (e.g. +10, +20, +40 ...;
+// gain per day against the start, se its standard error; samples, optional: { <seed>: that seed's gain }, the per-seed differences
+// against the start on the seed's own start run). Each step is checked against the one before it: the earlier gain against the later
+// gain scaled to the earlier step's levels (the +10 gain against half the +20 gain), within `margin` (2) times the standard error of
+// their difference. When both steps carry samples on two or more common seeds (the search runs every state of one ability on the same
+// seeds, tools/whatif/ladder.mjs), the difference and its true error are taken on those seeds, paired: per seed a - k b, its mean and
+// sd / sqrt(n). Otherwise the two errors are taken as independent: sqrt(se_a^2 + (k se_b)^2). The first step that fails ends the
+// check: nothing past it is used.
+// A check that could not have failed is not called even (design 9.1 point 5): a pair passes "assumed" when both flat shapes would also
+// have passed, all of the later step's gain inside the earlier one (a = b) and none of it (a = 0), so it tested nothing.
+// Returns { perLevel, perLevelSe, lastEven, flagged, pairs, mark, knee }: perLevel = the last even step's gain over its levels, perLevelSe
+// its error over its levels; lastEven = that step; flagged = a step failed (the gain is not even: "for us to rethink our strategy");
+// pairs = each check made ({ from, to, diff, seDiff, paired, even, assumed }); mark = 'notEven' (flagged), 'even' (some pair passed
+// that could have failed) or 'assumed' (no pair could have failed, one step alone included); knee = flagged: { from, to }, the levels of
+// the last even step and of the failed one (the gain stops between them), else null. With no steps: perLevel null, mark null.
+function evenness(steps, { margin = 2 } = {}) {
+    for (let i = 1; i < steps.length; i++) if (!(steps[i].levels > steps[i - 1].levels)) throw new Error('evenness: steps must rise in levels');
+    if (steps.some((s) => !(s.levels > 0) || !Number.isFinite(s.gain) || !(s.se >= 0))) throw new Error('evenness: each step needs levels > 0, a gain and an error');
+    if (!steps.length) return { perLevel: null, perLevelSe: null, lastEven: null, flagged: false, pairs: [], mark: null, knee: null };
+    const mean = (x) => x.reduce((s, v) => s + v, 0) / x.length;
+    const pairs = [];
+    let last = steps[0], flagged = false;
+    for (let i = 1; i < steps.length; i++) {
+        const a = steps[i - 1], b = steps[i], k = a.levels / b.levels;
+        const common = a.samples && b.samples ? Object.keys(a.samples).filter((s) => s in b.samples) : [];
+        let diff, seDiff, later;
+        const paired = common.length >= 2;
+        if (paired) {
+            const d = common.map((s) => a.samples[s] - k * b.samples[s]);
+            diff = mean(d); seDiff = Math.sqrt(d.reduce((s, v) => s + (v - diff) ** 2, 0) / (d.length - 1) / d.length);
+            later = mean(common.map((s) => b.samples[s]));
+        } else { diff = a.gain - b.gain * k; seDiff = Math.sqrt(a.se * a.se + (b.se * k) ** 2); later = b.gain; }
+        const even = Math.abs(diff) <= margin * seDiff;
+        const assumed = even && Math.max(k, 1 - k) * Math.abs(later) <= margin * seDiff;
+        pairs.push({ from: a.levels, to: b.levels, diff, seDiff, paired, even, assumed });
+        if (!even) { flagged = true; break; }
+        last = b;
+    }
+    const mark = flagged ? 'notEven' : pairs.some((p) => p.even && !p.assumed) ? 'even' : 'assumed';
+    return { perLevel: last.gain / last.levels, perLevelSe: last.se / last.levels, lastEven: last, flagged, pairs, mark, knee: flagged ? { from: last.levels, to: pairs.at(-1).to } : null };
+}
+
+// Whether a change that costs nothing loses no Coin over maxDays: its days' differences add up to 0 or more. False when its gain is not a number.
+function losesNothing(change, opts) {
+    let sum = 0, any = false;
+    for (const { from, to, perDay } of spans(change, opts)) { any = true; if (perDay !== 0) sum += perDay * (to - from); }
+    return any && sum >= 0;
+}
+
+// ---- The stopping level (section 2, "What is recommended") ----
+// Levels one at a time while the next level alone still pays back within the limit; the top level is the only other end.
+// opts: { from (the level today), changeAt(level) -> the change of having `level` instead of today (a change as payback() takes,
+//   its leads in the same order and with the same `without` clocks at every level), limit (days: the Payback limit, or the horizon
+//   when there is none), measuredTo (the highest level measured: today's level plus the largest step), table, top (default the
+//   table's top level) }.
+// The next level alone is the change from level n to n + 1: the cost and day-one gain between them, each lead's `with` at n + 1
+// against its `with` at n. Returns { level, levels, cost, payback, pastMeasured }: level = where the recommendation stops (from when
+// not even one level pays back); levels = level - from; cost and payback = the whole change to that level (payback null with no
+// level); pastMeasured = the level lies past measuredTo (the search measures further, part 2).
+// A next level that costs nothing more (the books already bought reach it) has no payback to judge: it is taken as long as it loses no Coin over the
+// limit, and the walk goes on to the next level that does cost something.
+function stoppingLevel({ from, changeAt, limit, measuredTo, table, top = table.length }) {
+    const alone = (a, b) => ({ cost: b.cost - a.cost, gain: b.gain - a.gain, leads: (b.leads || []).map((l, i) => ({ ...l, without: a.leads[i].with })) }); // the lead keeps its knee
+    const today = { cost: 0, gain: 0, leads: (changeAt(from + 1).leads || []).map((l) => ({ ...l, with: l.without })) };
+    const worthIt = (c) => (c.cost === 0 ? losesNothing(c, { table, maxDays: limit }) : payback(c, { table, maxDays: limit }) !== null);
+    let level = from, at = today;
+    while (level < top) {
+        const next = changeAt(level + 1);
+        if (!worthIt(alone(at, next))) break;
+        level++; at = next;
+    }
+    return { level, levels: level - from, cost: at.cost, payback: level > from ? payback(at, { table }) : null, pastMeasured: level > measuredTo };
 }
 
 
@@ -7285,7 +7545,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"1":"a5635174","2":"2a078e59","3":"2621b4db","5":"a32dd24d","src_multiWorker_js-_004d1":"b115805f","src_multiWorker_js-_004d2":"b115805f","src_multiWorker_js-_004d3":"b115805f","src_multiWorker_js-_004d0":"b115805f","src_multiWorker_js-_004d4":"b115805f"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"1":"195dbe0a","2":"aab74f94","3":"789d2730","5":"4dda880d","src_multiWorker_js-_004d1":"2ae7f3d6","src_multiWorker_js-_004d2":"2ae7f3d6","src_multiWorker_js-_004d3":"2ae7f3d6","src_multiWorker_js-_004d0":"2ae7f3d6","src_multiWorker_js-_004d4":"2ae7f3d6"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -11547,7 +11807,7 @@ function whatIfDrawChartsNow() {
     if (!whatIf.charts) {
         const names = () => whatIfNames();
         whatIf.charts = (0,_whatif_chartView_mjs__WEBPACK_IMPORTED_MODULE_49__.createChartHost)(box, {
-            t: whatIfT, format: (v) => (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.formatNumber)(v), stageLabel: (stage) => (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.stageLabel)(stage, whatIfT),
+            t: whatIfT, format: (v) => (0,_numberFormat_js__WEBPACK_IMPORTED_MODULE_22__.formatNumber)(v), formatPayback: (days) => (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.paybackText)(days, whatIfT, true), stageLabel: (stage) => (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.stageLabel)(stage, whatIfT),
             labelOf: (d) => (0,_whatif_panel_mjs__WEBPACK_IMPORTED_MODULE_46__.localizeDesc)(d.label ?? d.id, names(), d.player ? [d.player] : [], d.player ?? null),
             onHover: (id) => whatIfMarkHot(id),
             onPick: (id) => { whatIfMarkHot(id); document.querySelector('#whatIfRounds tr.whatif-hot')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
@@ -13378,19 +13638,7 @@ async function fetchPrices() {
             }
         } 
 
-        window.prices["/items/coin"] = { "ask": 1, "bid": 1, "vendor": 1 };
-
-        for (const chest of ["/items/small_treasure_chest", "/items/medium_treasure_chest", "/items/large_treasure_chest"]) {
-            // A chest's drops are priced by unitPrice, the one function every other drop goes through; a drop with no price at all is worth nothing.
-            const chestValue = (side) => _combatsimulator_data_openableLootDropMap_json__WEBPACK_IMPORTED_MODULE_31__[chest].map((item) => Math.max(0, (0,_unitPrice_mjs__WEBPACK_IMPORTED_MODULE_37__.unitPrice)(window.prices, item.itemHrid, side)) * item.dropRate * (item.maxCount + item.minCount) / 2).reduce((a, b) => a + b, 0);
-            window.prices[chest] = {
-                "ask": chestValue('ask'),
-                "bid": chestValue('bid'),
-                "vendor": _combatsimulator_data_openableLootDropMap_json__WEBPACK_IMPORTED_MODULE_31__[chest].map((item) => {
-                    return item.itemHrid in window.prices ? window.prices[item.itemHrid].vendor : 0;
-                }).reduce((a, b) => a + b, 0),
-            };
-        }
+        (0,_unitPrice_mjs__WEBPACK_IMPORTED_MODULE_37__.addDerivedPrices)(window.prices, _combatsimulator_data_openableLootDropMap_json__WEBPACK_IMPORTED_MODULE_31__); // Coin, Cowbells and the treasure chests: no market row of their own
 
     } catch (error) {
         console.error(error);
@@ -13918,4 +14166,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.4d3a7f1e.js.map
+//# sourceMappingURL=bundle.b6732e4b.js.map

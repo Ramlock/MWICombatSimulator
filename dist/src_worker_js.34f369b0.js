@@ -1718,6 +1718,7 @@ class CombatSimulator extends EventTarget {
             } else {
                 source.abilityManaCosts.set(ability.hrid, ability.manaCost);
             }
+            source.abilityUses.set(ability.hrid, (source.abilityUses.get(ability.hrid) ?? 0) + 1); // one per cast, beside its mana (the what-if's level clock)
         }
 
         source.combatDetails.currentManapoints -= ability.manaCost;
@@ -2418,6 +2419,7 @@ class CombatUnit {
     rareDropTable = [];
     abilityManaCosts = new Map();
     lastDamageDone = 0; // the last ability hit's damage, for a buff given per damage dealt (isPerDamageDealt)
+    abilityUses = new Map(); // casts per ability hrid, counted on the same line as abilityManaCosts (combatSimulator.js tryUseAbility)
 
     // Calculated combat stats including temporary buffs
     combatDetails = {
@@ -2588,11 +2590,12 @@ class CombatUnit {
         let maxHitpointsRatio = this.getBuffBoost("/buff_types/max_hitpoints").ratioBoost;
         let maxManapointsRatio = this.getBuffBoost("/buff_types/max_manapoints").ratioBoost;
 
-        this.combatDetails.maxHitpoints = Math.floor(
+        // Rounded to the nearest, as the game sends them (docs/codebase/toolasha-loot-tracker.md, "Max HP and MP rounding").
+        this.combatDetails.maxHitpoints = Math.round(
             (10 * (10 + this.combatDetails.staminaLevel) + this.combatDetails.combatStats.maxHitpoints)
             * (1 + this.combatDetails.combatStats.maxHitpointsRatio + maxHitpointsRatio)
         );
-        this.combatDetails.maxManapoints = Math.floor(
+        this.combatDetails.maxManapoints = Math.round(
             (10 * (10 + this.combatDetails.intelligenceLevel) + this.combatDetails.combatStats.maxManapoints)
             * (1 + this.combatDetails.combatStats.maxManapointsRatio + maxManapointsRatio)
         );
@@ -5112,6 +5115,7 @@ class SimResult {
         // Per player hrid, the player's ability hrids in slot order, so the panel lists the holds in that order.
         this.abilityOrder = {};
         this.manaUsed = {};
+        this.abilityUses = {}; // per player hrid, per ability hrid: casts (beside manaUsed; setManaUsed fills both)
         this.timeSpentAlive = [];
         this.bossSpawns = [];
         this.hitpointsSpent = {};
@@ -5358,6 +5362,7 @@ class SimResult {
         for (let [key, value] of unit.abilityManaCosts.entries()) {
             this.manaUsed[unit.hrid][key] = value;
         }
+        this.abilityUses[unit.hrid] = Object.fromEntries(unit.abilityUses ?? []);
     }
 
     addHitpointsSpent(unit, source, amount) {
@@ -6606,4 +6611,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /***/ })
 
 }]);
-//# sourceMappingURL=src_worker_js.8ef26b03.js.map
+//# sourceMappingURL=src_worker_js.34f369b0.js.map
