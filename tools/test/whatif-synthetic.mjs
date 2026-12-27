@@ -182,7 +182,12 @@ check('search: finished by itself, not stopped; no real engine run was asked for
 check('search: a clear winner is the first step (Alice body +2)', hasOp(step(0), 'Alice', 'body', 2), JSON.stringify(step(0).desc ?? step(0).id));
 check('search: every step pays back inside 365 days and was confirmed on fresh seeds', steps.length >= 2 && steps.every((s) => s.fresh && s.fresh.accepted && (s.payback === undefined || s.payback === null || s.payback <= PAY + 1) && Object.values(s.fresh.buyers || {}).every((b) => !(b.cost > 0) || (b.buyerNet > 0 && b.cost / b.buyerNet <= PAY + 1))), JSON.stringify(steps.map((s) => [s.payback, !!s.fresh, s.fresh?.accepted, s.acceptedAsIs ?? false, s.desc.slice(0, 40)])));
 check('search: the losers (Alice legs) are never taken', !steps.some((s) => hasOp(s, 'Alice', 'legs', 1) || hasOp(s, 'Alice', 'legs', 2) || hasOp(s, 'Alice', 'legs', 3)));
-check('search: the change under the 1% bar (Alice head +1) and the one past the payback limit (Alice head +3) are never taken', !steps.some((s) => hasOp(s, 'Alice', 'head', 1) || hasOp(s, 'Alice', 'head', 3)));
+check('search: the change past the payback limit (Alice head +3) is never taken', !steps.some((s) => hasOp(s, 'Alice', 'head', 3)));
+check('search: a small gain above the smallest gain worth showing (Alice head +1, 3K a day, limit about 1K) is taken', steps.some((s) => hasOp(s, 'Alice', 'head', 1)), JSON.stringify(steps.map((s) => s.desc)));
+{
+    const at1 = await runSynthetic(scenario, { levers: 'equip', 'min-gain-pct': 1 }), e = at1.result.changes.find((c) => c.id === 'Alice:head+1');
+    check('search: with the field set to 1 % (8.5K) the same change is never taken, and the winner still is', !at1.result.steps.some((s) => hasOp(s, 'Alice', 'head', 1)) && at1.result.steps.some((s) => hasOp(s, 'Alice', 'body', 2)) && e?.state !== 'chosen', JSON.stringify([at1.result.steps.map((s) => s.desc), e?.state]));
+}
 // (Accept together: Bob's head now joins the screen's set with Alice's body, one level of it: the tied pair still gives one step from Bob's worn +4, not both; a later step from the new level is a new change.)
 check('search: the tied pair gives one step on Bob head, not both at once', steps.filter((s) => /Bob head \S+ \+4 -> /.test(s.desc ?? '')).length === 1 && steps.every((s) => !(hasOp(s, 'Bob', 'head', 1) && hasOp(s, 'Bob', 'head', 2))), JSON.stringify(steps.map((s) => s.desc)));
 const failed1 = res.notConfirmed.find((x) => hasOp(x, 'Bob', 'body', 2));
