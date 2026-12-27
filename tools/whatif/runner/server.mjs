@@ -358,7 +358,7 @@ export function createRunner(opts = {}) {
                 return send(res, r.status, r.body);
             }
             if (req.method === 'GET' && p === '/api/places') return send(res, 200, places.list());
-            if (req.method === 'GET' && (m = /^\/api\/places\/([^/]+)$/.exec(p))) { const s = places.status(m[1]); return s ? send(res, 200, s) : send(res, 404, { error: 'no such run of places' }); }
+            if (req.method === 'GET' && (m = /^\/api\/places\/([^/]+)$/.exec(p))) { const s = places.shown(m[1]); return s ? send(res, 200, s) : send(res, 404, { error: 'no such run of places' }); }
             if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/stop$/.exec(p))) { const r = places.stop(m[1]); return send(res, r.status, r.body); }
             if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/anyway$/.exec(p))) { const r = places.anyway(m[1], (await readBody(req))?.place); return send(res, r.status, r.body); }
             if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)\/rounds$/.exec(p))) return savedReport(dirOf(m[1])) ? send(res, 200, roundsOf(m[1])) : send(res, 404, { error: 'no such result' });

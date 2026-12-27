@@ -5,7 +5,7 @@
 // and where the page's setup differs from the one the search ran on.
 import { MIN_GAIN_PCT } from './minGain.mjs';
 import { EN as TRIG_EN, readChange, readList, changeWords, listWords, termOf } from './trigger-words.mjs';
-import { applyOps } from './applyOps.mjs';
+import { applyOps, applyMeasured } from './applyOps.mjs';
 import { numberHtml, formatNumber, unitOf } from '../numberFormat.js';
 import { isMarketplace } from '../marketplace.mjs';
 import { paybackDays, paybackUnit, HORIZON_DAYS } from './payback.mjs';
@@ -279,12 +279,15 @@ export const settingsKey = (params) => JSON.stringify(searchBody({ ...params, ma
 
 // Apply ops to the page's slots. Returns { missing: [player names no slot holds] } and applies nothing when any op
 // names a player the page does not hold; else { slots: { "<slot id>": "<new slot JSON>" } } for every slot an op touched.
-export function applyToSlots(slots, ops) {
+// `base`: the setups the search started from (result.setups): the ops' measured result is written (applyMeasured), so a second press
+// changes nothing. Without them (a report or a runner from before they were sent) the ops run on the page's own setups.
+export function applyToSlots(slots, ops, base = null) {
     const names = new Set(slots.map((s) => s.name));
     const missing = [...new Set(ops.map((o) => o.player).filter((p) => !names.has(p)))];
     if (missing.length) return { missing };
     const touched = new Set(ops.map((o) => o.player));
-    const after = applyOps(pageSetups(slots), ops);
+    const measured = base && [...touched].every((n) => base.some((s) => s.name === n));
+    const after = measured ? applyMeasured(pageSetups(slots), base, ops) : applyOps(pageSetups(slots), ops);
     const out = {};
     slots.forEach((s, i) => {
         if (!touched.has(s.name)) return;

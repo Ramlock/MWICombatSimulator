@@ -178,7 +178,7 @@ export const placesEntry = (r, t, zoneName) => [whenText(r.updated), t('goal.' +
 export function placeApply(rec, key) {
     const row = rec?.rows?.[key];
     if (!row || row.status !== 'searched') return null;
-    return { ops: row.ops ?? [], zone: row.zone, tier: row.tier };
+    return { ops: row.ops ?? [], setups: rec.setups ?? null, zone: row.zone, tier: row.tier };
 }
 
 // The block's fold line (the picker and the survival ticks behind Show / Hide).

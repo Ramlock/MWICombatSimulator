@@ -152,6 +152,15 @@ export function createPlacesJob(runner, opts) {
         return { ...rec, live: { searchId: L.searchId, progress: L.progress, stopping: L.stop } };
     }
 
+    // The status the window gets: with `setups`, the party the run started from (its request's), which every row's ops are measured on (the window's Apply). Read once per run.
+    const parties = new Map();
+    function shown(id) {
+        const st = status(id);
+        if (!st) return null;
+        if (!parties.has(id)) { const f = path.join(dirOf(id), 'request.json'); parties.set(id, (existsSync(f) && readJson(f).request?.setups) || null); }
+        return { ...st, setups: parties.get(id) };
+    }
+
     // Stop on a running run: the step running now is stopped (its look or search keeps its runs) and the run is stopped. Stop on a stopped one resumes it.
     function stop(id) {
         const L = live.get(id);
@@ -175,7 +184,7 @@ export function createPlacesJob(runner, opts) {
 
     const list = () => readdirSync(dir).filter((d) => /^[0-9a-f]{12}$/.test(d) && existsSync(recFile(d))).map((d) => { const s = status(d); return { id: d, state: s.state, goal: s.goal, home: s.home, updated: s.updated }; }).sort((a, b) => (a.updated < b.updated ? 1 : -1));
     const close = () => { for (const L of live.values()) { L.stop = true; L.child?.stop(); } };
-    return { start, status, stop, anyway, list, active, close, live };
+    return { start, status, shown, stop, anyway, list, active, close, live };
 }
 
 export { placeKey };
