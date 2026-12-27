@@ -1311,6 +1311,8 @@ class CombatSimulator extends EventTarget {
 
         // console.log("Casting:", ability);
 
+        source.lastDamageDone = 0; // a buff given per damage dealt counts this cast's hit only: a parried one gives none
+
         if (source.isPlayer) {
             if (source.abilityManaCosts.has(ability.hrid)) {
                 source.abilityManaCosts.set(ability.hrid, source.abilityManaCosts.get(ability.hrid) + ability.manaCost);

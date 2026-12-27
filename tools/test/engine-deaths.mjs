@@ -5,7 +5,8 @@
 // E4 a promoted pawn's new piece has a time alive of its own;
 // E5 an interrupted charge spends its cooldown, or not, as the unverified setting says;
 // E6 a stunned unit starts no attack before its stun ends; E7 (its other points) no unit stays marked as charging after its cast is dropped;
-// a planet keeps its count of fights to the boss when its last enemy dies with the whole party dead.
+// a planet keeps its count of fights to the boss when its last enemy dies with the whole party dead;
+// a parried Shield Bash gives no armor.
 // Made-up data only. Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs engine-deaths        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -246,6 +247,15 @@ await check('E7 the last enemy of a planet fight dies while the party is dead: t
     const p = player(), m = monster(), s = fight([p], [m]); s.zone.encountersKilled = 5;
     doom(s, m, p, 1); doom(s, p, m, 2); await runTo(s, 5);
     return [!!s.enemies && s.zone.encountersKilled === 6 && s.zone.dungeonsFailed === 0, { next: s.zone.encountersKilled, failed: s.zone.dungeonsFailed }];
+});
+
+// ---- E7, point 5: Shield Bash ----
+await check('E7 a monster\'s Shield Bash that is parried gives it no armor from its hit before', () => {
+    const p = player(), m = monster(), s = fight([p], [m]), bash = new Ability('/abilities/shield_bash', 1);
+    p.combatDetails.currentHitpoints = p.combatDetails.maxHitpoints = 1e7; sharpen(m); m.combatDetails.currentManapoints = 1e6;
+    const gained = (seconds, parry) => { s.simulationTime = seconds * SECOND; m.removeExpiredBuffs(s.simulationTime); s.checkParry = (targets) => (parry && targets.includes(p) ? p : undefined); const armor = m.combatDetails.totalArmor; s.tryUseAbility(m, bash); return m.combatDetails.totalArmor - armor; };
+    const hit = gained(1, false), parried = gained(30, true);
+    return [hit > 0 && parried === 0, { hit, parried }];
 });
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');
