@@ -104,7 +104,7 @@ try {
     await linkRunner(page, url);
     const js = async (expression) => { const r = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(expression.slice(0, 80) + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text)); return r.result.value; };
     const until = async (expression, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(expression)) return true; await sleep(100); } return false; };
-    const lang = async (l) => { await js(`i18next.changeLanguage('${l}').then(() => true)`); await sleep(200); };
+    const lang = async (l) => { await js(`[...document.querySelectorAll('.language-switcher button')].find((b) => b.textContent.startsWith('${{ en: 'English', pt: 'Portugu', zh: '中文' }[l]}')).click(), true`); await until(`i18next.language === '${l}'`); await sleep(200); }; // the page's own switch: it also redraws the fixed labels
     const shot = async (name) => { // the block alone, as high as it is
         if (!shots) return;
         fs.mkdirSync(shots, { recursive: true });
@@ -113,7 +113,8 @@ try {
         const [x, y, width, height] = await js(`(() => { const b = document.getElementById('whatIfGear').getBoundingClientRect(); return [b.x + scrollX, b.y + scrollY, b.width, b.height]; })()`);
         fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png', clip: { x: x - 8, y: y - 4, width: width + 16, height: height + 12, scale: 1 }, captureBeyondViewport: true })).data, 'base64'));
     };
-    const shotAll = async (name) => { if (!shots) return; for (const l of ['pt', 'zh', 'en']) { await lang(l); await shot(`${name}-${l}`); } };
+    const tall = (height) => page.send('Emulation.setDeviceMetricsOverride', { width: 1600, height, deviceScaleFactor: 1, mobile: false });
+    const shotAll = async (name) => { if (!shots) return; await tall(2200); for (const l of ['pt', 'zh', 'en']) { await lang(l); await shot(`${name}-${l}`); } await tall(1100); }; // tall, so the window's own scrolling cuts nothing off
     const button = `document.getElementById('buttonWhatIfGear')`, msg = () => js(`document.getElementById('whatIfMessage').textContent`);
     const reads = (word) => until(`${button}.textContent === ${JSON.stringify(word)} && !${button}.disabled`);
     const cells = (sel) => js(`[...document.querySelectorAll('${sel}')].map((r) => [...r.cells].map((c) => c.textContent.trim()))`);

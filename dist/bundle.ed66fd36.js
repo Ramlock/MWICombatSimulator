@@ -8244,7 +8244,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/talisman_modifiers/ability_damage":
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"vendors-node_modules_heap-js_dist_heap-js_es5_js":"ecef83c3","src_combatsimulator_combatSimulator_js":"29372370","tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs":"edd8b316","src_whatif_pageApi_mjs":"84b29a8e","src_worker_js-_dd002":"85b174dc","src_multiWorker_js-_004d1":"e1c38372","src_worker_js-_dd003":"5ae5bf5f","src_multiWorker_js-_004d2":"e1c38372","src_multiWorker_js-_004d3":"e1c38372","src_multiWorker_js-_004d0":"e1c38372","src_multiWorker_js-_004d4":"e1c38372","src_worker_js-_dd001":"692a7132","src_worker_js-_dd005":"9a46ddf7","src_combatsimulator_lootPricing_js-src_importGuildBuffs_js-src_typedDropPrices_mjs-src_whatif-cab0c6":"8513c9e5"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"vendors-node_modules_heap-js_dist_heap-js_es5_js":"ecef83c3","src_combatsimulator_combatSimulator_js":"29372370","tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs":"edd8b316","src_whatif_pageApi_mjs":"b989b554","src_worker_js-_dd002":"85b174dc","src_multiWorker_js-_004d1":"e1c38372","src_worker_js-_dd003":"5ae5bf5f","src_multiWorker_js-_004d2":"e1c38372","src_multiWorker_js-_004d3":"e1c38372","src_multiWorker_js-_004d0":"e1c38372","src_multiWorker_js-_004d4":"e1c38372","src_worker_js-_dd001":"692a7132","src_worker_js-_dd005":"9a46ddf7","src_combatsimulator_lootPricing_js-src_importGuildBuffs_js-src_typedDropPrices_mjs-src_whatif-cab0c6":"8513c9e5"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -15046,4 +15046,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.fb26905f.js.map
+//# sourceMappingURL=bundle.ed66fd36.js.map

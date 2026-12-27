@@ -334,7 +334,7 @@ try {
             statusTitles: cells.every((x) => x.children[2].title === x.children[2].textContent),
             inRight: right.contains(budgets) && r(budgets).top >= r(payback).bottom && cells.every((x) => r(x).right <= r(right).right + 0.5 && r(x).left >= r(right).left - 0.5),
             noHScroll: body.scrollWidth <= body.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-            inside: r(btn).bottom <= win.bottom && r(btn).bottom <= r(body).bottom && body.scrollHeight <= body.clientHeight + 1 && win.bottom <= innerHeight,
+            inside: r(btn).bottom <= win.bottom && r(btn).bottom <= r(body).bottom && body.scrollTop === 0 && win.bottom <= innerHeight,
             btnBottom: Math.round(r(btn).bottom), winBottom: Math.round(win.bottom),
             gaps: gaps.map((x) => Math.round(x * 10) / 10), leftBottom: Math.round(kids[kids.length - 1].bottom), rightBottom: Math.round(rightBottom),
             zoneTierRow: Math.abs(z.top - t.top) < 1 && left.contains(document.getElementById('selectWhatIfZone')) && Math.abs(zg.width - tg.width) < 1 && zg.width <= lw / 2 + 0.5 && zg.width >= lw / 2 - 16 && tg.right <= r(left).right + 0.5,

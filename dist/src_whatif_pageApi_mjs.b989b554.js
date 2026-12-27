@@ -4618,4 +4618,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"source":"the game client (main chunk
 /***/ })
 
 }]);
-//# sourceMappingURL=src_whatif_pageApi_mjs.84b29a8e.js.map
+//# sourceMappingURL=src_whatif_pageApi_mjs.b989b554.js.map
