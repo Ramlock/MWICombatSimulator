@@ -95,9 +95,9 @@ try {
     const argsOf = (body) => R.buildArgs(body, tmp);
     check('runner: on reaches the search as --cowbells, off passes nothing', argsOf(on).includes('--cowbells') && !argsOf(off).some((a) => /^--.*cowbell/.test(a)), argsOf(on));
 
-    // The run key with the setting off, against a key built here by hand from its documented text (whatif-runner.md): what a stored run was saved under.
+    // The run key with the setting off, against a key built here by hand from its documented text (whatif-runner.md): what a stored run was saved under (its simulation version left out, null).
     const sha1 = (t) => createHash('sha1').update(t).digest('hex'), setups = [{ name: 'Alpha', player: { equipment: [] } }];
-    const keyOf = (o) => K.runKey(sha1, setups, [], K.keyOptionsOf(K.runOptions(o, 'abs/f.json'), 'rel/f.json', 'live'));
+    const keyOf = (o) => K.runKey(sha1, setups, [], K.keyOptionsOf(K.runOptions(o, 'abs/f.json'), 'rel/f.json', 'live', null));
     const at = { comdrop: 20, comexp: 20, tier: 4, zone: 'z' };
     const stored = sha1(JSON.stringify({ s: setups, o: { comdrop: 20, comexp: 20, tier: 4, zone: 'z', prices: 'rel/f.json', rulesVersion: RULES_VERSION } })).slice(0, 16);
     for (const [label, o] of [['not given', at], ['false', { ...at, cowbells: false }], ['undefined', { ...at, cowbells: undefined }]]) check(`run key, off (${label}): the key a stored run has`, keyOf(o) === stored, keyOf(o));
