@@ -4,7 +4,7 @@
 // a unit that comes back, by a respawn, a revive or the refill after a completed dungeon, is free of crowd control, keeps its Damage Taken, and its buffs end in time;
 // E4 a promoted pawn's new piece has a time alive of its own;
 // E5 an interrupted charge spends its cooldown, or not, as the unverified setting says;
-// E6 a stunned unit starts no attack before its stun ends.
+// E6 a stunned unit starts no attack before its stun ends; E7 (its other points) no unit stays marked as charging after its cast is dropped.
 // Made-up data only. Its lines carry no timestamp of their own: the test loop (run-tests.mjs) stamps every line.
 // Usage: node tools/test/run-tests.mjs engine-deaths        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -226,6 +226,18 @@ await check('E6 a stunned player marked out of mana starts no attack when it gai
     p.isOutOfMana = true; p.isStunned = true; s.eventQueue.addEvent(new StunExpirationEvent(3 * SECOND, p)); s.eventQueue.addEvent(new AwaitCooldownEvent(1 * SECOND, p));
     await runTo(s, 1); const during = attacks(s, p).length; await runTo(s, 3);
     return [during === 0 && attacks(s, p).length === 1, { during, after: attacks(s, p).length }];
+});
+
+// ---- E7, point 3: a charge dropped with every cast ----
+await check('E7 a monster that was charging when the whole party died (planet) is no longer marked as charging', async () => {
+    const p = player(), m = monster(), s = fight([p], [m]); m.abilities = [new Ability('/abilities/dragonbreath', 1), null, null, null]; m.combatDetails.currentManapoints = 1e6;
+    s.addNextAttackEvent(m); const before = m.isCharged; doom(s, m, p, 1); await runTo(s, 2);
+    return [before && !m.isCharged && attacks(s, m).length === 0, { before, after: m.isCharged }];
+});
+await check('E7 a player whose charge is dropped by a new fight is no longer marked as charging', async () => {
+    const p = player(), m = monster(), s = fight([p], [m]); p.abilities = [new Ability('/abilities/dragonbreath', 1), null, null, null, null];
+    s.addNextAttackEvent(p); const before = p.isCharged; doom(s, p, m, 1); await runTo(s, 4);
+    return [before && !!s.enemies && !p.isCharged && pending(s, p, 'abilityCastEndEvent').length === 0, { before, after: p.isCharged }];
 });
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');

@@ -436,7 +436,7 @@ class CombatSimulator extends EventTarget {
         this.eventQueue.addEvent(enrageTickEvent);
         this.enrageBeginTime = this.simulationTime;
 
-        this.eventQueue.clearEventsOfType(AbilityCastEndEvent.type);
+        this.clearCasts();
 
         // 提前检查trigger让吃喝先跑
         this.checkTriggers();
@@ -791,7 +791,7 @@ class CombatSimulator extends EventTarget {
 
                     // 地下城团灭：只清除战斗相关事件，保留buff过期检查和CD事件
                     this.eventQueue.clearEventsOfType(AutoAttackEvent.type);
-                    this.eventQueue.clearEventsOfType(AbilityCastEndEvent.type);
+                    this.clearCasts();
                     this.eventQueue.clearEventsOfType(DamageOverTimeEvent.type);
                     this.eventQueue.clearEventsOfType(ConsumableTickEvent.type);
                     this.eventQueue.clearEventsOfType(RegenTickEvent.type);
@@ -809,7 +809,7 @@ class CombatSimulator extends EventTarget {
                     this.eventQueue.addEvent(combatStartEvent);
                 } else {
                     this.eventQueue.clearEventsOfType(AutoAttackEvent.type);
-                    this.eventQueue.clearEventsOfType(AbilityCastEndEvent.type);
+                    this.clearCasts();
                 }
             }
 
@@ -1283,7 +1283,7 @@ class CombatSimulator extends EventTarget {
         return true;
     }
 
-    // Ends a unit's pending charge: a stun, a silence or its death (the caller clears its cast event). The charged ability's cooldown counts
+    // Ends a unit's pending charge: a stun, a silence, its death or clearCasts (the caller clears its cast event). The charged ability's cooldown counts
     // from the charge's start (addNextAttackEvent); with the unverified setting INTERRUPTED_CHARGE_SPENDS_COOLDOWN off it is ready again.
     interruptCharge(unit) {
         if (!unit.isCharged) return;
@@ -1291,6 +1291,12 @@ class CombatSimulator extends EventTarget {
         if (UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN) return;
         const cast = this.eventQueue.getMatching((event) => event.type == AbilityCastEndEvent.type && event.source == unit);
         if (cast) cast.ability.lastUsed = cast.lastUsedBefore;
+    }
+
+    // Drops every cast under way: a new fight starts, or the whole party is dead.
+    clearCasts() {
+        [...this.players, ...(this.enemies ?? [])].forEach((unit) => this.interruptCharge(unit));
+        this.eventQueue.clearEventsOfType(AbilityCastEndEvent.type);
     }
 
     tryUseAbility(source, ability) {
