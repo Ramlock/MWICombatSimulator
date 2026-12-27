@@ -626,7 +626,7 @@
                 "final": "{{player}}: nos seus níveis reais, com livros"
             },
             "goOn": "{{n}} melhores de {{of}} seguem",
-            "twoPasses": "Um tanque em grupo é buscado em duas passagens, então um conjunto raro pode ficar de fora.",
+            "twoPasses": "Um tanque é buscado em duas passagens, então um conjunto raro pode ficar de fora.",
             "acceptTip": "Encerra esta etapa agora; as execuções em andamento param e seu trabalho se perde. Os melhores loadouts até aqui seguem para a próxima etapa.",
             "skipTip": "Encerra esta etapa agora; as execuções em andamento param e seu trabalho se perde. Os loadouts da etapa anterior seguem; sem etapa anterior, a busca de loadouts deste jogador termina.",
             "noFigure": "Nenhum ganho aparece aqui: todos os loadouts são testados em um mesmo nível, só para ordená-los. Os ganhos vêm com a checagem nos seus níveis reais.",

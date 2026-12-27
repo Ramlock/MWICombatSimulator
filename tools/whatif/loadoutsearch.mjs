@@ -4,7 +4,7 @@
 //
 // Stages, each a race that ends when `keep` loadouts or fewer stand or each one standing has `maxRuns` runs, its `keep` best going on:
 //   sets      every set with every special, in one order, every ability at one common level
-//   specials  a tank in a party only: its first stage has every set with one special, and its `tankSets` best sets race here with every special
+//   specials  a tank only: its first stage has every set with one special, and its `tankSets` best sets race here with every special
 //   orders    the survivors in every order the rules allow
 // Skip leaves a stage out: what stood before it goes on (nothing, for the first). Accept takes the best as they stand.
 import { playerFit, poolContext, abilityPool } from './stylefit.mjs';
@@ -12,7 +12,7 @@ import { loadoutsOf, allowedOrders, firstLookLevel, measureRuns, loadoutCands } 
 import { meanEnemyHp } from './triggers.mjs';
 
 export const KEEP = 10, MAX_RUNS = 4, TANK_SETS = 20;
-export const TANK_ALONE_TWO_PASSES = false; // true: a tank playing alone gets the two passes of a tank in a party (sets, then specials) in place of the full count
+export const TANK_ALONE_TWO_PASSES = true; // a tank playing alone gets the two passes of a tank in a party (sets, then specials); false: the full count in one stage
 export const MEASURE = { seeds: [1], hours: 20 }; // the runs that measure an ability's mean hit or heal: the value they feed is a trigger's threshold, so a few % is enough
 
 const setOf = (c) => [...c.abilities].sort().join(), loadoutOf = (c) => `${c.special}|${setOf(c)}`;

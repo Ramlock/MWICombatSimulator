@@ -46,7 +46,7 @@ const race = (stage, more = {}) => ({ stage, runsPlanned: 100, runsDone: 40, can
     check('the waiting ones: the final check and the next player', /Ann: at your real levels, with books/.test(plain(row('loadout-final'))) && /data-state="waiting"/.test(row('loadout-final')) && /Bob: every loadout, same level/.test(plain(row('loadout-sets', 1))));
     check('a wider name column, only with these rows', /whatif-parts-loadout/.test(html) && !/whatif-parts-loadout/.test(panel.renderParts({ state: 'running', progress: { parts: all.filter((r) => !/^loadout/.test(r.kind)) } }, t)));
     const tank = parts.sync(race('loadout specials 2', { loadoutKept: kept })), spec = panel.renderParts({ state: 'running', progress: { parts: tank } }, t);
-    check('a tank in a party: its second pass has a row, whose help mark says a rare set can be missed', /Bob: every special, best sets/.test(plain(spec)) && spec.includes(texts.en.loadout.twoPasses));
+    check('a tank: its second pass has a row, whose help mark says a rare set can be missed', /Bob: every special, best sets/.test(plain(spec)) && spec.includes(texts.en.loadout.twoPasses));
     for (const l of ['pt', 'zh']) check(`${l}: the rows in the page's language`, plain(panel.renderParts({ state: 'running', progress: { parts: all } }, tOf(l))).includes(texts[l].loadout.part.sets.replace('{{player}}', 'Ann')));
     check('a stage the user ended is named by its player', panel.stageLabel('loadout orders 2', t, ['Ann', 'Bob']) === 'Bob: other cast orders' && panel.stageLabel('screen', t) === texts.en.progress.partScreen);
 }

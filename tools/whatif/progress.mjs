@@ -11,7 +11,7 @@
 // With plan.kinds (the ticked ones of the foods and drinks levers, in that order) a part comes first for each: 'foods' (Stage F) and 'drinks' (Stage D), each its
 // own three halvings run as one part; the runner reports stage 'foods' / 'drinks' and the part shows the current batch).
 // With plan.loadouts (how many characters have their ability loadout searched) each one has its rows after the foods and drinks: 'loadout-sets', then
-// 'loadout-specials' (a tank in a party only, so it is there once it runs), 'loadout-orders' and, with plan.loadoutFinal (the profit goal), 'loadout-final' (its best
+// 'loadout-specials' (a tank only, so it is there once it runs), 'loadout-orders' and, with plan.loadoutFinal (the profit goal), 'loadout-final' (its best
 // ones at the character's real levels, with books); index = the character's place among them, from 1.
 // A row whose winner is under its pick check carries checking, checkWhat ({ player, desc }), checkWho (foods and drinks: { index, of }), checkDone / checkPlanned;
 // a row whose winner a check left out carries failed ([{ stage, player, desc, seeds, gainPerUser, sePerUser, buyerNet?, buyerNetSe? }], in order); a race row carries

@@ -1,5 +1,5 @@
 // Test: the ability loadout search of a mage and of a tank (tools/whatif/loadoutsearch.mjs), on the synthetic pool (synthetic/loadout-scenario.mjs): a heal's two
-// triggers, the two passes of a tank in a party, the full count of a tank alone. At most 2 runs a loadout here: what is checked is which loadouts each stage has.
+// triggers, the two passes of a tank, in a party and alone. At most 2 runs a loadout here: what is checked is which loadouts each stage has.
 // Usage: node tools/test/run-tests.mjs whatif-loadout-classes.mjs        Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import { A, scenarioOf, search, key, mostRuns, tried, bestOfRows, createCheck, say } from './synthetic/loadout-scenario.mjs';
@@ -30,10 +30,11 @@ const timed = async (what, sc, extra) => { const t0 = Date.now(), r = await sear
     check(first.size === 1 && !first.has('revive') && o.stages[1].rows === 30 && o.best.length === 3, 'tank in a party: a held special it may not use gives way to one of the pool; the two counts are options', JSON.stringify([[...first], o.stages]));
 }
 
-// ---- A tank alone: the full count ----
+// ---- A tank alone: the same two passes ----
 {
     const r = await timed('tank alone', scenarioOf({ Tank: ['tank', ['speed_aura']] }, { fracturing_impact: 200000, retribution: 200000, guardian_aura: 200000 }, { sd: 5000 })), l = r.result.loadout.Tank;
-    check(l.stages.map((s) => s.stage).join() === 'sets,orders' && l.stages[0].rows === 5005 && l.loadouts === 5005, 'tank alone: 1,001 sets with 5 specials in one pass (Mystic Aura needs a mage)', JSON.stringify(l.stages));
-    check(l.best.length === 10 && !tried(r, 'loadout sets 1').some((x) => /\btaunt\b/.test(x.id)) && l.best.every((b) => b.special === A('guardian_aura')), 'tank alone: ten go on, never Taunt', l.best.map(key).join(' | '));
+    check(l.stages.map((s) => s.stage).join() === 'sets,specials,orders' && l.stages[0].rows === 1001 && l.stages[0].kept === 20 && l.stages[1].rows === 100 && l.loadouts === 5005, 'tank alone: 1,001 sets with one special, then its 20 best with all five (Mystic Aura needs a mage)', JSON.stringify(l.stages));
+    check(tried(r, 'loadout sets 1').every((x) => x.id.includes('=speed_aura|')), 'tank alone: the first pass has the special it holds');
+    check(l.best.length === 10 && !tried(r, 'loadout sets 1').some((x) => /\btaunt\b/.test(x.id)) && l.best.every((b) => b.special === A('guardian_aura')), 'tank alone: ten go on, each with the best special, found in the second pass, never Taunt', l.best.map(key).join(' | '));
 }
 end();

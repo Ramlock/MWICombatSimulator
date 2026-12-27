@@ -110,7 +110,7 @@ try {
     await js(`(() => { const f = window.fetch; window.fetch = (u, o) => String(u).includes('marketplace.json') ? Promise.resolve(new Response(JSON.stringify({ marketData: { '/items/apple': { 0: { a: 10, b: 9 } } }, timestamp: 1700000000 }), { status: 200 })) : f(u, o); document.querySelectorAll('#whatIfBudgets input[data-player]').forEach((i) => { i.value = '1000000'; }); document.getElementById('buttonWhatIfSearch').click(); return true; })()`);
     check('the request is sent', await until(`true`) && await (async () => { const t0 = Date.now(); while (!received && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 200)); return !!received; })());
     check('the request carries the export for Ayla and nobody else', !!received?.export && Object.keys(received.export).join() === 'Ayla' && JSON.stringify(received.export.Ayla.inventory) === JSON.stringify(own.inventory) && JSON.stringify(received.export.Ayla.learnedAbilities) === JSON.stringify(own.learnedAbilities), JSON.stringify(received?.export)?.slice(0, 200));
-    check('the request\'s levers include Items you own and Abilities', !!received && received.levers.includes('owned') && received.levers.includes('abilities'), JSON.stringify(received?.levers));
+    check('the request\'s levers include Items you own and Ability loadout, not the hidden Abilities', !!received && received.levers.includes('owned') && received.levers.includes('loadout') && !received.levers.includes('abilities'), JSON.stringify(received?.levers));
 
     // 5. A later import without the fields leaves the kept export as it was (an older script never clears one).
     await js(`(() => { document.getElementById('buttonImportExport').click(); return true; })()`);

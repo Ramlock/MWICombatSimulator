@@ -210,7 +210,8 @@
         .whatif-part-halted .whatif-part-mark { color: #fd7e14; }
         .whatif-part-done .whatif-part-label { color: #ced4da; }
         /* The ability loadout's stages carry the player's name and a sentence: a wider first column (two lines in a narrow window). */
-        .whatif-parts-table.whatif-parts-loadout { --whatif-col-1: 18rem; }
+        .whatif-parts-table.whatif-parts-loadout { --whatif-col-1: 24rem; }
+        @media (max-width: 1850px) { .whatif-parts-table.whatif-parts-loadout { --whatif-col-1: 18rem; } }
         @media (max-width: 1700px) { .whatif-parts-table.whatif-parts-loadout { --whatif-col-1: 11rem; } }
         body.dark-mode .whatif-table { color: #f0f0f0; --bs-table-color: #f0f0f0; --bs-table-bg: transparent; border-color: #666; }
 

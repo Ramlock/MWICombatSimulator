@@ -99,7 +99,7 @@ try {
     for (const l of ['en', 'pt', 'zh']) {
         await lang(l);
         const text = JSON.parse(fs.readFileSync(path.join(root, 'locales', l, 'common.json'), 'utf8')).whatIf;
-        check(`${l}: the toggles and the notice are in the language`, await js(`document.querySelector('label[for="whatIfPlayer_1"]').textContent === ${JSON.stringify(text.simulateTick)} && document.querySelector('label[for="whatIfSearch_1"]').textContent === ${JSON.stringify(text.searchTick)} && document.getElementById('whatIfNoAbilities').textContent === ${JSON.stringify(text.noAbilities.replace('{{players}}', 'Bram, Cora, Dorian, Elva'))}`));
+        check(`${l}: the toggles and the notice are in the language`, await js(`document.querySelector('label[for="whatIfPlayer_1"]').textContent === ${JSON.stringify(text.simulateTick)} && document.querySelector('label[for="whatIfSearch_1"]').textContent === ${JSON.stringify(text.searchTick)} && document.getElementById('whatIfNoAbilities').textContent === ${JSON.stringify(text.loadout.noList.replace('{{players}}', 'Bram, Cora, Dorian, Elva'))}`));
         for (const [w, h] of [[1920, 1080], [1500, 900], [1100, 900]]) {
             await size(w, h); await wait(150);
             const m = JSON.parse(await js(`(() => { const b = document.querySelector('#whatIfModal .modal-body'), s = document.getElementById('buttonWhatIfSearch').getBoundingClientRect(); return JSON.stringify({ cut: [...document.querySelectorAll('#whatIfPlayers label, #whatIfPlayers .whatif-player-name')].filter((x) => x.scrollWidth > x.clientWidth).length, sideways: b.scrollWidth - b.clientWidth, ours: [...b.querySelectorAll('#whatIfPlayers *, #whatIfNoAbilities')].filter((x) => x.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5).length, past: [...b.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5 && !(x.parentElement.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5)).slice(0, 4).map((x) => x.parentElement.closest('[id]').id + ' > ' + x.tagName + '.' + x.className + ' "' + x.textContent.trim() + '" ' + Math.round(x.getBoundingClientRect().width) + 'px'), startBottom: Math.round(s.bottom), screen: innerHeight }); })()`));
@@ -141,12 +141,12 @@ try {
     await click('whatIfPlayer_2', 'whatIfPlayer_1');
     check('back in the party, each has the choice they had', (await ticks()) === 'xoooo', await ticks());
 
-    // The Abilities box and the notice.
+    // The Ability loadout box and the notice.
     await click('whatIfSearch_3');
     check('a searched player with no list brings the notice back', (await notice()) === 'Cora');
-    await click('whatIfLever_abilities');
-    check('Abilities unticked by the user: no notice', (await notice()) === null);
-    await click('whatIfLever_abilities', 'whatIfSearch_1', 'whatIfSearch_3', 'whatIfSearch_2');
+    await click('whatIfLever_loadout');
+    check('Ability loadout unticked by the user: no notice', (await notice()) === null);
+    await click('whatIfLever_loadout', 'whatIfSearch_1', 'whatIfSearch_3', 'whatIfSearch_2');
     check('only Bram searched (items, no ability list): Items you own is on, Abilities is off, and the notice still names him', await js(`(() => { const o = document.getElementById('whatIfLever_owned'), a = document.getElementById('whatIfLever_abilities'); return !o.disabled && a.disabled && !a.checked; })()`) && (await notice()) === 'Bram', await notice());
     await click('whatIfSearch_1', 'whatIfSearch_2');
 

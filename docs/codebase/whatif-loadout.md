@@ -50,10 +50,10 @@ Triggers are not searched: `triggerBasis` (`stylefit.mjs`) gives each ability on
 | Stage name | Races | Goes on |
 |---|---|---|
 | `loadout sets N` | every set with every special, in its first order | the 10 best loadouts |
-| `loadout specials N` | a tank in a party only: its first stage has every set with one special (the one held, else the pool's first), and its 20 best sets race here with every special | the 10 best loadouts |
+| `loadout specials N` | a tank only: its first stage has every set with one special (the one held, else the pool's first), and its 20 best sets race here with every special | the 10 best loadouts |
 | `loadout orders N` | the survivors in every allowed order, with the heal triggers they won with | the 10 best loadouts, each in its best order |
 
-  N is the character's number in the search. A tank playing alone gets the full count in one stage; `TANK_ALONE_TWO_PASSES` is the one switch that would give it the tank's two passes. The two passes can miss a set that is only good with one special.
+  N is the character's number in the search. A tank playing alone gets the same two passes as one in a party (`TANK_ALONE_TWO_PASSES`; false gives it the full count in one stage): with six specials, 1,001 sets and then 20 x 6 rows, in place of 6,006. **The two passes can miss a set that is good only with another special ability** than the one the first pass has: it must be among the 20 best sets with that one to be tried with the others.
 - **The cut:** a loadout leaves only when its best case is under another loadout's worst case. The setup as it is is no candidate (its abilities stand at their real levels, the loadouts at one common level), and there is no bar, tie rule, payback limit, run limit, accept together or fresh seed check. `eliminate()` takes this as `current: false` and `oneBeater: true` (a beaten one names only the best that beat it).
 - **A stage ends** (`rounds.mjs` `severalEnd`) when 10 loadouts or fewer stand, or when each one standing has 4 runs of 50 h; no loadout ever gets a fifth. `severalBest` then takes the 10 best standing. Fewer than 10 go on when fewer stand. Both trigger rows of a heal count as one loadout; in the orders stage each order counts.
 - **The buttons:** Accept current winner ends the stage with the best 10 as they stand; Skip leaves the stage out, so what stood before it goes on (nothing, for the first).
