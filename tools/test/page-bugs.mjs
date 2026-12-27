@@ -180,5 +180,21 @@ for (const text of ['1,200', '12k', '', 'abc', '-']) await check(`M9 "${text}" t
 await check('M9 a mistyped price corrected gives the right totals', () => { const p = pricePage(ROWS); p.type('revenueTable', B, '', '6x', '6'); return [same(p.figures(), [40, 600, 540, 560, 500]) && p.ctx.prices[B].bid === 6, [p.figures(), p.ctx.prices[B]]]; });
 await check('M9 "12." on the way to "12.5" is not rewritten under the cursor', () => { const p = pricePage(ROWS); p.type('expensesTable', A, '12.'); const kept = p.cell('expensesTable', A).innerText; p.type('expensesTable', A, '12.5'); return [kept === '12.' && p.ctx.expenses === 47.5, [kept, p.ctx.expenses]]; });
 
+// ---- M7: one failed task of an all-zones run ----
+for (const [name, message] of Object.entries(ALL)) {
+    const FAILS = taskOf(name === 'all zones' ? { zone: ZONES[1] } : { labyrinth: LABYRINTHS[1] });
+    await check(`M7 ${name}: at the first error every worker is ended, no task is started after it, and one error is posted`, async () => {
+        const act = (w, m) => (taskOf(m) === FAILS ? w.onmessage({ data: { type: 'simulation_error', error: new Error('refused') } }) : setTimeout(() => { if (!w.ended) w.onmessage({ data: { type: 'simulation_result', simResult: 1 } }); }, 20));
+        const { posted, made } = await withWorkers(act, { ...message, players: [], extra: {} });
+        const started = made.length, running = made.filter((w) => !w.ended).length; await new Promise((r) => setTimeout(r, 300));
+        return [posted.filter((m) => m.type === 'simulation_error').length === 1 && !posted.some((m) => /result/.test(m.type)) && made.length === started && running === 0, { posted: posted.map((m) => m.type), started, later: made.length, running }];
+    });
+    await check(`M7 ${name}: the bar is the mean of the tasks, a finished one counting whole`, async () => {
+        const act = (w, m) => { if (taskOf(m) === FAILS) return w.onmessage({ data: { type: 'simulation_result', simResult: 1 } }); setTimeout(() => { w.onmessage({ data: { type: 'simulation_progress', progress: 0.5, zone: m.zone?.zoneHrid, difficultyTier: 0 } }); w.onmessage({ data: { type: 'simulation_result', simResult: 1 } }); }, 30); };
+        const { posted } = await withWorkers(act, { ...message, players: [], extra: {} }), first = posted.find((m) => m.type === 'simulation_progress').progress;
+        return [Math.abs(first - 1.5 / 40) < 1e-9 && posted.at(-1).type.startsWith('simulation_result'), { first, expected: 1.5 / 40 }];
+    });
+}
+
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);
