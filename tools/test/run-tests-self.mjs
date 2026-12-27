@@ -1,5 +1,5 @@
 // Test of the test loop's pure parts (tools/test/run-tests.mjs): the count line's parsing, the relaunch decision, the minutes, the file names.
-import { countLines, shouldRelaunch, minutesFor, resolveFiles, exitCode, memoryArgs, splitArgs, fileEnv, partsFor, partTotal, exeArgs, MAX_MINUTES, NOT_TESTS, DEFAULT_MINUTES, START_MINUTES, MEMORY_FLOOR_GB, WHATIF_FLOOR_GB } from './run-tests.mjs';
+import { countLines, shouldRelaunch, minutesFor, resolveFiles, exitCode, memoryArgs, splitArgs, fileEnv, partsFor, partTotal, exeArgs, isPageTest, PAGE_MINUTES, MAX_MINUTES, NOT_TESTS, DEFAULT_MINUTES, START_MINUTES, MEMORY_FLOOR_GB, WHATIF_FLOOR_GB } from './run-tests.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +13,7 @@ check('no relaunch under HeavyRun', shouldRelaunch({ MWI_UNDER_HEAVYRUN: '1' }, 
 check('no relaunch where HeavyRun does not exist', shouldRelaunch({}, false) === false);
 check('minutes: default per file', minutesFor(['tools/test/a.mjs', 'tools/test/b.mjs']) === 2 * DEFAULT_MINUTES + START_MINUTES);
 check('minutes: a long file counts its own', minutesFor(['tools/test/whatif-runner-exe.mjs']) === 15 + START_MINUTES && minutesFor(['tools/test/whatif-synthetic.mjs']) === 58 + START_MINUTES);
+check('minutes: a file that starts Chrome gets the whole wait of the launcher on top, any other none', PAGE_MINUTES === 5 && isPageTest('tools/test/top-bar-page.mjs') && isPageTest('tools/test/whatif-window.mjs') && !isPageTest('tools/test/talismans.mjs') && minutesFor(['tools/test/top-bar-page.mjs']) === DEFAULT_MINUTES + PAGE_MINUTES + START_MINUTES && minutesFor(['tools/test/talismans.mjs']) === DEFAULT_MINUTES + START_MINUTES);
 check('minutes: never cut to 60', minutesFor(Array(40).fill('tools/test/whatif-presses.mjs')) === 1280 + START_MINUTES);
 check('minutes: one short file run alone has headroom past its own minute (a loaded machine and the start of node and HeavyRun; whatif-margins.mjs was killed at 1 min)', START_MINUTES >= 2 && minutesFor(['tools/test/whatif-margins.mjs']) >= 4);
 const k = countLines(['SKIPPED the scan: no setups', 'ok   a', '2026-11-15 18:00:00 SKIPPED other'].join(String.fromCharCode(10)));
