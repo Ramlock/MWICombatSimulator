@@ -2435,13 +2435,7 @@ function showConsumablesUsed(simResult, playerToDisplay) {
 
     let hoursSimulated = simResult.simulatedTime / ONE_HOUR;
 
-    if (!simResult.consumablesUsed[playerToDisplay]) {
-        resultDiv.replaceChildren(...newChildren);
-        window.expenses = 0;
-        return;
-    }
-
-    let consumablesUsed = Object.entries(simResult.consumablesUsed[playerToDisplay]).sort((a, b) => b[1] - a[1]);
+    let consumablesUsed = Object.entries(simResult.consumablesUsed[playerToDisplay] ?? {}).sort((a, b) => b[1] - a[1]);
 
     let expensesModalTable = document.querySelector("#expensesTable > tbody");
     let total = 0;
