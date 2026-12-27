@@ -32,6 +32,7 @@ onmessage = async function (event) {
                         simulationWorker.postMessage(workerMessage);
                         
                         const result = await new Promise((resolve, reject) => {
+                            simulationWorker.onerror = (e) => reject(new Error(e.message || "The simulation worker did not start"));
                             simulationWorker.onmessage = function (event) {
                                 if (event.data.type === "simulation_result") {
                                     zoneProgress[event.data.zone+'#'+event.data.difficultyTier] = 1.0;
@@ -96,6 +97,7 @@ onmessage = async function (event) {
                         simulationWorker.postMessage(workerMessage);
                         
                         const result = await new Promise((resolve, reject) => {
+                            simulationWorker.onerror = (e) => reject(new Error(e.message || "The simulation worker did not start"));
                             simulationWorker.onmessage = function (event) {
                                 if (event.data.type === "simulation_result") {
                                     labyrinthProgress[currentLabyrinth.labyrinthHrid+'#'+currentLabyrinth.roomLevel] = 1.0;

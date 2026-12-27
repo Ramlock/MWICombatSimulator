@@ -36,5 +36,45 @@ for (const on of [false, true]) {
     });
 }
 
+// ---- M1: an error in the setup of a run ----
+// A worker script run here: its onmessage handler with a stub postMessage. ask() gives every message it posts, or adds 'hung' when it posts no end in 20 s, or 'rejected' when its handler throws.
+const loadWorker = async (file) => { globalThis.onmessage = null; await import(src(file)); return globalThis.onmessage; };
+const ask = async (handler, message) => {
+    const posted = [], ended = () => posted.some((m) => /result|error/.test(m.type));
+    globalThis.postMessage = (m) => posted.push(structuredClone(m));
+    console.log = () => {};
+    try { handler.call(globalThis, { data: message }).catch(() => posted.push({ type: 'rejected' })); for (let i = 0; i < 2000 && !ended() && !posted.some((m) => m.type === 'rejected'); i++) await new Promise((r) => setTimeout(r, 10)); }
+    finally { console.log = log; }
+    if (!ended()) posted.push({ type: 'hung' });
+    return posted;
+};
+const dto = (more = {}) => ({ hrid: 'player1', staminaLevel: 100, intelligenceLevel: 50, attackLevel: 100, meleeLevel: 100, defenseLevel: 100, rangedLevel: 1, magicLevel: 1, equipment: {}, food: [null, null, null], drinks: [null, null, null],
+    abilities: [null, null, null, null, null], houseRooms: {}, labyrinthUpgrades: {}, guildBuffs: {}, achievements: {}, debuffOnLevelGap: 0, ...more });
+const start = (more = {}) => ({ type: 'start_simulation', players: [dto()], zone: { zoneHrid: '/actions/combat/fly', difficultyTier: 0 }, labyrinth: null, simulationTimeLimit: 60 * 1e9, extra: { mooPass: false, comExp: 0, comDrop: 0, personalBuffs: [] }, ...more });
+const worker = await loadWorker('worker.js');
+await check('M1 control: a good setup posts its result', async () => { const r = await ask(worker, start()); return [r.at(-1).type === 'simulation_result', r.map((m) => [m.type, String(m.error ?? '')])]; });
+for (const [name, more, text] of [
+    ['a talisman line the data does not know', { players: [dto({ talismans: { power: 100, lines: [{ modifier: 'no_such_line', grade: 1, slot: 0 }] } })] }, /no_such_line/],
+    ['a zone the data does not know', { zone: { zoneHrid: '/actions/combat/no_such_zone', difficultyTier: 0 } }, /./],
+]) await check(`M1 ${name}: the worker posts one error, and its handler does not throw`, async () => { const r = await ask(worker, start(more)); return [r.length === 1 && r[0].type === 'simulation_error' && text.test(String(r[0].error)), r.map((m) => [m.type, String(m.error ?? '')])]; });
+// The all-zones worker, with stub workers: act(worker, message) says what each does once it is sent its message.
+const multi = await loadWorker('multiWorker.js');
+const withWorkers = async (act, message) => {
+    const made = [];
+    globalThis.Worker = class { constructor() { this.sent = []; this.ended = false; made.push(this); } postMessage(m) { this.sent.push(m); setTimeout(() => { if (!this.ended) act(this, m); }, 0); } terminate() { this.ended = true; } };
+    return { posted: await ask(multi, message), made };
+};
+const ZONES = Array.from({ length: 40 }, (_, i) => ({ zoneHrid: '/actions/combat/z' + i, difficultyTier: 0 }));
+const LABYRINTHS = Array.from({ length: 40 }, (_, i) => ({ labyrinthHrid: '/monsters/m' + i, roomLevel: 40, crates: [] }));
+const ALL = { 'all zones': { type: 'start_simulation_all_zones', zones: ZONES }, 'all labyrinths': { type: 'start_simulation_all_labyrinths', labyrinths: LABYRINTHS } };
+const taskOf = (m) => m.zone?.zoneHrid ?? m.labyrinth.labyrinthHrid;
+for (const [name, message] of Object.entries(ALL)) {
+    await check(`M1 ${name}: a worker that does not start gives an error, not an endless wait`, async () => { const { posted } = await withWorkers((w) => w.onerror?.({ message: 'no script' }), { ...message, players: [], extra: {} }); return [posted.at(-1).type === 'simulation_error' && /no script/.test(String(posted.at(-1).error)), posted.map((m) => m.type)]; });
+    await check(`M1 control, ${name}: every result comes back, in the order asked`, async () => {
+        const { posted } = await withWorkers((w, m) => w.onmessage({ data: { type: 'simulation_result', simResult: taskOf(m) } }), { ...message, players: [], extra: {} });
+        return [same(posted.at(-1).simResults, (message.zones ?? message.labyrinths).map((t) => t.zoneHrid ?? t.labyrinthHrid)), posted.at(-1)];
+    });
+}
+
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);
