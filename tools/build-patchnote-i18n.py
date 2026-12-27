@@ -17,6 +17,8 @@ ZH = {
         "成就：已加入本次更新新增的七个成就；精英阶级的 +2% 伤害现在还需要其中三个新成就，完成后请重新导入",
         "增益：玩家死亡时身上的增益，在复活后现在会按时结束",
         "假设分析：查看详情现在说明被淘汰的改动是与什么比较的：低于买家自身每日利润的 1%（以经验为目标时为队伍每小时经验的 1%），而不是“值得显示的最小收益”一栏；该界限本身没有改变",
+        "价格设置：新增开关，可将散装牛铃计为金币，默认关闭；假设分析也遵循此设置",
+        "价格设置：更改消耗品价格或掉落物价格后，结果现在会立即更新",
     ],
     "2026-12-13": [
         "假设分析：仅因回本太慢而被拒绝的改动，现在始终列在超出回本上限的列表中，并显示其回本天数；在之后选定其他改动后，它可以再次被尝试，若随后被选中则从该列表移除",
@@ -325,6 +327,8 @@ PT = [
         "Conquistas: as sete que a atualização trouxe já estão incluídas; os +2% de dano do nível Elite agora exigem também as três novas dele, então importe de novo quando as tiver",
         "Bônus: um bônus em um jogador que morre agora termina na hora certa depois que ele revive",
         "Análise hipotética: Ver detalhes agora diz com o que uma mudança descartada foi comparada: abaixo de 1% do lucro diário do próprio comprador (do EXP do grupo por hora no objetivo de EXP), e não o campo Menor ganho que vale mostrar; o limite em si não mudou",
+        "Configurações de preço: uma opção para contar os Sinos soltos como Moedas, desligada por padrão; a Análise hipotética segue a escolha",
+        "Configurações de preço: mudar Preços dos consumíveis ou Preços dos itens agora atualiza os resultados na hora",
     ],
     [
         "Análise hipotética: uma mudança recusada só porque demora demais para se pagar agora fica sempre na lista acima do limite de retorno, com os seus dias; ela pode ser testada de novo depois que outra mudança for escolhida, e sai da lista se for escolhida então",

@@ -27,7 +27,7 @@ New drops (the Dragon Planet's) are not on the live market yet, so they have no 
 
 Where it is used:
 
-- Page (`src/main.js`): `showKills` prices both drop tables through it; `getDropProfit` (multi-zone rows) too. Under the results, `#unpricedDropsBox` (`renderUnpricedDrops`) lists each unpriced drop with its No RNG count per hour and a price box; profit per hour is shown without those drops and with the typed prices. Typed prices are kept in `localStorage` under `typedDropPrices`, marked with a "typed" badge; a change re-renders the result (which re-rolls the random drops view). The block is hidden when every drop has a market price.
+- Page (`src/main.js`): `showKills` prices both drop tables through it; `getDropProfit` (multi-zone rows) too. Under the results, `#unpricedDropsBox` (`renderUnpricedDrops`) lists each unpriced drop with its No RNG count per hour and a price box; profit per hour is shown without those drops and with the typed prices. Typed prices are kept in `localStorage` under `typedDropPrices`, marked with a "typed" badge; a change draws the results again with the same drops (`redrawPricedResults`, `results-and-profit.md`). The block is hidden when every drop has a market price.
 - `tools/calibration/run.mjs --drop-prices <file>` (`{ itemHrid: price }`): fills only drops the prices file does not list; output adds `dailyProfitWithoutUnpriced` (panel and UI) and `unpricedDrops`.
 - `tools/whatif/engine.mjs`: `runParty` takes `dropPrices`; `metrics` adds `profitWithoutUnpricedPerDay` and `unpricedDropsPerHour`. The what-if search's command line does not pass a prices file yet.
 - A drop missing from the list was -1 per unit on the page and in the calibration tool's UI figures; it is now 0 without a typed price.

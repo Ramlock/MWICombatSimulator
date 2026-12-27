@@ -179,7 +179,7 @@ export function noAbilityList(searched, tick) {
 // comDrop, comExp (levels, 0 = off) and mooPass: the page's community buffs and MooPass, as its own simulation uses them (getSimExtra). Sent only where they
 // differ from what a search runs with when it is told nothing (COMMUNITY_LEVEL, no MooPass), so a request at those values is the one it always was: same id, same runs.
 export const COMMUNITY_LEVEL = 20;
-export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass }) {
+export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass, cowbells }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
@@ -191,6 +191,8 @@ export function searchBody({ slots, players, goal, budgets, levers, zone, tier, 
     if (Number.isFinite(comDrop) && comDrop !== COMMUNITY_LEVEL) options.comdrop = comDrop;
     if (Number.isFinite(comExp) && comExp !== COMMUNITY_LEVEL) options.comexp = comExp;
     if (mooPass) options.moopass = true;
+    // The page's Cowbell setting (Price Settings): sent only when on, so a request with it off, and its search id, is the one it was before the setting.
+    if (cowbells === true) options.cowbells = true;
     const searched = setups.map((s) => s.name).filter((n) => !players || players.includes(n));
     const ofSearched = (map) => Object.fromEntries(Object.entries(map || {}).filter(([n]) => searched.includes(n)));
     const body = { setups, options, goal, budgets: ofSearched(budgets), levers, players: searched };
@@ -997,6 +999,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     // Goal and zone show once, in the summary bar over the result (or in the open setup form); the result's own row keeps the base profit.
     const base = zoneBase(result);
     if (base !== null) topChips.push(chip(`<span class="whatif-chip-k">${esc(t('result.baseProfit'))}</span> ${num(base)}`, '', esc(t('result.baseProfitTip'))));
+    if (result.options?.cowbells === true) topChips.push(cowbellsChip(t));
     const topAt = L.length;
     if (result.goal !== 'exp' && Number.isFinite(result.basePerUser) && result.basePerUser < 0) L.push(`<div class="mb-2 whatif-warn whatif-callout">${esc(t('result.baseLoses'))}</div>`);
     const prices = pricesLine(result, t, now);
@@ -1183,6 +1186,9 @@ function zoneBase(result) {
     if (typeof hrid !== 'string' || !hrid) return null;
     return result.goal !== 'exp' && Number.isFinite(result.basePerUser) ? result.basePerUser : null;
 }
+
+// The mark of a result that counts a loose Cowbell as Coin (the page's setting was on when it was started; result.options.cowbells, and a run of places' record).
+export const cowbellsChip = (t) => `<span data-cowbells>${chip(esc(t('result.cowbells')), '', esc(t('result.cowbellsTip')))}</span>`;
 
 // The prices the search used: the snapshot's own time (result.options.pricesTimestamp, seconds) and its age at `now`
 // (a clock reading of that field, as duration() is); "committed file" when the request carried no snapshot.
