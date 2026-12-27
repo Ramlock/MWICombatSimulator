@@ -107,32 +107,27 @@ const base = drop0.dropRate + (drop0.dropRatePerDifficultyTier ?? 0) * t;
 check(near(rate, Math.min(1, 1.4 * base)), 'tier drop rate: x(1 + 0.2 t)', String(rate));
 
 // First-cast window: the share of the cooldown already run at the start, over many resets.
-const shares = (roomLevel = 0, labyrinthSetting = true, special = false, mh = hrid) => {
-    const was = UNVERIFIED_RULES.LABYRINTH_NEW_FIRST_CAST_WINDOW;
-    UNVERIFIED_RULES.LABYRINTH_NEW_FIRST_CAST_WINDOW = labyrinthSetting;
-    try {
-        const m = mk(mh, 0, roomLevel);
-        const out = [];
-        for (let i = 0; i < 300; i++) {
-            m.resetCooldowns(0);
-            for (const a of m.abilities.filter((x) => x && !!x.isSpecialAbility === special && x.cooldownDuration > 0)) out.push(-a.lastUsed / a.cooldownDuration);
-        }
-        return out;
-    } finally { UNVERIFIED_RULES.LABYRINTH_NEW_FIRST_CAST_WINDOW = was; }
+const shares = (roomLevel = 0, special = false, mh = hrid) => {
+    const m = mk(mh, 0, roomLevel);
+    const out = [];
+    for (let i = 0; i < 300; i++) {
+        m.resetCooldowns(0);
+        for (const a of m.abilities.filter((x) => x && !!x.isSpecialAbility === special && x.cooldownDuration > 0)) out.push(-a.lastUsed / a.cooldownDuration);
+    }
+    return out;
 };
 const inRange = (xs, lo, hi) => xs.length > 0 && xs.every((x) => x >= lo - 1e-9 && x <= hi + 1e-9);
 const regular = shares();
 check(inRange(regular, 0.3, 0.7), 'first cast: a regular ability has run 30-70 % of its cooldown', `${Math.min(...regular)}..${Math.max(...regular)}`);
 const roomLevel = new Monster(hrid).LabyrinthMonsterBaseRoomLevel || 1;
-check(inRange(shares(roomLevel, true), 0.3, 0.7), 'first cast: a labyrinth monster with its setting on takes the same window');
-const labyOff = shares(roomLevel, false);
-check(inRange(labyOff, 0, 0.5) && Math.min(...labyOff) < 0.3, 'first cast: a labyrinth monster with its setting off keeps the window from before the patch (0-50 % run)');
+check(inRange(shares(roomLevel), 0.3, 0.7), 'first cast: a labyrinth monster takes the same window');
 // A special ability (a monster that has one, its abilities made special if the data has none): 10-40 % of its cooldown left.
 const specialHrid = Object.keys(monsters).find((h) => monsters[h].abilities?.some((a) => abilityMap[a.abilityHrid]?.isSpecialAbility)) ?? hrid;
 const realReset = Monster.prototype.resetCooldowns;
 Monster.prototype.resetCooldowns = function (now) { for (const a of this.abilities) if (a && a.cooldownDuration > 0) a.isSpecialAbility = true; return realReset.call(this, now); };
-const special = shares(0, true, true, specialHrid);
+const special = shares(0, true, specialHrid), labySpecial = shares(roomLevel, true, specialHrid);
 Monster.prototype.resetCooldowns = realReset;
+check(inRange(labySpecial, 0.6, 0.9), "first cast: a labyrinth monster's special ability too", `${Math.min(...labySpecial)}..${Math.max(...labySpecial)}`);
 check(inRange(special, 0.6, 0.9) && Math.max(...special) > 0.8, 'first cast: a special ability has 10-40 % of its cooldown left (60-90 % run)', `${Math.min(...special)}..${Math.max(...special)}`);
 
 // Smite (talisman +10 %): any foe, x(1 + 0.1 x min(1, max HP / 10,000)), on hits and on thorns.

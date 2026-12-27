@@ -22,11 +22,13 @@ const { applyTalismans } = await import(src('simSetup.js'));
 const { importedTalismans } = await import(src('combatsimulator/talismans.js'));
 const { default: itemDetailMap } = await import(src('combatsimulator/data/itemDetailMap.json'));
 const { expectedDrops } = await import(src('combatsimulator/lootPricing.js')); // expected ("No RNG") drops, as the page
+const { addDerivedPrices } = await import(src('unitPrice.mjs'));
 const { priceDrops } = await import(src('typedDropPrices.mjs')); // typed prices for drops with no market price, as the page
 const { default: openableLootDropMap } = await import(src('combatsimulator/data/openableLootDropMap.json'));
+const { default: combatMonsterDetailMap } = await import(src('combatsimulator/data/combatMonsterDetailMap.json'));
 
 export const ONE_HOUR = 3600 * 1e9;
-import { MARKET_TAX } from './prices.mjs';
+import { MARKET_TAX, dropValueOf } from './prices.mjs';
 export { MARKET_TAX };
 export const DEFAULT_PRICES = path.join(root, 'tools', 'calibration', 'marketplace-2026-11-03.json');
 
@@ -108,7 +110,7 @@ function installStreams(sim, zone, seed) {
     };
 }
 
-// Prices as tools/calibration/run.mjs:94-109 (window.prices, src/main.js:4638-4733).
+// Prices as the page's window.prices (src/main.js fetchPrices).
 const priceCache = new Map();
 export function loadPrices(file = DEFAULT_PRICES) {
     if (priceCache.has(file)) return priceCache.get(file);
@@ -120,55 +122,51 @@ export function loadPrices(file = DEFAULT_PRICES) {
             if (market[item.hrid]['0']) { prices[item.hrid].ask = market[item.hrid]['0'].a; prices[item.hrid].bid = market[item.hrid]['0'].b; }
         }
     }
-    prices['/items/coin'] = { ask: 1, bid: 1, vendor: 1 };
-    for (const chest of ['/items/small_treasure_chest', '/items/medium_treasure_chest', '/items/large_treasure_chest']) {
-        const sum = (side) => openableLootDropMap[chest].map((it) => (it.itemHrid in prices ? prices[it.itemHrid][side] * it.dropRate * (it.maxCount + it.minCount) / 2 : 0)).reduce((x, y) => x + y, 0);
-        prices[chest] = { ask: sum('ask'), bid: sum('bid'), vendor: 0 };
-    }
+    addDerivedPrices(prices, openableLootDropMap); // Coin, Cowbells and the treasure chests, as the page
     priceCache.set(file, prices);
     return prices;
 }
 
-// Value of one dropped unit. Pre-tax: Toolasha's panel "hybrid" valuation (tools/calibration/run.mjs:120-136),
-// whose openables already carry 4% tax on their taxable contents. After tax: the same, with 4% off every other
-// market sale; coin is not taxed (design 2.3, 4.1 answer 3).
-function dropValue(prices, hrid) {
-    if (hrid === '/items/coin') return { pre: 1, post: 1 };
-    if (openableLootDropMap[hrid]) {
-        let ev = 0;
-        for (const d of openableLootDropMap[hrid]) {
-            if (!(d.dropRate > 0)) continue;
-            const v = d.itemHrid === '/items/coin' ? 1 : (prices[d.itemHrid]?.ask ?? -1);
-            if (!(v > 0)) continue;
-            const amt = (d.minCount + d.maxCount) / 2 * d.dropRate * v;
-            ev += d.itemHrid === '/items/coin' ? amt : amt * (1 - MARKET_TAX);
-        }
-        return { pre: ev, post: ev };
-    }
-    const a = prices[hrid]?.ask;
-    const v = a > 0 ? a : 0;
-    return { pre: v, post: v * (1 - MARKET_TAX) };
+// Value of one dropped unit, { pre, post } market tax (prices.mjs dropValueOf). Exported for the recorded side of tools/calibration/profit.mjs, so a
+// recorded drop is priced by this same code.
+export function dropValue(prices, hrid) {
+    return dropValueOf(prices, hrid, openableLootDropMap);
+}
+
+// Cost of one used food or drink: its ask, 500 when it has none, as the panel.
+export function consumableCost(prices, hrid) {
+    return prices[hrid]?.ask > 0 ? prices[hrid].ask : 500;
+}
+
+// The items on the rare drop tables of these monsters (the drops whose luck dominates a short stretch's loot).
+export function rareTableItems(monsterHrids) {
+    const out = new Set();
+    for (const m of monsterHrids) for (const d of combatMonsterDetailMap[m]?.rareDropTable || []) out.add(d.itemHrid);
+    return out;
 }
 
 // Per-player and party metrics from one snapshot. Consumables at ask (500 when no ask), as the panel.
 // typed: { itemHrid: price } for drops the price list does not know (src/typedDropPrices.mjs); such a drop is worth its
 // typed price (taxed after tax like any sale), or 0 with none. profitWithoutUnpricedPerDay leaves those drops out.
+// rareAfterTaxPerDay: the after-tax value of the rare-table drops alone (already inside profitAfterTaxPerDay).
 export function metrics(snap, names, prices, typed = {}) {
     const simHours = snap.simulatedTime / ONE_HOUR;
     const hoursForRates = (snap.lastEncounterFinishTime > 0 ? snap.lastEncounterFinishTime : snap.simulatedTime) / ONE_HOUR;
     const perDay = (v) => v / simHours * 24;
     const players = {};
-    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, profitWithoutUnpricedPerDay: 0, expPerHour: 0, deathsPerHour: 0 };
+    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, profitWithoutUnpricedPerDay: 0, rareAfterTaxPerDay: 0, expPerHour: 0, deathsPerHour: 0 };
+    const rare = rareTableItems(Object.keys(snap.deaths).filter((h) => !/^player\d+$/.test(h)));
     names.forEach((name, i) => {
         const ph = 'player' + (i + 1);
-        let pre = 0, post = 0, cons = 0, typedPre = 0;
+        let pre = 0, post = 0, cons = 0, typedPre = 0, rarePost = 0;
         const priced = priceDrops(expectedDrops(snap, ph), prices, typed, (hrid) => dropValue(prices, hrid).pre);
         for (const r of priced.rows) {
             if (r.unpriced) { typedPre += r.price * r.amount; pre += r.price * r.amount; post += r.price * (1 - MARKET_TAX) * r.amount; continue; }
             const v = dropValue(prices, r.itemHrid); pre += v.pre * r.amount; post += v.post * r.amount;
+            if (rare.has(r.itemHrid)) rarePost += v.post * r.amount;
         }
         const unpricedDropsPerHour = Object.fromEntries(priced.unpriced.map((r) => [r.itemHrid, r.amount / simHours]));
-        for (const [hrid, n] of Object.entries(snap.consumablesUsed[ph] || {})) cons += (prices[hrid]?.ask > 0 ? prices[hrid].ask : 500) * n;
+        for (const [hrid, n] of Object.entries(snap.consumablesUsed[ph] || {})) cons += consumableCost(prices, hrid) * n;
         const xp = Object.values(snap.experienceGained[ph] || {}).reduce((a, b) => a + b, 0);
         const p = {
             incomePerDay: perDay(pre),
@@ -176,6 +174,7 @@ export function metrics(snap, names, prices, typed = {}) {
             profitPerDay: perDay(pre - cons),
             profitAfterTaxPerDay: perDay(post - cons),
             profitWithoutUnpricedPerDay: perDay(pre - typedPre - cons),
+            rareAfterTaxPerDay: perDay(rarePost),
             unpricedDropsPerHour,
             expPerHour: xp / simHours,
             expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
@@ -255,7 +254,10 @@ export async function runParty(opts) {
     const out = [];
     for (const h of checkpoints) {
         const limit = h * ONE_HOUR;
-        while (sim.simulationTime < limit) await sim.processEvent(sim.eventQueue.getNextEvent());
+        for (let i = 1; sim.simulationTime < limit; i++) {
+            await sim.processEvent(sim.eventQueue.getNextEvent());
+            if (opts.breathe && i % 500 === 0) await opts.breathe(); // a run inside the search's own process lets its messages in (core.mjs breathe)
+        }
         out.push(metrics(snapshot(sim), names, prices, typed));
     }
     return { wallSeconds: (Date.now() - t0) / 1000, checkpoints: out };

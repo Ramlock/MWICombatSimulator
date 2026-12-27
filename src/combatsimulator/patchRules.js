@@ -24,9 +24,6 @@ export const UNVERIFIED_RULES = {
     // from the charge's start. Off: upstream's reading: its cooldown starts when the cast ends (tryUseAbility), and an interrupted charge
     // never gets there, so it is ready again.
     INTERRUPTED_CHARGE_SPENDS_COOLDOWN: true,
-    // Labyrinth monsters take the 2026-12-23 first-cast window too (upstream: one window for every monster; the final patch notes agree:
-    // before the patch the Labyrinth had a fixed 50 %); off: they keep the older 50-100 %.
-    LABYRINTH_NEW_FIRST_CAST_WINDOW: true,
 };
 
 // The unverified rules the page lists with no toggle: only upstream's reading is modeled (no second reading in any source).

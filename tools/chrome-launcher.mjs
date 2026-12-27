@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
+import { RUNNER_PORT } from '../src/whatif/runnerLink.mjs';
 
 const DEFAULT_CHROME = process.platform === 'win32'
     ? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
@@ -24,6 +25,35 @@ const ownedPorts = new Map(); // port -> pid
 export function assertOwnedPort(port) {
     if (!ownedPorts.has(Number(port))) throw new Error(`refused: port ${port} was not opened by a browser this process launched`);
     return ownedPorts.get(Number(port));
+}
+
+// Requests a page made to a port it may not reach (launchChrome's refusePorts): each was refused before it left Chrome. The page asks the real What-if
+// runner's port unless the test swaps the address (linkRunner in page-link.mjs), and a test that forgets to would talk to the runner the user has
+// open. So any such request makes this process exit with 1, whatever code it asks for.
+export const refusedRequests = [];
+process.on('exit', () => { if (refusedRequests.length) process.exitCode = 1; });
+
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost'];
+export const isRefused = (url, ports) => { try { const u = new URL(url); return LOCAL_HOSTS.includes(u.hostname) && ports.includes(Number(u.port)); } catch { return false; } };
+
+// Refuses the page's requests to `ports`, and only those. A test may use the Fetch domain itself: its own requestPaused handler gets every other
+// request and never a refused one, and its Fetch.enable (which replaces the patterns set before) and Fetch.disable keep the refused ports watched.
+export async function guardPorts(page, ports) {
+    if (!ports.length) return;
+    const { send, on } = page, own = ports.flatMap((p) => LOCAL_HOSTS.map((h) => ({ urlPattern: `http://${h}:${p}/*` })));
+    on('Fetch.requestPaused', (p) => {
+        if (!isRefused(p.request.url, ports)) return;
+        refusedRequests.push(p.request.url);
+        console.log('FAIL [chrome-launcher] the page asked a port no test may reach, refused: ' + p.request.url);
+        send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionRefused' }).catch(() => {});
+    });
+    page.on = (method, handler) => on(method, method === 'Fetch.requestPaused' ? (p) => { if (!isRefused(p.request.url, ports)) handler(p); } : handler);
+    page.send = (method, params, timeoutMs) => {
+        if (method === 'Fetch.enable' && params?.patterns) return send(method, { ...params, patterns: [...own, ...params.patterns] }, timeoutMs); // no patterns: every request pauses
+        if (method === 'Fetch.disable') return send('Fetch.enable', { patterns: own }, timeoutMs);
+        return send(method, params, timeoutMs);
+    };
+    await send('Fetch.enable', { patterns: own });
 }
 
 // DevToolsActivePort: line 1 the port, line 2 the browser target path (/devtools/browser/<id>).
@@ -88,6 +118,7 @@ function cdpSocket(url, commandTimeoutMs) {
 export const LAUNCH_TIMEOUT_MS = 5 * 60 * 1000;
 
 export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, width = 1600, height = 1100, extraArgs = [], timeoutMs = LAUNCH_TIMEOUT_MS, commandTimeoutMs = 30000,
+    refusePorts = [RUNNER_PORT],
     onDialog = (p) => console.log(`[chrome-launcher] page dialog accepted (${p.type}): ${p.message}`) } = {}) {
     if (!userDataDir) throw new Error('userDataDir is required (a new folder of your own)');
     if (fs.existsSync(userDataDir) && fs.readdirSync(userDataDir).length) throw new Error(`userDataDir ${userDataDir} is not empty: use a fresh one`);
@@ -124,6 +155,7 @@ export async function launchChrome({ userDataDir, chromePath = DEFAULT_CHROME, w
                     page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
                 });
                 await page.send('Page.enable');
+                await guardPorts(page, refusePorts);
                 await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
                 return page;
             },

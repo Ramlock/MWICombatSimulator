@@ -67,7 +67,7 @@ Commit documented: `95db2f6` (upstream `testing`). All references are `path:line
 
 - Regen (players only): `hpRegenPer10 = 0.01 + equipmentSum` (same for mp) (src/combatsimulator/combatUnit.js:163-174), then `+= stat*ratioBoost + flatBoost` from `hp_regen`/`mp_regen` buffs (src/combatsimulator/combatUnit.js:333-339). Monsters take the data value unchanged.
 - Level buffs: for each of stamina, intelligence, attack, melee, defense, ranged, magic: `level_eff = level + level*Σratio + Σflat` over `/buff_types/<skill>_level` (src/combatsimulator/combatUnit.js:176-183).
-- `maxHitpoints = floor((10*(10+staminaEff) + stat.maxHitpoints) * (1 + stat.maxHitpointsRatio + Σmax_hitpoints.ratio))`; mana likewise with intelligence (src/combatsimulator/combatUnit.js:185-195). `stat.maxHitpointsRatio`/`maxManapointsRatio` are never assigned for players (default 0).
+- `maxHitpoints = round((10*(10+staminaEff) + stat.maxHitpoints) * (1 + stat.maxHitpointsRatio + Σmax_hitpoints.ratio))`, to the nearest whole number as the game does (toolasha-loot-tracker.md, "Max HP and MP rounding"), for players and monsters; mana likewise with intelligence (src/combatsimulator/combatUnit.js:185-195). `stat.maxHitpointsRatio`/`maxManapointsRatio` are never assigned for players (default 0).
 - Accuracy rating (stab/slash/smash/ranged/magic) `= (10+attackEff) * (1+stat.<style>Accuracy) * (1+Σaccuracy.ratio)` (Fury's part is in `Σaccuracy.ratio`) (src/combatsimulator/combatUnit.js:206-211, 237-241, 261-265). All styles use the attack level for accuracy.
 - Max damage per style `= (10+levelEff) * (1+stat.<style>Damage) * (1+Σdamage.ratio)` (Fury's part is in `Σdamage.ratio`) with level = melee for stab/slash/smash, ranged, magic respectively (src/combatsimulator/combatUnit.js:212-216, 242-246, 266-270). `Σdamage.flat` is not read.
 - `defensiveMaxDamage = (10+defenseEff) * (1+stat.defensiveDamage) * (1+Σdamage.ratio)` (src/combatsimulator/combatUnit.js:226-230). If the equipped two-hand item's hrid contains `"bulwark"`, `smashMaxDamage += defensiveMaxDamage` (src/combatsimulator/combatUnit.js:233-235).
@@ -95,7 +95,7 @@ Commit documented: `95db2f6` (upstream `testing`). All references are `path:line
 - `experience = (1+0.45t+0.15t^2) * (data.experience + 5t)` (src/combatsimulator/monster.js:67-70).
 - Combat style = first of `combatStyleHrids` (src/combatsimulator/monster.js:72). Armor and the three resistances are multiplied by `labyrinthScale` (src/combatsimulator/monster.js:78-81). Other combat stats are copied unscaled.
 - Abilities: `abilities[i]` created for each data ability whose `minDifficultyTier <= t`, level `floor(level*labyrinthScale)` (src/combatsimulator/monster.js:32-37). Slot indices follow the data array (so a skipped ability leaves a `null` hole; `addNextAttackEvent` filters nulls, src/combatsimulator/combatSimulator.js:796).
-- Initial cooldown for non-players (`resetCooldowns`): 30-70 % of the cooldown is left, 10-40 % for a special ability. The Labyrinth's monsters take the same window (`UNVERIFIED_RULES.LABYRINTH_NEW_FIRST_CAST_WINDOW`; off: 50-100 % left).
+- Initial cooldown for non-players (`resetCooldowns`): 30-70 % of the cooldown is left, 10-40 % for a special ability. The Labyrinth's monsters take the same window (seen on the live game on 2026-12-26: 68 first casts, 0.305 to 0.698 of the cooldown, special abilities 0.101 to 0.385).
 - `enrageTime` from data (src/combatsimulator/monster.js:29).
 
 ## Auto attack (`processAutoAttackEvent`, src/combatsimulator/combatSimulator.js:452-662)
