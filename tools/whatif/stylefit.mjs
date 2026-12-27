@@ -30,7 +30,8 @@
 //      and auto attacks unless he is a mage. So a mage drops a physical amplify or attack speed buff, a melee player an
 //      elemental amplify buff, and a ranged player keeps it (his style's abilities deal elemental damage).
 //   H. a heal (a heal effect and no damage effect), for a player who is not a mage (the owner's pick, 2026-11-17: "Drop both").
-//   T. a tank buff (a self buff with no damage effect, every boost of which is threat, thorns, retaliation or evasion), for a
+//   T. a tank buff (a self buff with no damage effect, every boost of which is threat, thorns, retaliation, evasion or
+//      expose: Provoke's, on the enemies that attack the caster, as strong as his own resistances), for a
 //      player who holds none now (`fit.tank`: the owner's "for a damage dealer", read as holding no tank buff; inferred, the
 //      same pick). A buff with another boost (armor, resistances) is no tank buff here.
 //
@@ -168,8 +169,8 @@ function healMisfit(det, fit) {
     if (fit.style === 'magic' || damageEffects(det).length || !(det?.abilityEffects || []).some((e) => short(e.effectType) === 'heal')) return null;
     return { styles: [], elements: [], heal: true };
 }
-// Whether an ability is a tank buff (rule T): a self buff with no damage effect, every boost of which is threat, thorns, retaliation or evasion.
-const TANK_BOOST = /^(threat|retaliation|evasion|[a-z]+_thorns)$/;
+// Whether an ability is a tank buff (rule T): a self buff with no damage effect, every boost of which is threat, thorns, retaliation, evasion or expose.
+const TANK_BOOST = /^(threat|retaliation|evasion|expose|[a-z]+_thorns)$/;
 function tankBoosts(det) {
     const effects = det?.abilityEffects || [];
     if (!effects.length || damageEffects(det).length || !effects.every((e) => e.targetType === 'self' && short(e.effectType) === 'buff')) return null;

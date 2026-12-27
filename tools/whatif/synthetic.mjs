@@ -16,7 +16,7 @@
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
 //             searchBonus = extra loot per day on the search seeds only (1..confirmOffset): a change that looks better in the search than on fresh seeds;
 //             noiseSd = extra sd (50 h) in quadrature; lootPerLevel = loot per day per level of the op's `delta` (an abilityLevel op of any size), up to
-//             kneeDelta levels when given. A task's ops add up (the chain stacks). `when` (optional, beside `match`, the same fields): the
+//             kneeDelta levels when given. A task's ops add up (the chain stacks), the level steps of one place first joined into one (joinSteps). `when` (optional, beside `match`, the same fields): the
 //             effect counts only in a task that also holds an op it describes (a change worth something only together with another).
 //   model.abilityUses (optional) { <player>: { <ability hrid>: casts per day } }: each player's abilityUsesPerDay in every checkpoint; without it the
 //             checkpoints carry none (a run recorded before the casts were counted).
@@ -30,6 +30,22 @@ export const scenarioHash = (scenario) => createHash('sha1').update(JSON.stringi
 // The ops of a task that `match` describes: every field of the match equals the op's.
 export const opMatches = (op, match) => Object.entries(match).every(([k, v]) => op[k] === v);
 export const effectOf = (scenario, op, ops = [op]) => scenario.effects.find((e) => opMatches(op, e.match) && (!e.when || ops.some((o) => opMatches(o, e.when)))) ?? null;
+
+// The ops with the level steps of one place joined: +1 then +1 on a slot (or an ability, or a room) is the +2 it amounts to, as long as nothing else was put there in
+// between. The two are one setup under one run key, so they must have one figure whichever way the search went there (the engine runs the setup, not the way).
+export function joinSteps(ops) {
+    const out = [], at = new Map(); // player and place -> the index in `out` of the level step a later one there joins
+    for (const op of ops) {
+        // Where the op works: an equipment slot, a house room or an ability slot; any other op on the abilities (a new order) ends every join on them.
+        const kind = op.slot !== undefined ? 'slot ' + op.slot : op.room !== undefined ? 'room ' + op.room : /^ability/.test(op.op) && op.index !== undefined ? 'ability ' + op.index : null;
+        if (kind === null && /^(abilit|order)/i.test(op.op)) for (const k of [...at.keys()]) if (k.startsWith(`${op.player}|ability `)) at.delete(k);
+        const place = `${op.player}|${kind}`, step = kind !== null && ['enhance', 'abilityLevel', 'house'].includes(op.op), i = at.get(place);
+        if (step && i !== undefined && out[i].op === op.op) { out[i] = { ...out[i], delta: out[i].delta + op.delta }; continue; }
+        if (step) at.set(place, out.length); else at.delete(place);
+        out.push(op);
+    }
+    return out;
+}
 
 // Deterministic gaussian from a text (Box-Muller on two 32-bit halves of its sha1).
 export function gauss(text) {
@@ -47,13 +63,13 @@ export const walk = (text, h) => Math.sqrt(50 / h) * gauss(text);
 export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     // `places` (optional, the places search's tests): { '<zone>#<tier>': { model fields } } over the model for a run at that place.
     const m = { ...scenario.model, ...(scenario.places?.[`${task.options?.zone}#${task.options?.tier}`] ?? {}) }, names = scenario.players.map((p) => p.name);
-    const eff = task.ops.map((op) => effectOf(scenario, op, task.ops));
+    const ops = joinSteps(task.ops), eff = ops.map((op) => effectOf(scenario, op, ops));
     const search = task.seed <= confirmOffset;
     const sdLoot50 = Math.sqrt(m.lootSd50 ** 2 + eff.reduce((a, e) => a + (e?.noiseSd ?? 0) ** 2, 0));
-    const loot = m.lootPerDay + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + (e?.lootPerLevel ?? 0) * Math.min(task.ops[i].delta ?? 0, e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0), 0) + sdLoot50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h);
+    const loot = m.lootPerDay + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + (e?.lootPerLevel ?? 0) * Math.min(ops[i].delta ?? 0, e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0), 0) + sdLoot50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h);
     const players = {};
     for (const n of names) {
-        const delta = task.ops.reduce((a, op, i) => a + (op.player === n ? (eff[i]?.supplies ?? 0) : 0), 0);
+        const delta = ops.reduce((a, op, i) => a + (op.player === n ? (eff[i]?.supplies ?? 0) : 0), 0);
         players[n] = { consumablesPerDay: Math.max(0, m.supplies[n] + delta + m.suppliesSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|sup|${n}`, h)), ...(m.abilityUses?.[n] ? { abilityUsesPerDay: { ...m.abilityUses[n] } } : {}) };
     }
     const consumables = Object.values(players).reduce((a, p) => a + p.consumablesPerDay, 0);

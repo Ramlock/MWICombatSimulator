@@ -62,23 +62,31 @@ function nextMove(clock, day, table) {
 // the limit is checked on the figure itself.
 export function payback(change, { table, maxDays = Infinity } = {}) {
     const { cost, gain } = change;
-    const leads = change.leads || [];
     if (!(Number.isFinite(cost) && cost > 0) || !Number.isFinite(gain)) return null;
+    let sum = 0;
+    for (const { from, to, perDay } of spans(change, { table, maxDays })) {
+        if (perDay > 0 && sum + perDay * (to - from) >= cost) return from + (cost - sum) / perDay;
+        if (to === Infinity) return null;
+        sum += perDay * (to - from);
+    }
+    return null;
+}
+
+// The days of a change from its first on, in stretches of one gain per day: { from, to, perDay }, up to maxDays (the last one ends at Infinity with no
+// maxDays and no clock that moves again). None when a lead's gain per level is not a number.
+function* spans({ gain, leads = [] }, { table, maxDays = Infinity }) {
     if (leads.length && !table) throw new Error('payback: a change with a lead needs the experience table');
-    if (leads.some((l) => !Number.isFinite(l.gainPerLevel))) return null;
+    if (leads.some((l) => !Number.isFinite(l.gainPerLevel))) return;
     const clocks = leads.flatMap((l) => [l.with, l.without]);
     const lv = (l, clock, mid) => Math.min(levelOn(clock, mid, table), l.knee ?? Infinity);
-    let day = 0, sum = 0;
+    let day = 0;
     while (day < maxDays) {
         const mid = day + 0.5;
         const perDay = leads.reduce((a, l) => a + l.gainPerLevel * (lv(l, l.with, mid) - lv(l, l.without, mid)), gain);
         const end = Math.min(maxDays, ...clocks.map((c) => nextMove(c, day, table))); // the difference holds from `day` up to `end`
-        if (perDay > 0 && sum + perDay * (end - day) >= cost) return day + (cost - sum) / perDay;
-        if (end === Infinity) return null;
-        sum += perDay * (end - day);
+        yield { from: day, to: end, perDay };
         day = end;
     }
-    return null;
 }
 
 // The payback in days for a change with no lead: the cost over the buyer's gain per day. null unless both are above 0 (a free change
@@ -150,6 +158,13 @@ export function evenness(steps, { margin = 2 } = {}) {
     return { perLevel: last.gain / last.levels, perLevelSe: last.se / last.levels, lastEven: last, flagged, pairs, mark, knee: flagged ? { from: last.levels, to: pairs.at(-1).to } : null };
 }
 
+// Whether a change that costs nothing loses no Coin over maxDays: its days' differences add up to 0 or more. False when its gain is not a number.
+function losesNothing(change, opts) {
+    let sum = 0, any = false;
+    for (const { from, to, perDay } of spans(change, opts)) { any = true; if (perDay !== 0) sum += perDay * (to - from); }
+    return any && sum >= 0;
+}
+
 // ---- The stopping level (section 2, "What is recommended") ----
 // Levels one at a time while the next level alone still pays back within the limit; the top level is the only other end.
 // opts: { from (the level today), changeAt(level) -> the change of having `level` instead of today (a change as payback() takes,
@@ -160,13 +175,16 @@ export function evenness(steps, { margin = 2 } = {}) {
 // against its `with` at n. Returns { level, levels, cost, payback, pastMeasured }: level = where the recommendation stops (from when
 // not even one level pays back); levels = level - from; cost and payback = the whole change to that level (payback null with no
 // level); pastMeasured = the level lies past measuredTo (the search measures further, part 2).
+// A next level that costs nothing more (the books already bought reach it) has no payback to judge: it is taken as long as it loses no Coin over the
+// limit, and the walk goes on to the next level that does cost something.
 export function stoppingLevel({ from, changeAt, limit, measuredTo, table, top = table.length }) {
     const alone = (a, b) => ({ cost: b.cost - a.cost, gain: b.gain - a.gain, leads: (b.leads || []).map((l, i) => ({ ...l, without: a.leads[i].with })) }); // the lead keeps its knee
     const today = { cost: 0, gain: 0, leads: (changeAt(from + 1).leads || []).map((l) => ({ ...l, with: l.without })) };
+    const worthIt = (c) => (c.cost === 0 ? losesNothing(c, { table, maxDays: limit }) : payback(c, { table, maxDays: limit }) !== null);
     let level = from, at = today;
     while (level < top) {
         const next = changeAt(level + 1);
-        if (payback(alone(at, next), { table, maxDays: limit }) === null) break;
+        if (!worthIt(alone(at, next))) break;
         level++; at = next;
     }
     return { level, levels: level - from, cost: at.cost, payback: level > from ? payback(at, { table }) : null, pastMeasured: level > measuredTo };

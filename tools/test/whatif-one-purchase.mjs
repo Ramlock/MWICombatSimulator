@@ -71,7 +71,7 @@ const tax = 0.96, sellOwned = 1_000_000 * tax;
 const flags = { levers: 'equip', 'max-up': 1, 'max-steps': 2 };
 {
     // Body +4 to +5 (1.66M) gains, then +5 to +6 (1.96M) gains: +5 has no buyer, so the old price charged the second one 1.96M in full.
-    const s = one([{ match: { op: 'enhance', player: 'Alice', slot: 'body', delta: 1 }, loot: 60_000 }], M({}));
+    const s = one([{ match: { op: 'enhance', player: 'Alice', slot: 'body', delta: 1 }, loot: 60_000 }, { match: { op: 'enhance', player: 'Alice', slot: 'body', delta: 2 }, loot: 120_000 }], M({})); // +5 then +6 is the +2 it amounts to
     const { result, markdown } = await runSynthetic(s, { ...flags, slots: 'body' });
     const [a, b] = result.steps;
     check('search: two steps on the body', result.steps.length === 2 && /\+4 -> \+5/.test(a.desc) && /\+5 -> \+6/.test(b.desc), result.steps.map((x) => x.desc).join(' | '));
