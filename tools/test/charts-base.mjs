@@ -60,6 +60,9 @@ check('clipRange: the ends are given in either order', clipRange(250, 150, area)
     const first = levelLabelY(200, [], ar), second = levelLabelY(205, [first], ar);
     check('level labels: two close levels (0 and to beat) never overlap: the second goes under its line', first === 198 && Math.abs(second - first) >= LABEL_H && second === 205 + LABEL_H, `${first} ${second}`);
     check('level labels: a lone level keeps its label over its line', levelLabelY(100, [], ar) === 98);
+    // 0 at 200 px and the player's limit 5 px over it: neither label is crossed by the other's line.
+    const zero = levelLabelY(200, [], ar, [200, 195]), limit = levelLabelY(195, [zero], ar, [200, 195]);
+    check('level labels: two close lines cross no label: the lower one is named under its line, the upper one over its own', zero === 200 + LABEL_H && limit === 193, `${zero} ${limit}`);
 }
 
 // ---- darkAxis and colours ----
