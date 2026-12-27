@@ -129,6 +129,19 @@ try {
         await size(1600, 900);
     });
 
+    await test('the first minutes of a session: a point each 3 s, also where the first blows are three times the usual ones', async () => {
+        const store = await run('return T.store'); await size(1600, 900, 1.5);
+        for (const [burst, name] of [[1, 'session-first-minutes.png'], [3, 'session-first-minutes-burst.png']]) {
+            await open({});
+            await run(`T.fight(); for (let s = 0; s < 15; s++) { T.off += 1000; ${PER}.forEach((d, i) => T.hit(i, Math.round(d * (s < 3 ? ${burst} : 1) * (1 + 0.1 * Math.sin(s * 1.7 + i))), s % 4)); } T.off += 3000; T.show(5, ${PER}); T.fight(); T.off += 1000; T.hit(0, 9000); await T.wait(650);`);
+            await click(SESSION); await run('await T.wait(50)');
+            const r = await run(`return { points: T.qa('polyline').map((p) => p.getAttribute('points').split(' ').length - 2), tip: T.q('.sh').title, ft: T.q('.ft span').textContent, cut: T.cut(), errors: T.errors }`);
+            assert.deepEqual(r.points, Array(5).fill(36), '6 fights of 18 s, 6 points each; the second of the one under way is in the last point'); assert.match(r.tip, /at least 3\u202fs$/); assert.match(r.ft, /7 fights/); assert.deepEqual([r.cut, r.errors], [[], []]);
+            await shot(name);
+        }
+        await size(1600, 900); await open(store);
+    });
+
     await test('the lines: one per player in its colour, their names at the ends without touching, marks on both scales; a click puts the details in their place', async () => {
         const store = await run('return T.store'); await open({}); await size(1600, 900, 1.5);
         await run(`T.show(140, ${PER}); T.fight(); for (let s = 0; s < 14; s++) { T.off += 1000; ${PER}.forEach((d, i) => T.hit(i, d + s * 90 * (i - 2), s % 4)); } await T.wait(650);`);
