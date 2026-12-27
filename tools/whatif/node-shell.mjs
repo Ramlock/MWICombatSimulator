@@ -6,7 +6,7 @@
 //   sink   progress.json, partial.json, rounds.jsonl, result.json, result.md, and the IPC messages to the runner (createNodeSink)
 //   stop   { requested, breathe }, requested set by the runner's 'stop' message (read during long work because the core awaits breathe, createBreather); its { done } message goes to stop.press, the core's (optimize.mjs)
 //   hash   sha1 of a text (run keys)
-//   sim    the engine's own functions (engine.mjs) and the Trigger class
+//   sim    the engine's own functions (engine.mjs)
 import { fork } from 'node:child_process';
 import { readFileSync, existsSync, appendFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { list } from './options.mjs';
+import { jsonlLine, readJsonl } from '../../src/whatif/runsJsonl.mjs';
 
 // The price snapshot's market table (what prices.mjs makePricer reads).
 export function loadMarket(file) {
@@ -51,9 +52,9 @@ export function createNodeStore(out, cacheFrom) {
     const file = path.join(out, 'runs.jsonl');
     return {
         *load() {
-            for (const f of [...(list(cacheFrom) || []), file]) if (existsSync(f)) for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) yield f === file ? JSON.parse(l) : { ...JSON.parse(l), shared: true };
+            for (const f of [...(list(cacheFrom) || []), file]) if (existsSync(f)) for (const rec of readJsonl(readFileSync(f, 'utf8'))) yield f === file ? rec : { ...rec, shared: true };
         },
-        put(record) { appendFileSync(file, JSON.stringify(record) + '\n'); },
+        put(record) { appendFileSync(file, jsonlLine(record)); },
         readAux(name) { const f = path.join(out, name); return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null; },
         writeAux(name, value) { writeFileSync(path.join(out, name), JSON.stringify(value)); },
     };
