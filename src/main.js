@@ -5663,7 +5663,7 @@ function doSoloImport() {
         player.houseRooms = importSet.houseRooms;
     }
 
-    applyLabyrinthUpgradesToState(importSet.labyrinth);
+    if (importSet.labyrinth) applyLabyrinthUpgradesToState(importSet.labyrinth);
     if (importSet.guildCombatBuffLevels || importSet.guildBuffs) {
         applyGuildBuffsToState(getImportedGuildBuffs(importSet));
     }

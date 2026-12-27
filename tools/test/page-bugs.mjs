@@ -132,5 +132,16 @@ await check('M6 a set brings back its own talismans when the screen has none', (
 await check('M6 a set saved with no talismans takes the ones on screen off', () => { const t = reloaded(null, OTHER); return [t === null, t]; });
 await check('M6 a set from before the change leaves the talismans on screen', () => { const t = reloaded(OWN, OTHER, true); return [same(t, OTHER), t]; });
 
+// ---- M8: a Solo import and the Labyrinth upgrades ----
+const soloPage = (globals = {}, missing) => page(['doSoloImport', 'keptTriggers', 'applyHouseRoomsToState', 'labyrinthUpgradeExportKeyMap', 'convertLabyrinthExportToUpgrades', 'applyLabyrinthUpgradesToState'], {
+    player: { houseRooms: {}, achievements: {}, guildBuffs: {}, labyrinthUpgrades: {} }, triggerMap: {}, playerDataMap: { 1: '{}' }, currentPlayerTabId: '1', itemDetailMap: data('itemDetailMap'), houseRoomDetailMap: data('houseRoomDetailMap'), labyrinthUpgradeDetailMap: data('labyrinthUpgradeDetailMap'),
+    renameOldItems: (t) => t, withSlotName: (t) => t, fixTriggerMap: nothing, applyAbilitySlots: nothing, applyGuildBuffsToState: nothing, getImportedGuildBuffs: nothing, setPlayerShrineLevels: nothing, importedTalismans: () => undefined, setPlayerTalismans: nothing, refreshAchievementStatics: nothing, ...globals,
+}, missing);
+const solo = (p, set) => { p.el('inputSetSolo').value = JSON.stringify(set); p.ctx.doSoloImport(); };
+const CAST = '/buff_uniques/labyrinth_upgrade_cast_speed', CAST_FIELD = `[data-labyrinth-upgrade-hrid="${CAST}"]`;
+const upgrades = (set) => { const p = soloPage(); p.ctx.player.labyrinthUpgrades = { [CAST]: 4 }; p.el(CAST_FIELD).value = 4; solo(p, set); return [p.ctx.player.labyrinthUpgrades[CAST], p.el(CAST_FIELD).value]; };
+await check('M8 a Solo import with no Labyrinth upgrades leaves the ones typed by hand', () => { const u = upgrades({ player: {} }); return [same(u, [4, 4]), u]; });
+await check('M8 a Solo import that carries them sets them, a level it leaves out to 0', () => { const some = upgrades({ player: {}, labyrinth: { labyrinthCastSpeedLevel: 2 } }), none = upgrades({ player: {}, labyrinth: {} }); return [same(some, [2, 2]) && same(none, [0, '']), { some, none }]; });
+
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);
