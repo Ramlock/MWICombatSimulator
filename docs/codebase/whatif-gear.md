@@ -8,7 +8,7 @@ A run in level 95 gear puts invented gear on every searched player and asks what
 | `tools/whatif/gearrun.mjs` | Pure: the repeat loop as a state machine over a record (`newGearRecord`, `nextGearStep`, `foldGearStep`). |
 | `tools/whatif/runner/gear-job.mjs` | The run as a plan of the runner's job driver, `chain-job.mjs`, which a run of places uses too (`whatif-places.md`). |
 
-The window has no form for it yet. Test: `tools/test/whatif-gear.mjs`.
+The window's side: `whatif-window.md`, "Search in level 95 gear". Test: `tools/test/whatif-gear.mjs`.
 
 ## The gear rule (`topGear`)
 
