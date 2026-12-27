@@ -2,7 +2,8 @@
 // (grey, dashed), the gaps, the payback pool (reversed axis), the first look (bars only) and the empty pool. Pure, synthetic records only.
 // Usage: node tools/test/run-tests.mjs whatif-chart-model.mjs        Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
-import { poolModel, fitAxis, toBeatNow, rankColor, columnLayout, GREY, BAND_TOP, COLUMN_BAR_PX } from '../../src/whatif/chartModel.mjs';
+import { paybackUnit } from '../../src/whatif/payback.mjs';
+import { poolModel, paybackTicks, fitAxis, toBeatNow, rankColor, columnLayout, GREY, BAND_TOP, COLUMN_BAR_PX } from '../../src/whatif/chartModel.mjs';
 import { buildHistory } from '../../src/whatif/history.mjs';
 
 let failed = 0;
@@ -119,6 +120,17 @@ const poolOf = (recs, opts) => buildHistory(recs, opts).stages[0].pools[0];
     check('an open payback range is flagged on the column bar (the view runs it off the edge)', open.column.find((c) => c.id === 'q').openHigh === true);
     const qBand = (m.lines || m.datasets || []).find((l) => l.id === 'q')?.band;
     check('an open payback range has a band too: its open end is Infinity (drawn to the edge and faded), the closed round a plain range', qBand?.[0]?.high === Infinity && Number.isFinite(qBand?.[0]?.low) && Number.isFinite(qBand?.[1]?.high), JSON.stringify(qBand));
+}
+
+// ---- a payback axis: ticks on whole days, months or years, no two reading the same ----
+{
+    const words = (v) => (v === 0 ? '0' : JSON.stringify(paybackUnit(v))), bad = [];
+    for (const lo of [-40, 0, 3, 45, 58, 200, 700, 1500]) for (const span of [0.5, 3, 12, 40, 90, 300, 800, 2500]) {
+        const ticks = paybackTicks(lo, lo + span), w = ticks.map(words);
+        if ((!ticks.length && lo + span > 0) || ticks.length > 9 || ticks.some((v) => v < 0 || v > 1825 || v < lo || v > lo + span) || new Set(w).size !== w.length) bad.push([lo, span, w.join()]);
+    }
+    check('payback axis: 1 to 9 ticks inside the axis, none under 0 or past 5 years, no two with the same words', bad.length === 0, JSON.stringify(bad));
+    check('payback axis: past the horizon alone, or under 0 alone, no tick', paybackTicks(1900, 2500).length === 0 && paybackTicks(-9, 0).length === 0);
 }
 
 console.log(failed ? `${failed} FAILED` : 'all ok');

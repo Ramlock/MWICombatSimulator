@@ -175,7 +175,7 @@
         .whatif-summary .whatif-chips { flex: 1; }
         /* display: flex here, not Bootstrap's d-flex: its !important would beat the "get the runner" rule above and show the toolbar with no runner. */
         .whatif-toolbar { display: flex; padding-bottom: .5rem; border-bottom: 1px solid #495057; }
-        #whatIfLevers { display: grid; grid-template-columns: repeat(4, max-content); gap: .3rem 1.75rem; }
+        #whatIfLevers { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: .3rem 1.75rem; }
         /* Two columns where four are wider than their half of the window (Portuguese needs the most), so the window never scrolls sideways. */
         @media (max-width: 1365px) { #whatIfLevers { grid-template-columns: repeat(2, max-content); } }
         @media (max-width: 1680px) { #whatIfLevers:lang(pt) { grid-template-columns: repeat(2, max-content); } }
