@@ -3937,6 +3937,7 @@ function getEquipmentSetFromUI() {
     equipmentSet.labyrinth = convertLabyrinthUpgradesToExport(player.labyrinthUpgrades);
     equipmentSet.guildBuffs = player.guildBuffs;
     equipmentSet.achievements = player.achievements;
+    equipmentSet.talismans = player.talismans ?? null; // null: saved with none; a set saved before this field has no key
 
     return equipmentSet;
 }
@@ -4068,6 +4069,8 @@ function loadEquipmentSetIntoUI(equipmentSet) {
         }
     }
     refreshAchievementStatics();
+
+    if (equipmentSet.talismans !== undefined) setPlayerTalismans(equipmentSet.talismans); // an older set leaves the ones on screen
 
     updateState();
     updateUI();

@@ -112,5 +112,25 @@ for (const toggle of ['simLabyrinthToggle', 'simAllLabyrinthsToggle']) {
     });
 }
 
+// ---- M6: the talismans of an equipment set ----
+const nothing = () => {};
+const setPage = (globals = {}, missing) => page(['getEquipmentSetFromUI', 'loadEquipmentSetIntoUI', 'setPlayerTalismans', 'applyHouseRoomsToState'], {
+    player: { houseRooms: {}, achievements: {}, guildBuffs: {}, labyrinthUpgrades: {} }, triggerMap: {}, houseRoomDetailMap: {}, achievementDetailMap: {}, talismanViewHtml: (t) => (t ? 'lines' : ''), i18next: { t: (k) => k },
+    convertLabyrinthUpgradesToExport: () => ({}), fixTriggerMap: nothing, applyLabyrinthUpgradesToState: nothing, applyGuildBuffsToState: nothing, getImportedGuildBuffs: nothing, refreshAchievementStatics: nothing, updateState: nothing, updateUI: nothing, updateContent: nothing, ...globals,
+}, missing);
+const OWN = { power: 300, lines: [{ modifier: 'smite', grade: 3, slot: 0 }] }, OTHER = { power: 100, lines: [{ modifier: 'echo', grade: 1, slot: 0 }] };
+// A set saved with `saved` on screen, kept as the browser keeps it, then loaded with `now` on screen: the player's talismans after it. old: a set from before the field.
+const reloaded = (saved, now, old = false) => {
+    const p = setPage(); if (saved) p.ctx.player.talismans = saved;
+    const set = JSON.parse(JSON.stringify(p.ctx.getEquipmentSetFromUI())); if (old) delete set.talismans;
+    if (now) p.ctx.player.talismans = now; else delete p.ctx.player.talismans;
+    p.ctx.loadEquipmentSetIntoUI(set);
+    return p.ctx.player.talismans ?? null;
+};
+await check('M6 a set brings back its own talismans over the ones on screen', () => { const t = reloaded(OWN, OTHER); return [same(t, OWN), t]; });
+await check('M6 a set brings back its own talismans when the screen has none', () => { const t = reloaded(OWN, null); return [same(t, OWN), t]; });
+await check('M6 a set saved with no talismans takes the ones on screen off', () => { const t = reloaded(null, OTHER); return [t === null, t]; });
+await check('M6 a set from before the change leaves the talismans on screen', () => { const t = reloaded(OWN, OTHER, true); return [same(t, OTHER), t]; });
+
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);
