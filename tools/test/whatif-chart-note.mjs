@@ -74,7 +74,7 @@ check('finished search: every stage reads the ended note', n.screen === noneCame
 // The switch over a paid pool's chart: the buyer's gain (first) or the payback days, on one chart; a free pool has none.
 {
     built = [];
-    const c4 = new El('div'), pressed = [], h4 = createChartHost(c4, { t, format: (v) => String(v), stageLabel: (s) => s, Chart: FakeChart, onPaidCol: (col) => { pressed.push(col); show(col); } });
+    const c4 = new El('div'), pressed = [], h4 = createChartHost(c4, { t, format: (v) => String(v), formatPayback: (v) => String(v), stageLabel: (s) => s, Chart: FakeChart, onPaidCol: (col) => { pressed.push(col); show(col); } });
     const fig = (net, pay) => ({ status: 'contending', tooFew: false, seeds: 8, readingSeeds: 8, reading: net, low: net - 5, high: net + 5, buyerNet: net, netLow: net - 5, netHigh: net + 5, payback: pay, paybackLow: pay, paybackHigh: pay });
     const recs = [{ ...rec('screen', 'paid'), goal: 'profit', limit: { pct: 0.12, by: { 'Player 1': 20 } }, pools: [{ key: 'paid', size: 3, contending: 3, paused: 0, sortedBy: 'payback', leaders: [row('a', fig(50, 30)), row('b', fig(-40, null))] }, { key: 'free', size: 1, contending: 1, paused: 0, sortedBy: 'buyerNet', leaders: [row('f', fig(50, null))] }] }];
     const show = (paidCol) => h4.update(buildHistory(recs, { paidCol }), { running: 'screen' });

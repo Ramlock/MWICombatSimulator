@@ -186,10 +186,10 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
     check('chart fields: no payback range where there is no reading (a row with no buyer\'s gain yet)', rows.filter((l) => l.buyerNet === null).every((l) => l.paybackLow === null && l.paybackHigh === null));
     const byStage = new Map();
     for (const r of run.rounds) { const k = r.stage; if (!byStage.has(k)) byStage.set(k, []); byStage.get(k).push(r); }
-    let firstOk = true, laterOk = true, anyPrev = false, anyNew = false;
-    for (const list of byStage.values()) list.forEach((r, i) => { for (const p of r.pools) { const was = i > 0 ? list[i - 1].pools.find((q) => q.key === p.key) : null; for (const l of p.leaders) {
+    let firstOk = true, laterOk = true, anyPrev = false, anyNew = false; // (a stage that starts again counts its rounds from 1 again: that round is a first one too)
+    for (const list of byStage.values()) list.forEach((r, i) => { const first = i === 0 || r.round <= list[i - 1].round; for (const p of r.pools) { const was = !first ? list[i - 1].pools.find((q) => q.key === p.key) : null; for (const l of p.leaders) {
         const place = was ? was.leaders.findIndex((x) => x.id === l.id) + 1 : 0;
-        if (i === 0) firstOk &&= l.prev === null; else { laterOk &&= l.prev === (place > 0 ? place : null); if (place > 0) anyPrev = true; else anyNew = true; }
+        if (first) firstOk &&= l.prev === null; else { laterOk &&= l.prev === (place > 0 ? place : null); if (place > 0) anyPrev = true; else anyNew = true; }
     } } });
     check('chart fields: prev is the leader\'s place (1 = first) in the same pool the round before, null on a stage\'s first round and when it was not among the leaders then', firstOk && laterOk && anyPrev, `${firstOk} ${laterOk} ${anyPrev} ${anyNew}`);
     const ids = new Set(rows.map((l) => l.id));
