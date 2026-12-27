@@ -13,10 +13,11 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { parseFlags, makeArg } from './options.mjs';
 import { readParty } from './variants.mjs';
 import { createNodeStore, createNodePool, sha1 } from './node-shell.mjs';
+import { writeWhole } from './files.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs';
 import { simVersion } from './simversion.cjs';
 import { RULES } from './gameData.mjs';
@@ -50,7 +51,7 @@ for (const it of spec.items) {
 const have = (w) => cache.get(w.key + '#' + w.seed)?.byHours[spec.hours];
 const todo = want.filter((w) => !have(w)), reused = want.length - todo.length;
 const progress = { stage: 'look', runsDone: 0, runsPlanned: todo.length, runsReused: reused, elapsedSeconds: 0 };
-const report = () => { progress.elapsedSeconds = Math.round((Date.now() - t0) / 1000); writeFileSync(path.join(OUT, 'progress.json'), JSON.stringify(progress)); if (process.send) process.send({ type: 'progress', progress }); };
+const report = () => { progress.elapsedSeconds = Math.round((Date.now() - t0) / 1000); writeWhole(path.join(OUT, 'progress.json'), JSON.stringify(progress), { passing: true }); if (process.send) process.send({ type: 'progress', progress }); };
 report();
 // --synthetic <scenario.json> (test tooling, tools/whatif/synthetic.mjs): the runs are answered from the scenario, the rest is real.
 const pool = arg('synthetic', null) ? createSyntheticPool(loadScenario(arg('synthetic')), { confirmOffset: Number(spec.confirmOffset ?? 10000) }) : createNodePool();
@@ -72,5 +73,5 @@ await Promise.all(Array.from({ length: Math.max(1, Math.min(os.availableParallel
 pool.kill();
 if (stopped || want.some((w) => !have(w))) process.exit(3);
 const figures = Object.fromEntries(spec.items.map((it) => [it.key, figureOf(want.filter((w) => w.item === it).map(have), spec.goal, spec.players)]));
-writeFileSync(path.join(OUT, 'look.json'), JSON.stringify({ figures, runsMade: todo.length, runsReused: reused, seconds: (Date.now() - t0) / 1000 }));
+writeWhole(path.join(OUT, 'look.json'), JSON.stringify({ figures, runsMade: todo.length, runsReused: reused, seconds: (Date.now() - t0) / 1000 }));
 if (process.connected) process.disconnect();

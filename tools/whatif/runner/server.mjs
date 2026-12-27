@@ -39,7 +39,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fork, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, createWriteStream } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, createWriteStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMarketplace } from '../../../src/marketplace.mjs';
 import { PAGE_ORIGIN, PAGE_URL, RUNNER_API, RUNNER_PORT } from '../../../src/whatif/runnerLink.mjs';
@@ -47,6 +47,7 @@ import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
 import { createPlacesJob } from './places-job.mjs';
 import { createGearJob } from './gear-job.mjs';
 import { simVersion } from '../simversion.cjs';
+import { readJsonOr, readLines, writeWhole } from '../files.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '..', '..', '..');
@@ -96,8 +97,8 @@ export function pricesPath(name) {
 export function writeSetups(setups, setupsDir) {
     if (!Array.isArray(setups) || !setups.length || setups.some((s) => !s || typeof s.name !== 'string' || !SAFE_NAME.test(s.name) || !s.player)) throw new Error('setups: a list of setups, each with a name and a player');
     mkdirSync(setupsDir, { recursive: true });
-    for (const s of setups) writeFileSync(path.join(setupsDir, s.name + '.json'), JSON.stringify(s));
-    writeFileSync(path.join(setupsDir, 'party.txt'), setups.map((s) => s.name).join('\n') + '\n');
+    for (const s of setups) writeWhole(path.join(setupsDir, s.name + '.json'), JSON.stringify(s));
+    writeWhole(path.join(setupsDir, 'party.txt'), setups.map((s) => s.name).join('\n') + '\n');
 }
 
 // The price snapshot file a request uses in folder `outDir`, or null for the optimizer's own default. The window's market snapshot (delivery design
@@ -110,7 +111,7 @@ export function searchPrices(body, outDir, demo = {}) {
         if (body.options.prices != null) throw new Error('options: prices or marketplace, not both');
         if (!isMarketplace(market)) throw new Error('options.marketplace: the marketplace.json body, { marketData, timestamp }');
         const f = path.join(outDir, MARKETPLACE_FILE);
-        if (!existsSync(f)) writeFileSync(f, JSON.stringify(market));
+        if (!readJsonOr(f)) writeWhole(f, JSON.stringify(market)); // not there, or cut: the request's own again
         return f;
     }
     return body.options?.prices != null ? pricesPath(body.options.prices) : null;
@@ -132,9 +133,9 @@ export function buildArgs(body, outDir, demo = {}) {
     }
     // export: the old single character export (an object with its `name`) or a map { "<player name>": that player's export }; written as it comes.
     if (body.export != null && (typeof body.export !== 'object' || Array.isArray(body.export))) throw new Error('export: a character export object, or { "<player name>": <export> }');
-    if (body.export != null) { const f = path.join(outDir, 'export.json'); writeFileSync(f, JSON.stringify(body.export)); args.push('--export', f); }
+    if (body.export != null) { const f = path.join(outDir, 'export.json'); writeWhole(f, JSON.stringify(body.export)); args.push('--export', f); }
     const tc = body.triggerCands ?? body['trigger-cands'];
-    if (tc != null) { const f = path.join(outDir, 'trigger-cands.json'); writeFileSync(f, JSON.stringify(tc)); args.push('--trigger-cands', f); }
+    if (tc != null) { const f = path.join(outDir, 'trigger-cands.json'); writeWhole(f, JSON.stringify(tc)); args.push('--trigger-cands', f); }
     if (body.players == null) args.push('--players', setups.map((s) => s.name).join(','));
     for (const [k, v] of Object.entries(flags)) {
         if (RESERVED.has(k) || v == null) continue;
@@ -206,27 +207,29 @@ export function createRunner(opts = {}) {
     let partialSeq = 0; // the version of the live report: one counter for the runner, up with every snapshot, so a new search is always newer than what a window saw
 
     const dirOf = (id) => { if (!/^[0-9a-f]{12}$/.test(id)) throw Object.assign(new Error('bad id'), { status: 404 }); return path.join(resultsDir, id); };
-    const readJson = (f) => JSON.parse(readFileSync(f, 'utf8'));
+    // A file of a search's folder that is not whole (files.mjs) counts as not there: a cut result.json is no finished search, its request runs again.
+    const resultOf = (dir) => readJsonOr(path.join(dir, 'result.json'));
     // `since`: the live report's version the caller has; the running status carries the latest snapshot (`partial`, `partialVersion`) only
     // when it is newer (the report is big once the each-change-alone table is in it).
     // The settings the search was asked with (requestShown), from its request.json; null for a folder with none.
-    const requestOf = (dir) => (existsSync(path.join(dir, 'request.json')) ? requestShown(readJson(path.join(dir, 'request.json'))) : null);
+    const requestOf = (dir) => { const body = readJsonOr(path.join(dir, 'request.json')); return body && requestShown(body); };
     function status(id, since = 0) {
         const dir = dirOf(id), s = searches.get(id);
-        const progress = s?.progress ?? (existsSync(path.join(dir, 'progress.json')) ? readJson(path.join(dir, 'progress.json')) : null);
+        const progress = s?.progress ?? readJsonOr(path.join(dir, 'progress.json'));
         const request = s?.request ?? requestOf(dir);
-        const st = statusOf(since, dir, s, progress);
+        const st = statusOf(since, dir, s, progress, request);
         return st && request ? { ...st, request } : st;
     }
-    function statusOf(since, dir, s, progress) {
+    function statusOf(since, dir, s, progress, request) {
         // The search rounds (`round`, the latest round record, `roundVersion`) are served the same way, on the same counter and the same `since`.
         // `rounds`: every finished round record newer than `since`, in order (the chart's history; a provisional first look is never kept). A poll that
         // came late gets all the rounds it missed, not only the latest.
         const newer = (s?.rounds ?? []).filter((x) => x.v > since).map((x) => x.r);
         if (s?.state === 'running') return { state: 'running', progress, ...(s.partial && s.partialVersion > since ? { partial: s.partial, partialVersion: s.partialVersion } : {}), ...(s.round && s.roundVersion > since ? { round: s.round, roundVersion: s.roundVersion } : {}), ...(newer.length ? { rounds: newer } : {}) };
-        if (existsSync(path.join(dir, 'result.json'))) return { state: 'done', progress, result: readJson(path.join(dir, 'result.json')) };
+        const result = resultOf(dir);
+        if (result) return { state: 'done', progress, result };
         if (s?.state === 'error') return { state: 'error', progress, error: s.error };
-        if (existsSync(path.join(dir, 'request.json'))) return { state: 'stopped', progress };
+        if (request) return { state: 'stopped', progress };
         return null;
     }
     // The run of several searches going on now (a run of places, a run in level 95 gear), as the 409 body that names it; null for none. `but`: a kind left out.
@@ -238,10 +241,10 @@ export function createRunner(opts = {}) {
         if (running) return { status: 409, body: { error: 'a search is running', id: running, running } }; // the window reads id
         if (!fromJob && jobRunning()) return { status: 409, body: jobRunning() };
         const id = searchId(body, simNow), dir = dirOf(id);
-        if (existsSync(path.join(dir, 'result.json'))) return { status: 200, body: { id } }; // finished already
+        if (resultOf(dir)) return { status: 200, body: { id } }; // finished already
         mkdirSync(dir, { recursive: true });
         const args = buildArgs(body, dir, { runs: opts.demoRuns, prices: opts.demoPrices });
-        writeFileSync(path.join(dir, 'request.json'), JSON.stringify(body));
+        writeWhole(path.join(dir, 'request.json'), JSON.stringify(body));
         const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null, request: requestShown(body), waiters: [] };
         searches.set(id, s);
         running = id;
@@ -253,7 +256,7 @@ export function createRunner(opts = {}) {
         s.handle.onRound = (r) => { s.round = r; s.roundVersion = ++partialSeq; if (!r.provisional) s.rounds.push({ v: s.roundVersion, r }); };
         s.handle.onExit = (code, tail) => {
             running = null;
-            if (code === 0 && existsSync(path.join(dir, 'result.json'))) s.state = 'done';
+            if (code === 0 && resultOf(dir)) s.state = 'done';
             else if (code === 3) s.state = 'stopped';
             else { s.state = 'error'; s.error = `optimizer exited ${code}: ${String(tail || '').split(/\r?\n/).filter((l) => l.trim() && !/^\s+at |^Node\.js v/.test(l)).slice(-4).join(' | ')}`; }
             for (const w of s.waiters.splice(0)) w(endOf(id));
@@ -275,13 +278,20 @@ export function createRunner(opts = {}) {
     // The list of earlier searches: finished ones (result.json) and stopped ones (partial.json, what the search got to; entry `stopped: true`),
     // one path for both (savedReport). The search running now is left out (a resumed one still holds its old partial.json). A report is read (in
     // full: it is one JSON) only when it is new or changed since the last list (its size and time), so opening the window does not parse every saved
-    // result each time.
-    const listed = new Map(); // id -> { file, mtimeMs, size, entry }
-    // The report a search folder holds: its result.json when it finished, else its partial.json when it was stopped; null for neither.
-    const savedReport = (dir) => {
+    // result each time. A folder whose report does not read is left out, the rest is listed.
+    const listed = new Map(); // file -> { mtimeMs, size, entry (null: not whole) }
+    // The report a search holds, { file, entry (its line in the list) }: its result.json when it finished, else its partial.json when it was stopped; null
+    // for neither. One that is not whole is no report, so it hides neither the other file nor the rest of the list.
+    const savedReport = (id) => {
         for (const [name, stopped] of [['result.json', false], ['partial.json', true]]) {
-            const file = path.join(dir, name);
-            try { return { file, stopped, st: statSync(file) }; } catch { /* not this one */ }
+            const file = path.join(dirOf(id), name), st = statSync(file, { throwIfNoEntry: false });
+            if (!st) continue;
+            let seen = listed.get(file);
+            if (!seen || seen.mtimeMs !== st.mtimeMs || seen.size !== st.size) {
+                const r = readJsonOr(file);
+                listed.set(file, seen = { mtimeMs: st.mtimeMs, size: st.size, entry: r && { id, finished: st.mtime.toISOString(), goal: r.goal, players: r.players, ...(stopped ? { stopped: true } : {}) } });
+            }
+            if (seen.entry) return { file, entry: seen.entry };
         }
         return null;
     };
@@ -289,21 +299,11 @@ export function createRunner(opts = {}) {
     // parse, such as one cut by a crash, is skipped). A resumed search's file holds the replayed rounds after the first run's: the reader of the history
     // (src/whatif/history.mjs) keeps the last run of each stage.
     function roundsOf(id) {
-        const f = path.join(dirOf(id), 'rounds.jsonl');
-        if (!existsSync(f)) return [];
-        return readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+        return readLines(path.join(dirOf(id), 'rounds.jsonl'));
     }
     function results() {
         if (!existsSync(resultsDir)) return [];
-        return readdirSync(resultsDir).filter((d) => /^[0-9a-f]{12}$/.test(d) && d !== running).map((d) => {
-            const saved = savedReport(path.join(resultsDir, d));
-            if (!saved) { listed.delete(d); return null; }
-            const { file, stopped, st } = saved, seen = listed.get(d);
-            if (seen && seen.file === file && seen.mtimeMs === st.mtimeMs && seen.size === st.size) return seen.entry;
-            const r = readJson(file), entry = { id: d, finished: st.mtime.toISOString(), goal: r.goal, players: r.players, ...(stopped ? { stopped: true } : {}) };
-            listed.set(d, { file, mtimeMs: st.mtimeMs, size: st.size, entry });
-            return entry;
-        }).filter(Boolean).sort((a, b) => (a.finished < b.finished ? 1 : -1));
+        return readdirSync(resultsDir).filter((d) => /^[0-9a-f]{12}$/.test(d) && d !== running).map((d) => { try { return savedReport(d)?.entry; } catch { return null; } }).filter(Boolean).sort((a, b) => (a.finished < b.finished ? 1 : -1));
     }
 
     // The Host must be this loopback address and port (no DNS rebinding). An Origin, when the browser sends one, must be one of these whole strings
@@ -344,7 +344,7 @@ export function createRunner(opts = {}) {
                 // Stop on a stopped search resumes it from its own request (the window's Resume button); the same
                 // request posted to /api/search again does the same.
                 if ((!s || s.state !== 'running') && status(m[1])?.state === 'stopped') {
-                    const r = start(readJson(path.join(dirOf(m[1]), 'request.json')));
+                    const r = start(readJsonOr(path.join(dirOf(m[1]), 'request.json')));
                     return send(res, r.status, r.status === 200 ? { ...r.body, resumed: true } : r.body);
                 }
                 if (!s || s.state !== 'running') return send(res, 409, { error: 'not running', state: status(m[1])?.state ?? null });
@@ -361,10 +361,10 @@ export function createRunner(opts = {}) {
             }
             if (req.method === 'GET' && p === '/api/results') return send(res, 200, results());
             if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)$/.exec(p))) {
-                const saved = savedReport(dirOf(m[1]));
+                const saved = savedReport(m[1]);
                 if (!saved) return send(res, 404, { error: 'no such result' });
                 const request = requestOf(dirOf(m[1]));
-                return send(res, 200, request ? { ...readJson(saved.file), request } : readJson(saved.file));
+                return send(res, 200, { ...readJsonOr(saved.file), ...(request ? { request } : {}) });
             }
             // A run of places and a run in level 95 gear answer the same calls, each on its own address.
             if (req.method === 'POST' && (m = /^\/api\/(places|gear)$/.exec(p))) {
@@ -377,7 +377,7 @@ export function createRunner(opts = {}) {
             if (req.method === 'GET' && (m = /^\/api\/(places|gear)\/([^/]+)$/.exec(p))) { const s = jobs[m[1]].status(m[2]); return s ? send(res, 200, s) : send(res, 404, { error: 'no such run' }); }
             if (req.method === 'POST' && (m = /^\/api\/(places|gear)\/([^/]+)\/stop$/.exec(p))) { const r = jobs[m[1]].stop(m[2]); return send(res, r.status, r.body); }
             if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/anyway$/.exec(p))) { const r = places.anyway(m[1], (await readBody(req))?.place); return send(res, r.status, r.body); }
-            if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)\/rounds$/.exec(p))) return savedReport(dirOf(m[1])) ? send(res, 200, roundsOf(m[1])) : send(res, 404, { error: 'no such result' });
+            if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)\/rounds$/.exec(p))) return savedReport(m[1]) ? send(res, 200, roundsOf(m[1])) : send(res, 404, { error: 'no such result' });
             return send(res, 404, { error: 'no such endpoint' });
         } catch (e) {
             return send(res, e.status || 400, { error: e.message, ...(e.noWeapon ? { noWeapon: e.noWeapon } : {}) });

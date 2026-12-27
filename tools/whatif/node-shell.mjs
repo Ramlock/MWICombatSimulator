@@ -8,12 +8,13 @@
 //   hash   sha1 of a text (run keys)
 //   sim    the engine's own functions (engine.mjs) and the Trigger class
 import { fork } from 'node:child_process';
-import { readFileSync, existsSync, appendFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { list } from './options.mjs';
+import { lineAppender, readJsonOr, readLines, writeWhole } from './files.mjs';
 
 // The price snapshot's market table (what prices.mjs makePricer reads).
 export function loadMarket(file) {
@@ -46,16 +47,17 @@ export function createBreather(everyMs = 50) {
 export const sha1 = (text) => createHash('sha1').update(text).digest('hex');
 
 // The store seam. load() yields every saved run record: --cache-from files first (read only, each record marked `shared`), then <out>/runs.jsonl. put(record)
-// appends to <out>/runs.jsonl. readAux / writeAux keep the small cache files next to it (need.json, probe.json).
+// appends to <out>/runs.jsonl; a line that is not whole (cut when the process was ended) is skipped, its run is made again. readAux / writeAux keep the small
+// cache files next to it (need.json, probe.json, presses.json); one that is not whole reads as absent.
 export function createNodeStore(out, cacheFrom) {
-    const file = path.join(out, 'runs.jsonl');
+    const file = path.join(out, 'runs.jsonl'), append = lineAppender(file);
     return {
         *load() {
-            for (const f of [...(list(cacheFrom) || []), file]) if (existsSync(f)) for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) yield f === file ? JSON.parse(l) : { ...JSON.parse(l), shared: true };
+            for (const f of [...(list(cacheFrom) || []), file]) for (const r of readLines(f)) yield f === file ? r : { ...r, shared: true };
         },
-        put(record) { appendFileSync(file, JSON.stringify(record) + '\n'); },
-        readAux(name) { const f = path.join(out, name); return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null; },
-        writeAux(name, value) { writeFileSync(path.join(out, name), JSON.stringify(value)); },
+        put(record) { append(record); },
+        readAux(name) { return readJsonOr(path.join(out, name)); },
+        writeAux(name, value) { writeWhole(path.join(out, name), JSON.stringify(value)); },
     };
 }
 
@@ -122,9 +124,10 @@ export function createCountingPool(pool, log = (line) => console.log(line), ever
 
 // The sink seam: files in <out> and the runner's IPC messages (only with an IPC channel).
 export function createNodeSink(out) {
+    const appendRound = lineAppender(path.join(out, 'rounds.jsonl'));
     return {
         progress(p) {
-            writeFileSync(path.join(out, 'progress.json'), JSON.stringify(p));
+            writeWhole(path.join(out, 'progress.json'), JSON.stringify(p), { passing: true });
             if (process.connected) process.send({ type: 'progress', progress: p });
         },
         partial(snapshot) { if (process.connected) process.send({ type: 'partial', result: snapshot }); },
@@ -132,19 +135,19 @@ export function createNodeSink(out) {
         // round 1: figures read from the cache while the round's runs are still going) goes to the window only: rounds.jsonl holds only the
         // finished rounds, so its lines stay one per round, in round order.
         round(r) {
-            if (!r.provisional) appendFileSync(path.join(out, 'rounds.jsonl'), JSON.stringify(r) + '\n');
+            if (!r.provisional) appendRound(r);
             if (process.connected) process.send({ type: 'round', round: r });
         },
         // A resumed search stopped while it only replayed its record (`replay`) keeps the fuller report of the stop before.
         stopped(snapshot, { replay = false } = {}) {
             const file = path.join(out, 'partial.json');
-            if (!replay || !existsSync(file)) writeFileSync(file, JSON.stringify(snapshot, null, 1));
+            if (!replay || !readJsonOr(file)) writeWhole(file, JSON.stringify(snapshot, null, 1));
         },
-        // result.json and result.md; returns the markdown file's path (the log line names it).
+        // result.md, then result.json (the search counts as finished by it); returns the markdown file's path (the log line names it).
         final(snapshot, markdown) {
-            writeFileSync(path.join(out, 'result.json'), JSON.stringify(snapshot, null, 1));
             const md = path.join(out, 'result.md');
-            writeFileSync(md, markdown);
+            writeWhole(md, markdown);
+            writeWhole(path.join(out, 'result.json'), JSON.stringify(snapshot, null, 1));
             return md;
         },
     };

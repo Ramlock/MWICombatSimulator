@@ -15,10 +15,11 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fork } from 'node:child_process';
 import os from 'node:os';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, createWriteStream } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, createWriteStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { applyOps } from '../../../src/whatif/applyOps.mjs';
 import { searchOutcome, seedsFrom } from '../places.mjs';
+import { readJsonOr, writeWhole } from '../files.mjs';
 
 const LOOK = fileURLToPath(new URL('../look.mjs', import.meta.url));
 const canonical = (v) => (Array.isArray(v) ? v.map(canonical) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])])) : v);
@@ -57,8 +58,8 @@ export function createChainJob(runner, plan, opts) {
     const dirOf = (id) => { if (!/^[0-9a-f]{12}$/.test(id)) throw Object.assign(new Error('bad id'), { status: 404 }); return path.join(dir, id); };
     const readJson = (f) => JSON.parse(readFileSync(f, 'utf8'));
     const recFile = (id) => path.join(dirOf(id), plan.kind + '.json');
-    const load = (id) => (existsSync(recFile(id)) ? readJson(recFile(id)) : null);
-    const save = (id, rec) => { rec.updated = new Date().toISOString(); writeFileSync(recFile(id), JSON.stringify(rec)); };
+    const load = (id) => readJsonOr(recFile(id)); // null: no such job, or a record that is not whole (its request, posted again, starts it anew; its looks and searches keep their runs)
+    const save = (id, rec) => { rec.updated = new Date().toISOString(); writeWhole(recFile(id), JSON.stringify(rec)); };
     const active = () => [...live.keys()][0] ?? null;
 
     // The request a step's search is: the window's own request at the step's place, on the party with the step's changes applied, with the step's levers.
@@ -68,7 +69,7 @@ export function createChainJob(runner, plan, opts) {
     async function runLook(id, L, name, spec) {
         const out = path.join(dirOf(id), 'look-' + name);
         mkdirSync(out, { recursive: true });
-        writeFileSync(path.join(out, 'spec.json'), JSON.stringify(spec));
+        writeWhole(path.join(out, 'spec.json'), JSON.stringify(spec));
         const args = ['--out', out, '--spec', path.join(out, 'spec.json'), ...(spec.rules ? ['--rules', spec.rules] : []), ...(opts.synthetic ? ['--synthetic', opts.synthetic] : [])];
         const code = await new Promise((resolve) => {
             const h = launchLook(args, out); L.child = h;
@@ -139,13 +140,11 @@ export function createChainJob(runner, plan, opts) {
         const id = jobId(body, runner.simVersion), d = dirOf(id);
         const old = load(id);
         if (old?.state === 'done') return { status: 200, body: { id } };
-        if (!old) {
-            const rec = plan.newRecord(id, body, confirmOf(body.request)); // before anything is written: it may refuse the request
-            mkdirSync(d, { recursive: true });
-            writeFileSync(path.join(d, 'request.json'), JSON.stringify(body));
-            runner.writeSetups(body.request.setups, path.join(d, 'setups'));
-            save(id, { ...rec, simVersion: runner.simVersion ?? null, state: 'running', step: null });
-        }
+        const rec = old ? null : plan.newRecord(id, body, confirmOf(body.request)); // before anything is written: it may refuse the request
+        mkdirSync(d, { recursive: true });
+        writeWhole(path.join(d, 'request.json'), JSON.stringify(body)); // on a resume too: the same request, whole again if a file of it was cut
+        runner.writeSetups(body.request.setups, path.join(d, 'setups'));
+        if (rec) save(id, { ...rec, simVersion: runner.simVersion ?? null, state: 'running', step: null });
         run(id);
         return { status: 200, body: { id, ...(old ? { resumed: true } : {}) } };
     }
@@ -166,7 +165,7 @@ export function createChainJob(runner, plan, opts) {
         if (L) { L.stop = true; L.child?.stop(); if (L.searchId) runner.stopSearch(L.searchId); return { status: 200, body: { id, stopping: true } }; }
         const st = status(id);
         if (st?.state !== 'stopped') return { status: 409, body: { error: 'not running', state: st?.state ?? null } };
-        const r = start(readJson(path.join(dirOf(id), 'request.json')));
+        const r = start(readJsonOr(path.join(dirOf(id), 'request.json')));
         return r.status === 200 ? { status: 200, body: { ...r.body, resumed: true } } : r;
     }
 
@@ -182,7 +181,8 @@ export function createChainJob(runner, plan, opts) {
         return next.state === 'stopped' ? stop(id) : { status: 200, body: { id } };
     }
 
-    const list = () => readdirSync(dir).filter((d) => /^[0-9a-f]{12}$/.test(d) && existsSync(recFile(d))).map((d) => { const s = status(d); return { id: d, state: s.state, goal: s.goal, ...plan.listed(s), updated: s.updated }; }).sort((a, b) => (a.updated < b.updated ? 1 : -1));
+    // A folder whose record does not read is left out, the rest is listed.
+    const list = () => readdirSync(dir).filter((d) => /^[0-9a-f]{12}$/.test(d)).map((d) => { try { return [d, status(d)]; } catch { return [d, null]; } }).filter(([, s]) => s).map(([d, s]) => ({ id: d, state: s.state, goal: s.goal, ...plan.listed(s), updated: s.updated })).sort((a, b) => (a.updated < b.updated ? 1 : -1));
     const close = () => { for (const L of live.values()) { L.stop = true; L.child?.stop(); } };
     return { start, status, stop, change, list, active, close, live };
 }
