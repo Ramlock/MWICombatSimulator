@@ -435,9 +435,10 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
             : r.kind === 'steps' ? t('progress.partStepsShort')
             : r.kind === 'step' ? stepLabel(t, r.index)
             : r.kind === 'moreSteps' ? t('progress.partMoreSteps', { n: r.stepsLeft })
+            : r.kind === 'base' ? t('progress.partBase')
             : t('progress.partConfirmation');
         // A long stage name is a short label; its sentence (the step limit, when the final check runs) is the label's help mark.
-        const labelTip = r.kind === 'steps' ? t('progress.partSteps', { n: r.maxSteps }) : r.kind === 'confirmation' && r.state === 'waiting' ? t('progress.partConfirmationWaiting') : '';
+        const labelTip = r.kind === 'steps' ? t('progress.partSteps', { n: r.maxSteps }) : r.kind === 'base' ? t('progress.partBaseTip') : r.kind === 'confirmation' && r.state === 'waiting' ? t('progress.partConfirmationWaiting') : '';
         const rounded = r.round !== undefined && r.round !== null && r.state !== 'waiting';
         const race = rounded && r.state === 'running';
         // The row's winner under its check (one code flow for every kind of row): the row reads "Checking the winner", the Details cell names the change and
@@ -468,8 +469,8 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         const left = !rounded && (r.kind === 'halving' || r.kind === 'foods' || r.kind === 'drinks') && r.candidatesLeft != null ? r.candidatesLeft : null;
         // A row that is done has no candidate in the running nor set aside: its race is over (a done row whose winner its check left out says so in Details).
         const over = r.state === 'done';
-        // Progress of a race row: its candidates ruled out over all its candidates (a count of candidates, not of time); a done row is 100 %.
-        const ruled = rounded && (over || Number(r.candidates) > 0) ? (over ? 100 : Math.min(100, Math.max(0, (100 * (Number(r.dropped) || 0)) / Number(r.candidates)))) : null;
+        // Progress of a race row: its candidates no longer measured (ruled out, or about at the limit) over all its candidates (a count of candidates, not of time); a done row is 100 %.
+        const ruled = rounded && (over || Number(r.candidates) > 0) ? (over ? 100 : Math.min(100, Math.max(0, (100 * ((Number(r.dropped) || 0) + (Number(r.near) || 0))) / Number(r.candidates)))) : null;
         const pctCell = ruled === null ? '<td></td>' : `<td class="whatif-part-pct"><div class="whatif-pct-in"><div class="progress whatif-progress" style="height: 6px;"><div class="progress-bar" style="width: ${ruled}%"></div></div><span class="num">${Math.floor(ruled)}%</span></div></td>`;
         // Details: the winner under check and its runs; otherwise the runs of this round kept from before a stop, and the last winner a check left out (every
         // one, with the check's two figures, in its help mark). A long text is cut, its whole text the cell's tooltip; it never widens the column.
@@ -480,6 +481,8 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
                 ...(lastFail ? [`<span class="whatif-part-what" data-left-out="${failed.length}" data-ending="${esc(lastFail.ending ?? '')}">${esc(t(lastFail.ending === 'unsure' ? (over ? 'progress.unsureEnded' : 'progress.unsureGoesOn') : over ? 'progress.leftOutEnded' : 'progress.leftOutGoesOn'))} ${whatHtml(lastFail)}</span>`] : []),
                 // The changes that winner had put out and that came back into the race (progress.stageBack), while the race goes on.
                 ...(lastFail && !over && Number(r.back) > 0 ? [`<span class="whatif-part-runs whatif-part-back">${plural(t, 'progress.backInRace', r.back, { n: num(r.back) })}</span>`] : []),
+                // The changes stopped at the run limit (rounds.mjs stopNear), while the race goes on and after it.
+                ...(rounded && Number(r.near) > 0 ? [`<span class="whatif-part-runs whatif-part-near">${plural(t, 'progress.near', r.near, { n: num(r.near) })}</span>`] : []),
                 // The runs going at this moment (progress.inFlight.runs, the core's count), on the running race stage's row only.
                 ...(race && Number(p.inFlight?.runs) > 0 ? [`<span class="whatif-part-runs whatif-part-flying">${plural(t, 'progress.inFlight', p.inFlight.runs, { n: num(p.inFlight.runs) })}</span>`] : [])];
         const failTip = failed.map((f) => plainOf(t('progress.leftOutTip', { change: whatHtml(f), ending: f.ending ? endingText(f, t, f.goal) : esc(t('progress.leftOutPlain')), gain: pm(f.gainPerUser, f.sePerUser), buyer: pm(f.buyerNet, f.buyerNetSe), seeds: num(f.seeds) }))).join('\n');
@@ -517,6 +520,7 @@ export function renderRounds(round, t, names = null) {
         ...(prov ? [`<span data-rounds="firstLook">${chip(esc(plural(t, 'rounds.firstLook', round.firstLook?.total ?? 0, { have: round.firstLook?.have ?? 0, total: round.firstLook?.total ?? 0 })))}</span>`] : [
             fig(t('rounds.contending'), `<span data-rounds="contending">${num(c.contending)}</span>`),
             fig(t('rounds.paused'), `<span data-rounds="paused">${num(c.paused)}</span>`) + help(esc(t('rounds.pausedTip'))),
+            ...(c.near ? [`<span data-rounds="near">${fig(t('rounds.near'), num(c.near))}</span>` + help(esc(t('rounds.status.nearTip', { n: plainNum(round.nearRuns ?? 8) })))] : []),
             ...(c.refuted ? [fig(t('rounds.refuted'), num(c.refuted))] : []),
             // The leaders this race's check left out, by ending (round.candidates.leftOut), each count only when above 0.
             ...[['loss', 'outLoss'], ['small', 'outSmall'], ['unsure', 'outUnsure']].filter(([e]) => c.leftOut?.[e] > 0).map(([e, k]) => `<span data-rounds="out-${e}">${fig(t('rounds.' + k), num(c.leftOut[e]))}</span>` + help(esc(t('rounds.outTip')))),
@@ -532,7 +536,7 @@ export function renderRounds(round, t, names = null) {
         // A pool the core has not sorted yet (no row has enough runs for a figure; `sortedBy` null, the column it will sort by in `sortPending`) keeps the build order.
         const colName = (c) => t(c === 'reading' ? 'col.partyGain' : c === 'buyerNet' ? 'col.buyerGain' : 'rounds.col.' + c);
         const order = p.sortedBy ? ' · ' + t('rounds.sortedBy', { col: colName(p.sortedBy) }) : p.sortPending ? ' · ' + t('rounds.sortedByLater', { col: colName(p.sortPending) }) : '';
-        const title = `${esc(t('rounds.pool.' + kind))}</b> ${owner ? chip(esc(who(owner))) : ''}${prov ? chip(esc(counts)) : chip(`<span class="whatif-chip-k">${esc(t('progress.col.contending'))}</span> ${num(p.contending)}`) + chip(`<span class="whatif-chip-k">${esc(t('progress.col.paused'))}</span> ${num(p.paused)}`)}${order ? chip(esc(order.replace(/^ · /, ''))) : ''}${help(esc(width.replace(/^ · /, '')))}<b>`;
+        const title = `${esc(t('rounds.pool.' + kind))}</b> ${owner ? chip(esc(who(owner))) : ''}${prov ? chip(esc(counts)) : chip(`<span class="whatif-chip-k">${esc(t('progress.col.contending'))}</span> ${num(p.contending)}`) + chip(`<span class="whatif-chip-k">${esc(t('progress.col.paused'))}</span> ${num(p.paused)}`) + (p.near ? chip(`<span class="whatif-chip-k">${esc(t('rounds.near'))}</span> ${num(p.near)}`) : '')}${order ? chip(esc(order.replace(/^ · /, ''))) : ''}${help(esc(width.replace(/^ · /, '')))}<b>`;
         // A candidate ruled out is not listed (the heading counts it).
         const leaders = (p.leaders || []).filter((l) => l.status !== 'refuted');
         // A foods or drinks pool: one column per slot, the cell holding only the new item of a slot the candidate changes and nothing where the slot
@@ -553,7 +557,7 @@ export function renderRounds(round, t, names = null) {
         const rows = leaders.map((l) => {
             // The status in plain words; a row with no fresh run yet says so there. A range that reaches 0 greys the row (status zero).
             // One or two words that say what a user can do with the row; the counts and the internal state are the cell's tooltip (facts only).
-            const sk = l.tooFew ? 'tooFew' : l.status, vals = { n: l.status === 'first' ? l.seeds : l.readingSeeds, more: Math.max(0, readingMin - (l.readingSeeds ?? 0)), min: readingMin };
+            const sk = l.tooFew ? 'tooFew' : l.status, vals = { n: l.status === 'first' || l.status === 'near' ? l.seeds : l.readingSeeds, more: Math.max(0, readingMin - (l.readingSeeds ?? 0)), min: readingMin };
             const status = t('rounds.status.' + sk), statusTip = t('rounds.status.' + sk + 'Tip', vals);
             const figSeeds = figureSeeds(l);
             const hours = Number.isFinite(l.hours) ? `<td class="num" title="${esc(t('rounds.hoursTitle', { search: formatNumber(l.searchHours), fresh: formatNumber(l.readHours) }))}">${num(l.hours)}</td>` : '<td class="num">—</td>';
@@ -916,7 +920,7 @@ export function soFarSteps(round, progress, steps = []) {
     if (!round || !Array.isArray(round.pools) || !/^(screen|greedy step \d+)$/.test(String(round.stage)) || round.stage !== now) return [];
     const taken = new Set((steps || []).flatMap((s) => (Array.isArray(s.members) && s.members.length ? s.members : [s]).map((m) => m.desc)));
     return round.pools.flatMap((p) => p.leaders || [])
-        .filter((l) => l.status !== 'refuted' && !l.tooFew && figureSeeds(l) >= FIGURE_MIN_SEEDS && Number(l.reading) > 0 && !taken.has(l.desc))
+        .filter((l) => l.status !== 'refuted' && l.status !== 'near' && !l.tooFew && figureSeeds(l) >= FIGURE_MIN_SEEDS && Number(l.reading) > 0 && !taken.has(l.desc))
         .sort((a, b) => b.reading - a.reading)
         .map((l) => ({ player: l.player, desc: l.desc, gainPerUser: l.reading, sePerUser: halfOf(l.low, l.high), buyerNet: l.buyerNet, buyerNetSe: halfOf(l.netLow, l.netHigh), cost: l.cost, payback: l.payback, soFar: true }));
 }
@@ -953,7 +957,7 @@ function changesBlock(result, t, shown, td) {
         if (!w) return esc(t('result.ch.state.' + e.state));
         const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
         const by = (w.by || []).map(name).join(', ');
-        const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(paybackText(w.payLimit, t, true)) }) : t('result.ch.why.' + w.out, { by });
+        const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(paybackText(w.payLimit, t, true)) }) : t('result.ch.why.' + w.out, { by });
         return main + ' · ' + at;
     };
     const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];

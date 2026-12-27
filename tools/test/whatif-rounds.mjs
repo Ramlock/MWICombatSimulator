@@ -122,9 +122,13 @@ const goal = 'profit';
 }
 
 // The tie rule (eliminate, tieOf): the higher change A and each other standing change B are tied when A's upper end minus B's lower end (raw units, 3 errors)
-// is below the bar of A's player; the pool ends when every other one is tied (they go out as 'tied').
+// is below the tie width of A's player; the pool ends when every other one is tied (they go out as 'tied').
 {
-    const E = (cands, bars = new Map([['A', 10]]), extra = {}) => R.eliminate(cands, { goal, mult: 3, bars, ...extra });
+    // The limit that rules a change out (`bars`, the smallest gain worth showing) and the tie width (`ties`, 1%) are two values: each rule reads its own.
+    const two = (cands, bar, tie) => { R.eliminate(cands, { goal, mult: 3, bars: new Map([['A', bar]]), ties: new Map([['A', tie]]) }); return cands.map((c) => c.out); };
+    check(two([cand('small', 2, 1)], 1.2, 10)[0] === undefined && two([cand('small', 2, 1)], 10, 1.2)[0] === 'bar', 'two values: a change with its best case at 5 stays at a limit of 1.2 (tie width 10) and leaves at a limit of 10');
+    check(two([cand('b', 98, 1), cand('l', 100, 1)], 1.2, 10)[0] === 'tied' && two([cand('b', 98, 1), cand('l', 100, 1)], 10, 1.2)[0] === undefined, 'two values: a best-case gap of 8 is a tie at a tie width of 10, whatever the limit, and none at a width of 1.2');
+    const E = (cands, bars = new Map([['A', 10]]), extra = {}) => R.eliminate(cands, { goal, mult: 3, bars, ties: bars, ...extra });
     const ids = (p) => p.changes.map((c) => c.id).join();
     // l 100 +- 3 (97..103), b 98 +- 3 (95..101): the best-case gap 103 - 95 = 8 is under the bar 10: tied, the pool ends on the higher mean.
     let set = [cand('b', 98, 1), cand('l', 100, 1)], r = E(set);
@@ -159,7 +163,7 @@ const goal = 'profit';
 // The tie rule in both directions (the owner, 2026-11-14): A and B are tied only when A's upper end minus B's lower end AND B's upper end minus A's lower
 // end are both below the bar; a tied change keeps its A (tiedTo) and comes back when that A goes out for any reason or is refuted (releaseOut).
 {
-    const E = (cands, bars = new Map([['A', 10]]), extra = {}) => R.eliminate(cands, { goal, mult: 3, bars, ...extra });
+    const E = (cands, bars = new Map([['A', 10]]), extra = {}) => R.eliminate(cands, { goal, mult: 3, bars, ties: bars, ...extra });
     const ids = (p) => p.changes.map((c) => c.id).join();
     const est = (q, se) => ({ net: q, netSe: se, gain: q, se, accepted: q > 2 * se });
     // a leads per coin (30 +- 8 for 10: 3.0 per coin, 0.6..5.4) over b (200 +- 1 for 100: 2.0 per coin, 1.97..2.03); neither is beaten per coin. In raw
@@ -195,7 +199,7 @@ const goal = 'profit';
 // A knocked-out change comes back when the change that knocked it out leaves the race (the owner's pick, 2026-11-27: "Knocked-out changes come back"): by the
 // bar, by the payback limit or beaten by a third one; only when no other change that had put it out still stands; along the chain; never what the current setup beats.
 {
-    const E = (cands, bars = new Map([['A', 10]]), extra = {}) => R.eliminate(cands, { goal, mult: 3, bars, ...extra });
+    const E = (cands, bars = new Map([['A', 10]]), extra = {}) => R.eliminate(cands, { goal, mult: 3, bars, ties: bars, ...extra });
     const ids = (p) => p.changes.map((c) => c.id).join();
     const est = (q, se) => ({ net: q, netSe: se, gain: q, se, accepted: q > 2 * se });
     const outs = (list) => list.map((c) => `${c.id}:${c.out ?? '-'}`).join(' ');
@@ -271,6 +275,37 @@ const goal = 'profit';
     check(near([same, close])?.rounds === 80 && near([same])?.rounds === null && near([far])?.rounds === null, 'nearest: a pool that cannot be told counts as far; alone it shows as more than 999');
     check(near([four, one]) === null && near([]) === null, 'nearest: a pool of four or more, or one change alone, takes no part; none gives null');
     check(near([P(cand('a', 100, 10), cand('b', 80, 10), cand('c', 85, 10))])?.rounds === 150, 'nearest: three standing use the top two by mean (100 and 85: margins 60 over a gap 15 at 10 rounds: 150)');
+}
+
+// The run limit (eliminate, stopNear): a change still standing after `nearRuns` runs with its range on both sides of its player's bar stops being measured ('near').
+{
+    const runs = (k) => Array.from({ length: k }, (_, i) => i + 1), at = (id, q, se, k, extra = {}) => { const c = cand(id, q, se, 0, extra); c.est.seeds = runs(k); return c; };
+    const E = (list, extra = {}) => R.eliminate(list, { goal, mult: 3, bars: new Map([['A', 10]]), ties: new Map(), nearRuns: 8, ...extra });
+    // 12 +- 3 is 9 to 15: on both sides of a bar of 10.
+    let c = at('c', 12, 1, 8), r = E([c]);
+    check(c.out === 'near' && r[0].changes.length === 0 && r[0].noChange === true, 'run limit: after 8 runs with the range on both sides of the bar it stops, and the pool ends with no change', JSON.stringify([c.out, r[0].noChange]));
+    c = at('c', 12, 1, 7); E([c]); check(!c.out, 'run limit: 7 runs, still measured');
+    c = at('c', 12, 1, 8); E([c], { nearRuns: 0 }); check(!c.out, 'run limit: 0 is no limit');
+    c = at('c', 13, 1, 8); E([c]); check(!c.out, 'run limit: a range from exactly the bar up (10 to 16) is a clear gain and goes on');
+    c = at('c', 7, 1, 8); E([c]); check(c.out === 'near', 'run limit: a range up to exactly the bar (4 to 10) is still undecided');
+    c = at('c', 6.9, 1, 8); E([c]); check(c.out === 'bar', 'run limit: a range wholly under the bar is ruled out, not undecided');
+    c = at('c', 12, 1, 8, { player: 'Z' }); E([c]); check(!c.out, 'run limit: a player with no bar has none');
+    // Another change's worst case above its best case comes first: it is ruled out, not undecided.
+    let s = [at('w', 100, 1, 8), at('c', 12, 1, 8)]; E(s);
+    check(s[1].out === 'beaten' && !s[0].out, 'run limit: a change another one beats is ruled out, whatever its runs', s.map((x) => x.out).join());
+    // A paid pool ranks per coin: cheap (12 +- 3 for 1 coin, 9 to 15 a coin) beats dear (200 +- 3 for 100 coins, 2 a coin); cheap stops at the run limit, so dear comes back and stands.
+    s = [at('cheap', 12, 1, 8), at('dear', 200, 1, 3)]; s[0].cost = { cost: 1 }; s[1].cost = { cost: 100 };
+    E(s, { nearRuns: 0 }); const beaten = s[1].out === 'beaten';
+    r = E(s);
+    check(beaten && s[0].out === 'near' && !s[1].out && r[0].changes.map((x) => x.id).join() === 'dear' && r[0].noChange === false, 'run limit: a change that stops has left the race, so what only it had beaten comes back in the same round', s.map((x) => x.out).join());
+    // It never comes back by itself, nor when a winner's check fails; and it is counted apart.
+    s = [at('w', 100, 1, 8), at('c', 12, 1, 8), at('b', 80, 1, 8)]; s[1].out = 'near'; E(s); s[0].refuted = true;
+    const back = R.reopen(s, s[0], { goal, mult: 3, bars: new Map([['A', 10]]), ties: new Map(), nearRuns: 8 }), n = R.countsOf(s);
+    check(back.map((x) => x.id).join() === 'b' && s[1].out === 'near', 'run limit: a failed winner brings back what it had beaten, not a change that had stopped', back.map((x) => x.id).join());
+    check(n.near === 1 && n.dropped === 1 && n.contending === 1 && n.paused === 0, 'run limit: counted apart, neither ruled out nor in the running', JSON.stringify(n));
+    R.stampOut(s, { round: 7, stage: 'screen', bars: new Map([['A', 10]]), barPct: 0.12 });
+    const e = R.changeEntry({ desc: 'c', kind: 'house', ...s[1], est: { ...s[1].est, gain: 12, se: 1 } }, { goal, n: 1 });
+    check(e.state === 'near' && e.why.out === 'near' && e.why.runs === 8 && e.why.bar === 10 && e.why.pct === 0.12 && e.why.round === 7, 'run limit: the saved entry says so, with the bar, its share and the runs', JSON.stringify([e.state, e.why]));
 }
 
 // The bar of each player (buyer.mjs barsFrom, the function core.mjs and a script on saved runs both use): 1% of his own loot-per-user-minus-supplies mean.
@@ -388,11 +423,11 @@ console.log(fails ? `${fails} FAILED` : 'all passed');
     const seeds16 = Array.from({ length: 16 }, (_, i) => i + 1);
     const mk = (id, player, q, se, cost = 0) => ({ id, desc: id, kind: 'house', player, cost: { cost }, monotone: false, est: { net: q, netSe: se, gain: q * 2, se: se * 2, seeds: seeds16, score: cost > 0 ? q / cost : q }, k: 16 });
     const bar = mk('bar', 'A', 2, 1), pay = mk('pay', 'B', 2, 1, 1000), x = mk('x', 'C', 100, 1), y = mk('y', 'C', 10, 1), ta = mk('ta', 'D', 100, 5), tb = mk('tb', 'D', 95, 5);
-    const all = [bar, pay, x, y, ta, tb], bars = new Map([['A', 10], ['D', 50]]), opts = { goal, mult: 3, byPlayer: true, bars, payLimit: 100 };
+    const all = [bar, pay, x, y, ta, tb], bars = new Map([['A', 10], ['D', 50]]), opts = { goal, mult: 3, byPlayer: true, bars, ties: bars, payLimit: 100 };
     R.eliminate(all, opts);
-    R.stampOut(all, { round: 4, stage: 'screen', bars, payLimit: 100 });
+    R.stampOut(all, { round: 4, stage: 'screen', bars, barPct: 0.12, payLimit: 100 });
     const e = (c) => R.changeEntry(c, { goal, n: 2, coverage: 0.99 });
-    check(e(bar).state === 'out' && e(bar).why?.out === 'bar' && e(bar).why.bar === 10 && e(bar).why.round === 4 && e(bar).why.stage === 'screen', 'out reason: under the bar, with the bar, the round and the stage', JSON.stringify(e(bar).why));
+    check(e(bar).state === 'out' && e(bar).why?.out === 'bar' && e(bar).why.bar === 10 && e(bar).why.pct === 0.12 && e(bar).why.round === 4 && e(bar).why.stage === 'screen', 'out reason: under the bar, with the bar, the share it is, the round and the stage', JSON.stringify(e(bar).why));
     check(e(pay).why?.out === 'payback' && e(pay).why.payLimit === 100, 'out reason: over the payback limit, with the limit', JSON.stringify(e(pay).why));
     check(e(y).why?.out === 'beaten' && JSON.stringify(e(y).why.by) === '["x"]', 'out reason: beaten, with the change that beat it', JSON.stringify(e(y).why));
     check(e(tb).why?.out === 'tied' && JSON.stringify(e(tb).why.by) === '["ta"]', 'out reason: tied, with the change it is tied to', JSON.stringify(e(tb).why));
