@@ -24,6 +24,7 @@ const cut = (from, to) => {
 const emptyDecl = cut('const EMPTY_PLAYER_DATA', '\n') + '\n';
 const importSrc = cut('function mergePlayerImport', 'function doSoloImport()');
 const updateSrc = cut('function updateNextPlayer', '\nfunction showErrorModal');
+const renamedSrc = fs.readFileSync(path.join(ROOT, 'src', 'renamedItems.mjs'), 'utf8').replace(/^export /gm, '');
 const EMPTY = JSON.parse(vm.runInNewContext(emptyDecl + 'EMPTY_PLAYER_DATA'));
 
 // A made-up character; every value depends on the seed, so no two seeds share a value in any kind.
@@ -86,12 +87,14 @@ function makePage(map, { screenSave } = {}) {
     const els = {};
     const el = (id) => (els[id] ||= { id, value: id.startsWith('inputSetGroup') ? '' : PRIOR, checked: PRIOR });
     const ctx = {
-        document: { getElementById: (id) => el(id), querySelector: (sel) => el(sel) },
+        document: { getElementById: (id) => el(id), querySelector: (sel) => el(sel), querySelectorAll: () => [] }, // emptySlots renames the page's tabs: the stub page has none
         player: { houseRooms: {}, achievements: {} },
         houseRoomDetailMap: { a: { hrid: '/house_rooms/dojo' }, b: { hrid: '/house_rooms/gym' } },
         achievementDetailMap: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, { hrid: '/achievements/a' + n }])),
+        // Where an import keeps its talismans is covered by tools/test/talismans.mjs and talismans-page.mjs.
+        importedTalismans: (s) => ('talismans' in s ? s.talismans : undefined),
         triggerMap: {}, playerDataMap: { ...map }, currentPlayerTabId: '1', saved: [], guildSeen: undefined,
-        fixTriggerMap: () => {}, setPlayerTalismans: () => {}, applyLabyrinthUpgradesToState: () => {}, refreshAchievementStatics: () => {}, applyGuildBuffsToState: () => {},
+        fixTriggerMap: () => {}, setPlayerTalismans: () => {}, setPlayerShrineLevels: (l) => { ctx.shrineLevels = l; }, applyLabyrinthUpgradesToState: () => {}, refreshAchievementStatics: () => {}, applyGuildBuffsToState: () => {},
         JSON, Object, Array, String, Boolean, console,
         // src/groupSelection.mjs is covered by tools/test/group-selection.mjs; here the pasted object has slots only.
         splitGroupImport: (m) => ({ slots: m, selected: null, fight: null }), applyGroupSelection: () => ({ skipped: [] }),
@@ -99,7 +102,7 @@ function makePage(map, { screenSave } = {}) {
     ctx.getImportedGuildBuffs = (s) => { ctx.guildSeen = s.guildCombatBuffLevels ?? s.guildBuffs; return {}; };
     ctx.savePreviousPlayer = (id) => { ctx.saved.push(id); if (screenSave) ctx.playerDataMap[id] = screenSave; };
     vm.createContext(ctx);
-    vm.runInContext(emptyDecl + importSrc + updateSrc, ctx);
+    vm.runInContext(renamedSrc + emptyDecl + importSrc + updateSrc, ctx);
     return { els, ctx, el };
 }
 const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -210,10 +213,11 @@ for (const path_ of ['boxes', 'all']) {
     checks++;
 }
 
-// 7. The all-in-one box with a slot absent keeps that slot (it used to be dropped).
+// 7. The all-in-one box with a slot absent empties that slot (emptySlots), per the 2026-12-10 patch note: "Import: a full party paste empties the
+// player tabs it does not fill".
 {
     const page = runParty('all', priors(), { 1: exportOf(3) });
-    assert.equal(page.ctx.playerDataMap['2'], priors()[2], 'all: absent slot 2 not kept');
+    assert.equal(page.ctx.playerDataMap['2'], EMPTY_JSON, 'all: absent slot 2 not emptied');
     checks++;
 }
 
@@ -234,4 +238,4 @@ for (const path_ of ['boxes', 'all']) {
     checks++;
 }
 
-console.log(`PASS: ${checks} checks (party import src/main.js mergePlayerImport/doGroupImport/updateNextPlayer: ${toggles.length} kinds off, both paths; single skill levels; empty slot; powerLevel; screen save; absent slot; profileSeen ignored)`);
+console.log(`PASS: ${checks} checks (party import src/main.js mergePlayerImport/doGroupImport/updateNextPlayer: ${toggles.length} kinds off, both paths; single skill levels; empty slot; powerLevel; screen save; absent slot emptied; profileSeen ignored)`);

@@ -1,6 +1,7 @@
 import Buff from "./buff";
 import abilityDetailMap from "./data/abilityDetailMap.json";
 import Trigger from "./trigger";
+import { scaleAbilityBuff } from "./buffScaling";
 
 const abilityFromCombatStat = {
     "blaze":
@@ -28,6 +29,8 @@ const abilityFromCombatStat = {
                 "damageOverTimeDuration": 0,
                 "armorDamageRatio": 0,
                 "armorDamageRatioLevelBonus": 0,
+                "overallResistanceDamageRatio": 0,
+                "overallResistanceDamageRatioLevelBonus": 0,
                 "hpDrainRatio": 0,
                 "pierceChance": 0,
                 "blindChance": 0,
@@ -80,6 +83,8 @@ const abilityFromCombatStat = {
                 "damageOverTimeDuration": 0,
                 "armorDamageRatio": 0,
                 "armorDamageRatioLevelBonus": 0,
+                "overallResistanceDamageRatio": 0,
+                "overallResistanceDamageRatioLevelBonus": 0,
                 "hpDrainRatio": 0,
                 "pierceChance": 0,
                 "blindChance": 0,
@@ -120,6 +125,7 @@ class Ability {
         this.cooldownDuration = gameAbility.cooldownDuration;
         this.castDuration = gameAbility.castDuration;
         this.isSpecialAbility = gameAbility.isSpecialAbility;
+        this.isCharged = gameAbility.isCharged;
 
         this.abilityEffects = [];
 
@@ -135,6 +141,7 @@ class Ability {
                 damageOverTimeRatio: effect.damageOverTimeRatio,
                 damageOverTimeDuration: effect.damageOverTimeDuration,
                 armorDamageRatio: effect.armorDamageRatio + (this.level - 1) * effect.armorDamageRatioLevelBonus,
+                overallResistanceDamageRatio: (effect.overallResistanceDamageRatio ?? 0) + (this.level - 1) * (effect.overallResistanceDamageRatioLevelBonus ?? 0),
                 hpDrainRatio: effect.hpDrainRatio,
                 pierceChance: effect.pierceChance,
                 blindChance: effect.blindChance,
@@ -205,6 +212,8 @@ class Ability {
             return true;
         }
 
+        this.updateExpectedBuffStrength(source);
+
         let shouldTrigger = true;
         for (let i = 0; i < this.triggers.length; i++) {
             if (!this.triggers[i].isActive(source, target, friendlies, enemies, currentTime)) {
@@ -214,6 +223,25 @@ class Ability {
         }
 
         return shouldTrigger;
+    }
+
+    // Each "is inactive" trigger learns the strength (|ratio| + |flat|) of the
+    // strongest buff of its kind this ability would give now (scaled as the cast scales it), so trigger.js lets the cast upgrade a weaker one.
+    updateExpectedBuffStrength(source) {
+        for (const trigger of this.triggers) {
+            if (trigger.comparatorHrid != "/combat_trigger_comparators/is_inactive") continue;
+            const prefix = "/buff_uniques" + trigger.conditionHrid.slice(trigger.conditionHrid.lastIndexOf("/"));
+            let strongest = null;
+            for (const abilityEffect of this.abilityEffects) {
+                for (const buff of abilityEffect.buffs ?? []) {
+                    if (!buff.uniqueHrid.startsWith(prefix)) continue;
+                    const scaled = scaleAbilityBuff(buff, this, source);
+                    const strength = Math.abs(scaled.ratioBoost) + Math.abs(scaled.flatBoost);
+                    if (strongest == null || strength > strongest) strongest = strength;
+                }
+            }
+            trigger.expectedStrength = strongest;
+        }
     }
 }
 

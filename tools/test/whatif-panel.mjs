@@ -2,7 +2,8 @@
 // (per-user gain and error, cost with "≤" for an upper bound, payback, running spend), applies a row's ops to the page's
 // slots (naming a player the page lacks instead of applying), lists where the page's setup differs from the search's,
 // and every string it uses exists in English, Portuguese and Chinese.
-// Usage: node tools/test/whatif-panel.mjs        Exit code 0 on pass, 1 on fail.
+// Usage: node tools/test/run-tests.mjs whatif-panel.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -65,6 +66,13 @@ const slots = [{ id: '1', name: 'Alpha', json: JSON.stringify(setup(5)) }, { id:
 
 check('variants.mjs re-exports the shared applyOps', variants.applyOps === applyOps);
 
+// The guild's shrine levels the window fills its empty shrine fields from: the highest across the ticked slots that carry them; none -> null.
+{
+    const lv = (o) => JSON.stringify({ player: {}, guildShrineLevels: o });
+    check('shrineLevelsFromSlots: no slot carries guildShrineLevels -> null', panel.shrineLevelsFromSlots([JSON.stringify({ player: {} }), '{}', 'not json']) === null);
+    check('shrineLevelsFromSlots: one slot (Tempo 5, the others 0) -> its levels', JSON.stringify(panel.shrineLevelsFromSlots([lv({ force: 0, tempo: 5, spirit: 0, rarity: 0, scholar: 0 })])) === JSON.stringify({ force: 0, tempo: 5, spirit: 0, rarity: 0, scholar: 0 }));
+    check('shrineLevelsFromSlots: two slots -> the highest per shrine; objects as well as strings; bad values skipped', JSON.stringify(panel.shrineLevelsFromSlots([lv({ force: 2, tempo: 5 }), { guildShrineLevels: { force: 4, tempo: 1, spirit: -1, rarity: 'x' } }])) === JSON.stringify({ force: 4, tempo: 5 }));
+}
 // Which players the window ticks when it opens: a slot that holds a character (slotHasData).
 {
     const empty = { player: { attackLevel: 1, magicLevel: 1, meleeLevel: 1, rangedLevel: 1, defenseLevel: 1, staminaLevel: 1, intelligenceLevel: 1, equipment: [] }, food: { '/action_types/combat': [{ itemHrid: '' }, { itemHrid: '' }, { itemHrid: '' }] }, drinks: { '/action_types/combat': [{ itemHrid: '' }, { itemHrid: '' }, { itemHrid: '' }] }, abilities: [0, 1, 2, 3, 4].map(() => ({ abilityHrid: '', level: '1' })), triggerMap: {}, zone: '/actions/combat/fly', simulationTime: '100', houseRooms: { '/house_rooms/dojo': 0 } };
@@ -79,6 +87,34 @@ check('variants.mjs re-exports the shared applyOps', variants.applyOps === apply
         w((o) => { o.abilities[2].abilityHrid = '/abilities/x'; }),
     ].every(panel.slotHasData));
     check('slotHasData: bad JSON and nothing hold none', !panel.slotHasData('{') && !panel.slotHasData(undefined) && !panel.slotHasData('null'));
+}
+
+// The window's ticks across opens (openTicks): the first open ticks the slots holding a character; a later one keeps the window's ticks as left.
+{
+    const first = panel.openTicks([true, false, true, false, false], null);
+    check('openTicks: the first open ticks only the slots that hold a character', first.ticked.join() === '1,3' && first.hadData.join() === '1,3');
+    const none = panel.openTicks([false, false, false, false, false], null);
+    check('openTicks: the first open with no slot holding a character ticks the first player', none.ticked.join() === '1' && none.hadData.join() === '');
+    check('openTicks: with no tab at all nothing is ticked', panel.openTicks([], null).ticked.join() === '');
+    check('openTicks: a reopen after the first player was unticked keeps it unticked', panel.openTicks([false, false, false, false, false], { ticked: [], hadData: [] }).ticked.join() === '');
+    const left = { ticked: ['3', '5'], hadData: ['1', '3'] }; // the window was left with slot 1 unticked and the empty slot 5 ticked
+    check('openTicks: a reopen keeps the ticks as the window was left, an untick and a tick of an empty slot alike', panel.openTicks([true, false, true, false, false], left).ticked.join() === '3,5');
+    const imported = panel.openTicks([true, false, true, true, false], left);
+    check('openTicks: a slot that came to hold a character since the last open (a new import) starts ticked; one that held one keeps its tick as left', imported.ticked.join() === '3,4,5' && imported.hadData.join() === '1,3,4');
+    const cleared = panel.openTicks([true, false, false, false, false], { ticked: ['1', '3', '5'], hadData: ['1', '3'] });
+    check('openTicks: a ticked slot that held a character and holds none now (cleared) is unticked; a hand tick of a slot that never held one stays', cleared.ticked.join() === '1,5' && cleared.hadData.join() === '1');
+    check('openTicks: a cleared slot that comes to hold a character again is ticked again', panel.openTicks([true, false, true, false, false], cleared).ticked.join() === '1,3,5');
+    check('openTicks: a three-tab page drops the ticks of tabs it no longer has', panel.openTicks([true, false, true], left).ticked.join() === '3');
+}
+
+// A budget box nobody typed in starts at the kept export's liquid Coin (budgetDefault); no export, or one with no coin (a party export), is empty (no limit).
+{
+    const kept = panel.parseExport(JSON.stringify({ coin: 1234.7, inventory: [], learnedAbilities: [] }));
+    check('parseExport keeps the export\'s coin', kept.ok && kept.data.coin === 1234.7);
+    check('budgetDefault: a kept export with coin gives that coin as a whole number', panel.budgetDefault(kept.data) === '1234');
+    check('budgetDefault: no kept export gives an empty box', panel.budgetDefault(null) === '');
+    check('budgetDefault: a kept coin of 0 gives an empty box (0 would read as no limit) and noCoinHeld says no Coin is held; a coin above 0 or none does not', panel.budgetDefault({ coin: 0, inventory: [] }) === '' && panel.noCoinHeld({ coin: 0, inventory: [] }) === true && panel.noCoinHeld(kept.data) === false && panel.noCoinHeld({ inventory: [] }) === false && panel.noCoinHeld(null) === false);
+    check('budgetDefault: a kept export without coin gives an empty box', panel.budgetDefault({ inventory: [], learnedAbilities: [] }) === '' && panel.budgetDefault({ coin: 'x', inventory: [] }) === '');
 }
 
 {
@@ -170,7 +206,16 @@ const result = {
     check('prices row: the simulator\'s own saved snapshot is always shown, in amber, even 1 hour old', /<span data-prices-stale><span class="whatif-chip whatif-chip-warn" title="Prices: the simulator's own saved snapshot of 2023-11-14 22:13 UTC \(1 hour old\), not the market of now\./.test(panel.renderResult(committed, t, snapAt(3600))) && panel.renderResult(committed, t, at).includes("simulator's own saved snapshot of 2023-11-14 22:13 UTC (3 days old)"));
     check('result: ages in hours and minutes', panel.age(7200, t) === '2 hours' && panel.age(59, t) === '0 minutes' && panel.age(-5, t) === '0 minutes');
     check('result: no price time, no price line', !panel.renderResult({ ...result, options: {} }, t).includes('Prices:'));
-    check('result: no over-budget rows, no group', !panel.renderResult({ ...result, overBudget: [] }, t).includes(locales.en.result.overBudget));
+    {   // Row 174: the enhancement steps the best-in-slot rule left out (result.notBestInSlot) show in the same left-out chips and lists, with the reason "not best in slot".
+        const nbRows = [{ id: 'nb1', player: 'Alpha', slot: 'main_hand', desc: 'Alpha Old staff +5 → +8', from: { item: '/items/old_staff', level: 5 }, to: { item: '/items/old_staff', level: 8 }, reason: 95 }, { id: 'nb2', player: 'Beta', slot: 'body', desc: 'Beta Old robe +3 → +5', from: { item: '/items/old_robe', level: 3 }, to: { item: '/items/old_robe', level: 5 }, reason: 95 }];
+        const nb = panel.renderResult({ ...result, notBestInSlot: nbRows }, t), nbList = nb.slice(nb.indexOf('id="whatIfNotBestInSlot"'));
+        check('not best in slot: a left-out chip "2 not best in slot" beside the over-budget one, opening its list under See details', /<button type="button" class="whatif-chip whatif-chip-warn" data-left-out="notBestInSlot" data-whatif-more="whatIfNotBestInSlot whatIfDetails"[^>]*>2 not best in slot<\/button>/.test(nb) && nb.includes('data-left-out="overBudget"'), (nb.match(/data-left-out="[^"]*"[^>]*>[^<]*/g) || []).join(' | '));
+        check('not best in slot: its list (heading, count, Player and Change) holds each step, closed', nb.includes('>' + locales.en.result.notBestInSlot + '<') && /<table[^>]*id="whatIfNotBestInSlot" hidden>/.test(nb) && nbList.includes('<td>Alpha</td><td><span class="whatif-from">Old staff +5</span><span class="whatif-arrow">→</span><span class="whatif-to">+8</span></td>') && nbList.includes('<td>Beta</td>'), nbList.slice(0, 300));
+        check('not best in slot: one step reads "1 not best in slot"; none, no chip and no list', panel.renderResult({ ...result, notBestInSlot: nbRows.slice(0, 1) }, t).includes('>1 not best in slot<') && !panel.renderResult(result, t).includes('whatIfNotBestInSlot') && !panel.renderResult({ ...result, notBestInSlot: [] }, t).includes('whatIfNotBestInSlot'));
+        check('not best in slot: the other left-out lists are unchanged', panel.renderResult({ ...result, notBestInSlot: nbRows }, t).replace(/<button[^>]*data-left-out="notBestInSlot"[^]*?<\/button>/, '').replace(/<div class="whatif-fold-line"><span class="fw-bold">Not best in slot[^]*?<\/table>/, '') === panel.renderResult(result, t));
+        check('not best in slot: its strings in en, pt and zh', ['leftOutNotBest', 'leftOutNotBestOne', 'notBestInSlot', 'notBestInSlotNote'].every((k) => ['en', 'pt', 'zh'].every((l) => typeof locales[l].result[k] === 'string' && locales[l].result[k] !== '')));
+    }
+    check('result: no over-budget rows, no group',!panel.renderResult({ ...result, overBudget: [] }, t).includes(locales.en.result.overBudget));
     check('result: no steps reads as such', panel.renderResult({ ...result, steps: [], confirmation: undefined }, t).includes(locales.en.result.noSteps));
 }
 
@@ -222,6 +267,24 @@ const result = {
     check('confirmation: a party payback of 0 on a cost above 0 (older result) shows "Payback days —", a payback above 0 shows the number', /Payback days —<\/div>/.test(panel.renderResult(zeroOld, t)) && !/Payback days <span data-num="0"/.test(panel.renderResult(zeroOld, t)));
     zeroOld.confirmation = { ...zeroOld.confirmation, cost: 0, payback: 0 };
     check('confirmation: the same on a cost of exactly 0 says N/A (older result)', panel.renderResult(zeroOld, t).includes('Payback days N/A</div>'));
+    // A payback that rests on a gain reading "no change" shows a dash, the real days in its hover title; a free change keeps N/A.
+    const nc = JSON.parse(JSON.stringify(full));
+    Object.assign(nc.steps[0], { buyerNet: 50, buyerNetSe: 77 });
+    Object.assign(nc.singles[0], { buyerNet: 50, buyerNetSe: 77 });
+    nc.confirmation.buyerByPlayer.Alpha = { gain: 50, se: 80, payback: 12.5 };
+    const ncHtml = panel.renderResult(nc, t), payTd = (tb, i, col) => [...tb.slice(tb.indexOf('<tbody')).matchAll(/<tr([^>]*)>([^]*?)<\/tr>/g)].filter((m) => !/whatif-group/.test(m[1]))[i][2].match(/<td[^>]*>[^]*?<\/td>/g)[col];
+    const [ncSteps, ncEach] = tablesOf(ncHtml);
+    const isDash = (cell, days) => /<td[^>]*>\s*<span title="[^"]*">—<\/span>\s*<\/td>/.test(cell) && cell.includes(`title="${days}"`);
+    check('no change: a Chosen changes payback is a dash with the days on hover', isDash(payTd(ncSteps, 0, 6), '22.5'), payTd(ncSteps, 0, 6));
+    check('no change: an Each change alone payback is a dash with the days on hover', isDash(payTd(ncEach, 0, 5), '22.5'), payTd(ncEach, 0, 5));
+    check('no change: a confirmation line payback is a dash with the days on hover', isDash(payTd(confOf(ncHtml), 1, 2), '≤ 12.5'), payTd(confOf(ncHtml), 1, 2));
+    const ncOld = JSON.parse(JSON.stringify(result));
+    ncOld.confirmation = { ...ncOld.confirmation, gainPerUser: 100, sePerUser: 450 };
+    check('no change: an older confirmation\'s party payback is a dash with the days on hover', /Payback days <span title="≤ 275.9">—<\/span><\/div>/.test(panel.renderResult(ncOld, t)), panel.renderResult(ncOld, t).match(/Payback days [^]*?<\/div>/)?.[0]);
+    const ncFree = JSON.parse(JSON.stringify(nc));
+    Object.assign(ncFree.steps[0], { cost: 0, payback: null, paybackOwn: null });
+    check('no change: a free change keeps N/A', payTd(tablesOf(panel.renderResult(ncFree, t))[0], 0, 6).includes('>N/A<'), payTd(tablesOf(panel.renderResult(ncFree, t))[0], 0, 6));
+    check('no change: a payback on a gain that reads as a number shows the days', !/<span title="[^"]*">—<\/span>/.test(payTd(stepsTb, 0, 6)));
     check('confirmation: an older result (no buyerByPlayer) keeps its party payback and shows the run-again line, small', old.includes('data-num="275.9"') && old.includes(locales.en.result.oldSplit) && old.includes('<div class="mb-1 small whatif-dim">') && !old.includes('pays back in'));
     check('strings: the new keys exist in en, pt, zh; the removed ones are gone from all three', ['partyGain', 'partyGainTip', 'buyerGain', 'buyerGainTip'].every((k) => ['en', 'pt', 'zh'].every((l) => typeof locales[l].col[k] === 'string' && locales[l].col[k] !== '')) && ['en', 'pt', 'zh'].every((l) => typeof locales[l].result.playerLine === 'string' && ['{{player}}', '{{gain}}', '{{se}}', '{{payback}}'].every((p) => locales[l].result.playerLine.includes(p)) &&
         ['gain', 'ownSupplies', 'ownSuppliesTip', 'spent', 'stage'].every((k) => !(k in locales[l].col)) && ['ownLine', 'budgets', 'helpsParty', 'helpsPartyHint'].every((k) => !(k in locales[l].result))) && locales.pt.col.partyGain !== locales.en.col.partyGain && locales.pt.result.playerLine !== locales.en.result.playerLine);
@@ -320,7 +383,7 @@ const result = {
     check('range width: a first round prints the width and no "was"', heading(first).includes('range width 40') && !heading(first).includes('was'), heading(first));
     check('range width: a pool with no width prints neither', !heading(panel.renderRounds({ round: 1, pools: [pool({})] }, t)).includes('range width'));
     const one = panel.renderRounds({ round: 1, pools: [pool({ leaders: [leader({ readingSeeds: 1, low: null, high: null, status: 'few' })] })] }, t);
-    check('one fresh run: no figure and no ±, a dim dash with the hover text in both gain columns, the status says how many more runs are needed', !one.includes('data-num="100"') && !one.includes('no range yet') && !tablesOf(one)[0].includes(' ± ') && (one.match(/<td class="num whatif-dim" title="Needs more runs before a figure can be shown">—<\/td>/g) || []).length === 2 && one.includes('still measuring') && one.includes('1 fresh runs so far; 7 more before the range is final'), one);
+    check('one fresh run: no figure and no ±, a dim dash with the hover text in both gain columns and Payback, the status says how many more runs are needed', !one.includes('data-num="100"') && !one.includes('no range yet') && !tablesOf(one)[0].includes(' ± ') && (one.match(/<td class="num whatif-dim" title="Needs more runs before a figure can be shown">—<\/td>/g) || []).length === 3 && one.includes('still measuring') && one.includes('1 fresh runs so far; 7 more before the range is final'), one);
     const two = panel.renderRounds({ round: 1, pools: [pool({ leaders: [leader({ readingSeeds: 2, status: 'few' }), leader({ id: 'y', readingSeeds: 8, status: 'confirmed' })] })] }, t);
     check('2 fresh runs: figure ± range and "6 more needed"; 8 runs: checked on fresh runs, no note', two.includes('2 fresh runs so far; 6 more before the range is final') && two.includes('data-num="100"') && two.includes('data-num="20"') && two.includes('>clear gain<') && two.includes('>still measuring<') && !two.includes('8 fresh runs so far'), two);
     // Fewer than 4 seeds: no figure in either gain column (one helper, rounds and Best tables); 4 and more draw as before (including the grey ≈ 0 and its row).
@@ -328,8 +391,11 @@ const result = {
     const seedsHtml = (n, o = {}) => panel.renderRounds({ round: 1, pools: [pool({ leaders: [leader({ readingSeeds: n, status: 'few', ...o })] })] }, t);
     const gone = (h) => !h.includes('data-num="100"') && !h.includes('data-num="90"') && !tablesOf(h)[0].includes(' ± ');
     check('4 seeds: the gain and the buyer gain both draw "value ± range" (3 seeds draw the dash, both columns)', !gone(seedsHtml(4)) && gone(seedsHtml(3)) && cellsOf(seedsHtml(4))[3] === '100 ± 20' && cellsOf(seedsHtml(3))[3] === '—' && cellsOf(seedsHtml(3))[4] === '—');
-    const zeroN = (n) => seedsHtml(n, { status: 'zero', reading: 5, low: -30, high: 40, buyerNet: 4, netLow: -30, netHigh: 38 });
-    check('4 seeds on a range that reaches 0 still draws the grey "≈ 0 ± X" and greys the row; under 4 it is the dash', zeroN(4).includes('<span class="whatif-dim">≈ 0 ± ') && zeroN(4).includes('<tr data-status="zero" class="whatif-dim">') && !zeroN(3).includes('≈ 0'));
+    // Payback (rounds table): the same 4-run rule, dash and hover text as the gain cells beside it, through the one helper (figCell).
+    const payN = (n) => seedsHtml(n, { payback: 123 }), needs = (h) => h.split(`title="${locales.en.rounds.needsMoreRuns}"`).length - 1;
+    check('Payback: under 4 runs the dim dash with the gain cells\' hover text (3 cells dashed: both gains and Payback); 4 runs draw the payback', cellsOf(payN(3))[5] === '—' && needs(payN(3)) === 3 && !payN(3).includes('data-num="123"') && cellsOf(payN(4))[5] !== '—' && payN(4).includes('data-num="123"') && needs(payN(4)) === 0, JSON.stringify([cellsOf(payN(3)), cellsOf(payN(4))]));
+    const zeroN = (n) => seedsHtml(n,{ status: 'zero', reading: 5, low: -30, high: 40, buyerNet: 4, netLow: -30, netHigh: 38 });
+    check('4 seeds on a range that reaches 0 still draws the grey "≈ 0 ± X" and greys the row; under 4 it is the dash', zeroN(4).includes('<span class="whatif-dim">≈ 0 ± ') && /<tr data-status="zero" data-cand="[^"]*" class="whatif-dim">/.test(zeroN(4)) && !zeroN(3).includes('≈ 0'));
     const firstRow = (n) => panel.renderRounds({ round: 1, provisional: true, firstLook: { have: 2, total: 2 }, pools: [pool({ leaders: [leader({ id: 'a', status: 'first', seeds: n, readingSeeds: 0 })] })] }, t);
     check('first look: the figure rests on the search seeds (status first), the same 4-seed rule', cellsOf(firstRow(3))[3] === '—' && cellsOf(firstRow(4))[3] === '100 ± 20' && txt(firstRow(3)).includes('first look: so far 2 of 2 candidates have a first figure'));
     check('no leader with the old "no range" string: the string is gone in en, pt, zh and the new hover string is in all three', ['en', 'pt', 'zh'].every((l) => locales[l].rounds.noRange === undefined && typeof locales[l].rounds.needsMoreRuns === 'string' && locales[l].rounds.needsMoreRuns !== locales.en.rounds.noRange && typeof locales[l].rounds.sortedByLater === 'string' && locales[l].rounds.sortedByLater.includes('{{col}}')) && locales.en.rounds.needsMoreRuns === 'Needs more runs before a figure can be shown' && locales.en.rounds.sortedByLater === 'sorted by {{col}} once figures exist');
@@ -398,7 +464,8 @@ const result = {
     const zr = bodyRows(tablesOf(zeroHtml)[0]);
     check('precision: a buyer\'s gain whose range reaches 0 reads "≈ 0 ± 337" (never -2,118 ± 337k), greyed', zr[0][4].startsWith('≈ 0 ± ') && !zr[0][4].includes('-2118') && zeroHtml.includes('<span class="whatif-dim">≈ 0 ± '), JSON.stringify(zr[0]));
     check('precision: 90412 ± 337000 also reaches 0 and reads ≈ 0; the ± has two digits', zr[1][4].startsWith('≈ 0 ± 340'), JSON.stringify(zr[1]));
-    check('zero range: status "no clear change yet" with the long wording as its tooltip, row greyed, never "checked on fresh runs"', zr[0][6] === 'no clear change yet' && zeroHtml.includes('title="not yet different from no change"') && zeroHtml.includes('<tr data-status="zero" class="whatif-dim">') && !zr[0][6].includes('fresh'), JSON.stringify(zr[0]));
+    check('chart: every leader row carries its candidate id (data-cand), the chart marks and scrolls to it', (zeroHtml.match(/<tr data-status="[^"]*" data-cand="(?:x|y)"/g) || []).length === 2 && zeroHtml.includes('data-cand="y"'));
+    check('zero range: status "no clear change yet" with the long wording as its tooltip, row greyed, never "checked on fresh runs"', zr[0][6] === 'no clear change yet' && zeroHtml.includes('title="not yet different from no change"') && /<tr data-status="zero" data-cand="[^"]*" class="whatif-dim">/.test(zeroHtml) && !zr[0][6].includes('fresh'), JSON.stringify(zr[0]));
     // columns: Change, Cost, Hours simulated, Shared loot gain per user, Buyer's gain, Payback days, Status; no Seeds, no Range.
     const heads = [...tablesOf(zeroHtml)[0].slice(0, tablesOf(zeroHtml)[0].indexOf('</thead>')).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
     check('columns: the pool title (in place of Change) is the first header cell and the rest follow; no Seeds, no Range', /<thead><tr><th class="whatif-pool-title"[^>]*><b>Paid changes<\/b> <span class="whatif-chip">Player 1<\/span>/.test(tablesOf(zeroHtml)[0].slice(tablesOf(zeroHtml)[0].indexOf('<thead>'))) && !/>Change</.test(tablesOf(zeroHtml)[0].slice(0, tablesOf(zeroHtml)[0].indexOf('</thead>'))) && JSON.stringify(headsOf(tablesOf(zeroHtml)[0]).slice(1)) === JSON.stringify(['Cost', 'Hours simulated', 'Shared loot gain per user', "Buyer's gain", 'Payback days', 'Status']), headsOf(tablesOf(zeroHtml)[0]).join('|'));
@@ -416,7 +483,7 @@ const result = {
     // order and heading
     const oh = panel.renderRounds(rec([pool({ key: 'Player 1:free', sortedBy: 'buyerNet' }), pool({ key: 'Player 1:paid', sortedBy: 'payback' })]), t);
     const ohHeads = [...oh.matchAll(/<th class="whatif-pool-title"[^>]*>([^]*?)<\/th>/g)].map((m) => txt(m[1]));
-    check('order: each pool heading says what it is sorted by', ohHeads.length === 2 && ohHeads[0].startsWith('Free changes Player 1') && ohHeads[0].includes('In the running 2') && ohHeads[0].includes('Set aside 2') && ohHeads[0].includes("sorted by Buyer's gain, best first") && ohHeads[1].startsWith('Paid changes Player 1') && ohHeads[1].includes('sorted by Payback days, best first'), ohHeads.join(' || '));
+    check('order: each pool heading says what it is sorted by', ohHeads.length === 2 && ohHeads[0].startsWith('Free changes Player 1') && ohHeads[0].includes('Contenders 2') && ohHeads[0].includes('Set aside 2') && ohHeads[0].includes("sorted by Buyer's gain, best first") && ohHeads[1].startsWith('Paid changes Player 1') && ohHeads[1].includes('sorted by Payback days, best first'), ohHeads.join(' || '));
     // ± everywhere: no "low – high"
     const allHtml = zeroHtml + oh + panel.renderResult({ ...result, rounds: { readingMin: 8 }, best: { foods: { Alpha: { items: [{ item: '/items/donut', trigger: null }], soFar: true, readingSeeds: 8, gainPerUser: 12, low: 9, high: 15, buyerNet: 40, netLow: 30, netHigh: 50 } }, drinks: {} } }, t, undefined, null, true);
     check('range: written with ± everywhere (rounds, Best so far), never "low – high"', !allHtml.includes(' – ') && allHtml.includes(' ± '));
@@ -465,7 +532,7 @@ const result = {
     // Status "party loses loot": the shared gain's whole range is below 0, whatever the buyer's gain reads.
     const loHtml = panel.renderRounds(rec([pool({ leaders: [leader({ id: 'l', status: 'loses', reading: -640000, low: -930000, high: -350000, buyerNet: 5, netLow: -270000, netHigh: 270000 })] })]), t);
     const lor = bodyRows(tablesOf(loHtml)[0])[0];
-    check('loses: the status reads "party loses loot" (tooltip: the long wording), the row keeps its figures and is not greyed', lor[6] === 'party loses loot' && lor[3].startsWith('-640000') && loHtml.includes('<tr data-status="loses">') && loHtml.includes('title="the shared loot per user falls, even though the buyer\'s own gain is not clearly different from 0"'), JSON.stringify(lor));
+    check('loses: the status reads "party loses loot" (tooltip: the long wording), the row keeps its figures and is not greyed', lor[6] === 'party loses loot' && lor[3].startsWith('-640000') && /<tr data-status="loses" data-cand="[^"]*">/.test(loHtml) && loHtml.includes('title="the shared loot per user falls, even though the buyer\'s own gain is not clearly different from 0"'), JSON.stringify(lor));
     // Stages the user ended: Best foods heading and one line per other stage; a party-ordered pool list is drawn in the order the core gave.
     const endHtml = panel.renderResult({ ...result, endedByUser: { foods: 3, screen: 2, 'greedy step 1': 4 }, rounds: { readingMin: 8 }, best: { foods: { Alpha: { items: [{ item: '/items/donut', trigger: null, slot: 0 }], slots: 1, gainPerUser: 5, sePerUser: 1, buyerNet: 4, buyerNetSe: 1 } }, drinks: {} } }, t);
     check('ended by you: the Best foods heading, and a line for the screen and for each greedy step, say after which round', /data-ended="foods"><span class="whatif-chip">Ended by you<\/span><span class="whatif-help"[^>]*data-tip="ended by you after round 3">\?<\/span>/.test(endHtml) && /data-ended="screen">Change 1 · ended by you after round 2</.test(endHtml) && /data-ended="greedy step 1">Change 2 · ended by you after round 4</.test(endHtml) && !panel.renderResult({ ...result, rounds: { readingMin: 8 }, best: { foods: {}, drinks: {} } }, t).includes('ended by you'), endHtml);
@@ -508,7 +575,7 @@ const result = {
     }
     {
         // A finished race stage of several rounds says "round N finished"; a running one keeps its live counts, the phase and the buttons on the same line.
-        const done = partRows(panel.renderParts({ state: 'done', progress: { parts: [{ kind: 'screen', state: 'done', round: 4, phase: 'reading', contending: 0, paused: 3, dropped: 7, runs: 50, simHours: 900 }] } }, t));
+        const done = partRows(panel.renderParts({ state: 'done', progress: { parts: [{ kind: 'screen', state: 'done', round: 4, phase: 'search', contending: 0, paused: 3, dropped: 7, runs: 50, simHours: 900 }] } }, t));
         check('part line: a finished race of several rounds is one row with its counts, no zero count and no In the running nor Set aside count (its race is over)', done.length === 1 && JSON.stringify([done[0].mark, done[0].label, done[0].st, done[0].round, done[0].runs, done[0].hours, done[0].cont, done[0].paused, done[0].dropped]) === JSON.stringify(['✓', 'Change 1', 'Done', '4', '50', '900', '', '', '7']), JSON.stringify(done));
         const run = panel.renderParts({ state: 'running', progress: { parts: [{ kind: 'screen', state: 'running', round: 2, phase: 'search', contending: 9, paused: 1, dropped: 0, runs: 12, simHours: 80, acceptable: 0 }] } }, t);
         const rr = partRows(run);
@@ -686,7 +753,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('diff names: the fixture holds every kind of id (slot, skill level, food, drink, ability, room, trigger)', ['ring', 'magicLevel', 'food 1', 'drink 1', 'ability 1', '/house_rooms/dojo', 'triggers /abilities/heal'].every((f) => fields.includes(f)), fields.join());
     check('diff names: an item with its enhancement, a slot, a skill level, a food and an ability with its level show names (en)',
         dEn.includes(`Alpha, ${en.equipmentTypeNames['/equipment_types/ring']}: here ${en.itemNames['/items/ring_of_rare_find']} +7, in the search ${en.itemNames['/items/ring_of_rare_find']} +5`) &&
-        dEn.includes(`${en.skillNames['/skills/magic']} level: here 70, in the search 60`) && dEn.includes(`food 1: here ${en.itemNames['/items/donut']}, in the search ${en.itemNames['/items/apple']}`) &&
+        dEn.includes(`${en.skillNames['/skills/magic']} level: here 70, in the search 60`) && dEn.includes(`${en.itemCategoryNames['/item_categories/food']} 1: here ${en.itemNames['/items/donut']}, in the search ${en.itemNames['/items/apple']}`) &&
         dEn.includes(`ability 1: here ${en.abilityNames['/abilities/heal']} 25, in the search ${en.abilityNames['/abilities/heal']} 20`), dEn);
     check('diff names: a room and a trigger field show names, the trigger terms\' dependency, condition and comparator too',
         dEn.includes(`${en.houseRoomNames['/house_rooms/dojo']}: here 4, in the search 3`) && dEn.includes(`${en.abilityNames['/abilities/heal']} trigger: here`) &&
@@ -695,7 +762,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('diff names: the same in pt, with the page\'s language and the locale string for the level',
         dPt.includes(pt.itemNames['/items/ring_of_rare_find']) && dPt.includes(pt.equipmentTypeNames['/equipment_types/ring']) && dPt.includes(`nível de ${pt.skillNames['/skills/magic']}: `) && dPt.includes(pt.houseRoomNames['/house_rooms/dojo']) &&
         dPt.includes(pt.abilityNames['/abilities/heal']) && pt.itemNames['/items/ring_of_rare_find'] !== en.itemNames['/items/ring_of_rare_find']);
-    check('diff names: an id with no name stays as it is (the hrid, the level suffix kept)', dEn.includes(`drink 1: here /items/not_a_real_drink_x, in the search /items/coffee`), dEn);
+    check('diff names: an id with no name stays as it is (the hrid, the level suffix kept)', dEn.includes(`${en.itemCategoryNames['/item_categories/drink']} 1: here /items/not_a_real_drink_x, in the search /items/coffee`), dEn);
     check('diff names: the difference and its data stay raw; without names the warning shows them as they came',
         diffRaw.find((d) => d.field === 'ring').page === '/items/ring_of_rare_find +7' && panel.renderDiff(diffRaw, t).includes('magicLevel: here 70') && panel.renderDiff(diffRaw, t).includes('/items/ring_of_rare_find +7') && panel.diffLabel('feet', null, t) === 'feet');
     check('diff names: the player-missing difference and a dash stay', panel.renderDiff(panel.diffSetups([], result.setups), t, N.en).includes('player: here absent, in the search present') && panel.renderDiff([{ player: 'A', field: 'food 2', page: null, result: '/items/donut' }], t, N.en).includes(`here —, in the search ${en.itemNames['/items/donut']}`));
@@ -721,6 +788,17 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     }
     check('warning trigger: with no names the list still reads as words (the English words and the ids), never as JSON', (() => { const h = unesc(panel.renderDiff(trigDiff, t)); return h.includes('self current_mp >= 10 AND self current_hp <= 60') && h.includes('in the search always') && !h.includes('[{'); })());
     check('warning trigger: the value helper words a trigger and leaves any other value as before', panel.diffValue(trigDiff[0], 'result', W.en) === locales.en.trig.always && panel.diffValue({ field: 'ring', page: '/items/ring_of_rare_find +7' }, 'page', W.en) === `${en.itemNames['/items/ring_of_rare_find']} +7` && panel.diffValue({ field: 'food 2', page: null }, 'page', W.en) === '—');
+    // A food or drinks filling (foodfill.mjs / drinkfill.mjs: "<player> food: ...", "<player> drinks: ...") reads in the page's language: the game's
+    // words for food and drinks, the items' names, the empty slot and the trigger notes in the window's words.
+    for (const lng of ['en', 'pt', 'zh']) {
+        const b = lng === 'en' ? en : lng === 'pt' ? pt : zh, L = locales[lng], nm = (h) => b.itemNames[h] ?? en.itemNames[h];
+        const F = panel.namesFrom(b, en, { empty: L.rounds.slotEmpty, trig: Object.fromEntries(Object.entries(L.trig).map(([k, v]) => [k, v.replace('{{x}}', '{x}')])) }); // as the page passes them (whatIfNames)
+        const food = panel.localizeDesc('Alpha food: empty -> donut (trigger copied from blueberry_cake), blueberry_cake -> gummy (trigger kept)', F, players);
+        const drinks = panel.localizeDesc('Alpha drinks: attack_coffee -> empty, empty -> attack_coffee', F, players, 'Alpha');
+        const wantFood = `Alpha ${b.itemCategoryNames['/item_categories/food']}: ${L.rounds.slotEmpty} → ${nm('/items/donut')} (${L.trig.copied.replace('{{x}}', nm('/items/blueberry_cake'))}), ${nm('/items/blueberry_cake')} → ${nm('/items/gummy')} (${L.trig.kept})`;
+        const wantDrinks = `${b.itemCategoryPluralNames['/item_categories/drink']}: ${nm('/items/attack_coffee')} → ${L.rounds.slotEmpty}, ${L.rounds.slotEmpty} → ${nm('/items/attack_coffee')}`;
+        check(`fillings (${lng}): a food and a drinks change read in the page's language (the game's words for food and drinks, the item names, the empty slot, the trigger notes)`, food === wantFood && drinks === wantDrinks && (lng === 'en' || !/(food|drinks|empty|trigger|kept|copied)/.test(food + drinks)), JSON.stringify({ food, wantFood, drinks, wantDrinks }));
+    }
     const many = Array.from({ length: 11 }, (_, i) => ({ player: 'Alpha', field: 'food ' + (i + 1), page: null, result: '/items/donut' }));
     for (const lng of ['en', 'pt', 'zh']) {
         const h11 = panel.renderDiff(many, tOf[lng], W[lng]), h1 = panel.renderDiff(many.slice(0, 1), tOf[lng], W[lng]);
@@ -946,7 +1024,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('fresh: a fresh gain within one error reads no change (the word replaces the value and its error)', cellsOf({ ...result, steps: [{ ...step, fresh: { ...step.fresh, gainPerUser: 1, sePerUser: 2 } }] }, 'Ring one')[3] === locales.en.result.noChange);
     check('size floor: a figure under basePerUser / 10000 reads no change, however small its error (25 ± 6 against a floor of 100)', cellsOf({ ...result, basePerUser: 1e6, steps: [step] }, 'Ring one')[4] === locales.en.result.noChange && cellsOf({ ...result, basePerUser: 1e6, steps: [step] }, 'Ring one')[3] === locales.en.result.noChange);
     check('size floor: no basePerUser or a negative one gives no floor; a figure over the floor shows its number', cellsOf({ ...result, basePerUser: undefined, steps: [step] }, 'Ring one')[4] === '25 ± 6' && cellsOf({ ...result, basePerUser: -1e6, steps: [step] }, 'Ring one')[4] === '25 ± 6' && cellsOf({ ...result, basePerUser: 100, steps: [step] }, 'Ring one')[4] === '25 ± 6');
-    check('fresh: the payback of a chosen change is its cost over the fresh buyer gain (500 / 25 = 20; 500 / 50 = 10); without a positive fresh gain it shows what the row says', cellsOf({ ...result, steps: [step] }, 'Ring one')[6] === '20' && cellsOf({ ...result, steps: [{ ...step, paybackOwn: 99, fresh: { ...step.fresh, buyerNet: 50 } }] }, 'Ring one')[6] === '10' && cellsOf({ ...result, steps: [{ ...step, paybackOwn: 99, fresh: { ...step.fresh, buyerNet: -5 } }] }, 'Ring one')[6] === '99' && cellsOf({ ...result, steps: [{ ...step, cost: 0, paybackOwn: undefined }] }, 'Ring one')[6] === locales.en.result.noCost);
+    check('fresh: the payback of a chosen change is its cost over the fresh buyer gain (500 / 25 = 20; 500 / 50 = 10); without a positive fresh gain it shows what the row says, a dash when the buyer gain shown reads no change', cellsOf({ ...result, steps: [step] }, 'Ring one')[6] === '20' && cellsOf({ ...result, steps: [{ ...step, paybackOwn: 99, fresh: { ...step.fresh, buyerNet: 50 } }] }, 'Ring one')[6] === '10' && cellsOf({ ...result, steps: [{ ...step, paybackOwn: 99, fresh: { ...step.fresh, buyerNet: -5 } }] }, 'Ring one')[6] === '—' && cellsOf({ ...result, steps: [{ ...step, paybackOwn: 99, fresh: { ...step.fresh, buyerNet: -50 } }] }, 'Ring one')[6] === '99' && cellsOf({ ...result, steps: [{ ...step, cost: 0, paybackOwn: undefined }] }, 'Ring one')[6] === locales.en.result.noCost);
     const nc = { ...step, id: 'n', desc: 'Ring three', step: 2, fresh: { seeds: 64, gainPerUser: 3, sePerUser: 2, buyerNet: 8, buyerNetSe: 5, accepted: false } };
     const h2 = panel.renderResult({ ...result, steps: [step], notConfirmed: [nc, { ...nc, id: 'm', desc: 'Ring four', step: 3 }] }, t);
     const i = h2.indexOf('id="whatIfNotConfirmed"');
@@ -996,6 +1074,13 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('not confirmed: a filling is listed as left out in the foods or the drinks, a pick as at its step', JSON.stringify(ncRows.map((r) => r.slice(0, 5))) === JSON.stringify([['Alpha', 'food filling', 'in the foods', '—', '9 ± 2'], ['Alpha', 'drink filling', 'in the drinks', '—', '9 ± 2'], ['Alpha', 'undefined filling', 'at step 4', '—', '9 ± 2']]) && ncRows.length === 3 && panel.renderResult({ ...live1, notConfirmed: [nc('food', null)] }, t).includes('<span class="whatif-chip" title="fresh runs">in the foods</span>'), JSON.stringify(ncRows));
     check('live: the pt and zh strings exist for every new key and keep the placeholders', ['running', 'stoppedMark', 'soFar', 'notConfirmedAtStep', 'notConfirmedAtFood', 'notConfirmedAtDrink', 'notConfirmedItem'].every((k) => ['pt', 'zh'].every((l) => typeof locales[l].result[k] === 'string' && locales[l].result[k] !== locales.en.result[k] && (locales.en.result[k].match(/\{\{\w+\}\}/g) || []).every((ph) => locales[l].result[k].includes(ph)))));
     check('live: the status URL carries the version the window has, none at 0', panel.API.status('a b', 0) === '/api/search/a%20b' && panel.API.status('x', 7) === '/api/search/x?since=7');
+    check('chart: the round records of a finished search are asked at /api/results/<id>/rounds (the id is escaped)', panel.API.rounds('a b') === '/api/results/a%20b/rounds' && panel.API.rounds('x') === '/api/results/x/rounds');
+    check('chart: a stage of the record goes by the same words as the progress parts (foods, drinks, screen, greedy step N: the race for change N + 1)', panel.stageLabel('foods', t) === t('progress.partFoods') && panel.stageLabel('drinks', t) === t('progress.partDrinks') && panel.stageLabel('screen', t) === t('progress.partScreen') && panel.stageLabel('greedy step 3', t) === t('progress.partStep', { n: 4 }) && panel.stageLabel('other', t) === 'other');
+    check('chart: a budget-group race goes by its stage words plus "budget groups" (greedy step N is change N + 1, as the progress parts)', panel.stageLabel('screen groups', t) === t('chart.groupsStage', { stage: t('progress.partScreen') }) && panel.stageLabel('greedy step 2 groups', t) === t('chart.groupsStage', { stage: t('progress.partStep', { n: 3 }) }));
+    const part = { kind: 'foods', state: 'running', round: 3, phase: 'search', contending: 4, paused: 0, dropped: 0, runs: 10, simHours: 50, runsPlanned: 0, runsDone: 0 };
+    const flyHtml = (inFlight) => plain(panel.renderParts({ state: 'running', progress: { parts: [part], ...(inFlight ? { inFlight } : {}) } }, t));
+    check('chart: "N runs in flight" shows on the running stage when the core reports some, never for 0 or when it reports none', flyHtml({ runs: 3, ids: ['a'] }).includes('3 runs in flight') && flyHtml({ runs: 1, ids: ['a'] }).includes('1 run in flight') && !flyHtml({ runs: 0, ids: [] }).includes('in flight') && !flyHtml(null).includes('in flight'), flyHtml({ runs: 3, ids: ['a'] }));
+    check('chart: pt and zh have the chart strings, with the same placeholders as English', Object.keys(locales.en.chart).every((k) => ['pt', 'zh'].every((l) => typeof locales[l].chart?.[k] === 'string' && (locales.en.chart[k].match(/\{\{\w+\}\}/g) || []).every((ph) => locales[l].chart[k].includes(ph)))));
 }
 { // The poll wait: 1 s normally; 250 ms until fastUntil (after a press), and while a pressed stage button's part is still running.
     const { pollDelay, POLL_MS, FAST_POLL_MS } = panel;
@@ -1059,6 +1144,13 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('so far: drawn under "Chosen changes, in order", below the 3 confirmed rows, one per candidate', kinds === 'CCCSS' && h.indexOf(locales.en.result.steps) < h.indexOf('data-so-far'), kinds);
     const soRows = trs.filter((m) => /data-so-far/.test(m[1]));
     check('so far: a "so far" row has no Apply button and no number, its mark reads "so far" with a tooltip saying it cannot be applied, and shows its figure (1,200 ± 100)', soRows.every((m) => !/data-whatif-apply/.test(m[2]) && /<td><\/td>/.test(m[2].slice(0, 12)) && m[2].includes('>' + locales.en.result.soFar + '<') && m[2].includes(locales.en.result.soFarRowTip.slice(0, 20))) && soRows[0][2].includes('data-num="1200"') && soRows[0][2].includes('data-num="100"'), soRows[0]?.[2]);
+    // Row 172: a "so far" row's payback is the buyer's (the round record's payback is cost over the buyer's gain), so its dash follows the buyer's
+    // gain: shared loot reading "no change" beside a clear buyer's gain shows the days; both reading "no change" keeps the dash with the days on hover (row 170).
+    const payOf = (leads) => { const x = panel.renderResult({ ...result, steps: [], confirmation: undefined }, t, Date.now(), null, true, panel.soFarSteps(round('greedy step 2', leads), pr, [])); const m = x.match(/<tr[^>]*data-so-far[^>]*>([^]*?)<\/tr>/); return m ? m[1].match(/<td[^>]*>[^]*?<\/td>/g)[6] : ''; };
+    const clearBuyer = payOf([lead('p', 'Alpha', 'Alpha Earrings +7 → +8', 30, { low: -70, high: 130, buyerNet: 490000, netLow: 332000, netHigh: 648000, payback: 1377.6 })]);
+    check('so far: shared loot "no change" beside a clear buyer\'s gain shows the payback days, not a dash', clearBuyer.includes('data-num="1377.6"') && !/<span title="[^"]*">—<\/span>/.test(clearBuyer), clearBuyer);
+    const bothNone = payOf([lead('q', 'Alpha', 'Alpha Earrings +7 → +8', 30, { low: -70, high: 130, buyerNet: 40, netLow: -260, netHigh: 340, payback: 1377.6 })]);
+    check('so far: "no change" in both gain columns keeps the dash with the days on hover', /<span title="1377.6">—<\/span>/.test(bothNone), bothNone);
     check('so far: with no confirmed change yet, the heading and the "so far" rows show', (() => { const x = panel.renderResult({ ...result, steps: [], confirmation: undefined }, t, Date.now(), null, true, rows); return x.includes(locales.en.result.steps) && (x.match(/data-so-far/g) || []).length === 2 && !x.includes('data-no-steps'); })());
     check('so far: none drawn without the rows (a finished report, a stopped one)', !panel.renderResult(result, t).includes('data-so-far'));
     for (const [l, tl] of [['pt', (key, p = {}) => lookup(locales.pt, key).replace(/\{\{(\w+)\}\}/g, (_, k) => String(p[k]))], ['zh', (key, p = {}) => lookup(locales.zh, key).replace(/\{\{(\w+)\}\}/g, (_, k) => String(p[k]))]]) {
@@ -1096,7 +1188,56 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const sb = (minGainPct) => panel.searchBody({ slots, goal: 'profit', budgets: {}, levers: ['equip'], zone: '/actions/combat/x', tier: '4', minGainPct });
     check('setting: the request carries minGainPct only when it is not the default (an older runner still takes a default search)', sb(0.5).minGainPct === 0.5 && sb(0).minGainPct === 0 && !('minGainPct' in sb(0.12)) && !('minGainPct' in sb(undefined)));
     const html = read('index.html'), main = read('src/main.js'), server = read('tools/whatif/runner/server.mjs') + read('src/whatif/request.mjs'); // the runner reads the request with request.mjs (its PASS list)
-    check('setting: the window has the field with its label and help mark, main.js fills the default from minGain.mjs and refuses a bad value, the runner passes --min-gain-pct', /<input id="inputWhatIfMinGain" type="text" inputmode="decimal" value=""/.test(html) && html.includes('data-i18n="common:whatIf.minGainPct"') && html.includes('data-whatif-tip="minGainPctTip"') && /g\.value = String\(WHATIF_MIN_GAIN_PCT\)/.test(main) && /parseMinGain\(document\.getElementById\('inputWhatIfMinGain'\)\.value\)/.test(main) && main.includes("whatIfT('badMinGain')") && /'max-payback', 'min-gain-pct',/.test(server));
+    check('setting: the window has the field with its label and help mark, main.js fills the default from minGain.mjs and refuses a bad value, the runner passes --min-gain-pct', /<input id="inputWhatIfMinGain" type="text" inputmode="decimal" value=""/.test(html) && html.includes('data-i18n="common:whatIf.minGainPct"') && html.includes('data-whatif-tip="minGainPctTip"') && /g\.value = String\(WHATIF_MIN_GAIN_PCT\)/.test(main) && /parseMinGain\(document\.getElementById\('inputWhatIfMinGain'\)\.value\)/.test(main) && main.includes("whatIfSaid('badMinGain')") && /'max-payback', 'min-gain-pct',/.test(server));
+}
+// Window fixes of the twelfth release: a set's price chip in the page's language, no lone "so far" line, live stage buttons that look live.
+{
+    const tOf2 = (l) => (key, params = {}) => { const v = lookup(locales[l], key); return typeof v === 'string' ? v.replace(/\{\{(\w+)\}\}/g, (_, k) => String(params[k])) : '#' + key; };
+    const set = { costPath: 'buy, sell old + buy, sell old + market', note: '' };
+    check('set price path: each member path in the shown language, joined by +', panel.pricePath(set, t) === 'buy, sell old + buy, sell old + buy' && ['pt', 'zh'].every((l) => { const x = panel.pricePath(set, tOf2(l)), one = panel.pricePath({ costPath: 'buy, sell old' }, tOf2(l)); return x === `${one} + ${one} + ${panel.pricePath({ costPath: 'market' }, tOf2(l))}`; }), panel.pricePath(set, tOf2('zh')));
+    const lone = panel.renderResult({ goal: 'profit', best: { foods: { Alpha: { items: [{ item: '/items/donut', trigger: null }], soFar: true, unclear: true, readingSeeds: 2 } }, drinks: {} }, rounds: { readingMin: 8 } }, t, undefined, null, true);
+    check('running with nothing for the top line but its mark: no lone "so far" line', !lone.includes('whatif-context') && lone.includes(locales.en.result.soFar), lone.slice(0, 400));
+    check('the heading "so far" carries the running sentence as its tooltip', lone.includes(`title="${locales.en.result.running}"`));
+    const stoppedLone = panel.renderResult({ goal: 'profit', best: { foods: { Alpha: { items: [{ item: '/items/donut', trigger: null }], soFar: true, unclear: true, readingSeeds: 2 } }, drinks: {} }, rounds: { readingMin: 8 } }, t, undefined, null, 'stopped');
+    {   // The setup warning's food, drink and ability slots in the game's own words (the real bundles of js/i18n.js).
+        const cx = { document: { addEventListener() {} } };
+        vm.runInNewContext(read('js/i18n.js') + '\n;globalThis.__b = { en: Wa.en.translation, pt: Pa, zh: Wa.zh.translation };', cx);
+        const ok = ['en', 'pt', 'zh'].every((l) => { const b = cx.__b[l], n = panel.namesFrom(b, cx.__b.en, { ability: b.abilitySlot?.ability });
+            return panel.diffLabel('food 1', n, t) === b.itemCategoryNames['/item_categories/food'] + ' 1' && panel.diffLabel('drink 2', n, t) === b.itemCategoryNames['/item_categories/drink'] + ' 2' && panel.diffLabel('ability 3', n, t) === b.abilitySlot.ability + ' 3'; });
+        check('setup warning: food, drink and ability slots in the game words of en, pt and zh', ok && panel.diffLabel('food 1', panel.namesFrom(cx.__b.zh, cx.__b.en, { ability: cx.__b.zh.abilitySlot.ability }), t) !== 'food 1');
+    }
+    check('a stopped report keeps its stopped mark line', /whatif-context[^]*whatif-st-halted/.test(stoppedLone));
+    const btns = panel.renderParts({ state: 'running', progress: { parts: [{ kind: 'screen', state: 'running', round: 2, phase: 'search', contending: 9, paused: 1, dropped: 0, runs: 12, simHours: 80, acceptable: 1 }] } }, t);
+    check('stage buttons: live ones drawn as live (btn-outline-light, not the grey of a disabled look), disabled ones dim in the CSS', (btns.match(/btn-outline-light[^"]*whatif-stage-done/g) || []).length === 2 && !/btn-outline-secondary[^"]*whatif-stage-done/.test(btns) && /\.whatif-stage-done:disabled\s*\{\s*opacity:\s*\.35/.test(read('index.html')));
+    check('language switch: the window redraws its badge, button, progress table and rounds on languageChanged', /on\('languageChanged', \(\) => \{[^]*?whatIfDrawSearchButton\(\);[^]*?whatIfDrawProgress\(\);[^]*?whatIfRenderRounds/.test(read('src/main.js')));
+}
+// ---- Every change, its last figure and why it went out (result.changes) ----
+{
+    const ent = (id, player, kind, v, state, why = null, extra = {}) => ({ id, desc: id, player, kind, cost: 100, seeds: 16, party: { v, pm: 1 }, buyer: { v, pm: 1 }, payback: { v: 100 / v, lo: 100 / (v + 1), hi: null }, state, why, ...extra });
+    const r = { goal: 'profit', players: ['P1', 'P2'], steps: [], singles: [], overBudget: [], overPayback: [], notConfirmed: [], apart: [{ id: 'ap', desc: 'ap', note: 'Item X' }],
+        changes: [ent('h1', 'P2', 'house', 5, 'out', { out: 'bar', bar: 20, round: 4, stage: 'screen' }), ent('h2', 'P2', 'house', 9, 'out', { out: 'beaten', by: ['h3'], round: 2, stage: 'screen' }), ent('h3', 'P2', 'house', 30, 'leader'),
+            ent('s1', 'P1', 'shrine', 3, 'out', { out: 'payback', payLimit: 365, round: 3, stage: 'greedy step 1' }), ent('e1', 'P1', 'equip', 4, 'out', { out: 'tied', by: ['e2'], round: 5, stage: 'screen' }), ent('e2', 'P1', 'equip', 6, 'contending')] };
+    const h = panel.renderResult(r, t);
+    const list = /<table[^>]*id="whatIfChanges"[^>]*>([^]*?)<\/table>/.exec(h)?.[1] ?? '';
+    const groups = [...list.matchAll(/<tr class="whatif-group"><th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+    check('every change: grouped by player in the party order, then kind (houses, shrines, equipment...)', JSON.stringify(groups) === JSON.stringify(['P1 · Shrines', 'P1 · Equipment', 'P2 · Houses', 'Other']), JSON.stringify(groups));
+    const ids = [...list.matchAll(/<tr data-change-state[^>]*>[^]*?<\/tr>/g)].map((m) => m[0]);
+    const order = ids.map((x) => (/(h1|h2|h3|s1|e1|e2|ap)/.exec(x) || [])[1]);
+    check('every change: sorted by figure within a group, the apart one in its own group', JSON.stringify(order) === JSON.stringify(['s1', 'e2', 'e1', 'h3', 'h2', 'h1', 'ap']), JSON.stringify(order));
+    check('every change: each out reason in plain words with what it was measured against, the round and the stage', /smallest gain worth showing \(.*20/.test(list) && /cannot pay back within .*365/.test(list) && /beaten by h3/.test(list) && /tied with e2/.test(list) && /round .*4.*, Change 1|round .*4.*, /.test(list) && /unknown cost: Item X/.test(list) && /leading/.test(list) && /in the running/.test(list), list.slice(0, 600));
+    check('every change: the figure is value ± margin', /data-change-state="leader"[^]*?±/.test(list));
+    // Every row under its player and kind: a never-raced change keeps its own player and kind; only an entry with truly no player is ownerless,
+    // and "Other" only for a kind outside CHANGE_KINDS. The unknown-cost reason does not repeat itself.
+    const r2 = { ...r, apart: [{ id: 'ap', player: 'P1', kind: 'equip', desc: 'ap', note: 'no seller' }, { id: 'aq', player: 'P2', kind: 'book', desc: 'aq', note: '' }, { id: 'ar', desc: 'ar', note: 'unknown cost' }],
+        overBudget: [{ id: 'ob', player: 'P2', kind: 'house', desc: 'ob', cost: 9e9 }], otherStyle: [{ id: 'os', player: 'P1', kind: 'owned', slot: 'ring', desc: 'os' }] };
+    const list2 = /<table[^>]*id="whatIfChanges"[^>]*>([^]*?)<\/table>/.exec(panel.renderResult(r2, t))?.[1] ?? '';
+    const groupOf = (id) => { let g = null; for (const m of list2.matchAll(/<tr class="whatif-group"><th[^>]*>([^<]*)<\/th>|<tr data-change-state[^>]*><td>([^<]*)<\/td>/g)) { if (m[1] !== undefined) g = m[1]; else if (m[2] === id) return g; } return null; };
+    check('every change: each never-raced change sits under its player and kind', groupOf('ap') === 'P1 · Equipment' && groupOf('aq') === 'P2 · Abilities' && groupOf('ob') === 'P2 · Houses' && groupOf('os') === 'P1 · ' + locales.en.result.ch.kind.owned && groupOf('ar') === 'Other', JSON.stringify(['ap', 'aq', 'ob', 'os', 'ar'].map(groupOf)));
+    const why = (id) => (/<td class="text-start whatif-why">([^]*?)<\/td>/.exec(list2.slice(list2.indexOf(`<td>${id}</td>`)))?.[1] ?? '').replace(/<[^>]+>/g, '');
+    check('every change: the unknown-cost reason reads "unknown cost: <note>", or just "unknown cost" when the note is empty or says the same', why('ap') === 'unknown cost: no seller' && why('aq') === 'unknown cost' && why('ar') === 'unknown cost', JSON.stringify(['ap', 'aq', 'ar'].map(why)));
+    const old = panel.renderResult({ ...r, changes: undefined }, t);
+    check('an old result (no saved entries) opens with the note, and no list', /data-changes-old/.test(old) && !/id="whatIfChanges"/.test(old));
+    for (const l of ['pt', 'zh']) check(`every change: the strings exist in ${l}`, ['list', 'listNote', 'old', 'figure', 'stateCol', 'current', 'at', 'why.bar', 'why.payback', 'why.beaten', 'why.tied', 'why.apart', 'why.apartBare', ...panel.CHANGE_KINDS.map((k) => 'kind.' + k), 'state.out', 'state.leader', 'state.contending', 'state.paused', 'state.refuted'].every((k) => typeof lookup(locales[l], 'result.ch.' + k) === 'string'));
 }
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

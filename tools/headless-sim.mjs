@@ -2,9 +2,10 @@
 // Builds the player the way src/main.js does (new Player + Equipment/Consumable/Ability objects, structuredClone,
 // Player.createFromDTO in the worker) and drives CombatSimulator exactly as src/worker.js does.
 //
-//   node tools/headless-sim.mjs --setup docs/ground-truth/setups/<player>.json --houses asis|zero [--hours 1] [--seed 1] [--out file.json]
+//   node tools/headless-sim.mjs --setup docs/ground-truth/setups/<player>.json --houses asis|zero [--hours 1] [--seed 1] [--out file.json] [--rules live|test]
 //
 // --houses zero sets every house room to 0 before the run; asis keeps the file's levels.
+// --rules test runs on the test server's game data and rules (src/combatsimulator/dataSet.js reads it, or MWI_RULES); default live.
 import { register } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve as resolvePath, dirname } from "node:path";
@@ -52,7 +53,7 @@ for (const skill of ["stamina", "intelligence", "attack", "melee", "defense", "r
     player[skill + "Level"] = setup.player[skill + "Level"];
 }
 // UI equipment list (src/main.js:4479, 4493-4506): trinket is not an input in the UI, so it is ignored here too.
-for (const type of ["head", "body", "legs", "feet", "hands", "off_hand", "pouch", "neck", "earrings", "ring", "back", "charm", "main_hand", "two_hand"]) {
+for (const type of ["head", "body", "legs", "feet", "hands", "off_hand", "pouch", "neck", "earrings", "ring", "back", "belt", "charm", "main_hand", "two_hand"]) {
     const e = setup.player.equipment.find((x) => x.itemLocationHrid === "/item_locations/" + type);
     if (e) player.equipment["/equipment_types/" + type] = new Equipment(e.itemHrid, e.enhancementLevel);
 }

@@ -32,8 +32,9 @@
 //
 // The player's style is the one the engine reads from his weapon (drinkfill.mjs combatStyleOf), `kind` its raw style
 // (stab|slash|smash|ranged|magic); his element is his weapon's damageType when he is a mage, else null. Pure functions.
-import abilityDetailMap from '../../src/combatsimulator/data/abilityDetailMap.json' with { type: 'json' };
+import { gameMap } from './gameData.mjs'; // the ability map of the set the rules setting picks
 import { weaponStyleOf } from './drinkfill.mjs';
+const abilityDetailMap = gameMap('abilityDetailMap');
 
 const STYLE_STAT = /^(stab|slash|smash|melee|ranged|magic)(Accuracy|Damage|Experience)$/;
 const ELEMENT_STAT = /^(fire|water|nature)(Amplify|Penetration)$/;

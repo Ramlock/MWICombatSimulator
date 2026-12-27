@@ -5,7 +5,7 @@
 // The optimizer's flags a request may set (camelCase or dashed). --out, --setups, --export and --prices are set by the shell itself;
 // --cache-from is not offered (it reads arbitrary files).
 // The rounds options (unit-hours ... confirm-seeds, confirm-hours) are the search's named options; `stages` and `keep` are still accepted and ignored by the search.
-export const PASS = ['unit-hours', 'first-seeds', 'round-seeds', 'leaders', 'pause-mult', 'coverage', 'reading-step', 'reading-min', 'lock-rule', 'max-rounds', 'confirm-seeds', 'confirm-hours', 'players', 'levers', 'goal', 'stages', 'keep', 'error', 'base-mult', 'z', 'max-up', 'swaps', 'swap-levels', 'sell-down', 'slots', 'only-candidates', 'max-steps', 'max-payback', 'min-gain-pct', 'jobs', 'max-minutes', 'confirm-seed-offset', 'skill-up', 'skill-left', 'charms', 'house-rooms', 'house-up', 'ability-steps', 'book-levels', 'shrine-cap', 'shrine-steps', 'probe', 'trigger-owners', 'trigger-fixed', 'budget', 'comdrop', 'comexp', 'tier', 'zone'];
+export const PASS = ['unit-hours', 'first-seeds', 'round-seeds', 'leaders', 'pause-mult', 'coverage', 'reading-step', 'reading-min', 'lock-rule', 'max-rounds', 'confirm-seeds', 'confirm-hours', 'players', 'levers', 'goal', 'stages', 'keep', 'error', 'base-mult', 'z', 'max-up', 'swaps', 'swap-levels', 'sell-down', 'slots', 'only-candidates', 'max-steps', 'max-payback', 'min-gain-pct', 'jobs', 'max-minutes', 'confirm-seed-offset', 'skill-up', 'skill-left', 'charms', 'house-rooms', 'house-up', 'ability-steps', 'book-levels', 'shrine-cap', 'shrine-steps', 'probe', 'trigger-owners', 'trigger-fixed', 'budget', 'comdrop', 'comexp', 'tier', 'zone', 'rules'];
 const dashed = (k) => k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
 const RESERVED = new Set(['synthetic', 'setups', 'options', 'budgets', 'export', 'prices', 'marketplace', 'triggerCands', 'trigger-cands']);
 export const SAFE_NAME = /^[^\\/:*?"<>|\r\n]+$/;
@@ -17,11 +17,15 @@ const oldLevers = (levers) => { const i = levers.indexOf('foods'); return i < 0 
 export const searchText = (body) => JSON.stringify(canonical(Array.isArray(body?.levers) ? { ...body, levers: oldLevers(body.levers) } : body));
 export const searchIdWith = (sha1, body) => sha1(searchText(body)).slice(0, 12);
 
+// The check on a party's setups (a search's, and a run of places').
+export function checkSetups(setups) {
+    if (!Array.isArray(setups) || !setups.length || setups.some((s) => !s || typeof s.name !== 'string' || !SAFE_NAME.test(s.name) || !s.player)) throw new Error('setups: a list of setups, each with a name and a player');
+}
+
 // The checks on the request's own parts: the body, its setups, its export.
 export function checkRequest(body) {
     if (!body || typeof body !== 'object') throw new Error('body must be a JSON object');
-    const setups = body.setups;
-    if (!Array.isArray(setups) || !setups.length || setups.some((s) => !s || typeof s.name !== 'string' || !SAFE_NAME.test(s.name) || !s.player)) throw new Error('setups: a list of setups, each with a name and a player');
+    checkSetups(body.setups);
     // export: the old single character export (an object with its `name`) or a map { "<player name>": that player's export }.
     if (body.export != null && (typeof body.export !== 'object' || Array.isArray(body.export))) throw new Error('export: a character export object, or { "<player name>": <export> }');
 }
@@ -44,7 +48,8 @@ export function flagArgs(body) {
         if (!PASS.includes(name)) throw new Error(`unknown option ${k}`);
         if (v === false) { args.push('--no-' + name); continue; }
         if (v === true) { args.push('--' + name); continue; }
-        const text = Array.isArray(v) ? v.join(',') : String(v);
+        // An object (shrineCap's per-shrine levels, { tempo: 5 }) goes as key=value pairs.
+        const text = Array.isArray(v) ? v.join(',') : typeof v === 'object' ? Object.entries(v).map(([a, b]) => `${a}=${b}`).join(',') : String(v);
         if (text.startsWith('--') || /[\r\n]/.test(text)) throw new Error(`option ${k}: bad value`);
         args.push('--' + name, text);
     }

@@ -1,6 +1,7 @@
 // The page's run pool: the search core's `pool` seam (tools/whatif/core.mjs: run(task) resolves with the run's result, or null once drop() or kill()
 // ended it; drop(); kill()) on Web Workers (searchWorker.mjs), as tools/whatif/node-shell.mjs createNodePool is on forked processes.
-// drop() ends every run asked so far (a worker running one is terminated, a run still waiting is not started), at once; later runs start new workers.
+// drop(test) ends the runs asked so far whose task passes `test`, every run with none (a worker running one is terminated, a run still waiting is not
+// started), at once; later runs start new workers.
 // kill() ends the pool: every worker, and every later run() resolves null. Both go through end(), the one way a run is ended.
 // One worker per core (navigator.hardwareConcurrency), no core limit, started on demand. The party's setups and the market table go to each worker once,
 // in an init message; a task carries only its ops, seed, checkpoints and options. A run asked while every worker is busy waits for one.
@@ -8,14 +9,14 @@
 // call(fn, opts) runs one of the sim seam's engine calls in a worker the same way ('probeRun' or 'measureNeed', searchWorker.mjs), so the page's sim
 // seam does no simulation on the main thread. drop() leaves calls alone (a stage button ends race runs only); kill() rejects a call in flight with an
 // Error whose name is 'stopped' (the core has no null answer for a call).
-//   init  { setups, market }
+//   init  { setups, market, rules (the page's Rules setting, 'live' or 'test': a worker reads no localStorage) }
 //   opts  { size (default hardwareConcurrency), makeWorker (default: the real worker; a test passes a fake) }
 export function createPagePool(init, { size = (globalThis.navigator && navigator.hardwareConcurrency) || 4, makeWorker = () => new Worker(new URL('./searchWorker.mjs', import.meta.url)) } = {}) {
     const idle = [], all = new Set(), waiting = [];
     let killed = false, nextId = 1;
     function start() {
         const w = makeWorker();
-        w.postMessage({ type: 'init', setups: init.setups, market: init.market });
+        w.postMessage({ type: 'init', setups: init.setups, market: init.market, rules: init.rules });
         all.add(w);
         return w;
     }
@@ -61,7 +62,7 @@ export function createPagePool(init, { size = (globalThis.navigator && navigator
     return {
         run: (task) => ask({ type: 'task', task }, false),
         call: (fn, opts) => ask({ type: 'call', fn, opts }, true),
-        drop() { end([...running].filter((j) => !j.call)); },
+        drop(test = () => true) { end([...running].filter((j) => !j.call && test(j.msg.task))); },
         kill() {
             killed = true;
             end([...running]);

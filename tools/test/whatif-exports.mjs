@@ -4,7 +4,8 @@
 // (tools/whatif/optimize.mjs) on a generic party of two: with a map where one player has an export, the levers that need
 // it run for that player and skip the other (result.skippedNoExport), with none they skip both, and nothing throws; the old
 // single form still works. Generic fixtures only; temporary folders under the OS temp folder, removed.
-// Usage: node tools/test/whatif-exports.mjs [--skip-optimizer]       Exit code 0 on pass, 1 on fail.
+// Usage: node tools/test/run-tests.mjs whatif-exports.mjs -- [--skip-optimizer]       Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -83,6 +84,9 @@ if (mapRun.res) {
     check('map: the levers ran for Alpha (an owned candidate) and none for Beta', r.candidateList.some((c) => c.id.startsWith('Alpha:') && c.id.includes('=own:')) && !r.candidateList.some((c) => c.id.startsWith('Beta:') && c.id.includes('=own:')), JSON.stringify(r.candidateList.map((c) => c.id)));
     check('map: the budgets come from --budgets', JSON.stringify(r.budgets) === JSON.stringify({ Alpha: 1, Beta: 1 }) && /per player/.test(r.budgetSource), r.budgetSource);
 }
+// An export with the items only (no learned-ability list): its player is searched for owned items and skipped, by name, by the two levers that read the list.
+const itemsRun = run('opt-items-only', { export: { Alpha: { name: 'Alpha', inventory: exA.inventory } } });
+check('items only: Alpha is skipped by abilities and books, not by owned; Beta by all three', !itemsRun.error && group(itemsRun.res, 'owned') === 'Beta' && group(itemsRun.res, 'abilities') === 'Alpha,Beta' && group(itemsRun.res, 'books') === 'Alpha,Beta' && itemsRun.res.candidateList.some((c) => c.id.startsWith('Alpha:') && c.id.includes('=own:')), itemsRun.error ?? JSON.stringify(itemsRun.res.skippedNoExport));
 const noneRun = run('opt-none', {});
 check('optimizer, no export at all: no throw', !noneRun.error, noneRun.error);
 if (noneRun.res) {

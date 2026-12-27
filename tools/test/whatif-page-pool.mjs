@@ -3,7 +3,8 @@
 // (queueing, drop, kill, a failing worker). Part 2 bundles the page entry with the repo's webpack config into a scratch folder (never dist/), serves it on loopback and
 // runs the same tasks in real Web Workers. The party is read at run time from docs/ground-truth/setups (gitignored; the harness copies it in): with no setups
 // the test prints SKIP and exits 0 after part 1. The page's sha1 is also compared with node:crypto in the page.
-// Usage: node tools/test/whatif-page-pool.mjs        Exit code 0 on pass, 1 on fail.
+// Usage: node tools/test/run-tests.mjs whatif-page-pool.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -49,10 +50,18 @@ const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL 
     pool.drop();
     check('fake: drop resolves every run asked so far with null, the waiting one too', (await Promise.all(dropped)).every((r) => r === null));
     check('fake: drop terminates the workers that were running', pool.size() === 0);
+    const fresh = made, anew = await pool.run({ n: 8 });
+    check('fake: a run after a full drop starts a new worker', anew.echo === 8 && made === fresh + 1, `made ${made - fresh}`);
+    const some = [pool.run({ n: 10 }), pool.run({ n: 11 }), pool.run({ n: 12 }), pool.run({ n: 13 })]; // 3 running, 1 waiting
+    pool.drop((t) => t.n === 11 || t.n === 13);
+    check('fake: drop(test) ends only the runs whose task passes, running or waiting; the others land', (await Promise.all(some)).map((r) => r && r.echo).join() === '10,,12,');
+    pool.drop();
+    const idleKept = pool.size();
+    check('fake: drop with nothing running keeps the idle workers', idleKept === 2, String(idleKept));
     const madeBefore = made;
     await new Promise((r) => setTimeout(r, 40));
     const afterDrop = await pool.run({ n: 7 });
-    check('fake: the pool runs again after drop, on a new worker', afterDrop.echo === 7 && made === madeBefore + 1, `made ${made - madeBefore}`);
+    check('fake: the pool runs again after drop, on an idle worker', afterDrop.echo === 7 && made === madeBefore, `made ${made - madeBefore}`);
     const slow = pool.run({ n: 1 });
     pool.kill();
     check('fake: kill resolves the run in flight with null', (await slow) === null);

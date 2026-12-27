@@ -1,11 +1,12 @@
 // Test: the what-if runner (tools/whatif/runner/server.mjs) and the optimizer's per-player budget, progress report,
 // stop and resume and result fields (tools/whatif/optimize.mjs, tools/whatif/budgets.mjs). (1) Budgets as pure
-// functions. (2) The request -> optimizer arguments. (3) The interface with a fake search: version, same-origin
-// refusals, one search at a time, progress, stop, resume by the same request, results, static files. (4) A real
+// functions. (2) The request -> optimizer arguments. (3) The interface with a fake search: version, who may
+// ask (the Host and Origin rules, CORS), one search at a time, progress, stop, resume by the same request, results, no page of its own. (4) A real
 // optimizer run through the interface on a generic two-player party: a step is paid only from its own player's coin,
 // progress arrives, a stop leaves the run store intact and the same request resumes and finishes; result.json carries
 // the contract's fields. Generic setups only, no private data. Temporary folders under the OS temp folder, removed.
-// Usage: node tools/test/whatif-runner.mjs        Exit code 0 on pass, 1 on fail.
+// Usage: node tools/test/run-tests.mjs whatif-runner.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,9 +18,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const mod = (p) => import(pathToFileURL(path.join(root, p)).href);
 const B = await mod('tools/whatif/budgets.mjs');
 const R = await mod('tools/whatif/runner/server.mjs');
+const link = await mod('src/whatif/runnerLink.mjs');
 
 let fails = 0;
-const check = (ok, what) => { if (!ok) { fails++; console.log('FAIL', what); } else console.log('ok  ', what); };
+const check = (ok, what, extra = '') => { if (!ok) { fails++; console.log('FAIL', what, extra); } else console.log('ok  ', what); };
 const throws = (f) => { try { f(); return false; } catch { return true; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'whatif-runner-test-'));
@@ -50,7 +52,7 @@ const opt = readFileSync(path.join(root, 'tools/whatif/core.mjs'), 'utf8');
 check(!/budget - spent|cost <= budget\b/.test(opt) && (opt.match(/affordable\(c, budgets, spent\)/g) || []).length === 1 && /affordable\(c, budgets, null\)/.test(opt), 'optimizer: the screen, the greedy step and the rebuild all check per payer');
 
 check(/dropChainStates\(list, baseOps, keyOf, chain\)/.test(opt) && /chain\.add\(keyOf\(baseOps\)\)/.test(opt) && /cur = guard\(cur\)/.test(opt) && /new Set\(\[keyOf\(\[\]\), keyOf\(baseOps\)\]\)/.test(opt), 'optimizer: the chain guard holds the original base and the baseline, adds each accepted state and filters the finalists before they are estimated');
-check((opt.match(/reqPair\(/g) || []).length === 3 &&/bsSame = vSeeds\.map/.test(opt) && /mean\(v\) - mean\(bSame\)/.test(opt) && /gain on the same seeds/.test(opt) && !/base on \$\{baseMult\}x/.test(opt), 'optimizer: the variant\'s requests (stages, greedy steps) carry the base on the same seeds; the estimate and the confirmation take the gain against the base on the variant\'s seeds; the report says so');
+check((opt.match(/reqPair\(/g) || []).length === 3 &&/bsSame = vSeeds\.map/.test(opt) && /diffStat\(v, b, bSame\)/.test(opt) && /gain on the same seeds/.test(opt) && !/base on \$\{baseMult\}x/.test(opt), 'optimizer: the variant\'s requests (stages, greedy steps) carry the base on the same seeds; the estimate and the confirmation take the gain against the base on the variant\'s seeds; the report says so');
 
 // ---- (1a) The cut between stages and the per-player choice (tools/whatif/pools.mjs) ----
 {
@@ -94,7 +96,7 @@ check((opt.match(/reqPair\(/g) || []).length === 3 &&/bsSame = vSeeds\.map/.test
         const vs = [10, 12, 14, 16], bsAll = [1, 5, 9, 13, 17, 21, 25, 29, 3, 7, 11, 15, 19, 23, 27, 31], bsSame = [9, 11, 13, 15];
         const d = Bm.diffStat(vs, bsAll, 'unpaired', bsSame), old = Bm.diffStat(vs, bsAll, 'unpaired');
         check(Math.abs(d.gain - (m(vs) - m(bsSame))) < 1e-12 && Math.abs(old.gain - (m(vs) - m(bsAll))) < 1e-12 && Math.abs(d.gain - old.gain) > 1, 'same seeds: the unpaired gain is mean(variant) - mean(base on the variant\'s seeds); with no same-seed list it is the old mean(all base)');
-        check(d.se === old.se && Math.abs(d.se - Math.sqrt(sd(vs) ** 2 / 4 + sd(bsAll) ** 2 / 16)) < 1e-12, 'same seeds: the error is unchanged, the base\'s variance over all its seeds');
+        check(Math.abs(old.se - Math.sqrt(sd(vs) ** 2 / 4 + sd(bsAll) ** 2 / 16)) < 1e-12 && Math.abs(d.se - Math.sqrt(sd(vs) ** 2 / 4 + sd(bsAll) ** 2 / 4)) < 1e-12, 'same seeds: the error is that of the gain, the base\'s sd over all its seeds over the variant\'s 4 seeds (sb^2/kv; with no same-seed list sb^2/kb), TODO row 169');
         check(Math.abs(d.seSame - Math.sqrt(sd(vs) ** 2 / 4 + sd(bsSame) ** 2 / 4)) < 1e-12 && old.seSame === old.se, 'same seeds: seSame is the error with the base\'s variance over the same seeds only (reported, never used)');
         // The toggle case: a variant whose state equals the base's has the same runs, so the same values on the same seeds, and a gain of exactly 0.
         const same = [3, 1, 4, 1, 5, 9, 2, 6].map((x) => 1000 * x + 0.1 * x), tog = Bm.diffStat(same.slice(0, 4), same.concat([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]), 'unpaired', same.slice(0, 4));
@@ -182,7 +184,7 @@ function call(base, method, p, body, headers = {}) {
         const req = http.request({ host: u.hostname, port: u.port, path: u.pathname + u.search, method, headers: { ...(data ? { 'Content-Type': 'application/json' } : {}), ...headers } }, (res) => {
             const parts = [];
             res.on('data', (b) => parts.push(b));
-            res.on('end', () => { const t = Buffer.concat(parts).toString('utf8'); let j = null; try { j = JSON.parse(t); } catch { /* not JSON */ } resolve({ status: res.statusCode, json: j, text: t, type: res.headers['content-type'] }); });
+            res.on('end', () => { const t = Buffer.concat(parts).toString('utf8'); let j = null; try { j = JSON.parse(t); } catch { /* not JSON */ } resolve({ status: res.statusCode, json: j, text: t, type: res.headers['content-type'], headers: res.headers }); });
         });
         req.on('error', reject);
         if (data) req.write(data);
@@ -191,22 +193,42 @@ function call(base, method, p, body, headers = {}) {
 }
 
 // ---- (3) The interface with a fake search ----
-const dist = path.join(tmp, 'dist');
-mkdirSync(path.join(dist, 'js'), { recursive: true });
-writeFileSync(path.join(dist, 'index.html'), '<script src="bundle.abcd1234.js"></script>');
-writeFileSync(path.join(dist, 'js', 'a.js'), 'var a=1;');
-writeFileSync(path.join(tmp, 'secret.txt'), 'secret');
 const fakes = [];
 const fakeLaunch = (a, dir) => { const h = { args: a, dir, stopped: false, onProgress: null, onExit: null, stop() { h.stopped = true; setTimeout(() => h.onExit(3, ''), 10); } }; fakes.push(h); return h; };
 const resultsDir = path.join(tmp, 'results');
-const fake = R.createRunner({ resultsDir, distDir: dist, launch: fakeLaunch, lowPriority: false });
+const fake = R.createRunner({ resultsDir, engine: 'abcd1234', launch: fakeLaunch, lowPriority: false });
 const base = await fake.listen(0);
 const port = new URL(base).port;
 const v = await call(base, 'GET', '/api/version');
-check(v.status === 200 && v.json.engine === 'abcd1234' && v.json.runner.startsWith(R.RUNNER_VERSION), 'version: runner and engine (the bundle hash)');
-check((await call(base, 'GET', '/api/version', undefined, { Origin: 'https://evil.example' })).status === 403, 'a foreign Origin is refused');
-check((await call(base, 'GET', '/api/version', undefined, { Host: 'evil.example:' + port })).status === 403, 'a foreign Host (DNS rebinding) is refused');
-check((await call(base, 'GET', '/api/version', undefined, { Origin: `http://localhost:${port}` })).status === 200, 'the runner\'s own origin is accepted');
+check(v.status === 200 && v.json.engine === 'abcd1234' && v.json.runner.startsWith(R.RUNNER_VERSION) && v.json.api === link.RUNNER_API && Number.isInteger(v.json.api), 'version: runner, engine (the bundle hash) and api (the request format, an integer)');
+// Who may ask: the Host and the whole Origin, before any routing; what an allowed origin gets (CORS) and what a refused one does not.
+{
+    const PAGE = 'https://ramlock.github.io';
+    const cors = (r) => Object.keys(r.headers).filter((h) => h.startsWith('access-control-'));
+    const ask = (headers, method = 'GET', p = '/api/version', body) => call(base, method, p, body, headers);
+    const none = await ask({});
+    check(none.status === 200 && cors(none).length === 0, 'no Origin: answered, no CORS headers');
+    const page = await ask({ Origin: PAGE });
+    check(page.status === 200 && page.headers['access-control-allow-origin'] === PAGE && page.headers.vary === 'Origin' && !('access-control-allow-credentials' in page.headers), 'the public page is answered, with its own origin and Vary: Origin, no credentials', JSON.stringify(page.headers));
+    const missing = await ask({ Origin: PAGE }, 'GET', '/api/search/zzz'), bad = await ask({ Origin: PAGE }, 'POST', '/api/search', '{bad');
+    check(missing.status === 404 && bad.status === 400 && [missing, bad].every((r) => r.headers['access-control-allow-origin'] === PAGE), 'the public page can read an error too');
+    for (const h of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]) check((await ask({ Origin: 'http://' + h })).status === 200, `the runner's own origin is accepted: http://<${h.replace(/:\d+$/, '')}>`);
+    const before = fakes.length, search = JSON.stringify({ setups: party, goal: 'profit', budgets: { Alpha: 9, Beta: 9 } });
+    const refused = { 'a longer host': PAGE + '.evil.example', 'a look-alike letter': 'https://rarnlock.github.io', 'http': 'http://ramlock.github.io', 'another port': PAGE + ':444',
+        'null': 'null', 'an empty one': '', 'a path after it': PAGE + '/', 'two of them': PAGE + ', ' + PAGE, 'a subdomain': 'https://a.ramlock.github.io', 'another site': 'https://evil.example', 'another local port': 'http://127.0.0.1:' + (Number(port) + 1) };
+    for (const [what, Origin] of Object.entries(refused)) {
+        const got = [await ask({ Origin }), await ask({ Origin }, 'OPTIONS', '/api/search'), await ask({ Origin }, 'POST', '/api/search', search)];
+        check(got.every((r) => r.status === 403 && cors(r).length === 0), `a refused Origin (${what}): 403 to GET, OPTIONS and POST, no CORS headers`, JSON.stringify(got.map((r) => [r.status, cors(r)])));
+    }
+    check(fakes.length === before, 'a refused Origin starts no search');
+    const pre = await ask({ Origin: PAGE, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' }, 'OPTIONS', '/api/search');
+    check(pre.status === 204 && pre.text === '' && pre.headers['access-control-allow-origin'] === PAGE && pre.headers['access-control-allow-methods'] === 'GET, POST' && pre.headers['access-control-allow-headers'] === 'Content-Type' && pre.headers['access-control-max-age'] === '600' && pre.headers.vary === 'Origin', 'OPTIONS from the public page: 204 and the preflight headers', JSON.stringify(pre.headers));
+    check((await ask({ Origin: PAGE, Host: 'evil.example:' + port })).status === 403 && (await ask({ Host: 'evil.example:' + port })).status === 403 && (await ask({ Host: `127.0.0.1:${Number(port) + 1}` })).status === 403, 'a foreign Host (DNS rebinding) is refused, the public page\'s Origin or not');
+    for (const p of ['/', '/index.html', '/dist/index.html', '/js/i18n.js', '/package.json']) { const r = await ask({}, 'GET', p); check(r.status === 404 && r.json?.error === 'no such endpoint', `no page of its own: GET ${p} is 404`, r.text.slice(0, 80)); }
+    // The list is a constant: no argument, variable or file reaches it.
+    const src = readFileSync(path.join(root, 'tools/whatif/runner/server.mjs'), 'utf8'), linkSrc = readFileSync(path.join(root, 'src/whatif/runnerLink.mjs'), 'utf8');
+    check(/const allowedOrigins = \(\) => \[PAGE_ORIGIN, \.\.\.allowedHosts\(\)\.map\(\(h\) => 'http:\/\/' \+ h\)\];/.test(src) && /export const PAGE_ORIGIN = 'https:\/\/ramlock\.github\.io';/.test(linkSrc) && !/process\.env\.(?!BROWSER)/.test(src), 'the allowed origins are constants in the code, no flag or variable adds one');
+}
 check((await call(base, 'POST', '/api/search', 'x=1', { 'Content-Type': 'text/plain' })).status === 415, 'a search request that is not JSON is refused (415)');
 check((await call(base, 'POST', '/api/search', '{bad')).status === 400, 'malformed JSON is refused (400)');
 check((await call(base, 'POST', '/api/search', { setups: party, bogus: 1 })).status === 400, 'an unknown option is refused (400)');
@@ -218,6 +240,7 @@ check(s2.status === 409 && s2.json.running === s1.json.id && s2.json.id === s1.j
 fakes[0].onProgress({ stage: 'screen', candidatesLeft: 7, runsDone: 3, runsPlanned: 10, secondsPerRun: 2.5, etaSeconds: 9 });
 const g1 = await call(base, 'GET', '/api/search/' + s1.json.id);
 check(g1.json.state === 'running' && g1.json.progress.runsDone === 3 && g1.json.progress.candidatesLeft === 7, 'progress: the optimizer\'s report is served while it runs');
+check(JSON.stringify(g1.json.request) === JSON.stringify({ goal: 'profit', zone: null, tier: null, budgets: { Alpha: 5, Beta: 0 }, players: ['Alpha', 'Beta'], levers: ['equip'], maxPayback: null }), 'request: the status carries the settings the search was asked with (the summary bar\'s), no setups, prices or exports', JSON.stringify(g1.json.request));
 {   // The live report: each snapshot the optimizer sends is served with a version, only when newer than the caller's `since`.
     const sid = s1.json.id;
     check(!('partial' in g1.json) && !('partialVersion' in g1.json), 'live report: before the first snapshot the status carries none');
@@ -231,9 +254,26 @@ check(g1.json.state === 'running' && g1.json.progress.runsDone === 3 && g1.json.
     check(b.partialVersion > a.partialVersion && b.partial.steps.length === 1, 'live report: a newer snapshot goes out to a caller with the older version');
     check((await call(base, 'GET', `/api/search/${sid}?since=${b.partialVersion + 100}`)).json.partial === undefined && (await call(base, 'GET', `/api/search/${sid}?since=junk`)).json.partialVersion === b.partialVersion, 'live report: a version ahead of the runner gets none; a since that is not a number reads 0');
 }
+{   // The round history (the chart's data): every finished round newer than `since`, in order; a provisional first look is never kept.
+    const sid = s1.json.id, rr = (n, extra = {}) => ({ round: n, stage: 'foods', pools: [], ...extra });
+    check(!('rounds' in (await call(base, 'GET', '/api/search/' + sid)).json), 'round history: before the first finished round the status carries none');
+    fakes[0].onRound(rr(1, { provisional: true }));
+    check(!('rounds' in (await call(base, 'GET', '/api/search/' + sid)).json), 'round history: a provisional first look is served as the latest round and never kept in the history');
+    fakes[0].onRound(rr(1)); fakes[0].onRound(rr(2)); fakes[0].onRound(rr(3));
+    const all = (await call(base, 'GET', '/api/search/' + sid)).json;
+    check(all.rounds?.map((r) => r.round).join() === '1,2,3' && all.round.round === 3 && all.roundVersion > 0, 'round history: a poll that missed three rounds gets all three, in order, and the latest as before');
+    const from = (await call(base, 'GET', `/api/search/${sid}?since=${all.roundVersion}`)).json;
+    check(!('rounds' in from) && !('round' in from), 'round history: a poll with the current version gets none');
+    fakes[0].onRound(rr(4));
+    const one = (await call(base, 'GET', `/api/search/${sid}?since=${all.roundVersion}`)).json;
+    check(one.rounds?.map((r) => r.round).join() === '4', 'round history: a poll with an older version gets only the rounds after it');
+    fakes[0].onPartial({ goal: 'profit', steps: [] });
+    const afterPartial = (await call(base, 'GET', `/api/search/${sid}?since=${one.roundVersion}`)).json;
+    check(afterPartial.partial && !('rounds' in afterPartial), 'round history: a report snapshot (the shared version counter) does not repeat the rounds already sent');
+}
 const st = await call(base, 'POST', `/api/search/${s1.json.id}/stop`);
 await sleep(50);
-const g2 = await call(base, 'GET', '/api/search/' + s1.json.id);
+const g2 =await call(base, 'GET', '/api/search/' + s1.json.id);
 check(st.status === 200 && fakes[0].stopped && g2.json.state === 'stopped' && fake.running === null, 'stop: the search is told to stop and reads stopped');
 const s3 = await call(base, 'POST', '/api/search', body);
 check(s3.json.id === s1.json.id && fakes.length === 2 && fakes[1].dir === fakes[0].dir, 'resume: the same request again runs in the same folder (its run store)');
@@ -273,6 +313,8 @@ check(list.json.length === 1 && list.json[0].id === s1.json.id && list.json[0].g
     writeFileSync(f, keep);
     check(JSON.stringify(again.json) === JSON.stringify(list.json) && changed.json[0].goal === 'exp' && changed.json[0].players[0] === 'Changed', 'results: the list is the same on a second call and follows a result.json that changed');
 }
+check((await call(base, 'GET', '/api/results/' + s1.json.id)).json.request?.budgets?.Alpha === 5 && (await call(base, 'GET', '/api/search/' + s1.json.id)).json.request?.levers?.[0] === 'equip', 'request: a saved report (results/<id>) and a finished search\'s status carry the settings it was asked with, from its request.json');
+check(JSON.stringify(R.requestShown({ setups: party, options: { zone: '/actions/combat/golem_cave', tier: 2, marketplace: { marketData: {} } }, goal: 'exp', budgets: { Alpha: 7 }, players: ['Alpha'], levers: ['houses'], maxPayback: 90, export: { Alpha: {} } })) === JSON.stringify({ goal: 'exp', zone: '/actions/combat/golem_cave', tier: 2, budgets: { Alpha: 7 }, players: ['Alpha'], levers: ['houses'], maxPayback: 90, simulatedOnly: ['Beta'] }), 'request: requestShown keeps the zone, tier and payback limit, names who is simulated only, and drops setups, prices and exports');
 check((await call(base, 'GET', '/api/results/' + s1.json.id)).json.goal === 'profit' && (await call(base, 'GET', '/api/results/000000000000')).status === 404 && (await call(base, 'GET', '/api/results/..%2F..')).status === 404, 'results/<id>: one result; unknown or malformed ids are 404');
 { // a stopped search (its folder holds partial.json, no result.json) is listed too, marked stopped, by the same list; its report is served; the
   // search running now is not listed (a resumed one still holds its old partial.json); once it finishes its result.json is what is listed
@@ -289,11 +331,15 @@ check((await call(base, 'GET', '/api/results/' + s1.json.id)).json.goal === 'pro
     const done = (await call(base, 'GET', '/api/results')).json.find((e) => e.id === m1.json.id);
     check(done && done.stopped === undefined && (await call(base, 'GET', '/api/results/' + m1.json.id)).json.incomplete === undefined, 'results: once it finishes its result.json is listed and served, with no stopped mark');
 }
+{   // The finished search's round history, from its rounds.jsonl.
+    const dir = path.join(resultsDir, s1.json.id);
+    check((await call(base, 'GET', `/api/results/${s1.json.id}/rounds`)).json?.length === 0, 'results/<id>/rounds: a finished search with no rounds file gives an empty list');
+    writeFileSync(path.join(dir, 'rounds.jsonl'), '{"round":1,"stage":"foods","pools":[]}\n{"round":2,"stage":"foods","pools":[]}\n{"round":3,"sta\n{"round":1,"stage":"drinks","pools":[]}\n');
+    const rj = await call(base, 'GET', `/api/results/${s1.json.id}/rounds`);
+    check(rj.status === 200 && rj.json.map((r) => r.stage + r.round).join() === 'foods1,foods2,drinks1', 'results/<id>/rounds: one array, in file order, a line cut by a crash skipped');
+    check((await call(base, 'GET', '/api/results/000000000000/rounds')).status === 404 && (await call(base, 'GET', '/api/results/..%2F..%2Frounds')).status === 404, 'results/<id>/rounds: an unknown or malformed id is 404');
+}
 check((await call(base, 'GET', '/api/search/zzz')).status === 404, 'search/<id>: a malformed id is 404');
-const idx = await call(base, 'GET', '/');
-check(idx.status === 200 && idx.text.includes('bundle.abcd1234.js') && idx.type.startsWith('text/html'), 'static: / serves dist/index.html');
-check((await call(base, 'GET', '/js/a.js')).type.startsWith('text/javascript'), 'static: files under dist/ with their type');
-check((await call(base, 'GET', '/..%2Fsecret.txt')).status === 404 && (await call(base, 'GET', '/../secret.txt')).status === 404, 'static: nothing outside dist/ is served');
 await fake.close();
 
 // ---- (4) A real optimizer run on a generic party ----
@@ -301,7 +347,7 @@ await fake.close();
 // The real optimizer is forked as the runner does it; a wrapper keeps every snapshot it sends (fork number, folder, report), in order.
 const snaps = []; let forks = 0;
 const recLaunch = (a, d) => { const h = R.forkOptimizer(a, d), n = ++forks; let cb = null; Object.defineProperty(h, 'onPartial', { get: () => (r) => { snaps.push({ fork: n, dir: d, r }); cb?.(r); }, set: (f) => { cb = f; } }); return h; };
-const real = R.createRunner({ resultsDir: path.join(tmp, 'real'), distDir: dist, launch: recLaunch, lowPriority: false });
+const real = R.createRunner({ resultsDir: path.join(tmp, 'real'), launch: recLaunch, lowPriority: false });
 // What only the end has: the snapshots do not carry it.
 const endOnly = ['timing', 'confirmation', 'skills', 'incomplete', 'stoppedBy', 'round']; // (`round`: the last search round, which goes out on its own feed)
 const lastSnapIs = (dirName, res) => {
@@ -313,9 +359,12 @@ const lastSnapIs = (dirName, res) => {
 };
 const rb = await real.listen(0);
 // The real search's market: the snapshot with an ask for the cheese helmet at +2, which it does not list (a level with no ask is not a
-// candidate since the Philosopher's Mirror is not priced), so Alpha keeps its 4 upgrades (sword and helmet, +1 and +2) the round-1 checks count on.
-const bigHelm2 = { ...big, marketData: { ...big.marketData, '/items/cheese_helmet': { ...big.marketData['/items/cheese_helmet'], 2: { a: 30000, b: 25000 } } } };
-const req = { setups: party, options: { zone: '/actions/combat/fly', tier: 0, comdrop: 0, comexp: 0, marketplace: { ...bigHelm2, timestamp: 1700000000 } }, goal: 'profit', budgets: { Alpha: 1e9, Beta: 1 }, levers: ['equip'], unitHours: 2, confirmHours: 2, firstSeeds: 4, maxRounds: 6, lockRule: 'reading', readingStep: 8, leaders: 4, maxUp: 2, swaps: false, z: 0, jobs: 2 };
+// candidate since the Philosopher's Mirror is not priced), so Alpha has 4 upgrades (gloves and earrings, +1 and +2) the round-1 checks count on.
+// The real search's party wears Magnetic Gloves (best in slot, tools/whatif/bestinslot.mjs) and earrings too: they have enhancement steps, the
+// cheese pieces have none. They are priced as the cheese sword and helmet.
+const realParty = party.map((s) => ({ ...s, player: { ...s.player, equipment: [...s.player.equipment, { itemLocationHrid: '/item_locations/hands', itemHrid: '/items/magnetic_gloves', enhancementLevel: 0 }, { itemLocationHrid: '/item_locations/earrings', itemHrid: '/items/earrings_of_critical_strike', enhancementLevel: 0 }] } }));
+const bigHelm2 = { ...big, marketData: { ...big.marketData, '/items/magnetic_gloves': big.marketData['/items/cheese_sword'], '/items/earrings_of_critical_strike': { ...big.marketData['/items/cheese_helmet'], 2: { a: 30000, b: 25000 } } } };
+const req = { setups: realParty, options: { zone: '/actions/combat/fly', tier: 0, comdrop: 0, comexp: 0, marketplace: { ...bigHelm2, timestamp: 1700000000 } }, goal: 'profit', budgets: { Alpha: 1e9, Beta: 1 }, levers: ['equip'], unitHours: 2, confirmHours: 2, firstSeeds: 4, maxRounds: 6, lockRule: 'reading', readingStep: 8, leaders: 4, maxUp: 2, swaps: false, z: 0, jobs: 2 };
 const wait = async (id, until, ms = 300000) => { const t = Date.now(); const trace = []; for (;;) { const r = (await call(rb, 'GET', '/api/search/' + id)).json; trace.push(r.progress); if (until(r) || Date.now() - t > ms) return { r, trace }; await sleep(150); } };
 const r1 = await call(rb, 'POST', '/api/search', req);
 const id = r1.json.id, dir = path.join(tmp, 'real', id);
@@ -472,14 +521,14 @@ check(pf.state === 'done' && pf.result.options.pricesSource === 'committed' && p
 }
 await real.close();
 
-// ---- (5) The runner's own page reaches its interface; a page of another origin does not (design section 7 item 1) ----
-// A headless Chrome this test launches itself (tools/chrome-launcher.mjs), on the built simulator (dist/).
+// ---- (5) A page of another origin reaches nothing, also from a real browser (the public page's way in: whatif-public-page.mjs) ----
+// A headless Chrome this test launches itself (tools/chrome-launcher.mjs).
 const { launchChrome } = await mod('tools/chrome-launcher.mjs');
 const chromeExe = process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/usr/bin/google-chrome';
-if (!existsSync(chromeExe) || !existsSync(path.join(root, 'dist', 'index.html'))) console.log('skip browser check: no Chrome or no dist/');
+if (!existsSync(chromeExe)) console.log('skip browser check: no Chrome');
 else {
     const launched = [];
-    const web = R.createRunner({ resultsDir: path.join(tmp, 'web'), distDir: path.join(root, 'dist'), launch: (a, d) => { const h = fakeLaunch(a, d); launched.push(h); return h; }, lowPriority: false });
+    const web = R.createRunner({ resultsDir: path.join(tmp, 'web'), launch: (a, d) => { const h = fakeLaunch(a, d); launched.push(h); return h; }, lowPriority: false });
     const url = await web.listen(0);
     const other = http.createServer((q, s) => { s.writeHead(200, { 'Content-Type': 'text/html' }); s.end('<p>other</p>'); });
     await new Promise((r) => other.listen(0, '127.0.0.1', r));
@@ -488,17 +537,10 @@ else {
         const page = await chrome.newPage();
         const go = async (u) => { await page.send('Page.navigate', { url: u }); for (let i = 0; i < 100; i++) { const r = await page.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }); if (r.result.value === 'complete') return; await sleep(100); } };
         const ev = async (expr) => (await page.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result.value;
-        await go(url);
-        const ver = await ev(`fetch('/api/version').then((r) => r.json()).then((j) => j.engine, (e) => 'failed: ' + e)`);
-        const engine = (await call(url, 'GET', '/api/version')).json.engine;
-        check(ver === engine && engine !== 'unknown', 'browser: the simulator page served by the runner reads /api/version on the same address');
-        check(await ev(`performance.getEntriesByType('resource').some((e) => /\\/bundle\\.[0-9a-f]+\\.js$/.test(e.name) && e.responseStatus === 200)`), 'browser: the built simulator\'s bundle loads from the runner');
-        const posted = await ev(`fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ setups: party, goal: 'profit', budgets: { Alpha: 1, Beta: 1 } })}) }).then((r) => r.json()).then((j) => j.id || j.error, (e) => 'failed: ' + e)`);
-        check(/^[0-9a-f]{12}$/.test(posted) && launched.length === 1, 'browser: the page starts a search with a JSON POST');
         await go(`http://127.0.0.1:${other.address().port}/`);
         const foreign = await ev(`fetch(${JSON.stringify(url + 'api/version')}).then((r) => 'read ' + r.status, () => 'blocked')`);
         await ev(`fetch(${JSON.stringify(url + 'api/search')}, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: '{}' }).then(() => 'sent', () => 'blocked')`);
-        check(foreign === 'blocked' && launched.length === 1, 'browser: a page of another origin can neither read the interface nor start a search');
+        check(foreign === 'blocked' && launched.length === 0, 'browser: a page of another origin can neither read the interface nor start a search');
     } finally { await chrome.close(); other.close(); await web.close(); }
 }
 
@@ -524,6 +566,30 @@ else {
     check(v5 === null && ms5 >= 1100 && ms5 < 3000 && R.HOLDER_WAIT_MS === 10000, `holderVersion: a silent holder is a stranger once the wait ends (1.2 s here, ${ms5} ms; 10 s by default)`);
     for (const s of [busy, web, json, closer, silent]) { s.closeAllConnections?.(); s.close(); }
     silent.unref(); closer.unref();
+}
+
+// The runner's version names the build's own commit: VERSION.txt of an unpacked build wins over the git HEAD of a repository around it
+// (an unpacked exe inside some repository named that repository's commit); git is asked only when there is no stamp.
+{
+    console.log('-- runner version: the build stamp');
+    const inRepo = mkdtempSync(path.join(root, '.tmp-stamp-'));
+    try {
+        writeFileSync(path.join(inRepo, 'VERSION.txt'), 'node v24.15.0; commit abc1234\n');
+        check(R.buildCommit(inRepo) === 'abc1234', 'a build inside a repository names its VERSION.txt commit, not the HEAD around it');
+        writeFileSync(path.join(inRepo, 'VERSION.txt'), 'node v24.15.0\n');
+        check(R.buildCommit(inRepo) === null, 'a stamp that names no commit names none (never the HEAD around it)');
+    } finally { rmSync(inRepo, { recursive: true, force: true }); }
+    const head = (await import('node:child_process')).execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+    check(R.buildCommit(root) === head, 'a checkout with no stamp names its git HEAD');
+    const stamped = mkdtempSync(path.join(root, '.tmp-stamp-'));
+    try {
+        mkdirSync(path.join(stamped, 'dist')); writeFileSync(path.join(stamped, 'dist', 'index.html'), '<script src="bundle.00000000.js"></script>');
+        writeFileSync(path.join(stamped, 'VERSION.txt'), 'node v24.15.0; engine abcd1234; commit abc1234\n');
+        check(R.buildEngine(stamped) === 'abcd1234' && R.buildCommit(stamped) === 'abc1234', 'a build names its stamp\'s engine and commit, never a dist/ beside it');
+        writeFileSync(path.join(stamped, 'VERSION.txt'), 'node v24.15.0; commit abc1234\n');
+        check(R.buildEngine(stamped) === 'unknown', 'a stamp that names no engine names none');
+    } finally { rmSync(stamped, { recursive: true, force: true }); }
+    check(R.buildEngine(root) === /bundle\.([0-9a-f]+)\.js/.exec(readFileSync(path.join(root, 'dist', 'index.html'), 'utf8'))[1], 'a checkout with no stamp names its committed page\'s bundle hash');
 }
 
 // Chrome lets go of its profile some seconds after it is killed.

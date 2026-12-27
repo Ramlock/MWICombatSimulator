@@ -4,6 +4,58 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.16.3 (2026-12-24)
+
+- The belt is in the exported gear, yours and that of a teammate whose profile you opened. Before, it was left out, so the simulator showed no belt. Open a teammate's profile once more to get their belt.
+- Damage panel: the talismans Overkill, Shatter and Smite are known. The damage Overkill stores from a kill and adds to the next hit is its wearer's own; before, a part of it went to the teammates whose buffs were on. After a killing hit that was no crit the stored amount is an estimate, so that next hit's teammate parts are marked ≈.
+- Damage panel: Mayhem's and Pierce's new bonus against the last enemy is its owner's own.
+
+### 0.16.2 (2026-12-19)
+
+- Recorder: your own character is known even when the script starts after the game has sent the character data (the game's own connection names it). Before, such a session marked no player as you until the game reconnected or the page was reloaded, so its fights carried no talisman list.
+- Recorder: in such a session your talismans and belt are the ones last seen for that character, with the time they were seen (`savedAt`). When none were ever seen, the talisman list is null, not empty.
+- Damage panel: a fight the game sends again after a reconnect counts once in the session, with the damage and the time of both parts. The time away counts for 6 s at most, as any pause does. The recording is unchanged: it still has a row for each part.
+- A token the helper gives is accepted whatever its letters are: one with an "s" in it was refused, and one with a space in it could be taken.
+
+### 0.16.1 (2026-12-15)
+
+- Damage panel, Credited: the lines now follow the switch also for a session begun before 0.16.0 (its earlier points get their credited part from the session's own sums), so each line ends at its bar.
+- A player's details in Credited: each ability's figure is split into its exact part (plain, solid bar) and its estimated part (≈, striped bar); an ability's own hits are exact (the hit less the teammates' parts, as in the player's bar), so the figures add up against "Added to teammates". The figure column is wide enough for both parts on one line.
+- "By enemy" in a player's details folds, closed at first; the panel remembers it.
+
+### 0.16.0 (2026-12-15)
+
+- Damage panel: a new switch, Dealt / Credited, beside This fight / Session. Credited moves what a player's buffs and debuffs added to teammates' damage (an aura, Toxic Pollen's debuff) from the teammates' bars into that player's bar, in the teammate's colour; the bars add up to the same party total. "a second", "share", the sort and the lines follow the switch, and a player's details list what each ability added to teammates. The panel remembers the choice.
+- A player's details show a buff that is partly exact and partly an estimate (Critical Aura) as both parts, the way the bar shows them.
+
+### 0.15.1 (2026-12-15)
+
+- Damage panel, Session view: each line now shows the session's average damage a second up to that time, so it ends at its bar's value and the names at the lines' ends come in the same order as the bars. This fight is unchanged.
+
+### 0.15.0 (2026-12-13)
+
+- New: a live damage panel over the game page. One bar per player, for this fight or the whole session, with damage a second and the share of the party's damage. It shows itself at the first fight; drag its title to move it, "–" folds it, and "Damage panel" in Settings turns it off. The game's own screen is not changed.
+- Each bar shows which part of a player's damage came from teammates' buffs, in that teammate's colour, and "gave" says what a player's buffs added to the others. Striped parts and ≈ are estimates: buffs that work by chance or speed, and an aura whose strength the game has not sent yet.
+- Under the bars, a line per player over time. Click a player for the damage by ability and by enemy, the hit rate and crit rate, and what each teammate's buff added. "Who helped whom" shows it all in one table.
+- The session goes on after a page reload. It starts over when you change zone or party, or with "New session".
+- The panel reads what the combat recorder reads, so it needs "Combat recorder" on. The recording itself is unchanged.
+
+### 0.14.0 (2026-12-12)
+
+- "Copy character export" and your own slot of the party for the simulator page ("Import party from game") also carry your guild's level of each combat shrine (Force, Tempo, Spirit, Rarity, Scholar), under the same "Guild buffs" switch. The simulator's What-if window fills its guild shrine level fields from it. Other party members' profiles do not show their guild's shrine levels, so their slots carry none. Nothing else changes.
+
+### 0.13.2 (2026-11-21)
+
+- The recorded combat data can no longer grow until Tampermonkey cannot start the script (Chrome's 64 MiB message limit, which also stopped the other scripts on the game page): each save keeps the recording of each game server under 8 MiB, dropping the oldest fights, windows and task lines first. A dropped row the helper never got is counted, and Status now shows the `dropped` count. A script already past the limit cannot start to trim itself: its recorded data has to be cleared in Tampermonkey first.
+
+### 0.13.1 (2026-11-16)
+
+- Sending to the helper from a game tab in the background no longer sends the same fights again and again. A background tab can handle the helper's answer only after the script has given up waiting for it (30 s); that late answer now still counts, and a batch whose answer is still due is not sent again. A request that never gets an answer is sent again after 5 minutes, so nothing is lost. The browser console notes each late answer counted. Nothing else changes.
+
+### 0.13.0 (2026-11-16)
+
+- "Copy character export" and your own slot of the party for the simulator page ("Import party from game") also carry your whole talisman inventory: every talisman you own, equipped or not, with its slot, each line with its grade and value, the locked line, and a roll waiting to be accepted (kept apart from the talisman's own lines). A new switch in Settings, "Talisman inventory", beside "Inventory", turns it off. Other party members' talismans cannot be seen, so their slots carry none. The simulator keeps it with your inventory and does not use it yet; the equipped talismans it counts are unchanged.
+
 ### 0.12.0 (2026-11-15)
 
 - The party copy says how old each member's profile is: "slot 2: complete, profile opened 3 h ago". A profile opened before the current fight began, or whose abilities differ from the fight's, is marked "OLD profile" (never "complete"), and the notice asks you to open that member's profile in the game, then copy again. Levels, gear, triggers, house rooms, achievements and guild buffs of other members come only from their profile as you last opened it; abilities, food and drinks are always taken from the fight. The same notice shows on the simulator page's "Import party from game".

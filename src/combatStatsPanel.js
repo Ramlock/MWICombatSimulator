@@ -30,13 +30,15 @@ export const flooredStats = [
     "totalWaterResistance",
     "totalNatureResistance",
     "totalFireResistance",
+    "totalOverallResistance",
     "totalThreat"
 ];
 
 // combatDetails.combatStats values shown rounded down.
 export const flooredCombatStats = [
     "abilityHaste",
-    "tenacity"
+    "tenacity",
+    "talismanSlots"
 ];
 
 // combatDetails.combatStats values shown as percentages.
@@ -67,10 +69,12 @@ export const percentCombatStats = [
     "pierce",
     "curse",
     "fury",
+    "talismanPower",
     "weaken",
     "ripple",
     "bloom",
     "blaze",
+    "finisher",
     "attackSpeed",
     "autoAttackDamage",
     "abilityDamage",
@@ -84,6 +88,16 @@ export const percentCombatStats = [
     "rangedExperience",
     "magicExperience"
 ];
+
+// The rows the panel hides: a stat of the three lists above (floored stats, floored combat stats, percentages) that is 0 for this
+// unit has no effect, so its row (label and value) is left out (upstream's page, fix-belt febf252). Levels and attack interval always show.
+export function getCombatStatsPanelZeroKeys(combatDetails) {
+    return [
+        ...flooredStats.filter((stat) => !combatDetails[stat]),
+        ...flooredCombatStats.filter((stat) => !combatDetails.combatStats[stat]),
+        ...percentCombatStats.filter((stat) => !combatDetails.combatStats[stat]),
+    ];
+}
 
 // The HTML of every numeric panel row, keyed by the element id's suffix (combatStat_<key>). Display text follows
 // src/numberFormat.js; each value carries its exact figure (hover title), so equal panels mean equal stats.

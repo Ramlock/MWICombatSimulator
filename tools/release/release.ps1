@@ -21,19 +21,33 @@ $env:Path = 'C:\Windows\System32;' + $env:Path
 $env:BROWSER = 'C:\Windows\System32\where.exe'   # a no-op: any runner started below never opens a browser
 
 function Write-Log([string]$m) { Write-Host ('{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) }
+function Invoke-Native([string]$Exe, [string[]]$Arguments) {
+    # Runs a native command and returns its exit code and its stdout and stderr lines, apart. Windows PowerShell 5.1 turns each stderr
+    # line of a redirected native call (2>&1, 2>$null) into an error record, which 'Stop' makes terminating before the exit code can be
+    # read; the preference is 'Continue' in this function's scope only, and every caller decides from Code.
+    $null = Get-Command $Exe -CommandType Application   # a missing command throws here, under 'Stop', not as a stale exit code below
+    $ErrorActionPreference = 'Continue'
+    $o =New-Object System.Collections.Generic.List[string]; $e = New-Object System.Collections.Generic.List[string]
+    & $Exe @Arguments 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $e.Add("$_") } else { $o.Add("$_") } }
+    [pscustomobject]@{ Code = $LASTEXITCODE; Out = [string[]]$o.ToArray(); Err = [string[]]$e.ToArray() }
+}
 
 # ---- The functions every outside effect goes through (the test seam replaces them). ----
-function Get-Token { (gh auth token --user Ramlock).Trim() }
+function Get-Token { (gh auth token --user ($Repo -split '/')[0]).Trim() }   # the owner's login, from the repo slug
 function Invoke-Api([string]$Method, [string]$Path, $Body = $null) {
-    # Returns the parsed JSON, or $null on 404.
+    # Returns the parsed JSON (stdout only), $null on 404, an empty table on an empty answer; any other failure throws with gh's message.
     $tok = Get-Token
     $a = @('api', '-X', $Method, "repos/$Repo/$Path", '-H', "Authorization: token $tok")
     $in = $null
     if ($null -ne $Body) { $in = [IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($in, ($Body | ConvertTo-Json -Depth 5)); $a += @('--input', $in) }
     try {
-        $out = & gh @a 2>&1
-        if ($LASTEXITCODE -ne 0) { if ("$out" -match 'HTTP 404') { return $null }; throw "gh api $Method $Path failed: $out" }
-        $text = ($out | Out-String).Trim()
+        $r = Invoke-Native gh $a
+        if ($r.Code -ne 0) {
+            $msg = (@($r.Err) + @($r.Out)) -join ' '
+            if ($msg -match 'HTTP 404') { return $null }
+            throw "gh api $Method $Path failed: $msg"
+        }
+        $text = ($r.Out -join "`n").Trim()
         if (-not $text) { return @{} }
         if ($text.StartsWith('{') -or $text.StartsWith('[')) { return ($text | ConvertFrom-Json) }
         return $text
@@ -41,7 +55,12 @@ function Invoke-Api([string]$Method, [string]$Path, $Body = $null) {
 }
 function Test-CommitOnRemote([string]$Sha) {
     git -C $Root fetch -q origin; if ($LASTEXITCODE -ne 0) { throw 'git fetch failed' }
-    return [bool](git -C $Root branch -r --contains $Sha 2>$null | Where-Object { $_ -match 'origin/' })
+    $r = Invoke-Native git @('-C', $Root, 'branch', '-r', '--contains', $Sha)
+    if ($r.Code -ne 0) {
+        if ("$($r.Err)" -match 'no such commit|malformed object name') { return $false }   # a commit no fetched branch has
+        throw "git branch -r --contains failed: $($r.Err -join ' ')"
+    }
+    return [bool]($r.Out | Where-Object { $_ -match 'origin/' })
 }
 function Test-MainAncestor([string]$Sha) { git -C $Root merge-base --is-ancestor origin/main $Sha; return $LASTEXITCODE -eq 0 }
 function Get-WorktreeState { @{ Head = (git -C $Root rev-parse HEAD).Trim(); Clean = -not (git -C $Root status --porcelain --untracked-files=no) } }
@@ -49,8 +68,12 @@ function Build-Runner([string]$Sha, [string]$Exe, [string]$Zip) {
     & (Join-Path $Root 'tools\runner-zip\build-exe.ps1') -Commit $Sha -Out $Exe -Zip $Zip | ForEach-Object { Write-Log "  $_" }
 }
 function Test-RunnerExe([string]$Exe, [string]$Short) {
-    node (Join-Path $Root 'tools\test\whatif-runner-exe.mjs') --exe $Exe --commit $Short | ForEach-Object { Write-Log "  $_" }
-    if ($LASTEXITCODE -ne 0) { throw "whatif-runner-exe failed on $Exe" }
+    # This script runs under HeavyRun (docs/codebase/release-script.md), so it sets the marker the what-if test's guard checks (tools/test/heavyrun-guard.mjs).
+    $was = $env:MWI_UNDER_HEAVYRUN; $env:MWI_UNDER_HEAVYRUN = '1'
+    try {
+        node (Join-Path $Root 'tools\test\whatif-runner-exe.mjs') --exe $Exe --commit $Short | ForEach-Object { Write-Log "  $_" }
+        if ($LASTEXITCODE -ne 0) { throw "whatif-runner-exe failed on $Exe" }
+    } finally { $env:MWI_UNDER_HEAVYRUN = $was }
 }
 function Test-RunnerZip([string]$Zip) {
     $d = New-TempDir
@@ -77,7 +100,24 @@ function Get-Download([string]$Name, [string]$Out) {
     curl.exe -s -f -L -o $Out "https://github.com/$Repo/releases/latest/download/$Name"; if ($LASTEXITCODE -ne 0) { throw "download of $Name failed" }
 }
 function Get-RemoteMain { ((git -C $Root ls-remote origin refs/heads/main) -split '\s+')[0] }
-function Push-Main([string]$Sha) { git -C $Root push origin "${Sha}:refs/heads/main"; if ($LASTEXITCODE -ne 0) { throw 'push to main failed (not a fast-forward?)' } }
+function Push-Main([string]$Sha) {
+    # The pre-push guard (tools/release/pre-push) lets this one push to main through: the variable names the commit, for this push only.
+    $env:MWI_RELEASE_PUSH = $Sha
+    try { git -C $Root push origin "${Sha}:refs/heads/main"; if ($LASTEXITCODE -ne 0) { throw 'push to main failed (not a fast-forward?)' } }
+    finally { Remove-Item Env:MWI_RELEASE_PUSH -ErrorAction SilentlyContinue }
+}
+function Get-HookPath {
+    # The hook goes in the common git dir, so every worktree of the repo has it; a core.hooksPath setting would bypass it, so it fails.
+    $hp = (git -C $Root config --get core.hooksPath)
+    if ($hp) { throw "core.hooksPath is set ($hp): the pre-push guard in the common git dir would not run" }
+    $common = (git -C $Root rev-parse --path-format=absolute --git-common-dir).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $common) { throw 'git rev-parse --git-common-dir failed' }
+    Join-Path $common 'hooks\pre-push'
+}
+function Install-PushGuard([string]$Dest) {
+    New-Item -ItemType Directory -Force (Split-Path $Dest) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Root 'tools\release\pre-push') -Destination $Dest -Force
+}
 function Get-PagesRun([string]$Sha) {
     $r = Invoke-Api GET "actions/workflows/pages.yml/runs?head_sha=$Sha&event=push&per_page=5"
     if ($r -and $r.workflow_runs) { return @($r.workflow_runs)[0] }
@@ -111,6 +151,11 @@ $Times = [ordered]@{}
 $R = @{}
 function Skip-Outward([string]$What) { Write-Log "  SKIPPED (dry run): $What" }
 function Invoke-Outward([string]$What, [scriptblock]$Do) { if ($DryRun) { Skip-Outward $What } else { Write-Log "  $What"; & $Do } }
+# A mark (.built, .tested) holds the SHA-256 of the exe and the zip as they were when it was written; a mark counts only while both files still match it,
+# so a file damaged after its mark (a power cut during a later step zeroed an exe's tail once) is built again instead of being kept.
+function Get-BuiltHash { ($R.Exe, $R.Zip | ForEach-Object { if (Test-Path -LiteralPath $_) { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash } else { 'missing' } }) -join ' ' }
+function Test-Mark([string]$Mark) { (Test-Path -LiteralPath $Mark) -and ([IO.File]::ReadAllText($Mark).Trim() -eq (Get-BuiltHash)) }
+function Set-Mark([string]$Mark) { [IO.File]::WriteAllText($Mark, (Get-BuiltHash)) }
 
 $steps = @(
     { # 1
@@ -120,19 +165,28 @@ $steps = @(
         $w = Get-WorktreeState
         if ($w.Head -ne $Commit) { throw "this worktree is at $($w.Head), not $Commit" }
         if (-not $w.Clean) { throw 'this worktree has uncommitted changes' }
+        $src = Join-Path $Root 'tools\release\pre-push'
+        if (-not (Test-Path -LiteralPath $src)) { throw "the pre-push guard's source $src is missing" }
+        $dest = Get-HookPath
+        if ((Test-Path -LiteralPath $dest) -and ((Get-FileHash -LiteralPath $dest).Hash -eq (Get-FileHash -LiteralPath $src).Hash)) { Write-Log "  pre-push guard in $dest is current: kept" }
+        else {
+            Invoke-Outward "install the pre-push guard into $dest" { Install-PushGuard $dest }
+            if (-not $DryRun -and (Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath $src).Hash) { throw "the pre-push guard in $dest does not match its source after the install" }
+        }
     },
     { # 2
-        if ((Test-Path $R.Exe) -and (Test-Path $R.Zip) -and (Test-Path $R.BuiltMark)) { Write-Log "  already built in $($R.Out): kept"; return }
+        if ((Test-Path $R.Exe) -and (Test-Path $R.Zip) -and (Test-Mark $R.BuiltMark)) { Write-Log "  already built in $($R.Out): kept"; return }
+        if (Test-Path $R.BuiltMark) { Write-Log "  the built files in $($R.Out) do not match their mark: built again" }
         Remove-Item -LiteralPath $R.BuiltMark, $R.TestedMark -Force -ErrorAction SilentlyContinue
         Build-Runner $Commit $R.Exe $R.Zip
         if (-not ((Test-Path $R.Exe) -and (Test-Path $R.Zip))) { throw 'the build made no exe or no zip' }
-        New-Item -ItemType File -Force $R.BuiltMark | Out-Null
+        Set-Mark $R.BuiltMark
     },
     { # 3
-        if (Test-Path $R.TestedMark) { Write-Log '  already tested: kept'; return }
+        if (Test-Mark $R.TestedMark) { Write-Log '  already tested: kept'; return }
         Test-RunnerExe $R.Exe $R.Short
         Test-RunnerZip $R.Zip
-        New-Item -ItemType File -Force $R.TestedMark | Out-Null
+        Set-Mark $R.TestedMark
     },
     { # 4
         $rel = Get-Release $R.Tag

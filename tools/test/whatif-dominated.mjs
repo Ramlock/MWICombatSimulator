@@ -1,7 +1,8 @@
 // Test: dominated market swaps (tools/whatif/dominated.mjs) and how the optimizer uses them (tools/whatif/optimize.mjs).
 // Generic test items are added to the engine's own item map (same module instance), so the engine's
 // Equipment.getCombatStat judges them with its enhancement bonus. No private data.
-// Usage: node tools/test/whatif-dominated.mjs        Exit code 0 on pass, 1 on fail.
+// Usage: node tools/test/run-tests.mjs whatif-dominated.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -61,7 +62,7 @@ check(!dom(WW, 0, wep('wfocus', { stabDamage: 0.4, focusTraining: '/skills/melee
 const opt = readFileSync(path.join(root, 'tools/whatif/core.mjs'), 'utf8');
 const loop = opt.slice(opt.indexOf('function candidatesFor'), opt.indexOf('// ---- Phase 2 levers'));
 check((opt.match(/isDominatedSwap\(/g) || []).length === 1 && /isDominatedSwap\(itemDetailMap\[it\.itemHrid\], it\.enhancementLevel, item, L\)/.test(loop), 'optimizer: only the market-swap loop checks dominance (not owned items, pairs or enhance)');
-check(/dominated\.push\(\{ id, player: p, slot, desc, from: \{ item: it\.itemHrid, level: it\.enhancementLevel \}, to: \{ item: item\.hrid, level: L \} \}\)/.test(loop) && /continue;/.test(loop.slice(loop.indexOf('dominated.push'))), 'optimizer: a dominated swap is listed (id, player, slot, desc, item pair) and skipped');
+check(/dominated\.push\(\{ id, player: p, kind: 'equip', slot, desc, from: \{ item: it\.itemHrid, level: it\.enhancementLevel \}, to: \{ item: item\.hrid, level: L \} \}\)/.test(loop) && /continue;/.test(loop.slice(loop.indexOf('dominated.push'))), 'optimizer: a dominated swap is listed (id, player, slot, desc, item pair) and skipped');
 check(/overBudget: \[\], overPayback: \[\], dominated, otherStyle, skippedNoExport: \[\], notConfirmed: \[\],/.test(opt), 'result.json: the dominated group');
 
 console.log(fails ? `${fails} FAILED` : 'all passed');

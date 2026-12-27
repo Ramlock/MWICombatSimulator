@@ -12,6 +12,9 @@ import CombatStartEvent from '../../src/combatsimulator/events/combatStartEvent.
 import Player from '../../src/combatsimulator/player.js';
 import Zone from '../../src/combatsimulator/zone.js';
 import { applyTalismans } from '../../src/simSetup.js';
+import { importedTalismans } from '../../src/combatsimulator/talismans.js';
+import { expectedDrops } from '../../src/combatsimulator/lootPricing.js'; // expected ("No RNG") drops, as the page
+import { priceDrops } from '../../src/typedDropPrices.mjs'; // typed prices for drops with no market price, as the page
 import itemDetailMap from '../../src/combatsimulator/data/itemDetailMap.json';
 import combatMonsterDetailMap from '../../src/combatsimulator/data/combatMonsterDetailMap.json';
 import openableLootDropMap from '../../src/combatsimulator/data/openableLootDropMap.json';
@@ -118,8 +121,9 @@ export function buildPrices(market) {
 
 // Value of one dropped unit. Pre-tax: Toolasha's panel "hybrid" valuation (tools/calibration/run.mjs:120-136),
 // whose openables already carry 4% tax on their taxable contents. After tax: the same, with 4% off every other
-// market sale; coin is not taxed (design 2.3, 4.1 answer 3).
-function dropValue(prices, hrid) {
+// market sale; coin is not taxed (design 2.3, 4.1 answer 3). Exported for the recorded side of
+// tools/calibration/profit.mjs, so a recorded drop is priced by this same code.
+export function dropValue(prices, hrid) {
     if (hrid === '/items/coin') return { pre: 1, post: 1 };
     if (openableLootDropMap[hrid]) {
         let ev = 0;
@@ -137,57 +141,55 @@ function dropValue(prices, hrid) {
     return { pre: v, post: v * (1 - MARKET_TAX) };
 }
 
-// Expected ("No RNG") drops, src/main.js:1982-2070 (tools/calibration/run.mjs:139-166).
-function noRngDrops(snap, playerHrid) {
-    const dropRateMultiplier = snap.dropRateMultiplier[playerHrid];
-    const rareFindMultiplier = snap.rareFindMultiplier[playerHrid];
-    const cdq = snap.combatDropQuantity[playerHrid];
-    const gap = snap.debuffOnLevelGap[playerHrid];
-    const n = snap.numberOfPlayers;
-    const out = new Map();
-    const add = (k, v) => out.set(k, (out.get(k) || 0) + v);
-    for (const m of Object.keys(snap.deaths).filter((e) => !/^player\d$/.test(e))) {
-        const md = combatMonsterDetailMap[m];
-        if (!md.dropTable) continue;
-        for (const d of md.dropTable) {
-            if (d.minDifficultyTier > snap.difficultyTier) continue;
-            let rate = Math.min(1, (1 + 0.1 * snap.difficultyTier) * (d.dropRate + (d.dropRatePerDifficultyTier ?? 0) * snap.difficultyTier));
-            if (rate <= 0) continue;
-            rate = Math.min(1, rate * dropRateMultiplier);
-            add(d.itemHrid, snap.deaths[m] * rate * (d.maxCount + d.minCount) / 2 * (1 + gap) * (1 + cdq) / n);
-        }
-        for (const d of md.rareDropTable || []) {
-            if (d.minDifficultyTier > snap.difficultyTier) continue;
-            add(d.itemHrid, snap.deaths[m] * d.dropRate * rareFindMultiplier * (d.maxCount + d.minCount) / 2 * (1 + gap) * (1 + cdq) / n);
-        }
-    }
+// Cost of one used food or drink: its ask, 500 when it has none, as the panel.
+export function consumableCost(prices, hrid) {
+    return prices[hrid]?.ask > 0 ? prices[hrid].ask : 500;
+}
+
+// The items on the rare drop tables of these monsters (the drops whose luck dominates a short stretch's loot).
+export function rareTableItems(monsterHrids) {
+    const out = new Set();
+    for (const m of monsterHrids) for (const d of combatMonsterDetailMap[m]?.rareDropTable || []) out.add(d.itemHrid);
     return out;
 }
 
 // Per-player and party metrics from one snapshot. Consumables at ask (500 when no ask), as the panel.
-export function metrics(snap, names, prices) {
+// typed: { itemHrid: price } for drops the price list does not know (src/typedDropPrices.mjs); such a drop is worth its
+// typed price (taxed after tax like any sale), or 0 with none. profitWithoutUnpricedPerDay leaves those drops out.
+// rareAfterTaxPerDay: the after-tax value of the rare-table drops alone (already inside profitAfterTaxPerDay).
+export function metrics(snap, names, prices, typed = {}) {
     const simHours = snap.simulatedTime / ONE_HOUR;
     const hoursForRates = (snap.lastEncounterFinishTime > 0 ? snap.lastEncounterFinishTime : snap.simulatedTime) / ONE_HOUR;
     const perDay = (v) => v / simHours * 24;
     const players = {};
-    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, expPerHour: 0, deathsPerHour: 0 };
+    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, profitWithoutUnpricedPerDay: 0, rareAfterTaxPerDay: 0, expPerHour: 0, deathsPerHour: 0 };
+    const rare = rareTableItems(Object.keys(snap.deaths).filter((h) => !/^player\d+$/.test(h)));
     names.forEach((name, i) => {
         const ph = 'player' + (i + 1);
-        let pre = 0, post = 0, cons = 0;
-        for (const [hrid, amt] of noRngDrops(snap, ph)) { const v = dropValue(prices, hrid); pre += v.pre * amt; post += v.post * amt; }
-        for (const [hrid, n] of Object.entries(snap.consumablesUsed[ph] || {})) cons += (prices[hrid]?.ask > 0 ? prices[hrid].ask : 500) * n;
+        let pre = 0, post = 0, cons = 0, typedPre = 0, rarePost = 0;
+        const priced = priceDrops(expectedDrops(snap, ph), prices, typed, (hrid) => dropValue(prices, hrid).pre);
+        for (const r of priced.rows) {
+            if (r.unpriced) { typedPre += r.price * r.amount; pre += r.price * r.amount; post += r.price * (1 - MARKET_TAX) * r.amount; continue; }
+            const v = dropValue(prices, r.itemHrid); pre += v.pre * r.amount; post += v.post * r.amount;
+            if (rare.has(r.itemHrid)) rarePost += v.post * r.amount;
+        }
+        const unpricedDropsPerHour = Object.fromEntries(priced.unpriced.map((r) => [r.itemHrid, r.amount / simHours]));
+        for (const [hrid, n] of Object.entries(snap.consumablesUsed[ph] || {})) cons += consumableCost(prices, hrid) * n;
         const xp = Object.values(snap.experienceGained[ph] || {}).reduce((a, b) => a + b, 0);
         const p = {
             incomePerDay: perDay(pre),
             consumablesPerDay: perDay(cons),
             profitPerDay: perDay(pre - cons),
             profitAfterTaxPerDay: perDay(post - cons),
+            profitWithoutUnpricedPerDay: perDay(pre - typedPre - cons),
+            rareAfterTaxPerDay: perDay(rarePost),
+            unpricedDropsPerHour,
             expPerHour: xp / simHours,
             expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
             deathsPerHour: (snap.deaths[ph] || 0) / simHours,
         };
         players[name] = p;
-        for (const k of Object.keys(party)) party[k] += p[k]; // expPerHourBySkill stays per player
+        for (const k of Object.keys(party)) party[k] += p[k]; // expPerHourBySkill and unpricedDropsPerHour stay per player
     });
     return { simHours, encounters: snap.encounters, encountersPerHour: snap.encounters / hoursForRates, players, party };
 }
@@ -195,7 +197,8 @@ export function metrics(snap, names, prices) {
 // The DTOs the UI builds from the setups, with the level-gap debuff (tools/calibration/run.mjs:62-68).
 export function buildDtos(setups, { legacyImport = false } = {}) {
     const dtos = setups.map((s, i) => buildDto(s, i + 1, { legacyImport }));
-    dtos.forEach((d, i) => { if (setups[i].talismans) d.talismans = structuredClone(setups[i].talismans); }); // the optional talismans field (src/combatsimulator/talismans.js)
+    // The setup's talismans, in this fork's shape or upstream's (src/combatsimulator/talismans.js importedTalismans); absent when it has none.
+    dtos.forEach((d, i) => { const t = importedTalismans(setups[i]); if (t) d.talismans = structuredClone(t); });
     let maxCL = 1;
     for (const d of dtos) { d.combatLevel = calcCombatLevel(d.staminaLevel, d.intelligenceLevel, d.defenseLevel, d.attackLevel, d.meleeLevel, d.rangedLevel, d.magicLevel); maxCL = Math.max(maxCL, d.combatLevel); }
     for (const d of dtos) d.debuffOnLevelGap = maxCL / d.combatLevel > 1.2 ? -Math.min(0.9, 3 * (maxCL / d.combatLevel - 1.2)) : 0;
@@ -224,19 +227,21 @@ function snapshot(sim) {
         dropRateMultiplier: r.dropRateMultiplier,
         rareFindMultiplier: r.rareFindMultiplier,
         combatDropQuantity: r.combatDropQuantity,
+        killMultipliers: r.killMultipliers,
         debuffOnLevelGap: r.debuffOnLevelGap,
         numberOfPlayers: r.numberOfPlayers,
         difficultyTier: r.difficultyTier,
     });
 }
 
-// opts: { setups: [setup JSON], names, seed, streams (bool, the RNG-stream prototype above), checkpoints: [hours ascending], tier, zone, comdrop, comexp, moopass, priceTable (buildPrices' result), legacyImport, onPlayers(players, names, sim) }
+// opts: { setups: [setup JSON], names, seed, streams (bool, the RNG-stream prototype above), checkpoints: [hours ascending], tier, zone, comdrop, comexp, moopass, priceTable (buildPrices' result), dropPrices ({ itemHrid: price } for drops with no market price), legacyImport, onPlayers(players, names, sim) }
 // Returns { wallSeconds, checkpoints: [metrics at each checkpoint] }.
 export async function runParty(opts) {
     const { setups, seed, checkpoints, tier = 4, zone: zoneHrid = '/actions/combat/infernal_abyss' } = opts;
     const names = opts.names || setups.map((s) => s.name);
     const prices = opts.priceTable;
     if (!prices) throw new Error('runParty: opts.priceTable is required (buildPrices of the market table)');
+    const typed = opts.dropPrices || {};
     seedRandom(seed);
     const dtos = buildDtos(setups, opts);
     const zone = new Zone(zoneHrid, tier);
@@ -258,8 +263,11 @@ export async function runParty(opts) {
     const out = [];
     for (const h of checkpoints) {
         const limit = h * ONE_HOUR;
-        while (sim.simulationTime < limit) await sim.processEvent(sim.eventQueue.getNextEvent());
-        out.push(metrics(snapshot(sim), names, prices));
+        for (let i = 1; sim.simulationTime < limit; i++) {
+            await sim.processEvent(sim.eventQueue.getNextEvent());
+            if (opts.breathe && i % 500 === 0) await opts.breathe(); // a run inside the search's own process lets its messages in (core.mjs breathe)
+        }
+        out.push(metrics(snapshot(sim), names, prices, typed));
     }
     return { wallSeconds: (Date.now() - t0) / 1000, checkpoints: out };
 }

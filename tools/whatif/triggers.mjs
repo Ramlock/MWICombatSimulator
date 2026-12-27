@@ -6,11 +6,10 @@
 // How a trigger works (src/combatsimulator/trigger.js, ability.js:196-213, consumable.js:66-83): an owner (an
 // ability, food or drink) is checked only when off cooldown; its terms are ANDed; an empty list always fires.
 // The owner's triggers are the player's triggerMap entry, else the game's defaultCombatTriggers.
-import conditionMap from '../../src/combatsimulator/data/combatTriggerConditionDetailMap.json' with { type: 'json' };
 import dependencyMap from '../../src/combatsimulator/data/combatTriggerDependencyDetailMap.json' with { type: 'json' };
-import abilityDetailMap from '../../src/combatsimulator/data/abilityDetailMap.json' with { type: 'json' };
-import itemDetailMap from '../../src/combatsimulator/data/itemDetailMap.json' with { type: 'json' };
 import { EN, termWords, listWords, changeWords, termOf } from '../../src/whatif/trigger-words.mjs';
+import { gameMap } from './gameData.mjs'; // the maps of the set the rules setting picks
+const conditionMap = gameMap('combatTriggerConditionDetailMap'), abilityDetailMap = gameMap('abilityDetailMap'), itemDetailMap = gameMap('itemDetailMap');
 export { conditionMap };
 
 const P = '/combat_trigger_';

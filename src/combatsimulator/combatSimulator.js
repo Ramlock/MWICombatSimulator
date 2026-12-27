@@ -15,6 +15,7 @@ import SilenceExpirationEvent from "./events/silenceExpirationEvent";
 import CurseExpirationEvent from "./events/curseExpirationEvent";
 import WeakenExpirationEvent from "./events/weakenExpirationEvent";
 import FuryExpirationEvent from "./events/furyExpirationEvent";
+import ProvokeExposeExpirationEvent from "./events/provokeExposeExpirationEvent";
 import EnrageTickEvent from "./events/enrageTickEvent";
 import SimResult from "./simResult";
 import AbilityCastEndEvent from "./events/abilityCastEndEvent";
@@ -22,6 +23,14 @@ import AwaitCooldownEvent from "./events/awaitCooldownEvent";
 import Monster from "./monster";
 import Ability from "./ability";
 import { scaleConsumableBuff, scaleAbilityBuff } from "./buffScaling";
+import { fortifyBuffs, overkillStore, uniqueValue, echoProcs, UNIQUE_SETTINGS, FORTIFY_DURATION } from "./talismans";
+import { lockRules } from "./dataSet";
+import { UNVERIFIED_RULES } from "./patchRules";
+
+const PARRY_HEAL = 100; // HP, the game client's figure, not raised by Healing Amplify (the patch notes do not say) (healOnParry)
+
+// A buff as `caster` gives it: it carries its caster, so two casters' buffs of one kind both stay (combatUnit.js buffKey).
+const byCaster = (buff, caster) => ({ ...buff, casterHrid: caster.hrid });
 
 const ONE_SECOND = 1e9;
 const HOT_TICK_INTERVAL = 5 * ONE_SECOND;
@@ -35,12 +44,14 @@ const ENRAGE_TICK_INTERVAL = 60 * ONE_SECOND;
 class CombatSimulator extends EventTarget {
     constructor(players, zone, labyrinth, options = {}) {
         super();
+        lockRules(); // the data set and rules stay as they are from here (dataSet.js)
         this.players = players;
         this.zone = zone;
         this.labyrinth = labyrinth;
         this.eventQueue = new EventQueue();
         this.simResult = new SimResult(zone, labyrinth, players.length);
         this.allPlayersDead = false;
+        this.wipeAfterLastWave = false;
         this.enableHpMpVisualization = options.enableHpMpVisualization || false;
 
         this.wipeLogs = {
@@ -314,6 +325,9 @@ class CombatSimulator extends EventTarget {
             case FuryExpirationEvent.type:
                 this.processFuryExpirationEvent(event);
                 break;
+            case ProvokeExposeExpirationEvent.type:
+                this.processProvokeExposeExpirationEvent(event);
+                break;
             case EnrageTickEvent.type:
                 this.processEnrageTickEvent(event);
                 break;
@@ -355,8 +369,7 @@ class CombatSimulator extends EventTarget {
         let respawningPlayer = this.players.find(player => player.hrid === event.hrid);
         respawningPlayer.combatDetails.currentHitpoints = respawningPlayer.combatDetails.maxHitpoints;
         respawningPlayer.combatDetails.currentManapoints = respawningPlayer.combatDetails.maxManapoints;
-        respawningPlayer.clearBuffs();
-        respawningPlayer.clearCCs();
+        respawningPlayer.clearCCs(); // its buffs stay
         if (this.allPlayersDead) {
             this.allPlayersDead = false;
             this.startAttacks();
@@ -372,9 +385,11 @@ class CombatSimulator extends EventTarget {
     startNewEncounter() {
         if (this.allPlayersDead) {
             this.allPlayersDead = false;
-            if (this.zone) {
+            // A run whose last wave was cleared before the wipe is completed, not failed: getNextWave counts it.
+            if (this.zone && !this.wipeAfterLastWave) {
                 this.zone.failWave();
             }
+            this.wipeAfterLastWave = false;
         }
 
         if (this.zone) {
@@ -438,14 +453,28 @@ class CombatSimulator extends EventTarget {
         }
     }
 
+    // The living unit with the lowest share of its maximum HP (the first one on a tie), or undefined.
+    lowestHpUnit(units) {
+        const share = (unit) => unit.combatDetails.currentHitpoints / unit.combatDetails.maxHitpoints;
+        return units.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0).reduce((lowest, unit) => (!lowest || share(unit) < share(lowest) ? unit : lowest), undefined);
+    }
+
+    // A parry heals the lowest HP% unit of the parrying side.
+    healOnParry(side) {
+        const ally = this.lowestHpUnit(side);
+        if (ally) this.simResult.addHitpointsGained(ally, "parry", ally.addHitpoints(PARRY_HEAL));
+    }
+
     checkParry(targets) {
         let parryUnits = targets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0 && unit.combatDetails.combatStats.parry > 0);
         if (parryUnits.length <= 0) {
             return undefined;
         }
-        let randomIndex = Math.floor(Math.random() * parryUnits.length);
-        if (parryUnits[randomIndex].combatDetails.combatStats.parry > Math.random()) {
-            return parryUnits[randomIndex];
+        // Each parry-capable unit in order, at most 5, its own roll each.
+        for (let i = 0; i < Math.min(parryUnits.length, 5); i++) {
+            if (parryUnits[i].combatDetails.combatStats.parry > Math.random()) {
+                return parryUnits[i];
+            }
         }
         return undefined;
     }
@@ -461,6 +490,7 @@ class CombatSimulator extends EventTarget {
         }
 
         const aliveTargets = targets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0);
+        const attack = {}; // one attack for every target it reaches (Overkill)
 
         for (let i = 0; i < aliveTargets.length; i++) {
             let target = aliveTargets[i];
@@ -485,9 +515,14 @@ class CombatSimulator extends EventTarget {
             if (parryTarget) {
                 target = source;
                 source = parryTarget;
+                this.healOnParry(targets);
             }
+            attack.lastEnemy = i == aliveTargets.length - 1; // Mayhem and Pierce (combatUtilities.js processAttack)
 
-            let attackResult = CombatUtilities.processAttack(source, target);
+            // A parry's counterattack sets off no Fortify, Curse, Fury, Weaken or Expose.
+            const bareCounter = !!parryTarget;
+            let attackResult = CombatUtilities.processAttack(source, target, null, parryTarget ? null : attack, !!parryTarget);
+            if (!bareCounter) this.applyFortify(target);
             if (this.zone?.isDungeon && target.isPlayer && attackResult.didHit && attackResult.damageDone > 0) {
                 const log = this.generateCombatLog(source, "autoAttack", target, attackResult);
                 this.addToWipeLogs(log);
@@ -495,7 +530,7 @@ class CombatSimulator extends EventTarget {
 
             let mayhem = source.combatDetails.combatStats.mayhem > Math.random();
 
-            if (attackResult.didHit && source.combatDetails.combatStats.curse > 0) {
+            if (!bareCounter && attackResult.didHit && source.combatDetails.combatStats.curse > 0) {
                 const curseExpireTime = 15000000000;
                 let currentCurseEvent = this.eventQueue.getMatching((event) => event.type == CurseExpirationEvent.type && event.source == target);
                 let currentCurseAmount = 0;
@@ -513,11 +548,11 @@ class CombatSimulator extends EventTarget {
                     "startTime": "0001-01-01T00:00:00Z",
                     "duration": curseExpireTime
                 };
-                target.addBuff(curseBuff, this.simulationTime);
+                target.addBuff(byCaster(curseBuff, source), this.simulationTime);
                 this.eventQueue.addEvent(curseExpirationEvent);
             }
 
-            if (source.combatDetails.combatStats.fury > 0) {
+            if (!bareCounter && source.combatDetails.combatStats.fury > 0) {
                 let currentFuryEvent = this.eventQueue.getMatching((event) => event.type == FuryExpirationEvent.type && event.source == source);
                 this.eventQueue.clearMatching((event) => event.type == FuryExpirationEvent.type && event.source == source);
 
@@ -535,7 +570,7 @@ class CombatSimulator extends EventTarget {
 
                 const furyAccuracyBuf = {
                     "uniqueHrid": "/buff_uniques/fury_accuracy",
-                    "typeHrid": "/buff_types/fury_accuracy",
+                    "typeHrid": "/buff_types/accuracy",
                     "ratioBoost": furyAmount * source.combatDetails.combatStats.fury,
                     "ratioBoostLevelBonus": 0,
                     "flatBoost": 0,
@@ -545,7 +580,7 @@ class CombatSimulator extends EventTarget {
                 };
                 const furyDamageBuf = {
                     "uniqueHrid": "/buff_uniques/fury_damage",
-                    "typeHrid": "/buff_types/fury_damage",
+                    "typeHrid": "/buff_types/damage",
                     "ratioBoost": furyAmount * source.combatDetails.combatStats.fury,
                     "ratioBoostLevelBonus": 0,
                     "flatBoost": 0,
@@ -569,7 +604,7 @@ class CombatSimulator extends EventTarget {
                 }
             }
 
-            if (target.combatDetails.combatStats.weaken > 0) {
+            if (!bareCounter && target.combatDetails.combatStats.weaken > 0) {
                 const weakenExpireTime = 15000000000;
                 let currentWeakenEvent = this.eventQueue.getMatching((event) => event.type == WeakenExpirationEvent.type && event.source == source);
                 let weakenAmount = 0;
@@ -587,9 +622,11 @@ class CombatSimulator extends EventTarget {
                     "startTime": "0001-01-01T00:00:00Z",
                     "duration": weakenExpireTime
                 };
-                source.addBuff(weakenBuff, this.simulationTime);
+                source.addBuff(byCaster(weakenBuff, target), this.simulationTime);
                 this.eventQueue.addEvent(weakenExpirationEvent);
             }
+
+            if (!bareCounter) this.applyProvokeExpose(source, target);
 
             if (!mayhem || (mayhem && attackResult.didHit) || (mayhem && i == (aliveTargets.length - 1))) {
                 let attackType = "autoAttack";
@@ -628,7 +665,7 @@ class CombatSimulator extends EventTarget {
 
             if (target.combatDetails.currentHitpoints == 0) {
                 this.eventQueue.clearEventsForUnit(target);
-                this.simResult.addDeath(target);
+                this.simResult.addDeath(target, this.players);
                 if (!target.isPlayer) {
                     this.simResult.updateTimeSpentAlive(target.hrid, false, this.simulationTime);
                 }
@@ -640,7 +677,7 @@ class CombatSimulator extends EventTarget {
                 (attackResult.thornDamageDone != 0 || attackResult.retaliationDamageDone != 0)
             ) {
                 this.eventQueue.clearEventsForUnit(source);
-                this.simResult.addDeath(source);
+                this.simResult.addDeath(source, this.players);
                 if (!source.isPlayer) {
                     this.simResult.updateTimeSpentAlive(source.hrid, false, this.simulationTime);
                 }
@@ -707,6 +744,7 @@ class CombatSimulator extends EventTarget {
             this.simResult.addEncounterEnd();
             this.simResult.lastEncounterFinishTime = this.simulationTime;
             this.players.forEach((player) => this.simResult.closeTriggerHolds(player, this.simulationTime));
+            if (!UNIQUE_SETTINGS.OVERKILL_CARRIES_ACROSS_FIGHTS) this.players.forEach((player) => { player.overkillStore = null; });
             // console.log("All enemies died");
 
             encounterEnded = true;
@@ -730,7 +768,7 @@ class CombatSimulator extends EventTarget {
         ) {
             if (this.zone) {
                 if (this.zone.isDungeon) {
-                    console.log("All Players died at wave #" + (this.zone.encountersKilled - 1) + " with ememies: " + this.enemies.map(enemy => (enemy.hrid+"("+(enemy.combatDetails.currentHitpoints*100/enemy.combatDetails.maxHitpoints).toFixed(2)+"%)")).join(", "));
+                    console.log("All Players died at wave #" + (this.zone.encountersKilled - 1) + " with ememies: " + (this.enemies ?? []).map(enemy => (enemy.hrid+"("+(enemy.combatDetails.currentHitpoints*100/enemy.combatDetails.maxHitpoints).toFixed(2)+"%)")).join(", "));
 
                     this.saveWipeLogsToSimResult(this.zone.encountersKilled - 1);
                     // console.log(this.simResult)
@@ -748,6 +786,9 @@ class CombatSimulator extends EventTarget {
                     this.eventQueue.clearEventsOfType(BlindExpirationEvent.type);
                     this.eventQueue.clearEventsOfType(SilenceExpirationEvent.type);
                     this.eventQueue.clearEventsOfType(AwaitCooldownEvent.type);
+                    // The last player can die after the wave is cleared (damage over time): enemies is null then, and the next wave is already queued.
+                    this.eventQueue.clearEventsOfType(EnemyRespawnEvent.type);
+                    this.wipeAfterLastWave = !this.enemies && this.zone.encountersKilled > this.zone.dungeonSpawnInfo.maxWaves;
                     this.enemies = null;
 
                     let combatStartEvent = new CombatStartEvent(this.simulationTime + RESTART_INTERVAL);
@@ -804,8 +845,16 @@ class CombatSimulator extends EventTarget {
         let skipNextAbility = false; 
         const failedTriggers = source.isPlayer ? [] : null; // "held by trigger" stat: observes only
 
-        source.abilities
-            .filter((ability) => ability != null)
+        let abilitiesToTry = source.abilities.filter((ability) => ability != null);
+        // A player tries its 0-cooldown abilities last; monsters keep their order.
+        if (source.isPlayer) {
+            abilitiesToTry = [
+                ...abilitiesToTry.filter((ability) => ability.cooldownDuration > 0),
+                ...abilitiesToTry.filter((ability) => ability.cooldownDuration <= 0),
+            ];
+        }
+
+        abilitiesToTry
             .forEach((ability) => {
                 if (usedAbility) {
                     return;
@@ -826,10 +875,12 @@ class CombatSimulator extends EventTarget {
                     }
 
                     if (!skipNextAbility) {
-                        let castDuration = ability.castDuration;
-                        castDuration /= (1 + source.combatDetails.combatStats.castSpeed)
+                        const castDuration = castDurationOf(ability, source);
                         let abilityCastEndEvent = new AbilityCastEndEvent(this.simulationTime + castDuration, source, ability);
+                        abilityCastEndEvent.startTime = this.simulationTime;
                         this.eventQueue.addEvent(abilityCastEndEvent);
+                        // A charged ability's cooldown starts with its charge.
+                        if (ability.isCharged) ability.lastUsed = this.simulationTime;
                         /*-if (source.isPlayer) {
                             let haste = source.combatDetails.combatStats.abilityHaste;
                             let cooldownDuration = ability.cooldownDuration;
@@ -912,9 +963,14 @@ class CombatSimulator extends EventTarget {
 
     processDamageOverTimeTickEvent(event) {
         let tickDamage = CombatUtilities.calculateTickValue(event.damage, event.totalTicks, event.currentTick);
-        let damage = Math.min(tickDamage, event.target.combatDetails.currentHitpoints);
+        const hpBefore = event.target.combatDetails.currentHitpoints;
+        let damage = Math.min(tickDamage, hpBefore);
 
         event.target.combatDetails.currentHitpoints -= damage;
+        // Overkill (talisman, from the in-game text): a tick's kill fills the store only with OVERKILL_DOT_KILLS.
+        if (UNIQUE_SETTINGS.OVERKILL_DOT_KILLS && hpBefore > 0 && event.target.combatDetails.currentHitpoints <= 0 && uniqueValue(event.sourceRef, 'overkill')) {
+            overkillStore(event.sourceRef, tickDamage - hpBefore, null);
+        }
         this.simResult.addAttack(event.sourceRef, event.target, "damageOverTime", damage);
 
         if (this.zone?.isDungeon && event.target.isPlayer) {
@@ -940,7 +996,7 @@ class CombatSimulator extends EventTarget {
 
         if (event.target.combatDetails.currentHitpoints == 0) {
             this.eventQueue.clearEventsForUnit(event.target);
-            this.simResult.addDeath(event.target);
+            this.simResult.addDeath(event.target, this.players);
             if (!event.target.isPlayer) {
                 this.simResult.updateTimeSpentAlive(event.target.hrid, false, this.simulationTime);
             }
@@ -986,6 +1042,15 @@ class CombatSimulator extends EventTarget {
         this.eventQueue.addEvent(regenTickEvent);
     }
 
+    // Fortify (talisman, from the in-game text): a unit attacked, hit or miss, gains a stack; its run-out is checked by its own event.
+    applyFortify(target) {
+        if (!uniqueValue(target, 'fortify') || target.combatDetails.currentHitpoints <= 0) return;
+        const buffs = fortifyBuffs(target, this.simulationTime);
+        if (!buffs.length) return;
+        target.addBuffs(buffs, this.simulationTime);
+        this.eventQueue.addEvent(new CheckBuffExpirationEvent(this.simulationTime + FORTIFY_DURATION, target));
+    }
+
     processCheckBuffExpirationEvent(event) {
         event.source.removeExpiredBuffs(this.simulationTime);
     }
@@ -1015,7 +1080,11 @@ class CombatSimulator extends EventTarget {
 
     processFuryExpirationEvent(event) {
         event.source.removeExpiredBuffs(this.simulationTime);
-        console.log("Fury Timeout");
+        // console.log("Fury Timeout");
+    }
+
+    processProvokeExposeExpirationEvent(event) {
+        event.source.removeExpiredBuffs(this.simulationTime);
     }
 
     processEnrageTickEvent(event) {
@@ -1028,7 +1097,7 @@ class CombatSimulator extends EventTarget {
                 return;
             }
 
-            console.log(enemy.hrid, nowStack, " stack Enrage at ", (event.encounterTime / ONE_SECOND));
+            // console.log(enemy.hrid, nowStack, " stack Enrage at ", (event.encounterTime / ONE_SECOND)); // one line per stack per enemy: it filled every search log.txt (tens of MB); off like the other debug prints
 
             const enrageDamageBuff = {
                     "uniqueHrid": "/buff_uniques/enrage_damage",
@@ -1198,7 +1267,18 @@ class CombatSimulator extends EventTarget {
         return true;
     }
 
+    // A stun or silence ends a pending charge (the caller clears its cast event). Under the unverified setting
+    // INTERRUPTED_CHARGE_SPENDS_COOLDOWN the charged ability's cooldown counts from the charge's start; else it is ready again.
+    interruptCharge(target) {
+        if (!target.isCharged || !UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN) return;
+        const cast = this.eventQueue.getMatching((event) => event.type == AbilityCastEndEvent.type && event.source == target);
+        if (cast?.ability?.isCharged && cast.startTime != null) cast.ability.lastUsed = cast.startTime;
+    }
+
     tryUseAbility(source, ability) {
+        if (ability.isCharged) {
+            source.isCharged = false;
+        }
 
         if (!this.canUseAbility(source, ability, true)) {
             // console.log("Falseeeeeee");
@@ -1217,7 +1297,8 @@ class CombatSimulator extends EventTarget {
 
         source.combatDetails.currentManapoints -= ability.manaCost;
 
-        ability.lastUsed = this.simulationTime;
+        // A charged ability's cooldown already started with its charge (addNextAttackEvent).
+        if (!ability.isCharged) ability.lastUsed = this.simulationTime;
 
         let haste = source.combatDetails.combatStats.abilityHaste;
         let cooldownDuration = ability.cooldownDuration;
@@ -1233,26 +1314,37 @@ class CombatSimulator extends EventTarget {
 
         let todoAbilities = [ability];
 
+        let blazeAbility = null;
         if (source.combatDetails.combatStats.blaze > 0 && Math.random() < source.combatDetails.combatStats.blaze) {
-            todoAbilities.push(new Ability("blaze"));
+            blazeAbility = new Ability("blaze");
+            todoAbilities.push(blazeAbility);
         }
 
         if (source.combatDetails.combatStats.bloom > 0 && Math.random() < source.combatDetails.combatStats.bloom) {
             todoAbilities.push(new Ability("bloom"));
         }
 
+        const echoPlan = []; // the cast's damage and heal effects, for Echo (processEcho); Bloom never, Blaze by ECHO_REPEATS_BLAZE
         for (const todoAbility of todoAbilities) {
+            const echoable = todoAbility === ability || (todoAbility === blazeAbility && UNIQUE_SETTINGS.ECHO_REPEATS_BLAZE);
             for (const abilityEffect of todoAbility.abilityEffects) {
                 switch (abilityEffect.effectType) {
                     case "/ability_effect_types/buff":
                         this.processAbilityBuffEffect(source, todoAbility, abilityEffect);
                         break;
-                    case "/ability_effect_types/damage":
-                        this.processAbilityDamageEffect(source, todoAbility, abilityEffect);
+                    case "/ability_effect_types/damage": {
+                        // Blaze is not raised by Ability Damage and cannot be parried.
+                        const effect = todoAbility === blazeAbility
+                            ? { ...abilityEffect, ignoreAbilityDamage: true, ignoreParry: true } : abilityEffect;
+                        const done = this.processAbilityDamageEffect(source, todoAbility, effect);
+                        if (echoable && done) echoPlan.push({ ability: todoAbility, abilityEffect: effect, attack: done.attack, struck: done.struck });
                         break;
-                    case "/ability_effect_types/heal":
-                        this.processAbilityHealEffect(source, todoAbility, abilityEffect);
+                    }
+                    case "/ability_effect_types/heal": {
+                        const healed = this.processAbilityHealEffect(source, todoAbility, abilityEffect);
+                        if (echoable) echoPlan.push({ ability: todoAbility, abilityEffect, healed });
                         break;
+                    }
                     case "/ability_effect_types/spend_hp":
                         this.processAbilitySpendHpEffect(source, todoAbility, abilityEffect);
                         break;
@@ -1269,6 +1361,8 @@ class CombatSimulator extends EventTarget {
                 }
             }
         }
+
+        this.processEcho(source, echoPlan);
 
         if (source.combatDetails.combatStats.ripple > 0 && Math.random() < source.combatDetails.combatStats.ripple) {
             let manapointsAdded = source.addManapoints(10);
@@ -1288,7 +1382,7 @@ class CombatSimulator extends EventTarget {
         // Could die from reflect damage
         if (source.combatDetails.currentHitpoints == 0) {
             this.eventQueue.clearEventsForUnit(source);
-            this.simResult.addDeath(source);
+            this.simResult.addDeath(source, this.players);
             if (!source.isPlayer) {
                 this.simResult.updateTimeSpentAlive(source.hrid, false, this.simulationTime);
             }
@@ -1304,7 +1398,7 @@ class CombatSimulator extends EventTarget {
             let targets = source.isPlayer ? this.players : this.enemies;
             for (const target of targets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0)) {
                 for (const buff of abilityEffect.buffs) {
-                    target.addBuff(scaleAbilityBuff(buff, ability, source), this.simulationTime);
+                    target.addBuff(byCaster(scaleAbilityBuff(buff, ability, source), source), this.simulationTime);
                     let checkBuffExpirationEvent = new CheckBuffExpirationEvent(this.simulationTime + buff.duration, target);
                     this.eventQueue.addEvent(checkBuffExpirationEvent);
                 }
@@ -1317,7 +1411,16 @@ class CombatSimulator extends EventTarget {
         }
 
         for (const buff of abilityEffect.buffs) {
-            source.addBuff(buff, this.simulationTime);
+            if (buff.isPerDamageDealt) {
+                if (source.lastDamageDone == 0) {
+                    continue;
+                }
+                const currentBuff = structuredClone(buff);
+                currentBuff.flatBoost = source.lastDamageDone * currentBuff.flatBoost;
+                source.addBuff(byCaster(currentBuff, source), this.simulationTime);
+            } else {
+                source.addBuff(byCaster(buff, source), this.simulationTime);
+            }
             // console.log("Added buff:", abilityEffect.buff);
             let checkBuffExpirationEvent = new CheckBuffExpirationEvent(this.simulationTime + buff.duration, source);
             this.eventQueue.addEvent(checkBuffExpirationEvent);
@@ -1340,8 +1443,10 @@ class CombatSimulator extends EventTarget {
         }
 
         let avoidTarget = [];
+        const attack = {}; // one attack for every target it reaches (Overkill)
+        const struck = []; // { target, attackResult } of every target the effect attacked, hit or miss (Echo repeats on them)
 
-        let isSkipParry = false;
+        let isSkipParry = !!abilityEffect.ignoreParry; // Blaze (tryUseAbility)
 
         for (let target of targets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0)) {
             let parryTarget = undefined;
@@ -1353,8 +1458,9 @@ class CombatSimulator extends EventTarget {
             if (parryTarget) {
                 let tempTarget = source;
                 let tempSource = parryTarget;
+                this.healOnParry(targets);
 
-                let attackResult = CombatUtilities.processAttack(tempSource, tempTarget);
+                let attackResult = CombatUtilities.processAttack(tempSource, tempTarget, null, null, true);
 
                 this.simResult.addAttack(
                     tempSource,
@@ -1380,7 +1486,7 @@ class CombatSimulator extends EventTarget {
 
                 if (tempTarget.combatDetails.currentHitpoints == 0) {
                     this.eventQueue.clearEventsForUnit(tempTarget);
-                    this.simResult.addDeath(tempTarget);
+                    this.simResult.addDeath(tempTarget, this.players);
                     if (!tempTarget.isPlayer) {
                         this.simResult.updateTimeSpentAlive(tempTarget.hrid, false, this.simulationTime);
                     }
@@ -1392,7 +1498,7 @@ class CombatSimulator extends EventTarget {
                     (attackResult.thornDamageDone != 0 || attackResult.retaliationDamageDone != 0)
                 ) {
                     this.eventQueue.clearEventsForUnit(tempSource);
-                    this.simResult.addDeath(tempSource);
+                    this.simResult.addDeath(tempSource, this.players);
                     if (!tempSource.isPlayer) {
                         this.simResult.updateTimeSpentAlive(tempSource.hrid, false, this.simulationTime);
                     }
@@ -1419,201 +1525,10 @@ class CombatSimulator extends EventTarget {
                     break;
                 }
 
-                let attackResult = CombatUtilities.processAttack(source, target, abilityEffect);
-
-                if (this.zone?.isDungeon && target.isPlayer && attackResult.didHit && attackResult.damageDone > 0) {
-                    const log = this.generateCombatLog(source, ability.hrid, target, attackResult);
-                    this.addToWipeLogs(log);
-                }
-
-                if (attackResult.hpDrain > 0) {
-                    this.simResult.addHitpointsGained(source, ability.hrid, attackResult.hpDrain);
-                }
-
-                if (attackResult.didHit && abilityEffect.buffs) {
-                    for (const buff of abilityEffect.buffs) {
-                        target.addBuff(buff, this.simulationTime);
-                        let checkBuffExpirationEvent = new CheckBuffExpirationEvent(
-                            this.simulationTime + buff.duration,
-                            target
-                        );
-                        this.eventQueue.addEvent(checkBuffExpirationEvent);
-                    }
-                }
-
-                if (abilityEffect.damageOverTimeRatio > 0 && attackResult.damageDone > 0) {
-                    let damageOverTimeEvent = new DamageOverTimeEvent(
-                        this.simulationTime + DOT_TICK_INTERVAL,
-                        source,
-                        target,
-                        attackResult.damageDone * abilityEffect.damageOverTimeRatio,
-                        abilityEffect.damageOverTimeDuration / DOT_TICK_INTERVAL,
-                        1, abilityEffect.combatStyleHrid
-                    );
-                    this.eventQueue.addEvent(damageOverTimeEvent);
-                }
-
-                if (attackResult.didHit && abilityEffect.stunChance > 0 && Math.random() < (abilityEffect.stunChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
-                    target.isStunned = true;
-                    target.stunExpireTime = this.simulationTime + abilityEffect.stunDuration;
-                    this.eventQueue.clearMatching((event) => (event.type == AutoAttackEvent.type || event.type == AbilityCastEndEvent.type || event.type == StunExpirationEvent.type) && event.source == target);
-                    let stunExpirationEvent = new StunExpirationEvent(target.stunExpireTime, target);
-                    this.eventQueue.addEvent(stunExpirationEvent);
-                }
-
-                if (attackResult.didHit && abilityEffect.blindChance > 0 && Math.random() < (abilityEffect.blindChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
-                    target.isBlinded = true;
-                    target.blindExpireTime = this.simulationTime + abilityEffect.blindDuration;
-                    this.eventQueue.clearMatching((event) => event.type == BlindExpirationEvent.type && event.source == target)
-                    if (this.eventQueue.clearMatching((event) => event.type == AutoAttackEvent.type && event.source == target)) {
-                        // console.log("Blind " + (this.simulationTime / 1000000000));
-                        this.addNextAttackEvent(target);
-                    }
-                    let blindExpirationEvent = new BlindExpirationEvent(target.blindExpireTime, target);
-                    this.eventQueue.addEvent(blindExpirationEvent);
-                }
-
-                if (attackResult.didHit && abilityEffect.silenceChance > 0 && Math.random() < (abilityEffect.silenceChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
-                    target.isSilenced = true;
-                    target.silenceExpireTime = this.simulationTime + abilityEffect.silenceDuration;
-                    this.eventQueue.clearMatching((event) => event.type == SilenceExpirationEvent.type && event.source == target)
-                    if (this.eventQueue.clearMatching((event) => event.type == AbilityCastEndEvent.type && event.source == target)) {
-                        // console.log("Silence " + (this.simulationTime / 1000000000));
-                        this.addNextAttackEvent(target);
-                    }
-                    let silenceExpirationEvent = new SilenceExpirationEvent(target.silenceExpireTime, target);
-                    this.eventQueue.addEvent(silenceExpirationEvent);
-                }
-
-                if (attackResult.didHit && source.combatDetails.combatStats.curse > 0) {
-                    const curseExpireTime = 15000000000;
-                    let currentCurseEvent = this.eventQueue.getMatching((event) => event.type == CurseExpirationEvent.type && event.source == target);
-                    let currentCurseAmount = 0;
-                    if (currentCurseEvent) currentCurseAmount = currentCurseEvent.curseAmount;
-                    this.eventQueue.clearMatching((event) => event.type == CurseExpirationEvent.type && event.source == target);
-
-                    let curseExpirationEvent = new CurseExpirationEvent(this.simulationTime + curseExpireTime, currentCurseAmount, target);
-                    const curseBuff = {
-                        "uniqueHrid": "/buff_uniques/curse",
-                        "typeHrid": "/buff_types/damage_taken",
-                        "ratioBoost": 0,
-                        "ratioBoostLevelBonus": 0,
-                        "flatBoost": source.combatDetails.combatStats.curse * curseExpirationEvent.curseAmount,
-                        "flatBoostLevelBonus": 0,
-                        "startTime": "0001-01-01T00:00:00Z",
-                        "duration": curseExpireTime
-                    };
-                    target.addBuff(curseBuff, this.simulationTime);
-                    this.eventQueue.addEvent(curseExpirationEvent);
-                }
-
-                if (source.combatDetails.combatStats.fury > 0) {
-                    let currentFuryEvent = this.eventQueue.getMatching((event) => event.type == FuryExpirationEvent.type && event.source == source);
-                    this.eventQueue.clearMatching((event) => event.type == FuryExpirationEvent.type && event.source == source);
-
-                    const furyExpireTime = 15000000000;
-                    const maxFuryStack = 5;
-
-                    let furyAmount = 0;
-                    if (currentFuryEvent) furyAmount = currentFuryEvent.furyAmount;
-
-                    if (attackResult.didHit) {
-                        furyAmount = Math.min(furyAmount + 1, maxFuryStack);
-                    } else {
-                        furyAmount = furyAmount / 2;
-                    }
-
-                    const furyAccuracyBuf = {
-                        "uniqueHrid": "/buff_uniques/fury_accuracy",
-                        "typeHrid": "/buff_types/fury_accuracy",
-                        "ratioBoost": furyAmount * source.combatDetails.combatStats.fury,
-                        "ratioBoostLevelBonus": 0,
-                        "flatBoost": 0,
-                        "flatBoostLevelBonus": 0,
-                        "startTime": "0001-01-01T00:00:00Z",
-                        "duration": furyExpireTime
-                    };
-                    const furyDamageBuf = {
-                        "uniqueHrid": "/buff_uniques/fury_damage",
-                        "typeHrid": "/buff_types/fury_damage",
-                        "ratioBoost": furyAmount * source.combatDetails.combatStats.fury,
-                        "ratioBoostLevelBonus": 0,
-                        "flatBoost": 0,
-                        "flatBoostLevelBonus": 0,
-                        "startTime": "0001-01-01T00:00:00Z",
-                        "duration": furyExpireTime
-                    };
-
-                    if (furyAmount > 0) {
-                        let furyExpirationEvent = new FuryExpirationEvent(this.simulationTime + furyExpireTime, furyAmount, source);
-                        this.eventQueue.addEvent(furyExpirationEvent);
-
-                        source.addBuffs([furyAccuracyBuf, furyDamageBuf], this.simulationTime);
-                        // source.addBuff(furyAccuracyBuf, this.simulationTime);
-                        // source.addBuff(furyDamageBuf, this.simulationTime);
-                    }
-                    else {
-                        source.removeBuffs([furyAccuracyBuf, furyDamageBuf]);
-                        // source.removeBuff(furyAccuracyBuf);
-                        // source.removeBuff(furyDamageBuf);
-                    }
-                }
-
-                if (target.combatDetails.combatStats.weaken > 0) {
-                    const weakenExpireTime = 15000000000;
-                    source.weakenExpireTime = this.simulationTime + weakenExpireTime;
-                    let currentWeakenEvent = this.eventQueue.getMatching((event) => event.type == WeakenExpirationEvent.type && event.source == source);
-                    let weakenAmount = 0;
-                    if (currentWeakenEvent)
-                        weakenAmount = currentWeakenEvent.weakenAmount;
-                    this.eventQueue.clearMatching((event) => event.type == WeakenExpirationEvent.type && event.source == source);
-                    let weakenExpirationEvent = new WeakenExpirationEvent(this.simulationTime + weakenExpireTime, weakenAmount, source);
-                    const weakenBuff = {
-                        "uniqueHrid": "/buff_uniques/weaken",
-                        "typeHrid": "/buff_types/damage",
-                        "ratioBoost": -1 * target.combatDetails.combatStats.weaken * weakenExpirationEvent.weakenAmount,
-                        "ratioBoostLevelBonus": 0,
-                        "flatBoost": 0,
-                        "flatBoostLevelBonus": 0,
-                        "startTime": "0001-01-01T00:00:00Z",
-                        "duration": weakenExpireTime
-                    };
-                    source.addBuff(weakenBuff, this.simulationTime);
-                    this.eventQueue.addEvent(weakenExpirationEvent);
-                }
-
-                this.simResult.addAttack(
-                    source,
-                    target,
-                    ability.hrid,
-                    attackResult.didHit ? attackResult.damageDone : "miss"
-                );
-
-                if (attackResult.thornDamageDone > 0) {
-                    this.simResult.addAttack(target, source, attackResult.thornType, attackResult.thornDamageDone);
-                }
-                if (this.zone?.isDungeon && attackResult.thornDamageDone > 0 && source.isPlayer) {
-                    const log = this.buildCombatLog(target, attackResult.thornType, source, attackResult.thornDamageDone);
-                    this.addToWipeLogs(log);
-                }
-
-                if (target.combatDetails.combatStats.retaliation > 0) {
-                    this.simResult.addAttack(target, source, "retaliation", attackResult.retaliationDamageDone > 0 ? attackResult.retaliationDamageDone : "miss");
-                }
-                if (this.zone?.isDungeon && attackResult.retaliationDamageDone > 0 && source.isPlayer) {
-                    const log = this.buildCombatLog(target, "retaliation", source, attackResult.retaliationDamageDone);
-                    this.addToWipeLogs(log);
-                }
-
-                if (target.combatDetails.currentHitpoints == 0) {
-                    this.eventQueue.clearEventsForUnit(target);
-                    this.simResult.addDeath(target);
-                    if (!target.isPlayer) {
-                        this.simResult.updateTimeSpentAlive(target.hrid, false, this.simulationTime);
-                    }
-                    // console.log(target.hrid, "died");
-                }
-
+                let attackResult = this.processAbilityHit(source, ability, abilityEffect, target, attack);
+                struck.push({ target, attackResult });
+                // Only the first target may spend Overkill's store (combatUtilities.js).
+                attack.firstTargetDone = true;
 
                 if (attackResult.didHit && abilityEffect.pierceChance > Math.random()) {
                     continue;
@@ -1629,51 +1544,325 @@ class CombatSimulator extends EventTarget {
                 break;
             }
         }
+        return { attack, struck };
     }
 
-    processAbilityHealEffect(source, ability, abilityEffect) {
+    // One target of an ability's damage effect: the attack and everything it sets off. The cast's own hit (echo null) and Echo's
+    // repeat (echo = { strength, roll }, processEcho) both come here, so the repeat sets off the engine's own per-hit code.
+    processAbilityHit(source, ability, abilityEffect, target, attack, echo = null) {
+        // The repeat applies the ability's non-damage parts, and its damage over time only as the settings say.
+        const parts = !echo || UNIQUE_SETTINGS.ECHO_REPEATS_ABILITY_EFFECTS;
+        const dot = !echo || UNIQUE_SETTINGS.ECHO_REPEAT_STARTS_DOT;
+        const onHit = !echo; // the repeat sets off no on-hit effect (Curse, Fury, Weaken, Fortify, Expose)
+        let attackResult = CombatUtilities.processAttack(source, target, abilityEffect, attack, false, echo);
+        if (onHit) this.applyFortify(target);
+
+        if (this.zone?.isDungeon && target.isPlayer && attackResult.didHit && attackResult.damageDone > 0) {
+            const log = this.generateCombatLog(source, ability.hrid, target, attackResult);
+            this.addToWipeLogs(log);
+        }
+
+        // A buff given per damage dealt (isPerDamageDealt, Shield Bash) scales by this hit's damage.
+        source.lastDamageDone = attackResult.hitDamageDone;
+
+        if (attackResult.hpDrain > 0) {
+            this.simResult.addHitpointsGained(source, ability.hrid, attackResult.hpDrain);
+        }
+
+        if (parts && attackResult.didHit && abilityEffect.buffs) {
+            for (const buff of abilityEffect.buffs) {
+                target.addBuff(byCaster(buff, source), this.simulationTime);
+                let checkBuffExpirationEvent = new CheckBuffExpirationEvent(
+                    this.simulationTime + buff.duration,
+                    target
+                );
+                this.eventQueue.addEvent(checkBuffExpirationEvent);
+            }
+        }
+
+        if (dot && abilityEffect.damageOverTimeRatio > 0 && attackResult.damageDone > 0) {
+            let damageOverTimeEvent = new DamageOverTimeEvent(
+                this.simulationTime + DOT_TICK_INTERVAL,
+                source,
+                target,
+                attackResult.damageDone * // Overkill's true damage counts
+                    abilityEffect.damageOverTimeRatio,
+                abilityEffect.damageOverTimeDuration / DOT_TICK_INTERVAL,
+                1, abilityEffect.combatStyleHrid
+            );
+            this.eventQueue.addEvent(damageOverTimeEvent);
+        }
+
+        if (parts && attackResult.didHit && abilityEffect.stunChance > 0 && Math.random() < (abilityEffect.stunChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
+            target.isStunned = true;
+            this.interruptCharge(target);
+            target.isCharged = false;
+            target.stunExpireTime = this.simulationTime + abilityEffect.stunDuration;
+            this.eventQueue.clearMatching((event) => (event.type == AutoAttackEvent.type || event.type == AbilityCastEndEvent.type || event.type == StunExpirationEvent.type) && event.source == target);
+            let stunExpirationEvent = new StunExpirationEvent(target.stunExpireTime, target);
+            this.eventQueue.addEvent(stunExpirationEvent);
+        }
+
+        if (parts && attackResult.didHit && abilityEffect.blindChance > 0 && Math.random() < (abilityEffect.blindChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
+            target.isBlinded = true;
+            target.blindExpireTime = this.simulationTime + abilityEffect.blindDuration;
+            this.eventQueue.clearMatching((event) => event.type == BlindExpirationEvent.type && event.source == target)
+            if (this.eventQueue.clearMatching((event) => event.type == AutoAttackEvent.type && event.source == target)) {
+                // console.log("Blind " + (this.simulationTime / 1000000000));
+                this.addNextAttackEvent(target);
+            }
+            let blindExpirationEvent = new BlindExpirationEvent(target.blindExpireTime, target);
+            this.eventQueue.addEvent(blindExpirationEvent);
+        }
+
+        if (parts && attackResult.didHit && abilityEffect.silenceChance > 0 && Math.random() < (abilityEffect.silenceChance * 100 / (100 + target.combatDetails.combatStats.tenacity))) {
+            target.isSilenced = true;
+            this.interruptCharge(target);
+            target.isCharged = false;
+            target.silenceExpireTime = this.simulationTime + abilityEffect.silenceDuration;
+            this.eventQueue.clearMatching((event) => event.type == SilenceExpirationEvent.type && event.source == target)
+            if (this.eventQueue.clearMatching((event) => event.type == AbilityCastEndEvent.type && event.source == target)) {
+                // console.log("Silence " + (this.simulationTime / 1000000000));
+                this.addNextAttackEvent(target);
+            }
+            let silenceExpirationEvent = new SilenceExpirationEvent(target.silenceExpireTime, target);
+            this.eventQueue.addEvent(silenceExpirationEvent);
+        }
+
+        if (onHit && attackResult.didHit && source.combatDetails.combatStats.curse > 0) {
+            const curseExpireTime = 15000000000;
+            let currentCurseEvent = this.eventQueue.getMatching((event) => event.type == CurseExpirationEvent.type && event.source == target);
+            let currentCurseAmount = 0;
+            if (currentCurseEvent) currentCurseAmount = currentCurseEvent.curseAmount;
+            this.eventQueue.clearMatching((event) => event.type == CurseExpirationEvent.type && event.source == target);
+
+            let curseExpirationEvent = new CurseExpirationEvent(this.simulationTime + curseExpireTime, currentCurseAmount, target);
+            const curseBuff = {
+                "uniqueHrid": "/buff_uniques/curse",
+                "typeHrid": "/buff_types/damage_taken",
+                "ratioBoost": 0,
+                "ratioBoostLevelBonus": 0,
+                "flatBoost": source.combatDetails.combatStats.curse * curseExpirationEvent.curseAmount,
+                "flatBoostLevelBonus": 0,
+                "startTime": "0001-01-01T00:00:00Z",
+                "duration": curseExpireTime
+            };
+            target.addBuff(byCaster(curseBuff, source), this.simulationTime);
+            this.eventQueue.addEvent(curseExpirationEvent);
+        }
+
+        if (onHit && source.combatDetails.combatStats.fury > 0) {
+            let currentFuryEvent = this.eventQueue.getMatching((event) => event.type == FuryExpirationEvent.type && event.source == source);
+            this.eventQueue.clearMatching((event) => event.type == FuryExpirationEvent.type && event.source == source);
+
+            const furyExpireTime = 15000000000;
+            const maxFuryStack = 5;
+
+            let furyAmount = 0;
+            if (currentFuryEvent) furyAmount = currentFuryEvent.furyAmount;
+
+            if (attackResult.didHit) {
+                furyAmount = Math.min(furyAmount + 1, maxFuryStack);
+            } else {
+                furyAmount = furyAmount / 2;
+            }
+
+            const furyAccuracyBuf = {
+                "uniqueHrid": "/buff_uniques/fury_accuracy",
+                "typeHrid": "/buff_types/accuracy",
+                "ratioBoost": furyAmount * source.combatDetails.combatStats.fury,
+                "ratioBoostLevelBonus": 0,
+                "flatBoost": 0,
+                "flatBoostLevelBonus": 0,
+                "startTime": "0001-01-01T00:00:00Z",
+                "duration": furyExpireTime
+            };
+            const furyDamageBuf = {
+                "uniqueHrid": "/buff_uniques/fury_damage",
+                "typeHrid": "/buff_types/damage",
+                "ratioBoost": furyAmount * source.combatDetails.combatStats.fury,
+                "ratioBoostLevelBonus": 0,
+                "flatBoost": 0,
+                "flatBoostLevelBonus": 0,
+                "startTime": "0001-01-01T00:00:00Z",
+                "duration": furyExpireTime
+            };
+
+            if (furyAmount > 0) {
+                let furyExpirationEvent = new FuryExpirationEvent(this.simulationTime + furyExpireTime, furyAmount, source);
+                this.eventQueue.addEvent(furyExpirationEvent);
+
+                source.addBuffs([furyAccuracyBuf, furyDamageBuf], this.simulationTime);
+                // source.addBuff(furyAccuracyBuf, this.simulationTime);
+                // source.addBuff(furyDamageBuf, this.simulationTime);
+            }
+            else {
+                source.removeBuffs([furyAccuracyBuf, furyDamageBuf]);
+                // source.removeBuff(furyAccuracyBuf);
+                // source.removeBuff(furyDamageBuf);
+            }
+        }
+
+        if (onHit && target.combatDetails.combatStats.weaken > 0) {
+            const weakenExpireTime = 15000000000;
+            source.weakenExpireTime = this.simulationTime + weakenExpireTime;
+            let currentWeakenEvent = this.eventQueue.getMatching((event) => event.type == WeakenExpirationEvent.type && event.source == source);
+            let weakenAmount = 0;
+            if (currentWeakenEvent)
+                weakenAmount = currentWeakenEvent.weakenAmount;
+            this.eventQueue.clearMatching((event) => event.type == WeakenExpirationEvent.type && event.source == source);
+            let weakenExpirationEvent = new WeakenExpirationEvent(this.simulationTime + weakenExpireTime, weakenAmount, source);
+            const weakenBuff = {
+                "uniqueHrid": "/buff_uniques/weaken",
+                "typeHrid": "/buff_types/damage",
+                "ratioBoost": -1 * target.combatDetails.combatStats.weaken * weakenExpirationEvent.weakenAmount,
+                "ratioBoostLevelBonus": 0,
+                "flatBoost": 0,
+                "flatBoostLevelBonus": 0,
+                "startTime": "0001-01-01T00:00:00Z",
+                "duration": weakenExpireTime
+            };
+            source.addBuff(byCaster(weakenBuff, target), this.simulationTime);
+            this.eventQueue.addEvent(weakenExpirationEvent);
+        }
+
+        if (onHit) this.applyProvokeExpose(source, target);
+
+        this.simResult.addAttack(
+            source,
+            target,
+            ability.hrid,
+            attackResult.didHit ? attackResult.damageDone : "miss"
+        );
+
+        if (attackResult.thornDamageDone > 0) {
+            this.simResult.addAttack(target, source, attackResult.thornType, attackResult.thornDamageDone);
+        }
+        if (this.zone?.isDungeon && attackResult.thornDamageDone > 0 && source.isPlayer) {
+            const log = this.buildCombatLog(target, attackResult.thornType, source, attackResult.thornDamageDone);
+            this.addToWipeLogs(log);
+        }
+
+        if (target.combatDetails.combatStats.retaliation > 0) {
+            this.simResult.addAttack(target, source, "retaliation", attackResult.retaliationDamageDone > 0 ? attackResult.retaliationDamageDone : "miss");
+        }
+        if (this.zone?.isDungeon && attackResult.retaliationDamageDone > 0 && source.isPlayer) {
+            const log = this.buildCombatLog(target, "retaliation", source, attackResult.retaliationDamageDone);
+            this.addToWipeLogs(log);
+        }
+
+        if (target.combatDetails.currentHitpoints == 0) {
+            this.eventQueue.clearEventsForUnit(target);
+            this.simResult.addDeath(target, this.players);
+            if (!target.isPlayer) {
+                this.simResult.updateTimeSpentAlive(target.hrid, false, this.simulationTime);
+            }
+            // console.log(target.hrid, "died");
+        }
+        return attackResult;
+    }
+
+    // Provoke's Expose: an attack on a target that carries it, auto attack or ability, hit or miss, costs the attacker a share of its armor
+    // and resistances (the data's ratio is a percent).
+    applyProvokeExpose(source, target) {
+        const provokeExposeBuffBoost = target.getBuffBoost("/buff_types/expose");
+        if (!(provokeExposeBuffBoost.ratioBoost > 0)) return;
+        const share = provokeExposeBuffBoost.ratioBoost / 100;
+        const provokeExposeRatio = Math.min(.5, target.combatDetails.totalOverallResistance * share);
+        if (!(provokeExposeRatio > 0)) return;
+        this.processProvokeExposeEffect(source, provokeExposeRatio);
+    }
+
+    // Provoke's Expose: the attacker loses provokeExposeRatioBoost of its armor and three resistances for 6 s, renewed by each hit.
+    processProvokeExposeEffect(source, provokeExposeRatioBoost) {
+        const provokeExposeExpireTime = 6 * ONE_SECOND;
+
+        this.eventQueue.clearMatching((event) => event.type == ProvokeExposeExpirationEvent.type && event.source == source);
+        let provokeExposeExpirationEvent = new ProvokeExposeExpirationEvent(this.simulationTime + provokeExposeExpireTime, source);
+
+        const provokeExposeBuffTypes = [
+            "/buff_types/armor",
+            "/buff_types/fire_resistance",
+            "/buff_types/nature_resistance",
+            "/buff_types/water_resistance",
+        ];
+
+        source.addBuffs(
+            provokeExposeBuffTypes.map((typeHrid) => ({
+                "uniqueHrid": "/buff_uniques/provoke_expose" + typeHrid.replace("/buff_types/", "_"),
+                "typeHrid": typeHrid,
+                "ratioBoost": -1 * provokeExposeRatioBoost,
+                "ratioBoostLevelBonus": 0,
+                "flatBoost": 0,
+                "flatBoostLevelBonus": 0,
+                "startTime": "0001-01-01T00:00:00Z",
+                "duration": provokeExposeExpireTime
+            })),
+            this.simulationTime
+        );
+
+        this.eventQueue.addEvent(provokeExposeExpirationEvent);
+    }
+
+    // Returns the units it healed (Echo repeats on them). strength: a factor on the heal roll (Echo's repeat); onlyTargets: heal
+    // these, still alive, instead of choosing (Echo's repeat with ECHO_HEAL_SAME_TARGETS).
+    processAbilityHealEffect(source, ability, abilityEffect, strength = 1, onlyTargets = null) {
+        const healOne = (target) => {
+            let amountHealed = CombatUtilities.processHeal(source, abilityEffect, target, strength);
+
+            this.simResult.addHitpointsGained(target, ability.hrid, amountHealed);
+            return target;
+        };
+
+        if (onlyTargets) {
+            return onlyTargets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0).map(healOne);
+        }
 
         if (abilityEffect.targetType == "allAllies") {
             let targets = source.isPlayer ? this.players : this.enemies;
-            for (const target of targets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0)) {
-                let amountHealed = CombatUtilities.processHeal(source, abilityEffect, target);
-
-                this.simResult.addHitpointsGained(target, ability.hrid, amountHealed);
-            }
-            return;
+            return targets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0).map(healOne);
         }
 
         if (abilityEffect.targetType == "lowestHpAlly") {
             let targets = source.isPlayer ? this.players : this.enemies;
-            let healTarget;
-            for (const target of targets.filter((unit) => unit && unit.combatDetails.currentHitpoints > 0)) {
-                if (!healTarget) {
-                    healTarget = target;
-                    continue;
-                }
-                // 按HP百分比比较，选择百分比最低的目标
-                const targetHpPercent = target.combatDetails.currentHitpoints / target.combatDetails.maxHitpoints;
-                const healTargetHpPercent = healTarget.combatDetails.currentHitpoints / healTarget.combatDetails.maxHitpoints;
-                if (targetHpPercent < healTargetHpPercent) {
-                    healTarget = target;
-                }
-            }
-
-            if (healTarget) {
-                let amountHealed = CombatUtilities.processHeal(source, abilityEffect, healTarget);
-
-                this.simResult.addHitpointsGained(healTarget, ability.hrid, amountHealed);
-            }
-            return;
+            const healTarget = this.lowestHpUnit(targets);
+            return healTarget ? [healOne(healTarget)] : [];
         }
 
         if (abilityEffect.targetType != "self") {
             throw new Error("Unsupported target type for heal ability effect: " + ability.hrid);
         }
 
-        let amountHealed = CombatUtilities.processHeal(source, abilityEffect, source);
+        return [healOne(source)];
+    }
 
-        this.simResult.addHitpointsGained(source, ability.hrid, amountHealed);
+    // Echo (talisman, from a test-server recording): one roll per ability cast, made only when the cast struck or healed a target
+    // that is still alive (no random call for a unit without the line). On a success the cast's damage and heal effects come once
+    // more at ECHO_STRENGTH, on the targets the cast struck (each with its own hit, crit and damage roll, through processAbilityHit)
+    // or healed. Not a cast: no mana, no cooldown, not through tryUseAbility, no Blaze, Bloom or Ripple roll.
+    // plan: [{ ability, abilityEffect, attack, struck }] for a damage effect, [{ ability, abilityEffect, healed }] for a heal effect.
+    processEcho(source, plan) {
+        if (!plan.length || !uniqueValue(source, 'echo')) return;
+        const S = UNIQUE_SETTINGS;
+        const live = (unit) => !!unit && unit.combatDetails.currentHitpoints > 0;
+        for (let round = 0; round < 100 && (round === 0 || S.ECHO_CAN_REPEAT_ITSELF); round++) {
+            if (!live(source)) return;
+            const steps = plan.map((p) => p.healed
+                ? { ...p, targets: S.ECHO_HEAL_SAME_TARGETS ? p.healed.filter(live) : null }
+                : { ...p, struck: p.struck.filter((s) => live(s.target) && (S.ECHO_ON_MISSED_TARGETS || s.attackResult.didHit)) })
+                .filter((p) => (p.healed ? p.targets === null || p.targets.length > 0 : p.struck.length > 0));
+            if (!steps.length || !echoProcs(source)) return;
+            plan = steps.map((p) => {
+                if (p.healed) return { ...p, healed: this.processAbilityHealEffect(source, p.ability, p.abilityEffect, S.ECHO_STRENGTH, p.targets) };
+                const struck = [];
+                for (const { target, attackResult } of p.struck) {
+                    if (!live(target)) continue;
+                    const echo = { strength: S.ECHO_STRENGTH, roll: S.ECHO_OWN_DAMAGE_ROLL ? null : attackResult };
+                    struck.push({ target, attackResult: this.processAbilityHit(source, p.ability, p.abilityEffect, target, p.attack, echo) });
+                }
+                return { ...p, struck };
+            });
+        }
     }
 
     processAbilityReviveEffect(source, ability, abilityEffect) {
@@ -1707,7 +1896,16 @@ class CombatSimulator extends EventTarget {
     processAbilityPromoteEffect(source, ability, abilityEffect) {
         const promotionHrids = ["/monsters/enchanted_rook", "/monsters/enchanted_knight", "/monsters/enchanted_bishop"];
         let randomPromotionIndex = Math.floor(Math.random() * promotionHrids.length);
-        return new Monster(promotionHrids[randomPromotionIndex], source.difficultyTier);
+        // The new piece keeps the old one's room level, HP and MP shares and place in the enemy list.
+        const promoted = new Monster(promotionHrids[randomPromotionIndex], source.difficultyTier, source.roomLevel);
+        const hitpointsShare = source.combatDetails.currentHitpoints / source.combatDetails.maxHitpoints;
+        const manapointsShare = source.combatDetails.maxManapoints > 0 ? source.combatDetails.currentManapoints / source.combatDetails.maxManapoints : 0;
+        promoted.reset(this.simulationTime);
+        promoted.combatDetails.currentHitpoints = Math.max(1, Math.floor(promoted.combatDetails.maxHitpoints * hitpointsShare));
+        promoted.combatDetails.currentManapoints = Math.floor(promoted.combatDetails.maxManapoints * manapointsShare);
+        const index = this.enemies ? this.enemies.indexOf(source) : -1;
+        if (index >= 0) this.enemies[index] = promoted;
+        return promoted;
     }
 
     processAbilitySpendHpEffect(source, ability, abilityEffect) {
@@ -1719,6 +1917,12 @@ class CombatSimulator extends EventTarget {
 
         this.simResult.addHitpointsSpent(source, ability.hrid, hpSpent);
     }
+}
+
+// A cast's duration: cast speed shortens it; a charge (Dragonbreath) only under its unverified setting (patchRules.js).
+export function castDurationOf(ability, source) {
+    if (ability.isCharged && !UNVERIFIED_RULES.CHARGE_USES_CAST_SPEED) return ability.castDuration;
+    return ability.castDuration / (1 + source.combatDetails.combatStats.castSpeed);
 }
 
 export default CombatSimulator;

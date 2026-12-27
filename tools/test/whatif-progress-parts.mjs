@@ -1,7 +1,8 @@
 // Test: the stacked progress parts (tools/whatif/progress.mjs) across a whole search, the runner passing them through,
 // and the panel drawing one row per part (src/whatif/panel.mjs renderParts), with the old single line when a progress
 // file has no parts. Generic fixtures only.
-// Usage: node tools/test/whatif-progress-parts.mjs        Exit code 0 on pass, 1 on fail.
+// Usage: node tools/test/run-tests.mjs whatif-progress-parts.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -152,6 +153,24 @@ check('a single stage plan has the screen only', createParts({ stages: [{ k: 4, 
     q = tp.sync({ stage: 'done' });
     const prD = partRows(panel.renderParts({ state: 'done', progress: { parts: q } }, t)).find((r) => r.kind === 'step');
     check('failed winner, row done: "Left out by its check:", no candidate in the running nor set aside, the bar at 100 %', prD.cls === 'done' && txt(prD.html).includes('Left out by its check:') && prD.cont === '' && prD.paused === '' && prD.html.includes('width: 100%') && !txt(prD.html).includes('returned to the race'), prD.html);
+    // A Change's work after its race ended and before its pick is taken or left out (a trigger pick's refinement and its measurement, the first step's
+    // original base, a budget-group race: core.mjs checkOn) is that row's check: its runs (planned once, counted from the check's start) show on the row,
+    // which reads "Checking the winner", never "Done", until the pick is taken. The old record sent those runs under the ended stage's own name (Done, 100 %).
+    {
+        const tr = createParts(plan);
+        tr.sync(race('screen', { stageEnded: 'screen' }));
+        tr.sync({ ...race('greedy step 1', { stageEnded: 'greedy step 1' }), picksPlanned: 40, picksDone: 40 });
+        const refine = { stage: 'confirming picks', candidatesLeft: 0, checking: 'step 2', checkingStage: 'greedy step 1', checkingWhat: what, stageEnded: 'greedy step 1' };
+        tr.sync({ ...refine, runsPlanned: 0, runsDone: 0, picksPlanned: 40, picksDone: 40 }); // checkOn: the check starts, nothing planned yet
+        const rq = tr.sync({ ...refine, runsPlanned: 169, runsDone: 103, picksPlanned: 40 + 169, picksDone: 40 + 103 }); // the refinement's ensure, 103 of 169 runs done
+        const rs = rq.find((r) => r.kind === 'step' && r.index === 1), rp = partRows(panel.renderParts({ state: 'running', progress: { parts: rq } }, t)).find((r) => r.kind === 'step');
+        check('refinement on its row: the row is under check, not plain done, with the refinement\'s runs counted from the check\'s start (103 / 169)', rs.checking === true && rs.checkPlanned === 169 && rs.checkDone === 103 && rp.st === 'Checking the winner' && rp.state === 'running' && txt(rp.html).includes('103 / 169 runs'), JSON.stringify(rs));
+        const cq = tr.sync({ ...refine, picksPlanned: 40 + 169 + 32, picksDone: 40 + 169 + 10 }); // the pick check follows on the same row: its runs add to the count
+        const cs = cq.find((r) => r.kind === 'step' && r.index === 1);
+        check('refinement on its row: the pick check after it adds to the same count (179 / 201)', cs.checking === true && cs.checkPlanned === 201 && cs.checkDone === 179, JSON.stringify(cs));
+        const core = read('tools/whatif/core.mjs');
+        check('refinement on its row: core opens the check as soon as a step race ends with a pick to check, before the first step\'s base, the refinement and a budget-group race, and the group race runs under it (asCheck); a race of its own and a taken pick close it', /if \(toCheck\) checkOn\(label, at, whatOf\(toCheck\)\);\s*\n\s*if \(!singlesDone\)/.test(core) && /asCheck: true \}\);/.test(core) && /if \(!asCheck\) checkOff\(\);/.test(core) && /const takeStep = [^\n]*\n\s*checkOff\(\);/.test(core) && /if \(checkCtx\) planSure\(reqs\);/.test(core));
+    }
     const next = tp.sync({ ...race('greedy step 2'), checkFailed: undefined });
     check('check on its row: a check of a later row starts its runs from 0', tp.sync({ stage: 'confirming picks', checkingStage: 'greedy step 2', checkingWhat: what, picksPlanned: 48, picksDone: 36 }).find((r) => r.kind === 'step' && r.index === 2).checkDone === 4 && next.length > 0);
 }
@@ -221,7 +240,7 @@ const html = panel.renderProgress({ state: 'running', progress: { stage: 'halvin
 ] } }, t);
 const rows = partRows(html).map((r) => r.cls);
 check('panel: one row per part with its state class', rows.join(' ') === 'done running waiting waiting waiting', rows.join(' '));
-const plain = html.replace(/<span class="whatif-part-mark">[^<]*<\/span>/g, (m) => m).replace(/<[^>]+>/g, '');
+const plain = html.replace(/<[^>]+>/g, '');
 // The state word is in the window's state chip (whatif-window.mjs); the part count is the head's Stage figure.
 check('panel: the head says Stage 2 / 5', plain.startsWith('Search progressStage 2 / 5'), plain);
 const pr0 = partRows(html);
@@ -260,7 +279,7 @@ check('empty parts array: the single line', !panel.renderProgress({ state: 'runn
             round++;
             const ctx = () => ({ stage, round, candidatesLeft: r.n, stageContending: r.cont, stagePaused: r.paused, stageDropped: r.dropped });
             const run = (n, phase) => { const base = runs, hb = h; batch(n, (d) => ({ phase, ...ctx(), stageRuns: base + d, stageSimHours: hb + d * 50 })); runs += n; h += n * 50; };
-            run(r.n, 'search'); run(r.reads, 'reading');
+            run(r.n, 'search'); run(r.reads, 'search');
         }
     };
     race('screen', [{ n: 103, reads: 30, cont: 103, paused: 0, dropped: 0 }, { n: 40, reads: 30, cont: 40, paused: 63, dropped: 2 }, { n: 12, reads: 30, cont: 12, paused: 91, dropped: 5 }]);
@@ -286,7 +305,7 @@ check('empty parts array: the single line', !panel.renderProgress({ state: 'runn
                 const nums = [Number(pr.runs || 0), Number(pr.hours || 0), Number(pr.dropped || 0)], prev = counters.get(key); // a count of 0 is an empty cell
                 if (prev && nums.some((v, i) => v < prev[i])) bad.push(`${key} counters ${prev} -> ${nums}`);
                 counters.set(key, nums);
-                phaseWords.push([t('progress.st.searching'), t('progress.st.checking')].includes(pr.st));
+                phaseWords.push(pr.st === t('progress.st.searching'));
             }
         }
     }
@@ -332,10 +351,10 @@ check('empty parts array: the single line', !panel.renderProgress({ state: 'runn
     check('two buttons: accept locks what acceptTakes returns for the pools without a lock, skip locks nothing, and both read the one `takes`; a race that ends with a set accepted together or its budget groups locks nothing more', /const takes = acceptTakes\(live, gainOf, \{ byPlayer, players, locked: lockedBy, cmp: byPlayer \? rankFirst : rank \}\);/.test(cs) && /const accepted = mode === 'accept' && !together && !groupsOut \? takes : new Map\(\);/.test(cs) && /for \(const \[k, c\] of accepted\) lockedBy\.set\(k, c\);/.test(cs) && /stageAcceptable: stageCont\.acceptable/.test(cs) && /stageCont\.acceptable = takes\.size/.test(cs));
     check('two buttons: an accepted pick joins as it is (no refinement, no pick check, no fresh reading, marked), in the greedy steps and in foods and drinks; a pick the search locked still goes through the check', /const asIs = ok\.length > 0 && res\.accepted\.includes\(res\.locked\);/.test(cs) && /const picked = asIs \? \{ best: res\.locked, orig: res\.locked, fresh: null, failed: \[\] \} : await firstConfirmed\(/.test(cs) && /\.\.\.\(asIs \? \{ acceptedAsIs: true \} : \{ fresh \}\)/.test(cs) && /\(c\) => asIs\.has\(c\)\);/.test(cs) && /accepted: \[\.\.\.accepted\.values\(\)\]|endStage\(live, \[\.\.\.accepted\.values\(\)\](, [^)]*)?\)/.test(cs) && /if \(!picked\.best\) continue;/.test(cs));
     check('two buttons: Accept is offered for a leader whose figure is shown, by the one helper the window shares (showsFigure), read by the core\'s gainOf', /import \{ hasFigure, showsFigure \} from '\.\.\/\.\.\/src\/whatif\/figure\.mjs'/.test(cs) && /const gainOf = \(c\) => \{ const r = read\.get\(c\); return r && showsFigure\(rowFor\(c\)\)/.test(cs));
-    check('two buttons: a press stops the lanes (ensure, skippable) and ends the runs in flight through the pool\'s drop (one mechanism: press -> dropRuns, set only while a race batch runs), never the pool\'s kill; the stage ends with its own outcome, never false; the stage end is one function', /async function ensure\(reqs, \{ onRun, skippable = false \} = \{\}\)/.test(cs) && /const BY_USER = Symbol\('byUser'\)/.test(cs) && /searched === BY_USER\) return userEnd\(stageRound, 'search'\)/.test(cs) && /read1 === BY_USER\) return userEnd\(stageRound, 'reading'\)/.test(cs) && cs.split('const endStage = ').length === 2 && /stopSignal\.press = \(mode\) => \{ stopSignal\.done = mode; dropRuns\?\.\(\); \};/.test(cs) && /if \(skippable\) dropRuns = \(\) => runPool\.drop\(\);/.test(cs) && /finally \{ if \(skippable\) dropRuns = null; \}/.test(cs) && cs.split('runPool.drop').length === 2 && !/(run)?[pP]ool\.kill\(\)/.test(cs.slice(cs.indexOf('async function ensure'), cs.indexOf('const BY_USER'))));
+    check('two buttons: a press stops the lanes (ensure, skippable) and ends every run in flight through the run queue\'s clear (one mechanism: press -> dropRuns, set only while a race batch runs), never the pool\'s kill; the stage ends with its own outcome, never false; the stage end is one function', /async function ensure\(reqs, \{ onRun, skippable = false, owners = null, ahead = null, more = false \} = \{\}\)/.test(cs) && /const BY_USER = Symbol\('byUser'\)/.test(cs) && /searched === BY_USER\) return userEnd\(stageRound, 'search'\)/.test(cs) && /read1 === BY_USER\) return userEnd\(stageRound, 'reading'\)/.test(cs) && cs.split('const endStage = ').length === 2 && /stopSignal\.press = \(mode\) => \{ stopSignal\.done = mode; dropRuns\?\.\(\); \};/.test(cs) && /if \(skippable\) dropRuns = \(\) => queue\.clear\(\);/.test(cs) && /finally \{ onLanded = null; if \(skippable\) dropRuns = null; \}/.test(cs) && cs.split('runPool.drop').length === 2 && !/(run)?[pP]ool\.kill\(\)/.test(cs.slice(cs.indexOf('async function ensure'), cs.indexOf('const BY_USER'))));
     check('two buttons: there are few stop.done readers: the press, the comment naming it, the lanes\' test, the stage start\'s clear, userEnd\'s read and reset, the end-of-round read and reset', cs.split('stopSignal.done').length === 9, String(cs.split('stopSignal.done').length));
     check('two buttons: a press during a round\'s runs ends the stage at once through userEnd: Skip with nothing taken, Accept with what the last finished round offered (prevTakes, kept with prevLive)', /const accepted = mode === 'accept' \? prevTakes : new Map\(\);/.test(cs) && /return endStage\(prevLive, \[\.\.\.accepted\.values\(\)\], mode === 'skip'\);/.test(cs) && /prevLive = live; prevTakes = takes;/.test(cs));
-    check('round numbers count inside the stage (a stage\'s first round is round 1): the record, the progress and the first look use stageRound, never the run-wide roundNo', /const stageRound = roundNo - sinceStart;/.test(cs) && !/round: roundNo/.test(cs) && /firstLook\(cands, base, byPlayer, stage, stageRound\)/.test(cs) && /\{ stage, round: stageRound, phase: 'search'/.test(cs) && /\{ stage, round: stageRound, phase: 'reading'/.test(cs) && /const rec = \{ round: stageRound,/.test(cs));
+    check('round numbers count inside the stage (a stage\'s first round is round 1): the record, the progress and the first look use stageRound, never the run-wide roundNo', /const stageRound = roundNo - sinceStart;/.test(cs) && !/round: roundNo/.test(cs) && /firstLook\(cands, base, byPlayer, stage, stageRound\)/.test(cs) && /\{ stage, round: stageRound, phase: 'search'/.test(cs) && !/phase: 'reading'/.test(cs) && /const rec = \{ round: stageRound,/.test(cs));
     check('elimination: race() runs eliminate() on the not-refuted candidates each round after the estimates, drops what is out from the round (active, contention), reads the last standing, locks only a lone change that passes the pick check, settles when no change is left; the bar comes from the cached base runs (barsOf); no separated / anyHope left', /const standing = eliminate\(cands\.filter/.test(cs) && /contention\(active\.filter\(\(c\) => !c\.out\)/.test(cs) && /const lastStanding = /.test(cs) && /const resolved = /.test(cs) && /function barsOf\(base, count\)/.test(cs) && /const BAR_FRACTION = 0\.01;/.test(cs) && !/separated|anyHope/.test(cs.replace(/\/\/[^\n]*/g, '')));
     check('elimination payback cut: eliminate() gets the same payLimit the pick check uses (0 off the profit goal)', /const barsNow = barsOf\(base, maxK \* baseMult\);/.test(cs) && /bars: barsNow, payLimit, order: players/.test(cs) && /const payLimit = goal === 'profit' \? maxPayback : 0;/.test(cs));
     check('the end of a stage publishes the report at once (onEnd), so the ended-by-you mark shows before the pick checks; every race call passes it (foods and drinks, the greedy step, its budget groups)', /onEnd\?\.\(\);[^\n]*\n\s*Object\.assign\(progress, stageCtx\(\), \{ stageEnded: stage \}, bySkip \? \{ stageSkipped: true \} : \{\}\)/.test(cs) && (cs.match(/onEnd: \(\) => publish\(result\)/g) || []).length === 3);
@@ -355,7 +374,7 @@ for (const l of ['en', 'pt', 'zh']) check(`strings: ${l} has every progress key`
 // reporting the same stage name); a stage that stopped is not ended.
 {
     const tp = createParts({ stages: [{ k: 4, h: 50 }, { k: 4, h: 150 }], keep: [10], candidates: 473, maxSteps: 20 });
-    const during = { stage: 'screen', round: 1, phase: 'reading', runsDone: 5, runsPlanned: 40, candidatesLeft: 20, stageContending: 473, stagePaused: 0, stageDropped: 0, stageRuns: 900, stageSimHours: 45000 };
+    const during = { stage: 'screen', round: 1, phase: 'search', runsDone: 5, runsPlanned: 40, candidatesLeft: 20, stageContending: 473, stagePaused: 0, stageDropped: 0, stageRuns: 900, stageSimHours: 45000 };
     const live = tp.sync(during).find((r) => r.kind === 'screen');
     check('ended stage: while it runs the row is running with the counts it was given', live.state === 'running' && live.contending === 473 && live.paused === 0);
     const ended = { ...during, stageContending: 271, stagePaused: 202, stageRuns: 986, stageSimHours: 49000, stageEnded: 'screen' };
@@ -403,7 +422,7 @@ for (const l of ['en', 'pt', 'zh']) check(`strings: ${l} has every progress key`
         const textU = partRows(panel.renderParts({ state: 'running', progress: { parts: first } }, t)).find((x) => x.kind === 'foods').stTip;
         check('pick check on the stage row: the first player already shows the whole total ("player 1 of 3 · 0 / 64 runs")', textU.includes('player 1 of 3 · 0 / 64 runs'), textU);
         const csU = read('tools/whatif/core.mjs');
-        check('pick check on the stage row: core plans every player\'s first block before the first check starts, with the same planning the check itself uses', /for \(const p of checkers\) planSure\(sureReqs\(start, fpool\.find\(\(c\) => c\.player === p\), SURE_BLOCK, fin\.h\)\);/.test(csU) && /const reqs = sureReqs\(against, c, k, h\);\s*planSure\(reqs\);/.test(csU) && /measureArms\(baseOps, c, k, fin\.h,/.test(csU));
+        check('pick check on the stage row: core plans every player\'s first block before the first check starts, with the same planning the check itself uses', /for \(const p of checkers\) planSure\(sureReqs\(start, fpool\.find\(\(c\) => c\.player === p\), SURE_BLOCK, fin\.h\)\);/.test(csU) && /checkOn\(label, at, what, who\);\s*return !!await ensure\(sureReqs\(against, c, k, h\)\);/.test(csU) && /if \(checkCtx\) planSure\(reqs\);/.test(csU) && /measureArms\(baseOps, c, k, fin\.h,/.test(csU));
         const after = tf.sync({ stage: 'drinks', round: 1, phase: 'search', runsDone: 1, runsPlanned: 9, candidatesLeft: 9, stageContending: 9, stagePaused: 0, stageDropped: 0, stageRuns: 1, stageSimHours: 1, stageEnded: 'foods', picksPlanned: 32, picksDone: 32 });
         check('pick check on the stage row: once the next stage runs the foods row is plain done again', after.find((r) => r.kind === 'foods').checking === false && after.find((r) => r.kind === 'foods').state === 'done' && !panel.renderParts({ state: 'running', progress: { parts: after } }, t).includes('checking the winner'));
         const ck2 = tf.sync({ stage: 'confirming picks', candidatesLeft: 0, checking: 'drinks', stageEnded: 'drinks', round: 1, picksPlanned: 80, picksDone: 36, stageContending: 9, stagePaused: 0, stageDropped: 0, stageRuns: 1, stageSimHours: 1 });
@@ -427,7 +446,8 @@ for (const l of ['en', 'pt', 'zh']) check(`strings: ${l} has every progress key`
     }
     const cs = read('tools/whatif/core.mjs');
     const flat = cs.split(/[\r\n ]+/).join(' ');
-    check('core: the progress record takes the round record counts at each round, and the stage end only when it ends (not on a stop)', flat.includes('stageCont = { contending: cont.contending, paused: cont.paused, separate: nearestSeparation(standing, { goal, mult: pauseMult, rounds: stageRound }) }; report();') && flat.includes('Object.assign(progress, stageCtx(), { stageEnded: stage }, bySkip ? { stageSkipped: true } : {}); report(); return { locked:') && cs.split('stageEnded: stage').length === 2 && /finally \{[^}]*for \(const k of STAGE_FIELDS\) if \(!STAGE_END\.includes\(k\)\) delete progress\[k\]/.test(cs));
+    check('core: the round limit\'s changes left in the running are the stage\'s own counts (countsOf), not the cut\'s (a leader refuted in the last round is not left)', !flat.includes('left: cont.contending + cont.paused') && /endedByCap\[stage\] = \{ rounds: roundNo - sinceStart, left: [^}]*countsOf\(cands\)/.test(flat));
+    check('core: the progress record takes the round record counts at each round (at the cut, before the leaders\' check), and the stage end only when it ends (not on a stop)', flat.includes('stageCont = { separate: nearestSeparation(standing, { goal, mult: pauseMult, rounds: stageRound }) }; report();') && flat.includes('stageCtx = () => { const counts = countsOf(cands); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused,') && flat.includes('candidates: { total: cands.length, contending: counts.contending, paused: counts.paused,') && flat.includes('Object.assign(progress, stageCtx(), { stageEnded: stage }, bySkip ? { stageSkipped: true } : {}); report(); return { locked:') && cs.split('stageEnded: stage').length === 2 && /finally \{[^}]*for \(const k of STAGE_FIELDS\) if \(!STAGE_END\.includes\(k\)\) delete progress\[k\]/.test(cs));
     check('core: the end mark (stageEnded, stageSkipped) outlives the race for the pick checks under its name; it goes when the next race starts and at the confirmation and the end', /const STAGE_END = \['stageEnded', 'stageSkipped'\];/.test(cs) && /if \(patch\.stage === 'confirmation' \|\| patch\.stage === 'done'\) for \(const k of STAGE_END\) delete progress\[k\];/.test(cs) && /stopSignal\.done = false; \/\/ a press before[^\n]*\n\s*for \(const k of STAGE_END\) delete progress\[k\];/.test(cs));
 }
 // A stage the user ended with Skip: its row is done and marked `skipped` (its round was cut: "round N · ended by you"), kept by the later messages; an Accept's row is not marked.

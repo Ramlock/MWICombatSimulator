@@ -1,14 +1,14 @@
-// What-if runner (delivery design sections 3 and 10): a local web server on the loopback address that serves the built
-// simulator (dist/) at / and the search interface under /api/, and runs the optimizer (tools/whatif/optimize.mjs) at
+// What-if runner (delivery design sections 3 and 10): a local web server on the loopback address that answers the
+// search interface under /api/ for the public page (PAGE_ORIGIN; it serves no page of its own), and runs the optimizer (tools/whatif/optimize.mjs) at
 // the lowest priority on every core (the server itself runs below normal, one step above). Code doc: docs/codebase/whatif-runner.md.
 //
-// Usage: node tools/whatif/runner/server.mjs [--port 8787] [--results <dir>] [--dist <dir>] [--demo-runs <runs.jsonl>] [--demo-prices <marketplace.json>] [--synthetic <scenario.json>]
+// Usage: node tools/whatif/runner/server.mjs [--port 8787] [--results <dir>] [--demo-runs <runs.jsonl>] [--demo-prices <marketplace.json>] [--synthetic <scenario.json>]
 //   --port 0 picks a free port. --results defaults to <home>/MWI-WhatIf/results (never inside the repo).
 //   --demo-runs: that run file is read into every search's run store (the optimizer's --cache-from); --demo-prices: that price snapshot
 //   replaces the request's own. Both are off by default and meant for showing a search from saved runs.
 //
 // Interface (JSON over HTTP):
-//   GET  /api/version              { runner, engine }
+//   GET  /api/version              { runner, engine, api }: api is the request and answer format (RUNNER_API, src/whatif/runnerLink.mjs)
 //   POST /api/search               body { setups, options: { zone, tier, comdrop, comexp, prices | marketplace }, goal, budgets,
 //                                  levers, players, stages, keep, export?, ...the optimizer's own flags without the
 //                                  dashes }; answer { id }. One search at a time: 409 { error, running } otherwise.
@@ -18,19 +18,29 @@
 //                                  search round (round, roundVersion) the same way (one counter, one `since`)
 //   POST /api/search/<id>/stop     stops it (exit code 3, run store kept); on a stopped search, resumes it
 //   GET  /api/results              earlier searches, finished and stopped, newest first: [{ id, finished, goal, players, stopped? }]
-//   GET  /api/results/<id>         one result.json, or a stopped search's partial.json
-// Requests come only from the runner's own page: a Host that is not the loopback address and port, or an Origin
-// that is not the runner's own, is refused with 403.
+//   GET  /api/results/<id>         one result.json, or a stopped search's partial.json, with `request` (requestShown) when its request.json is there
+//   Every status above carries `request` too (requestShown: goal, zone, tier, budgets, players, levers, maxPayback; the window's summary bar)
+//   GET  /api/results/<id>/rounds  the saved search's round records (rounds.jsonl as one array; the live status carries `rounds` the same way)
+//   POST /api/places               body { request (a /api/search body), places?, survivalLevers?, threshold? }: a run of places (places-job.mjs); answer { id }.
+//                                  One at a time, and no window search while it runs (409 { error, places }); the same body again resumes it.
+//   GET  /api/places               runs of places, newest first: [{ id, state, goal, home, updated }]
+//   GET  /api/places/<id>          its record (places.mjs) with { state: running|stopped|done|error, step, live: { searchId, progress } | null }
+//   POST /api/places/<id>/stop     stops it (the look or search running now keeps its runs); on a stopped run, resumes it
+//   POST /api/places/<id>/anyway   body { place: '<zone>#<tier>' }: search a dropped place anyway
+// Who may ask: the Host must be the loopback address and port, and an Origin, when there is one, must be exactly the public page's
+// (PAGE_ORIGIN) or the runner's own loopback one; anything else is refused with 403. An allowed Origin gets the CORS headers, and OPTIONS its preflight answer.
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fork, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, createWriteStream, createReadStream } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, createWriteStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMarketplace } from '../../../src/marketplace.mjs';
-import { searchIdWith, checkRequest, budgetArgs, flagArgs } from '../../../src/whatif/request.mjs';
+import { searchIdWith, checkRequest, checkSetups, budgetArgs, flagArgs } from '../../../src/whatif/request.mjs';
+import { PAGE_ORIGIN, PAGE_URL, RUNNER_API, RUNNER_PORT } from '../../../src/whatif/runnerLink.mjs';
 import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
+import { createPlacesJob } from './places-job.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '..', '..', '..');
@@ -42,6 +52,12 @@ export const DEFAULT_RESULTS = path.join(os.homedir(), 'MWI-WhatIf', 'results');
 
 // The request read as flags, its checks and its id: src/whatif/request.mjs (the page's own search reads it the same way).
 export const searchId = (body) => searchIdWith((t) => createHash('sha1').update(t).digest('hex'), body);
+
+// The settings of a request the window's summary bar shows (goal, zone and tier, budgets, payback limit, levers): its own fields, never the setups,
+// prices or exports. The status of a search and a saved report served by /api/results/<id> carry it as `request` (from the search's request.json).
+// simulatedOnly: the party's players the search was told not to search, only when there are any.
+const simulatedOnlyOf = (body) => (Array.isArray(body?.players) && Array.isArray(body?.setups) ? body.setups.map((s) => s?.name).filter((n) => !body.players.includes(n)) : []);
+export const requestShown = (body) => ({ goal: body?.goal ?? null, zone: body?.options?.zone ?? null, tier: body?.options?.tier ?? null, budgets: body?.budgets ?? {}, players: body?.players ?? Object.keys(body?.budgets ?? {}), levers: body?.levers ?? [], maxPayback: body?.maxPayback ?? null, ...(simulatedOnlyOf(body).length ? { simulatedOnly: simulatedOnlyOf(body) } : {}) });
 
 // A price snapshot by file name, from tools/calibration only (default: the optimizer's own default).
 export function pricesPath(name) {
@@ -58,26 +74,38 @@ export function pricesPath(name) {
 // demo.runs is passed as --cache-from (the optimizer reads it into its run store, never writes it); demo.prices replaces the request's
 // price snapshot and is used in place (the run keys hold the price file's path relative to the checkout, so saved runs hit only
 // when that path is the one they were made with).
-export function buildArgs(body, outDir, demo = {}) {
-    checkRequest(body);
-    const setups = body.setups;
-    const setupsDir = path.join(outDir, 'setups');
+// The party's setups as files in `setupsDir` (one <name>.json each, and party.txt in their order): a search's own folder, and a run of places' base.
+export function writeSetups(setups, setupsDir) {
+    checkSetups(setups);
     mkdirSync(setupsDir, { recursive: true });
     for (const s of setups) writeFileSync(path.join(setupsDir, s.name + '.json'), JSON.stringify(s));
     writeFileSync(path.join(setupsDir, 'party.txt'), setups.map((s) => s.name).join('\n') + '\n');
-    const args = ['--out', outDir, '--setups', setupsDir, '--low-priority'];
+}
+
+// The price snapshot file a request uses in folder `outDir`, or null for the optimizer's own default. The window's market snapshot (delivery design
+// section 3) is saved once in the folder and used from there; a resume finds it and keeps it (the run cache's key holds the price file, so it must
+// not change). A run of places' closing look reads a search's prices the same way, so its run keys are the search's.
+export function searchPrices(body, outDir, demo = {}) {
     const market = body.options?.marketplace;
-    if (demo.runs) args.push('--cache-from', demo.runs);
-    if (demo.prices) args.push('--prices', demo.prices);
-    else if (market != null) {
-        // The window's market snapshot (delivery design section 3): saved once in the search's folder and used from
-        // there; a resume finds it and keeps it (the run cache's key holds the price file, so it must not change).
+    if (demo.prices) return demo.prices;
+    if (market != null) {
         if (body.options.prices != null) throw new Error('options: prices or marketplace, not both');
         if (!isMarketplace(market)) throw new Error('options.marketplace: the marketplace.json body, { marketData, timestamp }');
         const f = path.join(outDir, MARKETPLACE_FILE);
         if (!existsSync(f)) writeFileSync(f, JSON.stringify(market));
-        args.push('--prices', f);
-    } else if (body.options?.prices != null) args.push('--prices', pricesPath(body.options.prices));
+        return f;
+    }
+    return body.options?.prices != null ? pricesPath(body.options.prices) : null;
+}
+
+export function buildArgs(body, outDir, demo = {}) {
+    checkRequest(body);
+    const setupsDir = path.join(outDir, 'setups');
+    writeSetups(body.setups, setupsDir);
+    const args = ['--out', outDir, '--setups', setupsDir, '--low-priority'];
+    if (demo.runs) args.push('--cache-from', demo.runs);
+    const prices = searchPrices(body, outDir, demo);
+    if (prices) args.push('--prices', prices);
     args.push(...budgetArgs(body));
     // export: written as it comes.
     if (body.export != null) { const f = path.join(outDir, 'export.json'); writeFileSync(f, JSON.stringify(body.export)); args.push('--export', f); }
@@ -108,27 +136,34 @@ export function forkOptimizer(args, outDir) {
     return handle;
 }
 
-function engineVersion(dist) {
-    try { return /bundle\.([0-9a-f]+)\.js/.exec(readFileSync(path.join(dist, 'index.html'), 'utf8'))?.[1] ?? 'unknown'; } catch { return 'unknown'; }
-}
-function gitVersion() {
-    try { return execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
+// The runner's commit: the build's own stamp (VERSION.txt at the root of an unpacked build or zip: "node v<version>; engine <hash>; commit <short sha>"); git
+// is asked only when there is no stamp (a checkout), so an unpacked build inside some other repository never names that repository's commit.
+export function buildCommit(root = ROOT) {
+    try { const m = /commit ([0-9a-f]{4,40})/.exec(readFileSync(path.join(root, 'VERSION.txt'), 'utf8')); if (m) return m[1]; } catch { /* no stamp */ }
+    if (existsSync(path.join(root, 'VERSION.txt'))) return null; // a stamp that names no commit: never fall back to the surrounding repository
+    try { return execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || null; } catch { return null; }
 }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.map': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.webp': 'image/webp', '.gif': 'image/gif' };
+// The simulator this runner was built with, named by its page's bundle hash (bundle.<hash>.js): the build's stamp, written by build-zip.ps1 from
+// the same commit's dist/index.html. A checkout has no stamp: its committed dist/ names the hash. 'unknown' when neither does.
+export function buildEngine(root = ROOT) {
+    const read = (f, re) => { try { return re.exec(readFileSync(path.join(root, f), 'utf8'))?.[1] ?? null; } catch { return null; } };
+    if (existsSync(path.join(root, 'VERSION.txt'))) return read('VERSION.txt', /engine ([0-9a-f]+)/) ?? 'unknown';
+    return read('dist/index.html', /bundle\.([0-9a-f]+)\.js/) ?? 'unknown';
+}
 
-// opts: { resultsDir, distDir, launch(args, outDir) -> handle (default forkOptimizer), lowPriority (default true) }.
+// opts: { resultsDir, engine (default buildEngine), launch(args, outDir) -> handle (default forkOptimizer), lowPriority (default true) }.
 // Returns { server, listen(port, host) -> Promise<url> }.
 export function createRunner(opts = {}) {
     const resultsDir = path.resolve(opts.resultsDir || DEFAULT_RESULTS);
-    const distDir = path.resolve(opts.distDir || path.join(ROOT, 'dist'));
     const launch = opts.launch || forkOptimizer;
     const synthFile = opts.synthetic ? path.resolve(opts.synthetic) : null, scenario = synthFile ? loadScenario(synthFile) : null; // the runner's --synthetic <scenario.json>
     mkdirSync(resultsDir, { recursive: true });
     // The web server itself runs one step above the searches (below normal), so the window's requests are answered while every core is busy; the
     // optimizer it forks is set to the lowest at once (forkOptimizer), and its run processes take the optimizer's.
     if (opts.lowPriority !== false) os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
-    const version = { runner: RUNNER_VERSION + (gitVersion() ? '+' + gitVersion() : ''), engine: engineVersion(distDir) };
+    const commit = buildCommit();
+    const version = { runner: RUNNER_VERSION + (commit ? '+' + commit : ''), engine: opts.engine ?? buildEngine(), api: RUNNER_API };
     const searches = new Map(); // id -> { state, progress, error, handle }
     let running = null;
     let port = null;
@@ -138,41 +173,63 @@ export function createRunner(opts = {}) {
     const readJson = (f) => JSON.parse(readFileSync(f, 'utf8'));
     // `since`: the live report's version the caller has; the running status carries the latest snapshot (`partial`, `partialVersion`) only
     // when it is newer (the report is big once the each-change-alone table is in it).
+    // The settings the search was asked with (requestShown), from its request.json; null for a folder with none.
+    const requestOf = (dir) => (existsSync(path.join(dir, 'request.json')) ? requestShown(readJson(path.join(dir, 'request.json'))) : null);
     function status(id, since = 0) {
         const dir = dirOf(id), s = searches.get(id);
         const progress = s?.progress ?? (existsSync(path.join(dir, 'progress.json')) ? readJson(path.join(dir, 'progress.json')) : null);
+        const request = s?.request ?? requestOf(dir);
+        const st = statusOf(since, dir, s, progress);
+        return st && request ? { ...st, request } : st;
+    }
+    function statusOf(since, dir, s, progress) {
         // The search rounds (`round`, the latest round record, `roundVersion`) are served the same way, on the same counter and the same `since`.
-        if (s?.state === 'running') return { state: 'running', progress, ...(s.partial && s.partialVersion > since ? { partial: s.partial, partialVersion: s.partialVersion } : {}), ...(s.round && s.roundVersion > since ? { round: s.round, roundVersion: s.roundVersion } : {}) };
+        // `rounds`: every finished round record newer than `since`, in order (the chart's history; a provisional first look is never kept). A poll that
+        // came late gets all the rounds it missed, not only the latest.
+        const newer = (s?.rounds ?? []).filter((x) => x.v > since).map((x) => x.r);
+        if (s?.state === 'running') return { state: 'running', progress, ...(s.partial && s.partialVersion > since ? { partial: s.partial, partialVersion: s.partialVersion } : {}), ...(s.round && s.roundVersion > since ? { round: s.round, roundVersion: s.roundVersion } : {}), ...(newer.length ? { rounds: newer } : {}) };
         if (existsSync(path.join(dir, 'result.json'))) return { state: 'done', progress, result: readJson(path.join(dir, 'result.json')) };
         if (s?.state === 'error') return { state: 'error', progress, error: s.error };
         if (existsSync(path.join(dir, 'request.json'))) return { state: 'stopped', progress };
         return null;
     }
-    function start(body0) {
+    // fromPlaces: a search a run of places starts (its request is final: the scenario is already in it); any other search waits for the run of places.
+    function start(body0, fromPlaces = false) {
         // --synthetic (test tooling): the scenario's party and prices replace the window's request, the optimizer is told to answer its runs from the scenario.
-        const body = scenario ? applyScenarioToRequest(body0, scenario) : body0;
+        const body = scenario && !fromPlaces ? applyScenarioToRequest(body0, scenario) : body0;
         if (running) return { status: 409, body: { error: 'a search is running', id: running, running } }; // the window reads id
+        if (!fromPlaces && places.active()) return { status: 409, body: { error: 'a run of places is running', places: places.active() } };
         const id = searchId(body), dir = dirOf(id);
         if (existsSync(path.join(dir, 'result.json'))) return { status: 200, body: { id } }; // finished already
         mkdirSync(dir, { recursive: true });
         const args = buildArgs(body, dir, { runs: opts.demoRuns, prices: opts.demoPrices });
         writeFileSync(path.join(dir, 'request.json'), JSON.stringify(body));
-        const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null };
+        const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null, request: requestShown(body), waiters: [] };
         searches.set(id, s);
         running = id;
         if (scenario) args.push('--synthetic', synthFile);
         s.handle = launch(args, dir);
         s.handle.onProgress = (p) => { s.progress = p; };
         s.handle.onPartial = (r) => { s.partial = r; s.partialVersion = ++partialSeq; };
-        s.handle.onRound = (r) => { s.round = r; s.roundVersion = ++partialSeq; };
+        s.rounds = []; // the finished round records of this run, each with its version: { v, r }
+        s.handle.onRound = (r) => { s.round = r; s.roundVersion = ++partialSeq; if (!r.provisional) s.rounds.push({ v: s.roundVersion, r }); };
         s.handle.onExit = (code, tail) => {
             running = null;
             if (code === 0 && existsSync(path.join(dir, 'result.json'))) s.state = 'done';
             else if (code === 3) s.state = 'stopped';
             else { s.state = 'error'; s.error = `optimizer exited ${code}: ${String(tail || '').split(/\r?\n/).filter((l) => l.trim() && !/^\s+at |^Node\.js v/.test(l)).slice(-4).join(' | ')}`; }
+            for (const w of s.waiters.splice(0)) w(endOf(id));
         };
         return { status: 200, body: { id } };
     }
+    // How a search ended, for a run of places that waits on it: { state, result? (done), error? }.
+    const endOf = (id) => { const st = status(id); return { state: st?.state ?? 'error', ...(st?.result ? { result: st.result } : {}), ...(st?.error ? { error: st.error } : {}) }; };
+    const waitSearch = (id) => { const s = searches.get(id); return s?.state === 'running' ? new Promise((r) => s.waiters.push(r)) : Promise.resolve(endOf(id)); };
+    const places = createPlacesJob({
+        startSearch: (b) => start(b, true), waitSearch, stopSearch: (id) => searches.get(id)?.handle.stop(), searchDir: dirOf, running: () => running,
+        writeSetups, searchPrices: (b, d) => searchPrices(b, d, { prices: opts.demoPrices }),
+    }, { dir: path.join(resultsDir, 'places'), launchLook: opts.launchLook, synthetic: synthFile });
+
     // The list of earlier searches: finished ones (result.json) and stopped ones (partial.json, what the search got to; entry `stopped: true`),
     // one path for both (savedReport). The search running now is left out (a resumed one still holds its old partial.json). A report is read (in
     // full: it is one JSON) only when it is new or changed since the last list (its size and time), so opening the window does not parse every saved
@@ -186,6 +243,14 @@ export function createRunner(opts = {}) {
         }
         return null;
     };
+    // A finished search's round records, from its rounds.jsonl (one JSON line per finished round, in the order the optimizer wrote them; a line that does not
+    // parse, such as one cut by a crash, is skipped). A resumed search's file holds the replayed rounds after the first run's: the reader of the history
+    // (src/whatif/history.mjs) keeps the last run of each stage.
+    function roundsOf(id) {
+        const f = path.join(dirOf(id), 'rounds.jsonl');
+        if (!existsSync(f)) return [];
+        return readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+    }
     function results() {
         if (!existsSync(resultsDir)) return [];
         return readdirSync(resultsDir).filter((d) => /^[0-9a-f]{12}$/.test(d) && d !== running).map((d) => {
@@ -199,14 +264,12 @@ export function createRunner(opts = {}) {
         }).filter(Boolean).sort((a, b) => (a.finished < b.finished ? 1 : -1));
     }
 
-    // Same origin only: the Host must be this loopback address and port (no DNS rebinding), and an Origin, when the
-    // browser sends one, must be this runner's own.
+    // The Host must be this loopback address and port (no DNS rebinding). An Origin, when the browser sends one, must be one of these whole strings
+    // (scheme, host and port; never a prefix, a suffix or a pattern): the public page's, or this runner's own. `null` is not one. Nothing adds to the list.
     const allowedHosts = () => [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
-    function sameOrigin(req) {
-        if (!allowedHosts().includes(String(req.headers.host || '').toLowerCase())) return false;
-        const o = req.headers.origin;
-        return o == null || allowedHosts().map((h) => 'http://' + h).includes(String(o).toLowerCase());
-    }
+    const allowedOrigins = () => [PAGE_ORIGIN, ...allowedHosts().map((h) => 'http://' + h)];
+    const hostAllowed = (req) => allowedHosts().includes(String(req.headers.host || '').toLowerCase());
+    const originAllowed = (req) => req.headers.origin === undefined || allowedOrigins().includes(req.headers.origin.toLowerCase());
     const send = (res, code, obj) => { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(b); };
     const readBody = (req) => new Promise((resolve, reject) => {
         let n = 0; const parts = [];
@@ -214,21 +277,18 @@ export function createRunner(opts = {}) {
         req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(parts).toString('utf8') || 'null')); } catch { reject(Object.assign(new Error('body is not JSON'), { status: 400 })); } });
         req.on('error', reject);
     });
-    function serveStatic(req, res, url) {
-        let rel = decodeURIComponent(url.pathname);
-        if (rel.endsWith('/')) rel += 'index.html';
-        const f = path.resolve(distDir, '.' + rel);
-        if (!f.startsWith(distDir + path.sep) || !existsSync(f) || !statSync(f).isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
-        res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
-        if (req.method === 'HEAD') res.end(); else createReadStream(f).pipe(res);
-    }
 
     const server = http.createServer(async (req, res) => {
         try {
-            if (!sameOrigin(req)) return send(res, 403, { error: 'requests only from the runner\'s own page' });
+            if (!hostAllowed(req) || !originAllowed(req)) return send(res, 403, { error: `requests only from ${PAGE_ORIGIN}` });
+            // From here on every answer, an error too, can be read by the allowed page that asked.
+            if (req.headers.origin !== undefined) { res.setHeader('Access-Control-Allow-Origin', req.headers.origin); res.setHeader('Vary', 'Origin'); }
+            if (req.method === 'OPTIONS' && req.headers.origin !== undefined) {
+                res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600' });
+                return res.end();
+            }
             const url = new URL(req.url, 'http://' + req.headers.host);
             const p = url.pathname;
-            if (!p.startsWith('/api/')) return req.method === 'GET' || req.method === 'HEAD' ? serveStatic(req, res, url) : send(res, 405, { error: 'method not allowed' });
             let m;
             if (req.method === 'GET' && p === '/api/version') return send(res, 200, version);
             if (req.method === 'POST' && p === '/api/search') {
@@ -260,8 +320,21 @@ export function createRunner(opts = {}) {
             if (req.method === 'GET' && p === '/api/results') return send(res, 200, results());
             if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)$/.exec(p))) {
                 const saved = savedReport(dirOf(m[1]));
-                return saved ? send(res, 200, readJson(saved.file)) : send(res, 404, { error: 'no such result' });
+                if (!saved) return send(res, 404, { error: 'no such result' });
+                const request = requestOf(dirOf(m[1]));
+                return send(res, 200, request ? { ...readJson(saved.file), request } : readJson(saved.file));
             }
+            if (req.method === 'POST' && p === '/api/places') {
+                if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Content-Type must be application/json' });
+                const b = await readBody(req);
+                const r = places.start(scenario && b?.request ? { ...b, request: applyScenarioToRequest(b.request, scenario) } : b);
+                return send(res, r.status, r.body);
+            }
+            if (req.method === 'GET' && p === '/api/places') return send(res, 200, places.list());
+            if (req.method === 'GET' && (m = /^\/api\/places\/([^/]+)$/.exec(p))) { const s = places.status(m[1]); return s ? send(res, 200, s) : send(res, 404, { error: 'no such run of places' }); }
+            if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/stop$/.exec(p))) { const r = places.stop(m[1]); return send(res, r.status, r.body); }
+            if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/anyway$/.exec(p))) { const r = places.anyway(m[1], (await readBody(req))?.place); return send(res, r.status, r.body); }
+            if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)\/rounds$/.exec(p))) return savedReport(dirOf(m[1])) ? send(res, 200, roundsOf(m[1])) : send(res, 404, { error: 'no such result' });
             return send(res, 404, { error: 'no such endpoint' });
         } catch (e) {
             return send(res, e.status || 400, { error: e.message });
@@ -271,11 +344,12 @@ export function createRunner(opts = {}) {
         server,
         get running() { return running; },
         get version() { return version; },
-        listen: (p = 8787, host = '127.0.0.1') => new Promise((resolve, reject) => {
+        listen: (p = RUNNER_PORT, host = '127.0.0.1') => new Promise((resolve, reject) => {
             server.once('error', reject);
             server.listen(p, host, () => { port = server.address().port; resolve(`http://${host}:${port}/`); });
         }),
-        close: () => new Promise((r) => { for (const s of searches.values()) if (s.state === 'running') s.handle.stop(); server.close(() => r()); server.closeAllConnections?.(); }),
+        places,
+        close: () => new Promise((r) => { places.close(); for (const s of searches.values()) if (s.state === 'running') s.handle.stop(); server.close(() => r()); server.closeAllConnections?.(); }),
     };
 }
 
@@ -303,7 +377,7 @@ export function openBrowser(url) {
 }
 
 // Exit codes of a start: 1 = could not start (the port is used by something that is not our runner, or any other failure),
-// 3 = a runner of the same version already answers on the port (the page is opened on it with --open, nothing is started),
+// 3 = a runner of the same version already answers on the port (the page is opened with --open, nothing is started),
 // 4 = a runner of another version holds the port (nothing is started, nothing is opened).
 export const EXIT_ALREADY_RUNNING = 3;
 export const EXIT_OTHER_VERSION = 4;
@@ -312,8 +386,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i < 0 ? d : process.argv[i + 1]; };
     const log = (m) => console.log(`${new Date().toISOString()} ${m}`);
     const open = process.argv.includes('--open');
-    const port = Number(arg('port', 8787));
-    const r = createRunner({ resultsDir: arg('results', DEFAULT_RESULTS), distDir: arg('dist', undefined), demoRuns: arg('demo-runs', undefined), demoPrices: arg('demo-prices', undefined), synthetic: arg('synthetic', undefined) });
+    const port = Number(arg('port', RUNNER_PORT));
+    const r = createRunner({ resultsDir: arg('results', DEFAULT_RESULTS), demoRuns: arg('demo-runs', undefined), demoPrices: arg('demo-prices', undefined), synthetic: arg('synthetic', undefined) });
+    const openPage = () => { log(`Opening ${PAGE_URL} in your browser.`); openBrowser(PAGE_URL); };
     let url;
     try { url = await r.listen(port); } catch (e) {
         const held = e.code === 'EADDRINUSE' ? await holderVersion(port) : null;
@@ -322,7 +397,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
             const fmt = (v) => `runner ${v.runner}, engine ${v.engine}`;
             if (held.runner === r.version.runner && held.engine === r.version.engine) {
                 log(`The What-if runner is already running on ${there} (${fmt(held)}).`);
-                if (open) { log('Opening the page on it in your browser.'); openBrowser(there); }
+                if (open) openPage();
                 process.exit(EXIT_ALREADY_RUNNING);
             }
             log(`A What-if runner of another version is already running on ${there}: ${fmt(held)}. This one is ${fmt(r.version)}. Close that one and start this again. The page is not opened.`);
@@ -331,6 +406,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         log(e.code === 'EADDRINUSE' ? `EADDRINUSE: port ${port} is used by another program (not the What-if runner).` : `The runner could not start: ${e.message}`);
         process.exit(1);
     }
-    log(`What-if runner ${url} (results: ${path.resolve(arg('results', DEFAULT_RESULTS))}, searches at the lowest priority)`);
-    if (open) { log('Opening the page in your browser.'); openBrowser(url); }
+    log(`What-if runner ${url} (results: ${path.resolve(arg('results', DEFAULT_RESULTS))}, searches at the lowest priority). The page that uses it: ${PAGE_URL}${port === RUNNER_PORT ? '' : `, which looks for a runner on port ${RUNNER_PORT} only`}`);
+    if (open) openPage();
 }

@@ -1,6 +1,7 @@
 // Test: the page's synchronous sha1 (src/whatif/sha1.mjs) returns the same hex as node:crypto on a few hundred inputs: empty, every length
 // 0..300 (the padding boundaries at 55, 56, 63, 64, 65 ...), unicode (CJK, emoji, a lone surrogate), random texts up to 6000 characters, and long texts.
-// Usage: node tools/test/whatif-sha1.mjs        Exit code 0 on pass, 1 on fail.
+// Usage: node tools/test/run-tests.mjs whatif-sha1.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import { createHash } from 'node:crypto';
 import { sha1 } from '../../src/whatif/sha1.mjs';
 

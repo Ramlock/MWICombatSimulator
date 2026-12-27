@@ -8,6 +8,72 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2026-12-26": [
+        "2026年12月23日游戏更新：正式服现在使用该更新的战斗规则和数据，包括巨龙星球、星座神殿地下城、新装备和腰带，以及新的符石数值",
+        "规则：两个服务器现在规则相同，页面会注明；正式服 / 测试服切换保留给下一次测试服更新",
+        "规则：少数没有来源确认的规则现在在两种选择下都会列出，其中可选的规则作为可关闭的设置",
+        "假设分析：佩戴的符石腰带现在计入每次运行；所选规则中不存在的导入物品不再使搜索中断",
+        "地下城：队伍在清完一波后立即全灭时，模拟不再中断",
+        "成就：已加入本次更新新增的七个成就；精英阶级的 +2% 伤害现在还需要其中三个新成就，完成后请重新导入",
+        "增益：玩家死亡时身上的增益，在复活后现在会按时结束",
+    ],
+    "2026-12-13": [
+        "假设分析：仅因回本太慢而被拒绝的改动，现在始终列在超出回本上限的列表中，并显示其回本天数；在之后选定其他改动后，它可以再次被尝试，若随后被选中则从该列表移除",
+    ],
+    "2026-12-12": [
+        "假设分析：查看详情列出搜索尝试过的每项改动，按玩家和类型（房屋、神龛、装备等）分组，显示其最后的数值、成本和回本时间，以及出局原因（最好情况低于值得显示的最小收益、无法按时回本、被其他改动超过或与之打平）",
+        "假设分析：公会神龛：从 Combat Tracker 导入（Tracker 0.14.0 或更高版本）时自动填入公会各神龛等级；你输入的等级仍然优先",
+        "假设分析：公会神龛：每个神龛各有自己的最高等级（例如节奏 5、其他为 0），不再是所有神龛共用一个等级；搜索只把每个神龛提升到它自己的等级",
+        "假设分析：搜索的范围过窄，部分改动靠运气通过；现已修正，处于边缘的改动可能不再通过",
+        "假设分析：搜索地点：除主地点外，只搜索第二眼中最好的 5 个地点，因此覆盖许多地点的运行会快得多；表格显示这些地点，其余地点收在“显示”之后，保留看一眼的数值和“仍然搜索”按钮",
+    ],
+    "2026-12-11": [
+        "战斗属性：更改区域、难度或增益后，主修训练和专注训练仍显示名称",
+        "假设分析：搜索地点：先对你勾选的每个星球和难度看第一眼，在最佳地点进行完整搜索，再看第二眼；每个地点显示目标数值、每小时死亡数和花费，应用还会设置页面的区域和难度",
+        "假设分析：搜索地点：仅凭死亡不再舍弃地点，由目标数值决定；死亡可测的地点会先进行生存搜索，可选的死亡上限（留空即无上限）会舍弃死亡次数达到或超过该值的任何地点（如有生存搜索，则为其后），主地点则为低于该值的最佳地点",
+    ],
+    "2026-12-10": [
+        "假设分析：关闭再打开窗口后，玩家勾选和输入的预算都会保留",
+        "假设分析：没有设置任何玩家时，勾选玩家 1",
+        "假设分析：预算默认为战斗记录脚本显示持有的金币；显示没有金币时会有提示",
+        "假设分析：在窗口中更改区域或难度也会更改页面上的，反之亦然",
+        "导入：粘贴整个队伍会清空它没有填入的玩家标签页",
+        "玩家标签页：每个标签页都有清空按钮",
+    ],
+    "2026-12-09": [
+        "战斗记录脚本：顶部栏新增安装链接（需要 Tampermonkey 等用户脚本管理器）",
+    ],
+    "2026-12-08": [
+        "测试服：加入测试服最新的战斗改动和游戏数据，包括新的符石数值和常青龙",
+        "战斗属性：对当前配置没有效果的属性不再列出",
+    ],
+    "2026-12-05": [
+        "规则：顶部新增正式服 / 测试服切换；测试服带来龙之星球内容和测试服的战斗规则",
+        "测试服：尚未确认的规则列在切换下方，可选的规则作为可关闭的设置",
+        "护符：护符腰带及其槽位和强化",
+        "护符：正式服上攻击速度词条不再生效；游戏只在测试服上应用它",
+        "尚无市场价格的掉落物（例如龙之星球的新掉落物）列在结果下方，显示每小时数量和一个填写你自己价格的输入框；利润分别显示不计这些掉落物和按你输入价格计算的结果，输入的价格保存在浏览器中",
+        "假设分析：搜索跟随规则切换",
+    ],
+    "2026-12-04": [
+        "假设分析：目前找到的改动，只要其买家收益是明确数值，回本天数就会显示天数，即使共享掉落收益显示为无变化",
+        "假设分析：摘要栏显示正在展示的搜索（已在运行的搜索，或来自历史搜索的搜索）的设置，而不是页面的设置",
+        "假设分析：因物品不是该栏位最佳而被排除的强化步骤，会与其他被排除的改动一起列出，原因为\"不是该栏位最佳\"",
+    ],
+    "2026-12-01": [
+        "符石：已采用测试服的符石数值：自动攻击伤害、施法速度、元素增幅和过量伤害采用新数值，移除仇恨降低，稳定按游戏内说明模拟（仅自动攻击），其大小采用原版模拟器的公式，尚未用实战核对",
+        "假设分析：会被同部位更高等级物品取代的物品不再提供强化选项；主手与双手武器视为同一部位，需要两到三种技能的物品只有在其每种技能都有更高等级的物品时才视为被取代",
+        "假设分析：所依据的增益显示为“无变化”时，回本天数显示为横线，悬停可查看天数",
+        "假设分析：竞争中的每一刻，“仍在竞争”“暂时搁置”和“已排除”的数量都对得上，包括选择未通过核对之后；轮数上限给出的剩余改动数也与之一致",
+    ],
+    "2026-11-17": [
+        "战利品现在按每次击杀时各玩家的掉落率计算，而不是按模拟结束时的数值；模拟在掉落增益失效时结束（例如全队阵亡时）不会再低估整场模拟的战利品",
+        "符石：制裁、破甲、坚守和过量伤害现在会被模拟，依据游戏内的说明，尚未用实战核对；页面以星号标出",
+        "符石：回响现在会被模拟",
+        "假设分析：一轮运行完成后，“仍在竞争”“暂时搁置”和“已排除”的数量立即对得上，第一轮的表格也会立即去掉已排除的改动",
+        "假设分析：改动的运行次数不足时，回本天数与增益一样显示为横线",
+        "假设分析：已完成阶段的图表不再显示“运行中”，也不再提示数值尚未出现",
+    ],
     "2026-11-15": [
         "假设分析：有配置的玩家在打开窗口时默认勾选",
         "假设分析：触发条件的改动完整显示为中文和葡萄牙语",
@@ -28,6 +94,11 @@ ZH = {
         "假设分析：核对无法判定的改动会获得更多运行，每个被排除的改动都会说明原因（亏损、太小无关紧要或太小无法判断）并附上范围",
         "假设分析：点击“采纳当前领先者”或“跳过此阶段”后，停止并继续时会保留该操作",
         "从 MWI Combat Tracker 导入的 Talisman 会显示在该玩家的装备旁，并计入模拟和假设分析搜索（Echo 等独特效果暂未模拟）",
+        "假设分析：每个阶段的实时图表：每个领先的更改一条线，逐轮显示，最新的范围在右侧",
+        "假设分析：切换语言后整个窗口随之更新，可用的阶段按钮显示为可用，继续后的搜索在重放阶段显示其运行次数",
+        "假设分析：阶段列表的标记与所在行对齐",
+        "符石名称、符石标签和符石威力现在以游戏自己的中文和葡萄牙文显示；\"Presets\" 已翻译为中文",
+        "黑暗模式、数字格式和语言开关现在随页面滚动，不再遮挡结果",
     ],
     "2026-11-14": [
         "假设分析：全新外观。一个摘要栏，每个列表都是表格，搜索运行时设置表单会折叠，还有一个立即响应的“开始 / 停止”按钮。",
@@ -95,6 +166,15 @@ ZH = {
 }
 
 EN = [
+    ["Combat logic improvements"],
+    ["Dragon Planet patch update"],
+    ["Dragon Planet patch"],
+    [
+        "New combat special modifier Consistency, used in auto attack damage",
+        "New skilling special modifiers (Abundance, Prosperity, Invigoration, Conservation, Epiphany)",
+        "Adjusted the values of some talisman modifiers",
+    ],
+    ["Support belts and the talisman system", "Support 5 special talisman modifiers", "Support the boss status trigger"],
     ["Support Labyrinth upgrades", "Support shrine buffs"],
     ["Update equipment data and localized names"],
     ["Add fields showing Labyrinth attempts and Labyrinth success rate"],
@@ -236,6 +316,72 @@ EN = [
 
 PT = [
     [
+        "Atualização do jogo de 23/12/2026: o Servidor oficial agora usa as regras de combate e os dados dela, com o Planeta Dragão, a masmorra Templo das Constelações, os equipamentos e cintos novos e os novos valores dos talismãs",
+        "Regras: os dois servidores têm as mesmas regras agora, e a página avisa; a escolha entre Servidor oficial e servidor de teste fica para a próxima atualização de teste",
+        "Regras: as poucas regras que nenhuma fonte confirma agora aparecem nas duas escolhas, as que estão em aberto como opções que você pode desligar",
+        "Análise hipotética: um cinto de talismãs equipado agora conta em todas as simulações, e um item importado que as regras escolhidas não conhecem não interrompe mais a busca",
+        "Masmorras: um grupo derrotado logo depois de limpar uma onda não interrompe mais a simulação",
+        "Conquistas: as sete que a atualização trouxe já estão incluídas; os +2% de dano do nível Elite agora exigem também as três novas dele, então importe de novo quando as tiver",
+        "Bônus: um bônus em um jogador que morre agora termina na hora certa depois que ele revive",
+    ],
+    [
+        "Análise hipotética: uma mudança recusada só porque demora demais para se pagar agora fica sempre na lista acima do limite de retorno, com os seus dias; ela pode ser testada de novo depois que outra mudança for escolhida, e sai da lista se for escolhida então",
+    ],
+    [
+        "Análise hipotética: Ver detalhes lista todas as mudanças que a busca testou, por jogador e tipo (casas, santuários, equipamento e assim por diante), com o último valor, o custo e o retorno, e por que cada uma saiu (melhor caso abaixo do menor ganho que vale mostrar, não se paga a tempo, superada por outra mudança ou empatada com ela)",
+        "Análise hipotética: Santuários da guilda: os níveis dos santuários da guilda se preenchem sozinhos a partir de uma importação do Combat Tracker (Tracker 0.14.0 ou mais novo); um nível que você digitar continua valendo",
+        "Análise hipotética: Santuários da guilda: um nível máximo por santuário (por exemplo Tempo 5 e os outros 0) em vez de um nível para todos; a busca sobe cada santuário só até o seu próprio nível",
+        "Análise hipotética: as margens da busca eram estreitas demais, então algumas mudanças passavam por sorte; agora estão certas, então uma mudança no limite pode não passar mais",
+        "Análise hipotética: Buscar locais: só os 5 melhores locais pela segunda olhada são buscados, além do local base, então uma execução sobre muitos locais termina bem mais cedo; a tabela mostra esses, e os outros ficam atrás de Mostrar, com os valores da olhada e um botão Buscar mesmo assim",
+    ],
+    [
+        "Atributos de Combate: Treino Principal e Treino de Foco mantêm o nome depois de mudar a zona, o nível ou um bônus",
+        "What-if: Buscar locais: uma primeira olhada em cada planeta e nível que você marcar, uma busca completa no melhor deles, depois uma segunda olhada; cada local mostra o valor do objetivo, as mortes por hora e o custo, e Aplicar também define a zona e o nível da página",
+        "What-if: Buscar locais: mortes sozinhas não descartam mais um local, o valor do objetivo decide; um local com mortes mensuráveis recebe primeiro uma busca de sobrevivência, e um Limite de mortes opcional (vazio é sem limite) descarta qualquer local cujas mortes fiquem nele ou acima (após a busca de sobrevivência, se teve uma), e o local base passa a ser o melhor abaixo dele",
+    ],
+    [
+        "What-if: os jogadores marcados e os orçamentos digitados ficam quando a janela é fechada e aberta de novo",
+        "What-if: sem nenhum jogador configurado, o Jogador 1 fica marcado",
+        "What-if: o orçamento começa nas Moedas que o rastreador de combate mostra guardadas, com um aviso quando não mostra nenhuma",
+        "What-if: mudar a Zona ou o Nível na janela também muda os da página, e vice-versa",
+        "Importar: colar um grupo inteiro esvazia as abas de jogador que ele não preenche",
+        "Abas de jogador: um botão Limpar em cada aba",
+    ],
+    [
+        "Rastreador de combate: um link de instalação na barra do topo (requer um gerenciador de userscripts como o Tampermonkey)",
+    ],
+    [
+        "Servidor de teste: entram as mudanças de combate e os dados de jogo mais recentes do servidor de teste, incluindo novos valores de talismã e o Dragão Perene",
+        "Atributos de Combate: um atributo sem efeito na configuração não é mais listado",
+    ],
+    [
+        "Regras: uma opção Servidor oficial / Servidor de teste no topo; o Servidor de teste traz o conteúdo do Planeta do Dragão e as regras de combate do servidor de teste",
+        "Servidor de teste: as regras ainda não confirmadas aparecem sob a opção, as que têm alternativa como configurações que você pode desligar",
+        "Talismãs: os cintos de talismã, com seus espaços e poder",
+        "Talismãs: no Servidor oficial a linha de Velocidade de Ataque não conta mais; o jogo só a aplica no servidor de teste",
+        "Itens que ainda não têm preço no mercado (como os novos itens do Planeta do Dragão) aparecem sob os resultados com a quantidade por hora e um campo para o seu próprio preço; o lucro é mostrado sem eles e com os preços que você digitou, que o navegador guarda",
+        "E se: a busca segue a opção de Regras",
+    ],
+    [
+        "E se: os Dias de retorno de uma mudança encontrada até agora mostram os dias sempre que o ganho do comprador é um número claro, mesmo quando o ganho do saque compartilhado aparece como sem mudança",
+        "E se: a barra de resumo mostra as configurações da busca em exibição (uma já em andamento, ou uma de Buscas anteriores), não as da página",
+        "E se: os aprimoramentos deixados de fora porque o item não é o melhor do slot são listados com as outras mudanças deixadas de fora, com o motivo \"não é o melhor do slot\"",
+    ],
+    [
+        "Talismãs: entram os valores de talismã do servidor de teste: novos valores de Dano de Ataque Automático, Velocidade de Conjuração, Amplificação Elemental e Dano excedente, Redução de Ameaça sai, e Consistência é simulada como diz o texto do jogo (só ataques automáticos), com a fórmula do simulador original para o tamanho, ainda sem conferência em lutas reais",
+        "E se: um item que um item de nível maior do mesmo espaço substituiria não é mais oferecido para aprimoramento; armas de uma mão e de duas mãos contam como um só espaço, e um item que exige duas ou três habilidades só conta como substituído quando cada uma delas tem um item maior",
+        "E se: os Dias de retorno mostram um traço, com os dias ao passar o mouse, quando o ganho em que se baseiam aparece como sem mudança",
+        "E se: Na disputa, Em espera e Descartadas fecham a conta em todo momento da disputa, também depois que uma escolha falha na conferência, e a contagem de mudanças restantes do limite de rodadas bate com elas",
+    ],
+    [
+        "O loot agora é calculado com a Taxa de Itens de Combate de cada jogador em cada abate, e não no fim da simulação; uma simulação que termina com um bônus de drop desligado (com o grupo morto, por exemplo) não subestima mais o loot da simulação inteira",
+        "Talismãs: Castigo, Estilhaçar, Fortificar e Dano excedente agora são simulados, a partir do texto do jogo e ainda sem conferência em lutas reais; a página os marca com uma estrela",
+        "Talismãs: Eco agora é simulado",
+        "E se: Na disputa, Em espera e Descartadas fecham a conta assim que as execuções de uma rodada terminam, e a tabela da primeira rodada tira na hora as mudanças descartadas",
+        "E se: Dias de retorno mostram um traço até a mudança ter execuções suficientes, como o ganho",
+        "E se: o gráfico de uma etapa concluída não diz mais que está em andamento nem que os valores ainda virão",
+    ],
+    [
         "E se: jogadores com configuração começam marcados ao abrir a janela",
         "E se: mudanças de gatilho aparecem inteiras em português e chinês",
         "E se: Aceitar e Pular aguardam enquanto a busca para",
@@ -255,6 +401,11 @@ PT = [
         "E se: uma mudança que a conferência não decide recebe mais execuções, e cada mudança deixada de fora diz por quê (uma perda, pequena demais para importar ou pequena demais para saber) com sua faixa",
         "E se: um clique em Aceitar o vencedor atual ou Pular esta etapa é mantido ao Parar e Retomar",
         "Talismans importados do MWI Combat Tracker aparecem com o equipamento do jogador e contam na simulação e nas buscas do E se (efeitos únicos como Echo ainda não são simulados)",
+        "E se: um gráfico ao vivo de cada etapa: uma linha por mudança entre as líderes, rodada a rodada, com as faixas mais recentes à direita",
+        "E se: a janela inteira acompanha a troca de idioma, os botões de etapa ativos parecem ativos e uma busca retomada mostra suas execuções nas etapas repetidas",
+        "E se: as marcas da lista de etapas ficam alinhadas com suas linhas",
+        "Nomes dos talismãs, o rótulo Talismãs e o Poder de talismã agora aparecem em chinês e português com as palavras do próprio jogo; \"Presets\" traduzido em chinês",
+        "Os botões de modo escuro, formato de números e idioma agora rolam com a página em vez de cobrir os resultados",
     ],
     [
         "E se: um novo visual. Uma barra de resumo, todas as listas em tabela, um formulário de configuração que se recolhe enquanto uma busca roda, e um único botão Iniciar / Parar que responde na hora.",
@@ -319,6 +470,15 @@ PT = [
         "O painel de Atributos de Combate mostra os atributos que a simulação usa, incluindo cômodos da casa, conquistas e buffs de guilda e da comunidade",
         "Os buffs comunitários de EXP e de loot de combate vêm ligados por padrão no nível 20 e podem ser editados",
     ],
+    ["Melhorias na lógica de combate"],
+    ["Atualização do patch do Planeta dos Dragões"],
+    ["Patch do Planeta dos Dragões"],
+    [
+        "Novo modificador especial de combate Consistência, usado no dano de ataque automático",
+        "Novos modificadores especiais de habilidades (Abundance, Prosperity, Invigoration, Conservation, Epiphany)",
+        "Ajustados os valores de alguns modificadores de talismã",
+    ],
+    ["Suporte a cintos e ao sistema de talismãs", "Suporte a 5 modificadores especiais de talismã", "Suporte ao gatilho de status de chefe"],
     ["Suporte a melhorias do Labirinto", "Suporte a buffs de santuário"],
     ["Atualização dos dados de equipamento e dos nomes traduzidos"],
     ["Novos campos com as tentativas do Labirinto e a taxa de sucesso no Labirinto"],

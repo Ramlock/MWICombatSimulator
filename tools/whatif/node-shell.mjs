@@ -4,9 +4,9 @@
 //   store  runs.jsonl and --cache-from files, and the small cache files <out>/need.json and <out>/probe.json (createNodeStore)
 //   pool   forked run processes (batch.mjs --child), one engine run per task, at this process's priority (createNodePool)
 //   sink   progress.json, partial.json, rounds.jsonl, result.json, result.md, and the IPC messages to the runner (createNodeSink)
-//   stop   { requested }, set by the runner's 'stop' message; its { done } message goes to stop.press, the core's (optimize.mjs)
+//   stop   { requested, breathe }, requested set by the runner's 'stop' message (read during long work because the core awaits breathe, createBreather); its { done } message goes to stop.press, the core's (optimize.mjs)
 //   hash   sha1 of a text (run keys)
-//   sim    the engine's own functions (engine.mjs) and the Trigger class
+//   sim    the engine's own functions (engine.mjs)
 import { fork } from 'node:child_process';
 import { readFileSync, existsSync, appendFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -33,15 +33,26 @@ export function loadNodeData(arg, { setupsDir, pricesFile, readParty }) {
     };
 }
 
+// stop.breathe: gives the event loop a turn, at most every `everyMs`, so an IPC message that waits (the runner's 'stop') is handled while the core does long
+// work of its own. Awaiting promises alone never does that: they run before the loop goes on.
+export function createBreather(everyMs = 50) {
+    let last = performance.now();
+    return async () => {
+        if (performance.now() - last < everyMs) return;
+        await new Promise((r) => setImmediate(r));
+        last = performance.now();
+    };
+}
+
 export const sha1 = (text) => createHash('sha1').update(text).digest('hex');
 
-// The store seam. load() yields every saved run record: --cache-from files first (read only), then <out>/runs.jsonl. put(record)
+// The store seam. load() yields every saved run record: --cache-from files first (read only, each record marked `shared`), then <out>/runs.jsonl. put(record)
 // appends to <out>/runs.jsonl. readAux / writeAux keep the small cache files next to it (need.json, probe.json).
 export function createNodeStore(out, cacheFrom) {
     const file = path.join(out, 'runs.jsonl');
     return {
         *load() {
-            for (const f of [...(list(cacheFrom) || []), file]) if (existsSync(f)) yield* readJsonl(readFileSync(f, 'utf8'));
+            for (const f of [...(list(cacheFrom) || []), file]) if (existsSync(f)) for (const rec of readJsonl(readFileSync(f, 'utf8'))) yield f === file ? rec : { ...rec, shared: true };
         },
         put(record) { appendFileSync(file, jsonlLine(record)); },
         readAux(name) { const f = path.join(out, name); return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null; },
@@ -51,16 +62,16 @@ export function createNodeStore(out, cacheFrom) {
 
 // The pool seam. run(task) sends the task to an idle run process (forked on demand, at this process's priority) and resolves with its
 // result message { variant, seed, wallSeconds, checkpoints }; resolves null when its process was ended by drop() or kill(). A run process that
-// exits by itself rejects. drop() ends the runs in flight (their processes are killed; the pool forks new ones for later runs); kill() ends the
+// exits by itself rejects. drop(test) ends the runs in flight whose task passes `test` (all of them with none; their processes are killed, the pool forks new ones for later runs); kill() ends the
 // pool: every process, and every later run() resolves null. Both go through end(), the one way a run is ended. A run ended this way resolves
 // null at once, not when its process has exited: on a full CPU at the lowest priority a killed process takes seconds to be reaped, and a stage
 // button or a stop must not wait for that (the window's Skip, Accept and Stop act in about a second).
 // `script`: the run process's module (batch.mjs; a test passes its own).
 export function createNodePool(script = fileURLToPath(new URL('./batch.mjs', import.meta.url))) {
     const self = script;
-    const idle = [], all = new Set(), ended = new WeakSet(), pending = new Map(); // pending: child -> its run's settle(null)
+    const idle = [], all = new Set(), ended = new WeakSet(), pending = new Map(); // pending: child -> { task, end: its run's settle(null) }
     let killed = false;
-    const end = (children) => { for (const c of children) { ended.add(c); all.delete(c); c.kill(); pending.get(c)?.(); } };
+    const end = (children) => { for (const c of children) { ended.add(c); all.delete(c); c.kill(); pending.get(c)?.end(); } };
     function spawn() {
         const c = fork(self, ['--child'], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
         try { os.setPriority(c.pid, os.getPriority()); } catch { /* the child exited already */ }
@@ -76,13 +87,13 @@ export function createNodePool(script = fileURLToPath(new URL('./batch.mjs', imp
                 const settle = (f) => { pending.delete(c); c.off('message', onMessage); c.off('exit', onExit); f(); };
                 const onMessage = (res) => settle(() => { idle.push(c); resolve(res); });
                 const onExit = (code) => settle(() => (ended.has(c) ? resolve(null) : reject(new Error('child exited ' + code))));
-                pending.set(c, () => settle(() => resolve(null)));
+                pending.set(c, { task, end: () => settle(() => resolve(null)) });
                 c.once('message', onMessage);
                 c.once('exit', onExit);
                 c.send(task);
             });
         },
-        drop() { end([...all].filter((c) => !idle.includes(c))); },
+        drop(test = () => true) { end([...pending].filter(([, p]) => test(p.task)).map(([c]) => c)); },
         kill() { killed = true; end(all); },
     };
 }
@@ -102,7 +113,7 @@ export function createCountingPool(pool, log = (line) => console.log(line), ever
             if (total % every === 0) log(`${stamp()} replay counter: ${total} real simulations so far (the rest of the runs came from recorded runs)`);
             return pool.run(task);
         },
-        drop() { return pool.drop(); },
+        drop(test) { return pool.drop(test); },
         kill() { return pool.kill(); },
         count() { return total; },
         byTag() { return Object.fromEntries(tags); },
@@ -125,7 +136,11 @@ export function createNodeSink(out) {
             if (!r.provisional) appendFileSync(path.join(out, 'rounds.jsonl'), JSON.stringify(r) + '\n');
             if (process.connected) process.send({ type: 'round', round: r });
         },
-        stopped(snapshot) { writeFileSync(path.join(out, 'partial.json'), JSON.stringify(snapshot, null, 1)); },
+        // A resumed search stopped while it only replayed its record (`replay`) keeps the fuller report of the stop before.
+        stopped(snapshot, { replay = false } = {}) {
+            const file = path.join(out, 'partial.json');
+            if (!replay || !existsSync(file)) writeFileSync(file, JSON.stringify(snapshot, null, 1));
+        },
         // result.json and result.md; returns the markdown file's path (the log line names it).
         final(snapshot, markdown) {
             writeFileSync(path.join(out, 'result.json'), JSON.stringify(snapshot, null, 1));

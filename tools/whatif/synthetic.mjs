@@ -8,12 +8,14 @@
 // Scenario:
 //   name, players (the setups, each with its name), market ({ marketData, timestamp }), budgets { <player>: coin },
 //   request   the search's own flags/levers the runner puts over the window's request (applyScenarioToRequest)
+//   places    optional { '<zone>#<tier>': { lootPerDay, deathsPerHour, ... } }: model fields that differ at that place (the places search's tests)
 //   model     { lootPerDay (party loot after tax per day), lootSd50 (its sd at 50 sim hours; falls as 1/sqrt(hours/50)), supplies { <player>: per day },
 //               suppliesSd50, need { <player>: { hp, mp } per hour }, deathsPerHour, encountersPerHour, expPerHour, msPerRun (pause per run, for a page run) }
 //   effects   [{ match: { op, player, slot|index, delta|item ... }, loot, supplies, searchBonus, noiseSd, note }]: what one op of a task changes, the first match wins, an op
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
 //             searchBonus = extra loot per day on the search seeds only (1..confirmOffset): a change that looks better in the search than on fresh seeds;
 //             noiseSd = extra sd (50 h) in quadrature. A task's ops add up (the chain stacks).
+import { RULES_VERSION } from '../../src/combatsimulator/rulesSetting.mjs';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
@@ -38,7 +40,8 @@ export const walk = (text, h) => Math.sqrt(50 / h) * gauss(text);
 
 // One checkpoint of a task at `h` sim hours: the model's base figures plus the ops' effects plus noise (walk above).
 export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
-    const m = scenario.model, names = scenario.players.map((p) => p.name);
+    // `places` (optional, the places search's tests): { '<zone>#<tier>': { model fields } } over the model for a run at that place.
+    const m = { ...scenario.model, ...(scenario.places?.[`${task.options?.zone}#${task.options?.tier}`] ?? {}) }, names = scenario.players.map((p) => p.name);
     const eff = task.ops.map((op) => effectOf(scenario, op));
     const search = task.seed <= confirmOffset;
     const sdLoot50 = Math.sqrt(m.lootSd50 ** 2 + eff.reduce((a, e) => a + (e?.noiseSd ?? 0) ** 2, 0));
@@ -52,22 +55,23 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     return { simHours: h, players, party: { profitAfterTaxPerDay: loot - consumables, consumablesPerDay: consumables, expPerHour: m.expPerHour, deathsPerHour: m.deathsPerHour }, encountersPerHour: m.encountersPerHour };
 }
 
-// The pool seam: run(task) resolves with the run's result (after msPerRun, so a page can watch the search); null when drop() was called while it
-// ran (the runs in flight end) or once kill() was called (every run ends).
-export function createSyntheticPool(scenario, { confirmOffset = 10000 } = {}) {
+// The pool seam: run(task) resolves with the run's result (after msPerRun, so a page can watch the search); null when drop(test) was called while it
+// ran and its task passes `test` (no test: every run in flight ends) or once kill() was called (every run ends). `msOf(task)` (tests): that run's own pause, in ms.
+export function createSyntheticPool(scenario, { confirmOffset = 10000, msOf = null } = {}) {
     let killed = false;
     const ms = scenario.model.msPerRun ?? 0;
-    const inFlight = new Set(); // each run's pause, as a function that ends it now (the run then answers null)
-    const end = () => { for (const f of inFlight) f(); inFlight.clear(); };
-    const pause = () => new Promise((res) => { const f = () => { clearTimeout(timer); res(false); }; const timer = setTimeout(() => { inFlight.delete(f); res(true); }, ms); inFlight.add(f); });
+    const inFlight = new Map(); // each run's pause, as a function that ends it now (the run then answers null) -> its task
+    const end = (test = () => true) => { for (const [f, t] of [...inFlight]) if (test(t)) { inFlight.delete(f); f(); } };
+    const pause = (task, wait) => new Promise((res) => { const f = () => { clearTimeout(timer); res(false); }; const timer = setTimeout(() => { inFlight.delete(f); res(true); }, wait); inFlight.set(f, task); });
     return {
         async run(task) {
             if (killed) return null;
-            if (ms > 0 && !(await pause())) return null;
+            const wait = msOf ? msOf(task) : ms;
+            if (wait > 0 && !(await pause(task, wait))) return null;
             if (killed) return null;
-            return { variant: task.variant, seed: task.seed, wallSeconds: Math.max(ms, 1) / 1000, checkpoints: task.checkpoints.map((h) => checkpointFor(scenario, task, h, confirmOffset)) };
+            return { variant: task.variant, seed: task.seed, wallSeconds: Math.max(wait, 1) / 1000, checkpoints: task.checkpoints.map((h) => checkpointFor(scenario, task, h, confirmOffset)) };
         },
-        drop() { end(); },
+        drop(test) { end(test); },
         kill() { killed = true; end(); },
     };
 }
@@ -76,6 +80,7 @@ export function createSyntheticPool(scenario, { confirmOffset = 10000 } = {}) {
 export function syntheticSim(realSim, scenario) {
     return {
         ...realSim,
+        ...(scenario.enhanceAny ? { enhanceBar: () => null } : {}), // low gear whose enhancement steps have known answers: the best-in-slot rule is off
         async measureNeed({ seeds, hours = 20 }) {
             return { hours, seeds, perSeed: [], mean: structuredClone(scenario.model.need), sources: { hp: [], mp: [] } };
         },
@@ -106,21 +111,24 @@ export function flagsFromRequest(req, extra = {}) {
 
 // The whole search on a scenario, in this process, without a page: the real core on the real seams except the pool and measureNeed (above) and an in-memory store
 // and sink. `extra` flags win over the scenario's request; `onRound(record, stop)` can press the stage buttons (stop.press('accept' | 'skip'), the core's own press) or stop.requested = true.
-// `records` primes the store with earlier runs (a run that reaches the pool is a store miss, counted in `runs`). `aux` primes the small files (need.json, probe.json, progress.json) with an earlier run's. Resolves { outcome, result, markdown, rounds, partials, lastProgress, runs, records, aux, stop, seen }.
-export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, records: prior = [], aux: priorAux = null, poolWrap = (p) => p } = {}) {
+// `records` primes the store with earlier runs (a run that reaches the pool is a store miss, counted in `runs`). `aux` primes the small files (need.json, probe.json, progress.json) with an earlier run's. `storeWrap` replaces the store's calls (a store that answers promises). Resolves { outcome, result, markdown, rounds, partials, lastProgress, runs, records, aux, stop, seen }.
+export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, records: prior = [], aux: priorAux = null, poolWrap = (p) => p, storeWrap = (s) => s, onStart, breathe, msOf = null } = {}) {
     const E = await import('./engine.mjs'); // registers the loader hooks: the core is imported after it
     const { main } = await import('./core.mjs');
     const flags = flagsFromRequest(scenario.request, { budgets: Object.entries(scenario.budgets).map(([p, v]) => `${p}=${v}`).join(','), jobs: 8, players: scenario.players.map((p) => p.name), ...extra });
     const records = [...prior], aux = new Map(priorAux ?? []), rounds = [], partials = [];
-    const seen = { separate: new Set(), checkingWho: new Set(), checking: new Set() }; // what the progress records showed (the stage rows read them)
-    const stop = { requested: false, done: false };
+    const seen = { separate: new Set(), checkingWho: new Set(), checking: new Set(), flightRuns: new Set(), flightIds: new Set(), flightShapes: new Set() }; // what the progress records showed (the stage rows read them)
+    const stop = { requested: false, done: false, breathe };
+    onStart?.(stop);
     let result = null, markdown = null, lastProgress = null, runs = 0;
-    const pool = createSyntheticPool({ ...scenario, model: { ...scenario.model, msPerRun: 0 } }, { confirmOffset: Number(flags['confirm-seed-offset'] ?? 10000) });
+    const pool = createSyntheticPool({ ...scenario, model: { ...scenario.model, msPerRun: 0 } }, { confirmOffset: Number(flags['confirm-seed-offset'] ?? 10000), msOf });
     const counted = poolWrap({ run: async (t) => { runs++; return pool.run(t); }, drop: pool.drop, kill: pool.kill });
     const seams = {
         data: { setups: structuredClone(scenario.players), market: scenario.market.marketData, pricesTimestamp: scenario.market.timestamp, exportData: null, userTrig: {} },
-        store: { *load() { yield* records; }, put(r) { records.push(r); }, readAux: (n) => aux.get(n) ?? null, writeAux: (n, v) => { aux.set(n, JSON.parse(JSON.stringify(v))); } },
-        pool: counted, stop, hash: (t) => createHash('sha1').update(t).digest('hex'),
+        store: storeWrap({ *load() { yield* records; }, put(r) { records.push(r); }, readAux: (n) => aux.get(n) ?? null, writeAux: (n, v) => { aux.set(n, JSON.parse(JSON.stringify(v))); } }),
+        // The run key without the rules version (runkey.mjs keyOptionsOf): a run's noise is seeded by its key, and its figures come from the scenario,
+        // not from the engine, so a new version of the game's rules leaves every draw as it was.
+        pool: counted, stop, hash: (t) => createHash('sha1').update(t.replace(`,"rulesVersion":"${RULES_VERSION}"`, '')).digest('hex'),
         sink: {
             progress(p) {
                 lastProgress = JSON.parse(JSON.stringify(p)); aux.set('progress.json', lastProgress); // the node shell writes progress.json into the folder readAux reads
@@ -128,6 +136,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
                 if (p.stageSeparate) seen.separate.add(p.stageSeparate.rounds);
                 if (p.checkingWho) seen.checkingWho.add(`${p.checking} ${p.checkingWho.index} of ${p.checkingWho.of}`);
                 if (p.checking) seen.checking.add(p.checking);
+                if (p.inFlight) { seen.flightRuns.add(p.inFlight.runs); for (const id of p.inFlight.ids) seen.flightIds.add(id); seen.flightShapes.add(Number.isInteger(p.inFlight.runs) && Array.isArray(p.inFlight.ids) ? 'ok' : 'bad'); }
             },
             partial(s) { partials.push(s); },
             round(r) { if (!r.provisional) rounds.push(r); onRound?.(r, stop); },

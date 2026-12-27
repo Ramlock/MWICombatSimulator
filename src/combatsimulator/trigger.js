@@ -1,11 +1,25 @@
 import combatTriggerDependencyDetailMap from "./data/combatTriggerDependencyDetailMap.json";
 
+// A unit may carry one kind of buff from several casters; a trigger reads the strongest.
+function strongestBuff(unit, matches) {
+    let strongest, strongestStrength = -1;
+    for (const buff of Object.values(unit.combatBuffs)) {
+        if (!matches(buff)) continue;
+        const strength = Math.abs(buff.ratioBoost ?? 0) + Math.abs(buff.flatBoost ?? 0);
+        if (strength > strongestStrength) { strongest = buff; strongestStrength = strength; }
+    }
+    return strongest;
+}
+
 class Trigger {
     constructor(dependencyHrid, conditionHrid, comparatorHrid, value = 0) {
         this.dependencyHrid = dependencyHrid;
         this.conditionHrid = conditionHrid;
         this.comparatorHrid = comparatorHrid;
         this.value = value;
+        // The strength of the buff this trigger's cast would give (ability.js updateExpectedBuffStrength);
+        // null = an "is inactive" trigger passes only when the buff is off.
+        this.expectedStrength = null;
     }
 
     static createFromDTO(dto) {
@@ -96,6 +110,7 @@ class Trigger {
             case "/combat_trigger_conditions/ranged_coffee":
             case "/combat_trigger_conditions/swiftness_coffee":
             case "/combat_trigger_conditions/wisdom_coffee":
+            case "/combat_trigger_conditions/dragon_scale_coffee":
             case "/combat_trigger_conditions/ice_spear":
             case "/combat_trigger_conditions/puncture":
             case "/combat_trigger_conditions/frost_surge":
@@ -115,7 +130,7 @@ class Trigger {
             case "/combat_trigger_conditions/maim":
             case "/combat_trigger_conditions/curse":
             case "/combat_trigger_conditions/weaken":
-                return source.combatBuffs[this.getBuffHrid()];
+                return strongestBuff(source, (buff) => buff.uniqueHrid == this.getBuffHrid());
             case "/combat_trigger_conditions/critical_aura":
             case "/combat_trigger_conditions/critical_coffee":
             case "/combat_trigger_conditions/intelligence_coffee":
@@ -134,14 +149,11 @@ class Trigger {
             case "/combat_trigger_conditions/toughness":
             case "/combat_trigger_conditions/enrage":
                 const buffPrefix = this.getBuffHrid();
-                for (const buff in source.combatBuffs) {
-                    if (buff.startsWith(buffPrefix)) {
-                        return source.combatBuffs[buff];
-                    }
-                }
-                return source.combatBuffs[undefined];
+                return strongestBuff(source, (buff) => buff.uniqueHrid?.startsWith(buffPrefix));
             case "/combat_trigger_conditions/current_hp":
                 return source.combatDetails.currentHitpoints;
+            case "/combat_trigger_conditions/boss_status":
+                return source.isBoss;
             case "/combat_trigger_conditions/current_mp":
                 return source.combatDetails.currentManapoints;
             case "/combat_trigger_conditions/missing_hp":
@@ -156,6 +168,8 @@ class Trigger {
                 return source.isBlinded || source.blindExpireTime == currentTime;
             case "/combat_trigger_conditions/silence_status":
                 return source.isSilenced || source.silenceExpireTime == currentTime;
+            case "/combat_trigger_conditions/charging_status":
+                return source.isCharged;
             default:
                 throw new Error("Unknown conditionHrid in trigger: " + this.conditionHrid);
         }
@@ -178,6 +192,11 @@ class Trigger {
             case "/combat_trigger_comparators/is_active":
                 return !!dependencyValue;
             case "/combat_trigger_comparators/is_inactive":
+                // A buff weaker than the one this cast would give counts as inactive, so the caster upgrades it.
+                if (this.expectedStrength != null) {
+                    if (!dependencyValue || typeof dependencyValue !== "object") return true;
+                    return Math.abs(dependencyValue.ratioBoost ?? 0) + Math.abs(dependencyValue.flatBoost ?? 0) < this.expectedStrength;
+                }
                 return !dependencyValue;
             default:
                 throw new Error("Unknown comparatorHrid in trigger: " + this.comparatorHrid);

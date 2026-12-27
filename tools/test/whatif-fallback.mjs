@@ -1,7 +1,8 @@
 // Test: a winner that fails its pick check brings back what only it had put out (rounds.mjs reopen, core.mjs race fallBack), recursively, in every stage.
 // Two parts: the rule on hand-made pools (pure), and whole searches on the synthetic pool (tools/whatif/synthetic.mjs): a foods stage whose search-seed
 // winner fails its check and the filling it had put out passes, a Change stage, and a stop and resume across a failed check.
-// Usage: node tools/test/whatif-fallback.mjs        Exit code 0 on pass, 1 on fail.
+// Usage: node tools/test/run-tests.mjs whatif-fallback.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -94,7 +95,7 @@ check('stop and resume across a failed check: the stop came after one, and the r
 const { res: runC } = await quiet(() => runSynthetic(base, {}));
 const ncC = runC.result.notConfirmed.filter((x) => x.step !== null && x.step !== undefined);
 const backIds = new Set(ncC.flatMap((x) => (x.back || []).map((b) => b.id)));
-check('Change stage: a failed winner lists what came back (back), and one that came back is later confirmed as a step', ncC.some((x) => x.back?.length > 0) && runC.result.steps.some((s) => backIds.has(s.id)), JSON.stringify({ back: [...backIds], steps: runC.result.steps.map((s) => s.id) }));
+check('Change stage: a failed winner lists what came back (back), and one that came back is later confirmed as a step, alone or as a member of a set taken together', ncC.some((x) => x.back?.length > 0) && runC.result.steps.some((s) => backIds.has(s.id) || (s.members || []).some((m) => backIds.has(m.id))), JSON.stringify({ back: [...backIds], steps: runC.result.steps.map((s) => s.id) }));
 
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

@@ -6,13 +6,30 @@
         "dropPrices": "Preços dos itens"
     },
     "talismans": {
-        "title": "Talismans",
-        "power": "Talisman Power"
+        "title": "Talismãs",
+        "power": "Poder de talismã",
+        "fromText": "Simulado a partir do texto do jogo, não conferido em combates",
+        "names": {
+            "melee_accuracy": "Precisão corpo a corpo",
+            "melee_damage": "Dano corpo a corpo",
+            "melee_evasion": "Evasão corpo a corpo",
+            "elemental_amplify": "Amplificação elemental",
+            "elemental_penetration": "Penetração elemental",
+            "elemental_resistance": "Resistência elemental",
+            "thorns": "Espinhos",
+            "consistency": "Consistência",
+            "smite": "Castigo",
+            "overkill": "Dano excedente",
+            "echo": "Eco",
+            "shatter": "Estilhaçar",
+            "fortify": "Fortificar"
+        }
     },
     "equipment": {
         "presets": "Predefinições"
     },
     "player": "Jogador",
+    "clearPlayer": "Limpar",
     "trigger": "Gatilho",
     "getPrices": "Buscar preços",
     "editPrices": "Editar preços",
@@ -31,6 +48,8 @@
         "importExport": "Importar/Exportar",
         "darkMode": "Modo escuro",
         "isoNumbers": "Números ISO",
+        "installTracker": "Instalar o rastreador de combate",
+        "installTrackerHint": "Requer um gerenciador de userscripts (Tampermonkey, Violentmonkey).",
         "load": "Carregar",
         "save": "Salvar",
         "delete": "Excluir",
@@ -47,6 +66,12 @@
     "noRNGRevenue": "Receita sem RNG",
     "dropTotal": "Itens (total)",
     "noRNGDrops": "Itens sem RNG",
+    "unpricedDropsTitle": "Itens sem preço no mercado",
+    "unpricedDropsPerHour": "Por hora",
+    "unpricedDropsPrice": "Seu preço",
+    "unpricedDropsTyped": "digitado",
+    "unpricedProfitWithout": "Lucro por hora sem esses itens",
+    "unpricedProfitTyped": "Lucro por hora com seus preços digitados",
     "xpChart": {
         "xp": "XP",
         "party": "grupo",
@@ -80,7 +105,7 @@
         "damageTaken": "Dano recebido",
         "damageOverTime": "Dano contínuo",
         "parryAttack": "Ataque de Aparar",
-        "source": "Fonte",
+        "source": "Origem",
         "hitChance": "Chance de acerto",
         "totalExperience": "Experiência total",
         "maxWaveReached" : "Onda máxima alcançada",
@@ -151,24 +176,46 @@
             "then": "depois",
             "gameDefault": "padrão do jogo ({{x}})",
             "drop": "remover {{x}}",
-            "add": "adicionar {{x}}"
+            "add": "adicionar {{x}}",
+            "kept": "gatilho mantido",
+            "copied": "gatilho copiado de {{x}}"
         },
         "button": "E se",
         "title": "E se",
         "get": {
-            "why": "O \"E se\" faz uma busca longa em segundo plano, muitas vezes por horas, em todos os núcleos do seu PC e na prioridade mais baixa, para você continuar usando o PC. Uma página da web não consegue fazer isso, então é preciso um programa pequeno no seu próprio PC: o executor. Ele não envia nada para fora; a busca e a página rodam as duas na sua máquina.",
+            "why": "O \"E se\" faz uma busca longa em segundo plano, muitas vezes por horas, em todos os núcleos do seu PC e na prioridade mais baixa, para você continuar usando o PC. Uma página da web não consegue fazer isso, então é preciso um programa pequeno no seu próprio PC: o executor. Esta página envia o seu setup para ele, a busca roda no seu PC e o executor não envia nada para fora.",
+            "startHeading": "1. Baixe e inicie o executor",
             "download": "Baixar o executor (Windows)",
             "step1": "Salve o WhatIfRunner.exe em qualquer pasta (a pasta Downloads serve) e dê dois cliques nele. É um arquivo só: nada para extrair ou instalar.",
             "step2": "Se o Windows mostrar \"Abrir Arquivo - Aviso de Segurança\" (\"O fornecedor não pôde ser verificado\"), clique em Executar. Se mostrar \"Windows protegeu seu computador\" (SmartScreen), clique em Mais informações e depois em Executar assim mesmo. O programa não é assinado, então um aviso assim é esperado na primeira vez.",
-            "step3": "Uma janela preta abre e o seu navegador abre uma aba em http://127.0.0.1:8787/. Deixe a janela preta aberta enquanto usa a página.",
-            "step4": "Nessa aba, o botão E se, ao lado de Importar/Exportar, abre a janela de busca. Traga o seu setup uma única vez com Importar/Exportar: essa página guarda os próprios setups salvos.",
+            "step3": "Uma janela preta abre e o seu navegador abre esta página em uma nova aba. Você pode usar qualquer uma das duas. Deixe a janela preta aberta enquanto usa o E se.",
+            "connectHeading": "2. Conecte",
             "linuxHeading": "Linux (ainda não testado, conte como foi)",
             "linuxDownload": "Baixar o zip",
             "linuxStep1": "Descompacte: unzip WhatIfRunner.zip. Isso cria a pasta WhatIfRunner.",
             "linuxStep2": "Instale o Node.js 24 ou mais novo (pelo gerenciador de pacotes, pelo nodejs.org ou com nvm install 24). node --version precisa mostrar v24 ou maior.",
             "linuxStep3": "Em um terminal: cd WhatIfRunner e depois node tools/whatif/runner/server.mjs --port 8787",
-            "linuxStep4": "Abra http://127.0.0.1:8787/ no navegador e deixe o terminal aberto. Ctrl+C no terminal para o executor.",
+            "linuxStep4": "Deixe o terminal aberto e clique em Conectar nesta página. Ctrl+C no terminal para o executor.",
             "linuxReport": "Conte o que aconteceu em cada passo: o erro exato, a sua distribuição e a versão do Node."
+        },
+        "link": {
+            "connect": "Conectar",
+            "connectNote": "O seu navegador vai perguntar se esta página pode \"Acessar outros apps e serviços neste dispositivo\". É o executor. Escolha Permitir.",
+            "checking": "Procurando o executor…",
+            "waiting": "O executor não está rodando. Inicie-o; esta janela se conecta assim que ele responder.",
+            "waitingOld": "Se ele estiver rodando, pode ser mais antigo que esta página.",
+            "getNew": "Baixar o executor novo",
+            "blocked": "O seu navegador bloqueou o acesso desta página ao executor.",
+            "blockedUndo": "Para desfazer: clique no ícone à esquerda da barra de endereço, abra Configurações do site, encontre a configuração de apps e serviços neste dispositivo, escolha Permitir e recarregue esta página.",
+            "blockedAddress": "Ou copie este endereço em uma nova aba:",
+            "other": "A porta 8787 está em uso por outro programa. Feche esse programa, inicie o executor e clique em Conectar.",
+            "old": "Este executor é antigo demais para esta página: você pode abrir buscas terminadas, mas não iniciar uma.",
+            "newer": "Esta página é mais antiga que o executor: recarregue-a.",
+            "reload": "Recarregar a página",
+            "engine": "O simulador do executor é de outra versão, diferente da desta página: os resultados dele podem ser diferentes dos desta página.",
+            "framed": "O E se não funciona com esta página dentro de outro site. Abra a página diretamente:",
+            "unsupported": "Este navegador não consegue acessar o executor. Use o Chrome ou o Edge.",
+            "brave": "O Brave não pergunta sozinho: abra brave://settings/content/localhostAccess em uma nova aba, permita https://ramlock.github.io lá e recarregue esta página."
         },
         "version": "Executor {{runner}}, motor {{engine}}",
         "goalLabel": "Objetivo",
@@ -190,14 +237,23 @@
         "starting": "Iniciando…",
         "stopping": "Parando…",
         "stateChip": { "idle": "Ociosa", "starting": "Iniciando", "searching": "Buscando", "stopping": "Parando", "stopped": "Parada por você", "done": "Concluída", "error": "Erro" },
-        "shrineCap": "Nível do santuário da guilda (vazio = o máximo do jogo)",
+        "places": {"title":"Busca por locais","titleTip":"Uma execução sobre muitos planetas e níveis: uma primeira olhada em cada local marcado, a busca completa no melhor (o local base) e depois uma segunda olhada nos outros sobre esse resultado: só os {{n}} melhores deles são buscados, cada um enquanto ainda pode vencer. O resto fica com a olhada e um botão Buscar mesmo assim. Roda no runner e continua com esta janela fechada.","show":"Mostrar","hide":"Ocultar","start":"Buscar locais","earlier":"Execuções de locais anteriores","picker":"Locais","pickedCount":"{{n}} de {{total}} locais","pickerTip":"Cada planeta (a mesma lista de Somente planetas) nos níveis T0 a T5. Marcar o cabeçalho de um nível ou o nome de um planeta marca a coluna ou a linha inteira.","planet":"Planeta","survival":"Alavancas de sobrevivência","survivalTip":"Um local com mortes mensuráveis (o intervalo de 99 % delas exclui 0) recebe primeiro uma busca de sobrevivência com estas alavancas, sobre o resultado base.","runTitle":"Execução de locais","home":"Base","deathsLimit":"Limite de mortes","deathsLimitTip":"Mortes por jogador-hora que contam como morrer. Vazio: sem limite, e mortes sozinhas não descartam nenhum local (o valor dele decide). Definido: qualquer local cujas mortes mais recentes (após a busca de sobrevivência, se teve uma) ficam nesse valor ou acima é descartado, e o local base é o melhor abaixo dele (se algum local estiver).","deathsLimitNone":"nenhum","allowance":"Margem","allowanceTip":"O dobro do ganho que a busca base confirmou: um local cujo melhor caso mais isto não alcança o melhor local até agora é descartado.","progress":"Progresso","runs":"execuções","part":{"firstLook":"Primeira olhada","homeSearch":"Busca base","secondLook":"Segunda olhada","survival":"Buscas de sobrevivência","searches":"Buscas"},"col":{"place":"Local","status":"Status","goal":{"profit":"Lucro do grupo/dia","exp":"EXP do grupo/h"},"goalTip":"O total do local: as mudanças da sua busca medidas em execuções novas, ± o intervalo de 99 %. Um número apagado é só uma olhada (ainda sem busca ali).","deaths":"Mortes/h","deathsTip":"Mortes por jogador-hora.","changes":"Mudanças","cost":"Custo","costTip":"O custo da mudança inteira do local a partir do grupo como estava: o da busca base, o da busca de sobrevivência e o próprio."},"st":{"home":"base","homeDone":"base, concluída","homeWith":"base, {{what}}","waiting":"aguardando","searching":"buscando","survivalRunning":"busca de sobrevivência","measuring":"medindo","searched":"buscado","searchedAnyway":"buscado mesmo assim","dropped":"descartado: melhor caso {{best}} < {{lo}}","droppedTip":"O topo da sua olhada mais a margem fica abaixo do melhor limite inferior até agora.","notBest": "fora dos {{n}} melhores","notBestTip": "Só os {{n}} melhores locais pela segunda olhada são buscados, além do local base. Este fica com a sua olhada; Buscar mesmo assim dá a ele a busca completa.","dies":"morre","diesTip":"As mortes mais recentes ali (após a busca de sobrevivência, se teve uma) ficam no limite de mortes ou acima."},"others":"Outros locais","othersTip":"Todos os locais menos o local base, os {{n}} melhores pela segunda olhada e qualquer local buscado além deles.","lookOnly":"Só uma olhada: ainda sem busca neste local.","open":"Abrir","apply":"Aplicar","anyway":"Buscar mesmo assim","anywayTip":"Dar a este local a busca completa, pulando a regra de sobrevivência e o corte.","noPlaces":"Marque pelo menos um local.","placesRunning":"Uma execução de locais está rodando no runner: ela aparece abaixo. Pare-a antes de iniciar uma busca.","searchRunning":"Uma busca está rodando no runner: pare-a ou espere terminar antes de uma execução de locais.","anywayBusy":"A execução ainda está rodando: pare-a primeiro, ou espere terminar, e então aperte Buscar mesmo assim.","anywayQueued":"{{place}} terá a busca completa.","applied":"{{place}} aplicado: suas mudanças, e a Zona e o Nível ajustados para ele.","deathsLimitBad":"O limite de mortes deve ficar vazio (sem limite) ou ser um número positivo."},
+        "shrineCap": "Níveis dos santuários da guilda (cada um limita o seu santuário; vazio = o máximo do jogo)",
+        "shrineCapFrom": "Preenchido com os níveis dos santuários da guilda das importações do Combat Tracker dos jogadores marcados (o maior entre eles); digite por cima para mudar.",
         "players": "Jogadores",
         "zone": "Zona",
         "tier": "Nível",
-        "choicesNote": "Os jogadores cuja aba tem uma configuração começam marcados ao abrir esta janela; mudanças aqui afetam só esta busca.",
+        "choicesNote": "Os jogadores cuja aba tem uma configuração começam marcados; suas marcações ficam quando esta janela é fechada e aberta de novo. Buscar, embaixo de um nome, diz se mudanças são testadas naquele jogador: desmarque para alguém cuja configuração você não pode alterar, e ele ainda luta, do jeito que está. Fica lembrado para aquele personagem. Mudanças aqui afetam só esta busca.",
+        "searchTick": "Buscar",
+        "searchTickFor": "Buscar mudanças para {{player}}",
+        "simulatedOnly": "só simulado",
+        "noAbilities": "Sem a lista de técnicas aprendidas de {{players}}: a busca não vai testar outras técnicas nesse caso. Para incluir, importe a exportação de personagem de cada um, feita no próprio Combat Tracker.",
         "exportLeverOff": "Precisa da exportação do personagem, que vem de uma importação do Tracker.",
         "exportFromTracker": "itens e técnicas: importação do Tracker",
         "exportFromNone": "itens e técnicas: nenhum",
+        "exportItemsOnly": "itens: importação do Tracker; técnicas: nenhuma",
+        "exportAbilitiesOnly": "técnicas: importação do Tracker; itens: nenhum",
+        "noCoinHeld": "Tracker: nenhuma Moeda guardada",
         "levers": "O que buscar",
         "lever": {
             "equip": {
@@ -251,10 +307,11 @@
         "earlier": "Buscas anteriores",
         "load": "Mostrar",
         "noPlayers": "Marque pelo menos um jogador para simular.",
+        "noSearched": "Marque Buscar para pelo menos um jogador.",
         "badBudget": "O orçamento de {{player}} não é um número de moedas.",
         "badMaxPayback": "O limite de retorno não é um número de dias (0 para nenhum).",
         "badMinGain": "O menor ganho que vale mostrar não é uma porcentagem (0 ou mais).",
-        "badShrineCap": "O nível do santuário da guilda não é um número inteiro (deixe vazio para o máximo do jogo).",
+        "badShrineCap": "O nível da guilda em {{shrine}} não é um número inteiro de 0 ou mais (deixe vazio para o máximo do jogo).",
         "shrine": {
             "split": "{{tokens}} Fichas de Guilda exigidas; Créditos de Guilda: {{coin}} Moedas em itens do mercado, ou {{alt}} Fichas de Guilda de sobra"
         },
@@ -279,7 +336,7 @@
             "stageAccepting": "Aceitando…",
             "stageSkipping": "Pulando…",
             "col": { "stage": "Etapa", "state": "Estado", "round": "Rodada", "runs": "Execuções", "hours": "Horas sim.", "contending": "Na disputa", "paused": "Em espera", "dropped": "Descartadas", "part": "Etapa", "progress": "Progresso", "progressTip": "Mudanças descartadas, do total de mudanças desta etapa. Conta mudanças, não tempo.", "detail": "Detalhes" },
-            "st": { "done": "Concluída", "running": "Rodando", "waiting": "Aguardando", "halted": "Parada", "skipped": "Não rodou", "ended": "Encerrada por você", "searching": "Buscando", "checking": "Conferindo líderes", "checkingWinner": "Conferindo o vencedor" },
+            "st": { "done": "Concluída", "running": "Rodando", "waiting": "Aguardando", "halted": "Parada", "skipped": "Não rodou", "ended": "Encerrada por você", "searching": "Buscando", "checkingWinner": "Conferindo o vencedor" },
             "stage": "etapa",
             "candidatesLeft": "candidatos restantes",
             "runs": "execuções",
@@ -321,8 +378,6 @@
             "skippedNoPick": "Não executada: nenhuma mudança foi escolhida.",
             "keptRuns": "{{kept}} de {{total}} execuções mantidas de antes da parada", "keptRunsOne": "{{kept}} de {{total}} execução mantida de antes da parada", "leftOutGoesOn": "Deixada de fora pela conferência, a busca continua:", "leftOutEnded": "Deixada de fora pela conferência:", "unsureGoesOn": "Pequena demais para saber, a busca continua:", "unsureEnded": "Pequena demais para saber:", "leftOutPlain": "deixada de fora pela conferência", "backInRace": "{{n}} candidatas voltaram à disputa", "backInRaceOne": "{{n}} candidata voltou à disputa", "leftOutTip": "{{change}}: {{ending}}, em execuções novas ({{seeds}} por lado). Ganho do loot compartilhado por usuário {{gain}}; ganho do comprador {{buyer}}.",
             "skippedNoStep": "Não executada: nenhum passo foi aceito.",
-            "phaseSearch": "buscando entre as candidatas ainda na disputa",
-            "phaseReading": "conferindo os líderes em execuções novas",
             "runsOf": "{{done}} / {{total}} execuções",
             "runsOfOne": "{{done}} / {{total}} execução",
             "upTo": "até {{n}} execuções",
@@ -330,7 +385,24 @@
             "timeLeft": "Tempo restante {{time}}",
             "done": "concluído",
             "secondsPerRunCap": "Segundos por execução",
-            "elapsed": "decorrido"
+            "elapsed": "decorrido",
+            "inFlight": "{{n}} execuções em andamento",
+            "inFlightOne": "{{n}} execução em andamento"
+        },
+        "chart": {
+            "round": "Rodada",
+            "toBeat": "a superar",
+            "paybackUp": "{{col}} (menor fica no alto)",
+            "rounds": "{{n}} rodadas",
+            "roundsOne": "{{n}} rodada",
+            "running": "em andamento",
+            "firstLook": "Primeiro olhar: valores das primeiras execuções, ainda sem linhas.",
+            "noFigures": "Nenhuma mudança tem ainda as {{n}} execuções novas que um valor exige.",
+            "noFiguresEnded": "Nenhuma mudança teve as {{n}} execuções novas que um valor exige.",
+            "noRounds": "{{stage}}: encerrada antes de a primeira rodada terminar, então não há gráfico.",
+            "tipFigure": "{{value}} [{{low}}, {{high}}] · rodada {{round}}",
+            "tipFigureOne": "{{value}} · rodada {{round}}",
+            "groupsStage": "{{stage}}, grupos de orçamento"
         },
         "rounds": {
             "coverageK": "Cobertura",
@@ -368,6 +440,47 @@
             "none": "ainda sem líderes"
         },
         "result": {
+            "ch": {
+                "list": "Todas as mudanças",
+                "listNote": "({{n}}: o último valor de cada uma e por que saiu)",
+                "old": "Este resultado foi salvo antes de a busca guardar o último valor e o motivo de cada mudança; rode de novo para vê-los.",
+                "figure": "Ganho do comprador",
+                "stateCol": "Estado ou motivo",
+                "current": "a configuração atual",
+                "at": "rodada {{round}}, {{stage}}",
+                "kind": {
+                    "house": "Casas",
+                    "shrine": "Santuários",
+                    "equip": "Equipamento",
+                    "food": "Comidas",
+                    "drink": "Bebidas",
+                    "ability": "Técnicas",
+                    "order": "Ordem das técnicas",
+                    "trigger": "Gatilhos",
+                    "owned": "Itens que você tem",
+                    "other": "Outro"
+                },
+                "state": {
+                    "contending": "na disputa",
+                    "leader": "liderando",
+                    "paused": "posta de lado",
+                    "refuted": "deixada de fora pela verificação",
+                    "out": "fora",
+                    "overBudget": "acima do orçamento",
+                    "overPayback": "se paga devagar demais",
+                    "notBestInSlot": "não é a melhor do espaço",
+                    "dominated": "não é melhor em nenhum atributo",
+                    "otherStyle": "só bônus de outro estilo"
+                },
+                "why": {
+                    "bar": "melhor caso abaixo do menor ganho que vale mostrar ({{bar}})",
+                    "payback": "não se paga em {{days}} dias, nem no melhor caso",
+                    "beaten": "superada por {{by}}",
+                    "tied": "empatada com {{by}}",
+                    "apart": "custo desconhecido: {{note}}",
+                    "apartBare": "custo desconhecido"
+                }
+            },
             "goal": "Objetivo",
             "baseProfit": "lucro atual, por jogador por dia",
             "baseProfitTip": "O lucro do grupo por dia com a configuração de hoje, dividido pelo número de jogadores: a base de todo ganho mostrado aqui.",
@@ -441,6 +554,10 @@
             "leftOutPaybackOne": "1 acima do limite de retorno",
             "leftOutBudget": "{{n}} acima do orçamento",
             "leftOutBudgetOne": "1 acima do orçamento",
+            "leftOutNotBest": "{{n}} não são o melhor do slot",
+            "leftOutNotBestOne": "1 não é o melhor do slot",
+            "notBestInSlot": "Não é o melhor do slot",
+            "notBestInSlotNote": "({{n}}, não oferecidos: cada um aprimora um item equipado que não é o melhor do slot)",
             "upperChip": "limite superior",
             "pricesChip": "Preços: snapshot antigo",
             "overPaybackShow": "Mostrar as {{n}} de retorno lento demais",
@@ -512,6 +629,28 @@
             "page": "aqui",
             "result": "na busca",
             "level": "nível de {{skill}}"
+        }
+    },
+    "personalBuffs": {
+        "global": "Global",
+        "perPlayer": "Por jogador"
+    },
+    "rulesSwitch": {
+        "label": "Regras",
+        "live": "Servidor oficial",
+        "test": "Servidor de teste",
+        "same": "Os dois servidores têm as mesmas regras agora.",
+        "unverifiedTitle": "Regras não conferidas",
+        "unverifiedHint": "Nenhuma fonte as confirma; cada uma começa na leitura do simulador original.",
+        "toggles": {
+            "CHARGE_USES_CAST_SPEED": "A velocidade de conjuração encurta uma carga (Sopro do Dragão)",
+            "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "Atordoar ou silenciar durante uma carga gasta a recarga",
+            "SPECIAL_ONCE_AT_BEST_GRADE": "Cada modificador especial de talismã conta uma vez, no melhor grau"
+        },
+        "notes": {
+            "dragonbreathHit": "Acerto do Sopro do Dragão: a chance de acerto de sempre, com 10 + nível de Ataque contra 10 + nível de Defesa.",
+            "thornsCritSource": "Espinhos e retaliação usam a taxa e o dano crítico do dono.",
+            "smiteCurve": "Castigo cresce em linha reta com o PV máximo do alvo, completo em 10.000."
         }
     }
 }

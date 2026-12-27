@@ -679,6 +679,7 @@
   "expPerHour": 1000000,
   "msPerRun": 300
  },
+ "enhanceAny": true,
  "effects": [
   {
    "match": {

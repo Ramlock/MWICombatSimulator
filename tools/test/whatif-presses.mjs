@@ -2,7 +2,8 @@
 // folder (presses.json, beside its runs) at the point it took effect, and a resume (the same call on the same store and folder) replays it there through the
 // live press's own path, so the resumed search ends that stage at the same round with the same outcome. A new search (its own folder) reads none.
 // Runs the whole search on the synthetic scenario (tools/whatif/synthetic.mjs, scenario tools/test/synthetic/scenario.json), with no page.
-// Usage: node tools/test/whatif-presses.mjs        Exit code 0 on pass, 1 on fail.
+// Usage: node tools/test/run-tests.mjs whatif-presses.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -94,11 +95,11 @@ for (const mode of ['accept', 'skip']) {
 
 // ---- A press that landed during a round's runs (not at its end), then Stop, Resume ----
 // The press comes from the pool, on the third finished run of the foods race's round 2: it ends the runs in flight, and the stage ends with the leaders of
-// round 1 (phase 'search'). The resume skips that batch (its ended runs were never stored) and ends the stage there.
+// round 1 (phase 'search'). The resume skips that batch (its ended runs were never stored) and ends the stage there. The pressed search runs no round ahead, so the third run is one of round 2's search runs.
 {
     let st = null, foodsRounds = 0, nRuns = 0, pressed = false;
     const wrap = (p) => ({ run: async (t) => { const r = await p.run(t); if (st && foodsRounds === 1 && !pressed && ++nRuns === 3) { pressed = true; st.press('skip'); } return r; }, drop: p.drop, kill: p.kill });
-    const r1 = await run(noSteps, { poolWrap: wrap, onRound: (rec, stop) => { st = stop; if (!rec.provisional && rec.stage === 'foods') foodsRounds++; if (!rec.provisional && atScreen(rec)) stop.requested = true; } });
+    const r1 = await run({ ...noSteps, ahead: 0 }, { poolWrap: wrap, onRound: (rec, stop) => { st = stop; if (!rec.provisional && rec.stage === 'foods') foodsRounds++; if (!rec.provisional && atScreen(rec)) stop.requested = true; } });
     const r2 = await search(noSteps, { halt: atScreen, prior: r1 });
     const stored = r1.aux.get('presses.json') || [];
     check('during a round: the press is stored with phase search, at the round it cut (2)', stored.length === 1 && stored[0].phase === 'search' && stored[0].round === 2 && stored[0].mode === 'skip' && stored[0].stage === 'foods', JSON.stringify(stored));

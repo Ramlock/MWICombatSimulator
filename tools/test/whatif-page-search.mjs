@@ -1,10 +1,12 @@
 // The what-if search in the page (src/whatif/pageSearch.mjs) against the Node search, in headless Chrome. A short search of the party (read at run time from
 // docs/ground-truth/setups, gitignored; with no setups the test is skipped) runs once in this process on the Node seams and once in the page through the page
-// API (IndexedDB store, Web Workers, the worker's probeRun and measureNeed), and must ask the same runs and reach the same result (timing fields aside).
+// API (IndexedDB store, Web Workers, the worker's probeRun and measureNeed), and must reach the same result (timing fields aside). The Node search runs with no rounds ahead (--ahead 0), so its
+// runs are the ones the search's decisions read: the page must hold every one of them with the same figures (it also holds runs made ahead, which depend on timing).
 // Then the same search in a second database is reloaded mid-search: after the reload it reads stopped, and Start resumes it from its stored runs (counted
 // before and after) to the same result. Figures (printed, not checked): the page's time against Node's, and the main thread's lag during the page search
 // (a 20 ms timer chain: how late its ticks came). The page entry is tools/test/page-search/entry.mjs, bundled with the repo's webpack config into a
 // scratch folder (never dist/); the page is served on a free loopback port and opened in headless Chrome only.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -42,6 +44,7 @@ const out = path.join(tmp, 'node');
 fs.mkdirSync(out, { recursive: true });
 const { settings, data } = pageSettings(body, os.availableParallelism());
 settings.pricesFile = path.join(out, 'marketplace.json');
+settings.flags = { ...settings.flags, ahead: '0' };
 fs.writeFileSync(settings.pricesFile, JSON.stringify(marketplace));
 const nodePool = S.createNodePool(), log = console.log;
 let tNode = performance.now();
@@ -54,7 +57,12 @@ const nodeResult = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'ut
 // A search's runs as id -> hours (the longest kept, as the core keeps it).
 const runIds = (text) => { const m = new Map(); for (const l of text.split('\n')) if (l.trim()) { const r = JSON.parse(l), id = r.key + '#' + r.seed; m.set(id, Math.max(m.get(id) ?? 0, r.hours)); } return m; };
 const nodeRuns = runIds(fs.readFileSync(path.join(out, 'runs.jsonl'), 'utf8'));
-const sameRuns = (m) => m.size === nodeRuns.size && [...m].every(([id, h]) => nodeRuns.get(id) === h);
+// The figures of a search's runs: id -> its checkpoints.
+const figures = (text) => new Map(text.split('\n').filter((l) => l.trim()).map((l) => { const r = JSON.parse(l); return [r.key + '#' + r.seed, JSON.stringify(r.checkpoints)]; }));
+const nodeFigures = figures(fs.readFileSync(path.join(out, 'runs.jsonl'), 'utf8'));
+// How many of the Node search's runs `text` does not hold with the same figures.
+const missing = (text) => { const m = figures(text); return [...nodeFigures].filter(([id, v]) => m.get(id) !== v).length; };
+const AHEAD_ONLY = ['.round.simHours', '.round.simHoursAll']; // the last round's simulated hours count the runs made ahead
 // The paths where two results differ, timing fields aside.
 const IGNORE = /timing|elapsed|seconds|wall/i;
 // skip: paths also set aside (a resumed search's per-call figures: round.simHours counts the sim hours run in this call, core.mjs wallLog, in Node too).
@@ -107,11 +115,11 @@ try {
     const lag = await js('lag.stop()');
     check('page search ends done', endA.state === 'done', JSON.stringify(endA));
     const runA = await js('({ seconds: run.seconds, polls: run.polls, result: run.result })');
-    const pageRuns = runIds(await js(`runsOf('a', ${JSON.stringify(started.id)})`));
-    check('page search asks the same runs as Node (ids and hours)', sameRuns(pageRuns), `${pageRuns.size} page, ${nodeRuns.size} Node`);
-    const dA = runA.result ? diff(nodeResult, runA.result) : ['no result'];
+    const textA = await js(`runsOf('a', ${JSON.stringify(started.id)})`), pageRuns = runIds(textA);
+    check('page search holds every run the Node search read, with the same figures', nodeRuns.size > 0 && missing(textA) === 0, `${pageRuns.size} page, ${nodeRuns.size} Node, ${missing(textA)} missing or different`);
+    const dA = runA.result ? diff(nodeResult, runA.result, AHEAD_ONLY) : ['no result'];
     check('page search result equals Node\'s (timing fields aside)', dA.length === 0, dA.join(', '));
-    console.log(`figure: speed: page ${runA.seconds.toFixed(1)} s, Node ${tNode.toFixed(1)} s (page / Node = ${(runA.seconds / tNode).toFixed(2)}), ${nodeRuns.size} runs`);
+    console.log(`figure: speed: page ${runA.seconds.toFixed(1)} s, Node ${tNode.toFixed(1)} s (page / Node = ${(runA.seconds / tNode).toFixed(2)}), ${pageRuns.size} runs in the page, ${nodeRuns.size} in Node`);
     console.log(`figure: main-thread lag during the page search (ms late on a 20 ms timer, ${lag.n} ticks): p50 ${lag.p50.toFixed(1)}, p95 ${lag.p95.toFixed(1)}, p99 ${lag.p99.toFixed(1)}, max ${lag.max.toFixed(1)}`);
 
     // 2. A reload mid-search, then Start: the search resumes from IndexedDB.
@@ -127,10 +135,10 @@ try {
     check('after the reload the search reads stopped, with runs stored', state === 'stopped' && before > 0 && before < nodeRuns.size, `state ${state}, ${before} of ${nodeRuns.size} runs stored`);
     await js(`go('b')`);
     const endB = await until((v) => v && v.state !== 'running');
-    const after = await js(`countRuns('b', ${JSON.stringify(started.id)})`);
+    const after = await js(`countRuns('b', ${JSON.stringify(started.id)})`), textB = await js(`runsOf('b', ${JSON.stringify(started.id)})`);
     const runB = await js('({ result: run.result })');
-    check('Start resumes it from the store: it ends done with every run stored once', endB.state === 'done' && after === nodeRuns.size, `before ${before}, after ${after}, Node ${nodeRuns.size}`);
-    const dB = runB.result ? diff(nodeResult, runB.result, ['.round.simHours']) : ['no result'];
+    check('Start resumes it from the store: it ends done, holding every run the Node search read', endB.state === 'done' && after >= before && missing(textB) === 0, `before ${before}, after ${after}, Node ${nodeRuns.size}`);
+    const dB = runB.result ? diff(nodeResult, runB.result, AHEAD_ONLY) : ['no result'];
     check('the resumed search\'s result equals Node\'s (timing fields and this call\'s round.simHours aside)', dB.length === 0, dB.join(', '));
     console.log(`figure: reload: ${before} runs stored before the reload, ${after} after the resumed search (${after - before} made after it)`);
 } finally {

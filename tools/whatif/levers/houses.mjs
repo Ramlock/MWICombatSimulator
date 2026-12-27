@@ -20,9 +20,9 @@
 // left-out list, result.json `otherStyle`) instead.
 import xpTable from '../levelExperienceTable.json' with { type: 'json' };
 import houseRoomDetailMap from '../../../src/combatsimulator/data/houseRoomDetailMap.json' with { type: 'json' };
-import itemDetailMap from '../../../src/combatsimulator/data/itemDetailMap.json' with { type: 'json' };
-import abilityDetailMap from '../../../src/combatsimulator/data/abilityDetailMap.json' with { type: 'json' };
 import abilitySlotsLevelRequirementList from '../../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
+import { gameMap } from '../gameData.mjs'; // the item and ability maps of the set the rules setting picks
+const itemDetailMap = gameMap('itemDetailMap'), abilityDetailMap = gameMap('abilityDetailMap');
 import { playerFit, abilityMisfit } from '../stylefit.mjs';
 
 // The game's experience table, as charm.mjs reads it (read here, not imported: engine.mjs imports this file).
@@ -105,7 +105,7 @@ export function abilityLevelCands(setup, p, { steps = [1, 3, 5], buy, learned = 
         for (const d of steps) {
             if (level + d > MAX_LEVEL) continue;
             const id = `${p}:ability${i}+${d}`, desc = `${p} ${short(a.abilityHrid)} ${level} -> ${level + d}`;
-            if (dropped(fit, a.abilityHrid, { id, player: p, slot: `ability${i}`, desc, from: { ability: a.abilityHrid, level }, to: { ability: a.abilityHrid, level: level + d } }, onDrop)) continue;
+            if (dropped(fit, a.abilityHrid, { id, player: p, kind: 'abilityLevel', slot: `ability${i}`, desc, from: { ability: a.abilityHrid, level }, to: { ability: a.abilityHrid, level: level + d } }, onDrop)) continue;
             const books = book ? booksNeeded(xpNow, level + d, book.abilityBookDetail.experienceGain) : 0;
             out.push({ id, kind: 'abilityLevel', groups: [`${p}:ability${i}`], player: p, monotone: true, desc, ops: [{ op: 'abilityLevel', player: p, index: i, delta: d }], cost: bookCost(a.abilityHrid, books, buy, !ex) });
         }
@@ -130,7 +130,7 @@ export function bookCands(setup, p, { levels = [1], buy, learned, onDrop = null 
             const was = setup.abilities?.[i]?.abilityHrid ? `${short(setup.abilities[i].abilityHrid)} ${setup.abilities[i].level}` : 'empty';
             for (const L of levels) {
                 const id = `${p}:ability${i}=book:${short(ability)}@${L}`, desc = `${p} ability ${i + 1} ${was} -> learn ${short(ability)} ${L}`;
-                if (dropped(fit, ability, { id, player: p, slot: `ability${i}`, desc, from: setup.abilities?.[i]?.abilityHrid ? { ability: setup.abilities[i].abilityHrid, level: setup.abilities[i].level } : null, to: { ability, level: L } }, onDrop)) continue;
+                if (dropped(fit, ability, { id, player: p, kind: 'book', slot: `ability${i}`, desc, from: setup.abilities?.[i]?.abilityHrid ? { ability: setup.abilities[i].abilityHrid, level: setup.abilities[i].level } : null, to: { ability, level: L } }, onDrop)) continue;
                 const books = booksNeeded(0, L, book.abilityBookDetail.experienceGain, true);
                 out.push({ id, kind: 'book', groups: [`${p}:ability${i}`], player: p, monotone: false, desc, ops: [{ op: 'ability', player: p, index: i, ability, level: L }], cost: bookCost(ability, books, buy, false) });
             }

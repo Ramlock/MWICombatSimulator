@@ -51,25 +51,33 @@
         .whatif-weak td { color: #999 !important; }
         .whatif-warn { color: #b07800; }
         .whatif-dim { color: #888; }
+        .whatif-chart-stage { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .5rem; }
+        .whatif-chart-box { position: relative; width: 100%; background-color: #16181c; border: 1px solid #343a40; border-radius: 4px; }
+        .whatif-table tr.whatif-hot td { background-color: rgba(255, 226, 122, 0.14); }
         .talisman-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding-top: calc(0.375rem + 1px); }
         .talisman-grade { color: #aaa; }
         .talisman-power { color: #aaa; }
+        .talisman-from-text-mark { color: #aaa; }
+        .talisman-from-text { color: #aaa; font-size: 0.85em; overflow-wrap: anywhere; }
         /* A detail list is one line: heading, grey note, its toggle at the right end (foldLine in panel.mjs). */
         .whatif-fold-line { display: flex; align-items: baseline; gap: .5rem; margin-top: .5rem; }
         .whatif-fold-line > .text-secondary { min-width: 0; }
-        .whatif-fold-line > .whatif-fold { margin-left: auto; white-space: nowrap; flex-shrink: 0; }
+        .whatif-fold-line > .whatif-fold { white-space: nowrap; flex-shrink: 0; }
         .whatif-details-line .whatif-fold-line { margin-top: 1rem; }
         .whatif-details-line .whatif-fold-line > .whatif-fold { margin-left: 0; }
         .whatif-details-line .whatif-fold-line > .fw-bold:empty { display: none; }
-        /* The window has two states: the search (a runner answers) and "get the runner" (none does; initWhatIf sets .whatif-norunner). */
-        #whatIfModal.whatif-norunner .modal-body > :not(#whatIfGetRunner) { display: none; }
-        #whatIfModal:not(.whatif-norunner) #whatIfGetRunner { display: none; }
-        #whatIfGetRunner { max-width: 52rem; }
-        #whatIfGetRunner ol { padding-left: 1.25rem; }
-        #whatIfGetRunner li { margin-bottom: 0.5rem; }
-        #whatIfPlayers { display: grid; grid-template-columns: repeat(var(--whatif-n, 5), minmax(0, 1fr)); gap: .25rem .75rem; }
-        #whatIfPlayers .form-check { min-width: 0; margin: 0; }
-        #whatIfPlayers .form-check-label { font-size: .875rem; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* The window's view is the modal's data-runner-view (whatIfSetView in main.js): the search ('search', 'old') or one of the panes that say how to reach the runner. */
+        #whatIfModal:not([data-runner-view="search"], [data-runner-view="old"]) :is(.modal-body > :not(.whatif-runner-pane), #whatIfState, #whatIfVersion) { display: none; }
+        .whatif-runner-pane { max-width: 52rem; }
+        .whatif-runner-pane[hidden], .whatif-runner-note[hidden] { display: none; }
+        .whatif-runner-pane ol { padding-left: 1.25rem; }
+        .whatif-runner-pane li { margin-bottom: 0.5rem; }
+        .whatif-runner-pane > :last-child { margin-bottom: 0; }
+        .whatif-runner-pane code { display: block; margin-top: .25rem; color: inherit; user-select: all; overflow-wrap: anywhere; }
+        .whatif-runner-note { border-left: 3px solid #ffc107; padding: .25rem .75rem; }
+        #whatIfPlayers, #whatIfSearched { display: grid; grid-template-columns: repeat(var(--whatif-n, 5), minmax(0, 1fr)); gap: .25rem .75rem; }
+        #whatIfPlayers .form-check, #whatIfSearched .form-check { min-width: 0; margin: 0; }
+        #whatIfPlayers .form-check-label, #whatIfSearched .form-check-label { font-size: .875rem; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         #whatIfModal { --whatif-gap: .75rem; }
         #whatIfModal .modal-body { display: flex; flex-direction: column; gap: var(--whatif-gap); }
         #whatIfModal .modal-body > * { flex-shrink: 0; }
@@ -79,6 +87,7 @@
         #whatIfLevers .form-check:last-child { margin-bottom: 0; }
         /* Budget per player: one cell per player in a single row (five fit), name over field over the export mark. */
         #whatIfBudgets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .25rem .75rem; }
+        .whatif-shrine-caps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; }
         .whatif-pcell { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
         .whatif-pcell .whatif-pname { font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .whatif-pcell .whatif-chip { white-space: normal; align-self: flex-start; font-size: .75rem; }
@@ -86,7 +95,6 @@
         body.dark-mode .whatif-warn { color: #f0c060; }
         body.dark-mode .whatif-progress { background-color: #1e2125; border: 1px solid #6c757d; }
         body.dark-mode .whatif-progress .progress-bar { background-color: #3d8bfd; }
-        .whatif-part-mark { display: inline-block; width: 1.5em; text-align: center; font-family: sans-serif; }
         .whatif-parts-table td.whatif-part-label { white-space: normal; overflow-wrap: anywhere; }
         .whatif-part-done .progress-bar { background-color: #198754; }
         body.dark-mode .whatif-part-done .progress-bar { background-color: #2e9e5e; }
@@ -132,6 +140,20 @@
         .whatif-st-running { background: rgba(61, 139, 253, .2); border-color: #3d8bfd; color: #9ec5fe; }
         .whatif-st-halted { background: rgba(253, 126, 20, .18); border-color: #fd7e14; color: #ffb070; }
         .whatif-st-waiting, .whatif-st-skipped { color: #8b949e; }
+        .whatif-st-dropped { color: #8b949e; border-style: dashed; }
+        .whatif-st-dies { background: rgba(255, 107, 107, .12); border-color: #c0392b; color: #ff8787; }
+        .whatif-places { border-top: 1px solid #343a40; margin-top: .5rem; padding-top: .25rem; }
+        .whatif-places-picker { width: auto; }
+        .whatif-places-picker td, .whatif-places-picker th { padding: .1rem .5rem; }
+        .whatif-places-picker td:first-child { max-width: 14rem; }
+        .whatif-places-progress { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; margin: .4rem 0; }
+        .whatif-places-running { color: #9ec5fe; font-weight: 600; }
+        .whatif-places-waiting { color: #8b949e; }
+        .whatif-places-table { width: 100%; }
+        .whatif-places-table td:first-child { white-space: nowrap; }
+        .whatif-places-table td.whatif-dim span { color: inherit; } /* a look-only figure stays dim (no gain colour) */
+        .whatif-places-state[data-state="running"] { background: rgba(61, 139, 253, .2); border-color: #3d8bfd; color: #9ec5fe; }
+        .whatif-places-state[data-state="error"] { border-color: #c0392b; color: #ff8787; }
         .whatif-help { display: inline-flex; align-items: center; justify-content: center; width: 1.15em; height: 1.15em; border-radius: 50%; border: 1px solid #6c757d; color: #adb5bd; font-size: .72rem; font-weight: 600; cursor: help; position: relative; margin-left: .35em; vertical-align: .1em; }
         .whatif-help:hover, .whatif-help:focus { border-color: #9ec5fe; color: #9ec5fe; outline: none; }
         /* The help marks' one tooltip (src/whatif/tip.mjs places it, inside the window, over everything). */
@@ -145,6 +167,9 @@
         /* display: flex here, not Bootstrap's d-flex: its !important would beat the "get the runner" rule above and show the toolbar with no runner. */
         .whatif-toolbar { display: flex; padding-bottom: .5rem; border-bottom: 1px solid #495057; }
         #whatIfLevers { display: grid; grid-template-columns: repeat(4, max-content); gap: .3rem 1.75rem; }
+        /* Two columns where four are wider than their half of the window (Portuguese needs the most), so the window never scrolls sideways. */
+        @media (max-width: 1365px) { #whatIfLevers { grid-template-columns: repeat(2, max-content); } }
+        @media (max-width: 1680px) { #whatIfLevers:lang(pt) { grid-template-columns: repeat(2, max-content); } }
         #whatIfLevers .form-check { display: flex; align-items: center; }
         #whatIfLevers .form-check-input { margin-right: .4rem; }
         #whatIfLevers .form-check:has(input:disabled)::after { content: attr(data-off); margin-left: .4rem; font-size: .72rem; padding: 0 .5rem; border-radius: 1rem; background: #343a40; border: 1px solid #495057; color: #adb5bd; white-space: nowrap; }
@@ -158,14 +183,20 @@
         .whatif-part-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .whatif-part-runs, .whatif-part-kept { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
         .whatif-parts-table tr.whatif-part { display: table-row; }
-        .whatif-parts-table td.whatif-part-mark { width: 1.75em; text-align: center; }
+        .whatif-parts-table td.whatif-part-mark { width: 1.75em; text-align: center; vertical-align: middle; font-family: sans-serif; }
         .whatif-parts-table tr.whatif-part-running > td { background: rgba(61, 139, 253, .13) !important; }
         .whatif-parts-table tr.whatif-part-running > td:first-child { box-shadow: inset 3px 0 0 #3d8bfd; }
         .whatif-parts-table tr.whatif-part-waiting, .whatif-parts-table tr.whatif-part-skipped { opacity: .5; }
         .whatif-parts-table td.whatif-part-btns { white-space: normal; }
         .whatif-parts-table td.whatif-part-btns .btn { display: block; margin: .1rem 0; }
         .whatif-parts-table td.whatif-part-btns .whatif-btn-slot { visibility: hidden; }
+        /* A narrower window (1366 wide and the like): narrower fixed columns (panel.mjs PART_COL_WIDTHS, its --whatif-col-<i>), titles may take two lines, the buttons wrap their label, so Details keeps room. */
+        @media (max-width: 1699.98px) {
+            .whatif-parts-table { --whatif-col-1: 8rem; --whatif-col-5: 5rem; --whatif-col-6: 6rem; --whatif-col-7: 5rem; --whatif-col-9: 6.5rem; --whatif-col-11: 9rem; }
+            .whatif-parts-table td.whatif-part-btns .btn { white-space: normal; }
+        }
         .whatif-pending::before { content: ""; display: inline-block; width: .65em; height: .65em; margin-right: .4em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: whatif-spin .8s linear infinite; vertical-align: -.05em; }
+        .whatif-stage-done:disabled { opacity: .35; } /* live: a light outline; disabled: dim (a live one never reads as disabled) */
         .whatif-stage-done.whatif-pending:disabled { opacity: 1; color: #f0c060; border-color: #b07800; }
         body.dark-mode #whatIfModal .whatif-table > thead th { background: #2b3035; }
         body.dark-mode #whatIfModal .whatif-table > tbody > tr:nth-child(even) > td { background-color: rgba(255, 255, 255, .03); }
@@ -246,6 +277,11 @@
             background-color: #444; 
         }
 
+        /* Under 1550 px the 16 columns at 90 px are wider than the dialog: they take the width of their text, so there is never a horizontal bar beside the vertical one. */
+        @media (max-width: 1550px) {
+            #allZonesData th, #allZonesData td, body.dark-mode #allZonesData th, body.dark-mode #allZonesData td { min-width: 0; padding-left: 4px; padding-right: 4px; }
+        }
+
         body.dark-mode .card {
             background-color: #444;
             color: #f0f0f0;
@@ -278,7 +314,9 @@
         try { if (localStorage.getItem('darkModeEnabled') !== 'false') document.body.classList.add('dark-mode'); } catch (e) { document.body.classList.add('dark-mode'); }
     </script>
     <!-- Top right: Dark Mode and ISO number toggles; js/i18n.js adds the language buttons after them. -->
-    <div id="topRightControls" style="position: fixed; top: 10px; right: 10px; z-index: 1000; display: flex; align-items: center; gap: 12px;">
+    <div id="topRightControls" style="position: absolute; top: 10px; right: 10px; z-index: 1000; display: flex; align-items: center; gap: 12px;">
+        <!-- The combat tracker userscript: its own @downloadURL, so a userscript manager offers to install it. -->
+        <a id="installTrackerLink" class="btn btn-sm btn-outline-info" href="https://raw.githubusercontent.com/Ramlock/MWICombatSimulator/main/userscript/mwics-exporter.user.js" target="_blank" rel="noopener" data-i18n="common:controls.installTracker" data-i18n-title="common:controls.installTrackerHint" title="Needs a userscript manager (Tampermonkey, Violentmonkey).">Install the combat tracker</a>
         <div class="form-check form-switch m-0">
             <input class="form-check-input" type="checkbox" role="switch" id="darkModeToggle">
             <label class="form-check-label" for="darkModeToggle" data-i18n="common:controls.darkMode">Dark Mode</label>
@@ -287,23 +325,46 @@
             <input class="form-check-input" type="checkbox" role="switch" id="isoNumbersToggle">
             <label class="form-check-label" for="isoNumbersToggle" data-i18n="common:controls.isoNumbers">ISO numbers</label>
         </div>
+        <div class="input-group input-group-sm w-auto">
+            <label class="input-group-text" for="rulesSetSelect" data-i18n="common:rulesSwitch.label">Rules</label>
+            <select class="form-select form-select-sm" id="rulesSetSelect">
+                <option value="live" data-i18n="common:rulesSwitch.live">Live server</option>
+                <option value="test" data-i18n="common:rulesSwitch.test">Test server</option>
+            </select>
+        </div>
+        <span id="rulesSameNote" class="small text-secondary" data-i18n="common:rulesSwitch.same" hidden>Both servers have the same rules now.</span>
     </div>
     <div class="container-fluid">
+        <div id="unverifiedRulesBlock" class="card mb-2" style="margin-top: 2rem;"><!-- starts below #topRightControls -->
+            <div class="card-body py-2">
+                <div class="fw-bold" data-i18n="common:rulesSwitch.unverifiedTitle">Rules not verified</div>
+                <div class="small text-secondary mb-1" data-i18n="common:rulesSwitch.unverifiedHint">No source settles these; each starts at upstream's reading.</div>
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedCHARGE_USES_CAST_SPEED" data-unverified-rule="CHARGE_USES_CAST_SPEED"><label class="form-check-label" for="unverifiedCHARGE_USES_CAST_SPEED" data-i18n="common:rulesSwitch.toggles.CHARGE_USES_CAST_SPEED">CHARGE_USES_CAST_SPEED</label></div>
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedINTERRUPTED_CHARGE_SPENDS_COOLDOWN" data-unverified-rule="INTERRUPTED_CHARGE_SPENDS_COOLDOWN"><label class="form-check-label" for="unverifiedINTERRUPTED_CHARGE_SPENDS_COOLDOWN" data-i18n="common:rulesSwitch.toggles.INTERRUPTED_CHARGE_SPENDS_COOLDOWN">INTERRUPTED_CHARGE_SPENDS_COOLDOWN</label></div>
+                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedSPECIAL_ONCE_AT_BEST_GRADE" data-unverified-rule="SPECIAL_ONCE_AT_BEST_GRADE"><label class="form-check-label" for="unverifiedSPECIAL_ONCE_AT_BEST_GRADE" data-i18n="common:rulesSwitch.toggles.SPECIAL_ONCE_AT_BEST_GRADE">SPECIAL_ONCE_AT_BEST_GRADE</label></div>
+                <ul id="unverifiedRulesNotes" class="small mb-0"></ul>
+            </div>
+        </div>
         <ul class="nav nav-tabs" id="playerTab" role="tablist">
-            <li class="nav-item">
+            <li class="nav-item d-flex align-items-center">
                 <a contenteditable="true" class="nav-link active" id="player1-tab" data-bs-toggle="tab" href="#player1" role="tab" aria-controls="player1" aria-selected="true">Player 1</a>
+                <button type="button" class="btn btn-sm btn-link text-secondary px-1 player-clear" data-player="1" data-i18n="common:clearPlayer">Clear</button>
             </li>
-            <li class="nav-item">
+            <li class="nav-item d-flex align-items-center">
                 <a contenteditable="true" class="nav-link" id="player2-tab" data-bs-toggle="tab" href="#player2" role="tab" aria-controls="player2" aria-selected="false">Player 2</a>
+                <button type="button" class="btn btn-sm btn-link text-secondary px-1 player-clear" data-player="2" data-i18n="common:clearPlayer">Clear</button>
             </li>
-            <li class="nav-item">
+            <li class="nav-item d-flex align-items-center">
                 <a contenteditable="true" class="nav-link" id="player3-tab" data-bs-toggle="tab" href="#player3" role="tab" aria-controls="player3" aria-selected="false">Player 3</a>
+                <button type="button" class="btn btn-sm btn-link text-secondary px-1 player-clear" data-player="3" data-i18n="common:clearPlayer">Clear</button>
             </li>
-            <li class="nav-item">
+            <li class="nav-item d-flex align-items-center">
                 <a contenteditable="true" class="nav-link" id="player4-tab" data-bs-toggle="tab" href="#player4" role="tab" aria-controls="player4" aria-selected="false">Player 4</a>
+                <button type="button" class="btn btn-sm btn-link text-secondary px-1 player-clear" data-player="4" data-i18n="common:clearPlayer">Clear</button>
             </li>
-            <li class="nav-item">
+            <li class="nav-item d-flex align-items-center">
                 <a contenteditable="true" class="nav-link" id="player5-tab" data-bs-toggle="tab" href="#player5" role="tab" aria-controls="player5" aria-selected="false">Player 5</a>
+                <button type="button" class="btn btn-sm btn-link text-secondary px-1 player-clear" data-player="5" data-i18n="common:clearPlayer">Clear</button>
             </li>
         </ul>
         <div class="row pt-3">
@@ -566,6 +627,18 @@
                             </div>
                             <div class="col-md-4">
                                 <input type="number" id="inputEquipmentEnhancementLevel_back" class="form-control"
+                                    value="0" min="0" max="20" required />
+                            </div>
+                        </div>
+                        <div class="row mb-2">
+                            <label for="selectEquipment_belt" class="col-md-2 col-form-label" data-i18n="characterItemsUtil.belt">Belt</label>
+                            <div class="col-md-6">
+                                <select id="selectEquipment_belt" class="form-select">
+                                    <option value="" data-i18n="characterSelectPage.slots.empty">Empty</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <input type="number" id="inputEquipmentEnhancementLevel_belt" class="form-control"
                                     value="0" min="0" max="20" required />
                             </div>
                         </div>
@@ -1083,6 +1156,10 @@
                     <div class="col-md-4" id="combatStat_totalFireResistance"></div>
                 </div>
                 <div class="row">
+                    <div class="col-md-8" data-i18n="combatStats.overallResistance">Overall Resistance:</div>
+                    <div class="col-md-4" id="combatStat_totalOverallResistance"></div>
+                </div>
+                <div class="row">
                     <div class="col-md-8" data-i18n="combatStats.lifeSteal">Life Steal:</div>
                     <div class="col-md-4" id="combatStat_lifeSteal"></div>
                 </div>
@@ -1193,6 +1270,18 @@
                 <div class="row">
                     <div class="col-md-8" data-i18n="combatStats.fury">Fury:</div>
                     <div class="col-md-4" id="combatStat_fury"></div>
+                </div>
+                <div class="row">
+                    <div class="col-md-8" data-i18n="combatStats.finisher">Finisher:</div>
+                    <div class="col-md-4" id="combatStat_finisher"></div>
+                </div>
+                <div class="row">
+                    <div class="col-md-8" data-i18n="combatStats.talismanPower">Talisman Power:</div>
+                    <div class="col-md-4" id="combatStat_talismanPower"></div>
+                </div>
+                <div class="row">
+                    <div class="col-md-8" data-i18n="combatStats.talismanSlots">Talisman Slots:</div>
+                    <div class="col-md-4" id="combatStat_talismanSlots"></div>
                 </div>
                 <div class="row">
                     <div class="col-md-8" data-i18n="combatStats.attackSpeed">Attack Speed:</div>
@@ -1345,6 +1434,15 @@
                                         </div>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+                        <div class="row pt-2 d-none" id="unpricedDropsBox">
+                            <div class="col">
+                                <b data-i18n="common:unpricedDropsTitle">Drops with no market price</b>
+                                <div class="row"><div class="col-md-5"></div><div class="col-md-3 text-end"><b data-i18n="common:unpricedDropsPerHour">Per hour</b></div><div class="col-md-4 text-end"><b data-i18n="common:unpricedDropsPrice">Your price</b></div></div>
+                                <div id="unpricedDrops"></div>
+                                <div class="row"><div class="col-md-8" data-i18n="common:unpricedProfitWithout">Profit per hour without these drops</div><div class="col-md-4 text-end" id="unpricedProfitWithout"></div></div>
+                                <div class="row"><div class="col-md-8" data-i18n="common:unpricedProfitTyped">Profit per hour with your typed prices</div><div class="col-md-4 text-end" id="unpricedProfitTyped"></div></div>
                             </div>
                         </div>
                     </div>
@@ -1760,12 +1858,27 @@
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="form-check form-switch mb-1">
-                                        <input class="form-check-input" type="checkbox" id="personalBuffsToggle">
-                                        <label class="form-check-label" for="personalBuffsToggle" data-i18n="personalBuffs.title">Personal Buffs</label>
-                                        <div id="personalBuffsBox" class="d-none">
-                                            <!-- Personal buffs will be dynamically added here -->
+                                    <div class="row g-2 align-items-center mb-1">
+                                        <div class="col-md-7">
+                                            <div class="form-check form-switch mb-0">
+                                                <input class="form-check-input" type="checkbox" id="personalBuffsToggle">
+                                                <label class="form-check-label" for="personalBuffsToggle" data-i18n="personalBuffs.title">Personal Buffs</label>
+                                            </div>
                                         </div>
+                                        <div class="col-auto">
+                                            <div class="btn-group btn-group-sm d-none" role="group" id="personalBuffsModeGroup">
+                                                <input type="radio" class="btn-check" name="personalBuffsMode" id="personalBuffsModeGlobal" value="global" checked>
+                                                <label class="btn btn-outline-secondary" for="personalBuffsModeGlobal" data-i18n="common:personalBuffs.global">Global</label>
+                                                <input type="radio" class="btn-check" name="personalBuffsMode" id="personalBuffsModePersonal" value="personal">
+                                                <label class="btn btn-outline-secondary" for="personalBuffsModePersonal" data-i18n="common:personalBuffs.perPlayer">Per Player</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div id="personalBuffsBox" class="d-none">
+                                        <!-- Personal buffs will be dynamically added here -->
+                                    </div>
+                                    <div id="personalBuffsByPlayerBox" class="d-none mt-1">
+                                        <!-- Per player personal buffs will be dynamically added here -->
                                     </div>
                                 </div>
                             </div>
@@ -1888,7 +2001,7 @@
         <!-- #endregion -->
     </div>
     <div class="modal" id="whatIfModal" tabindex="-1">
-        <!-- #region What-if Modal: shown only when the page is served by the local what-if runner (src/whatif/panel.mjs) -->
+        <!-- #region What-if Modal: the search on the local runner, or a pane saying how to reach it (src/whatif/runnerLink.mjs, panel.mjs) -->
         <div class="modal-dialog modal-dialog-scrollable" style="width: auto; max-width: none; margin-left: 0.5rem; margin-right: 0.5rem;">
             <div class="modal-content">
                 <div class="modal-header">
@@ -1898,15 +2011,20 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
-                    <div id="whatIfGetRunner">
-                        <p data-i18n="common:whatIf.get.why">What-if runs a long search in the background, often for hours, on every core of your PC at the lowest priority, so you can keep using the PC. A web page cannot do that, so it needs a small program on your own PC: the runner. It sends nothing out; the search and the page both run on your machine.</p>
+                    <div id="whatIfGetRunner" class="whatif-runner-pane" data-on-view="connect unsupported" hidden>
+                        <p class="whatif-runner-note" data-on-view="unsupported" data-on-brave="no" data-i18n="common:whatIf.link.unsupported">This browser cannot reach the runner. Use Chrome or Edge.</p>
+                        <p data-i18n="common:whatIf.get.why">What-if runs a long search in the background, often for hours, on every core of your PC at the lowest priority, so you can keep using the PC. A web page cannot do that, so it needs a small program on your own PC: the runner. This page sends your setup to it, the search runs on your PC, and the runner sends nothing out.</p>
+                        <h6 data-i18n="common:whatIf.get.startHeading">1. Download and start the runner</h6>
                         <p><a id="linkWhatIfRunner" class="btn btn-primary" href="#" target="_blank" rel="noopener" data-i18n="common:whatIf.get.download">Download the runner (Windows)</a></p>
                         <ol>
                             <li data-i18n="common:whatIf.get.step1">Save WhatIfRunner.exe anywhere (your Downloads folder is fine) and double-click it. It is one file: nothing to unzip or install.</li>
                             <li data-i18n="common:whatIf.get.step2">If Windows shows "Open File - Security Warning" ("The publisher could not be verified"), click Run. If it shows "Windows protected your PC" (SmartScreen) instead, click More info, then Run anyway. The program is not signed, so a warning like this is expected the first time.</li>
-                            <li data-i18n="common:whatIf.get.step3">A black window opens, and your browser opens a tab on http://127.0.0.1:8787/. Leave the black window open while you use the page.</li>
-                            <li data-i18n="common:whatIf.get.step4">On that tab, the What-if button, next to Import/Export, opens the search window. Bring your setup once with Import/Export: that page keeps its own saved setups.</li>
+                            <li data-i18n="common:whatIf.get.step3">A black window opens, and your browser opens this page in a new tab. You can use either tab. Leave the black window open while you use What-if.</li>
                         </ol>
+                        <h6 class="mt-4" data-i18n="common:whatIf.get.connectHeading">2. Connect</h6>
+                        <p><button type="button" class="btn btn-primary" id="buttonWhatIfConnect" data-runner-connect data-i18n="common:whatIf.link.connect">Connect</button></p>
+                        <p data-on-view="connect" data-on-brave="no" data-i18n="common:whatIf.link.connectNote">Your browser will ask to let this page "Access other apps and services on this device". That is the runner. Choose Allow.</p>
+                        <p data-on-view="connect unsupported" data-on-brave="yes" data-i18n="common:whatIf.link.brave">Brave does not ask by itself: open brave://settings/content/localhostAccess in a new tab, allow https://ramlock.github.io there, then reload this page.</p>
                         <div id="whatIfGetRunnerLinux" class="mt-4">
                             <h6 data-i18n="common:whatIf.get.linuxHeading">Linux (not tested yet, tell us how it went)</h6>
                             <p><a id="linkWhatIfRunnerLinux" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener" data-i18n="common:whatIf.get.linuxDownload">Download the zip</a></p>
@@ -1914,13 +2032,36 @@
                                 <li data-i18n="common:whatIf.get.linuxStep1">Unzip it: unzip WhatIfRunner.zip. It makes a folder WhatIfRunner.</li>
                                 <li data-i18n="common:whatIf.get.linuxStep2">Install Node.js 24 or newer (your package manager, nodejs.org, or nvm install 24). node --version must print v24 or higher.</li>
                                 <li data-i18n="common:whatIf.get.linuxStep3">In a terminal: cd WhatIfRunner, then node tools/whatif/runner/server.mjs --port 8787</li>
-                                <li data-i18n="common:whatIf.get.linuxStep4">Open http://127.0.0.1:8787/ in your browser and leave the terminal open. Ctrl+C in the terminal stops the runner.</li>
+                                <li data-i18n="common:whatIf.get.linuxStep4">Leave the terminal open and click Connect on this page. Ctrl+C in the terminal stops the runner.</li>
                             </ol>
                             <p data-i18n="common:whatIf.get.linuxReport">Tell us what happened at each step: the exact error, your distribution and your Node version.</p>
                         </div>
                     </div>
+                    <div class="whatif-runner-pane" data-on-view="checking" hidden><p class="text-secondary" data-i18n="common:whatIf.link.checking">Looking for the runner…</p></div>
+                    <div class="whatif-runner-pane" data-on-view="waiting" hidden>
+                        <p data-i18n="common:whatIf.link.waiting">The runner is not running. Start it; this window connects as soon as it answers.</p>
+                        <p><span data-i18n="common:whatIf.link.waitingOld">If it is running, it may be older than this page.</span> <a data-runner-get href="#" target="_blank" rel="noopener" data-i18n="common:whatIf.link.getNew">Get the new runner</a></p>
+                        <p data-on-view="waiting" data-on-brave="yes" data-i18n="common:whatIf.link.brave">Brave does not ask by itself: open brave://settings/content/localhostAccess in a new tab, allow https://ramlock.github.io there, then reload this page.</p>
+                    </div>
+                    <div class="whatif-runner-pane" data-on-view="blocked" hidden>
+                        <p data-i18n="common:whatIf.link.blocked">Your browser blocked this page from reaching the runner.</p>
+                        <p data-i18n="common:whatIf.link.blockedUndo">To undo it: click the icon left of the address bar, open Site settings, find the setting for apps and services on this device, choose Allow, then reload this page.</p>
+                        <p><span data-i18n="common:whatIf.link.blockedAddress">Or copy this address into a new tab:</span> <code id="whatIfSiteSettings"></code></p>
+                        <p data-on-view="blocked" data-on-brave="yes" data-i18n="common:whatIf.link.brave">Brave does not ask by itself: open brave://settings/content/localhostAccess in a new tab, allow https://ramlock.github.io there, then reload this page.</p>
+                    </div>
+                    <div class="whatif-runner-pane" data-on-view="other" hidden>
+                        <p data-i18n="common:whatIf.link.other">Port 8787 is used by another program. Close that program, start the runner, then click Connect.</p>
+                        <p><button type="button" class="btn btn-primary" data-runner-connect data-i18n="common:whatIf.link.connect">Connect</button></p>
+                    </div>
+                    <div class="whatif-runner-pane" data-on-view="newer" hidden>
+                        <p data-i18n="common:whatIf.link.newer">This page is older than the runner: reload it.</p>
+                        <p><button type="button" class="btn btn-primary" id="buttonWhatIfReload" data-i18n="common:whatIf.link.reload">Reload the page</button></p>
+                    </div>
+                    <div class="whatif-runner-pane" data-on-view="framed" hidden><p><span data-i18n="common:whatIf.link.framed">What-if does not work while this page is shown inside another site. Open the page directly:</span> <a id="linkWhatIfPage" href="#" target="_blank" rel="noopener"></a></p></div>
+                    <div class="whatif-runner-note" data-on-view="old" hidden><span data-i18n="common:whatIf.link.old">This runner is too old for this page: you can open finished searches, but not start one.</span> <a data-runner-get href="#" target="_blank" rel="noopener" data-i18n="common:whatIf.link.getNew">Get the new runner</a></div>
+                    <div class="whatif-runner-note" id="whatIfEngineNote" hidden><span data-i18n="common:whatIf.link.engine">The runner's simulator is from another release than this page: its results can differ from this page's.</span> <a data-runner-get href="#" target="_blank" rel="noopener" data-i18n="common:whatIf.link.getNew">Get the new runner</a></div>
                     <div class="whatif-intro text-secondary" data-i18n="common:whatIf.intro">Tries setup changes; weighs each gain against its market cost.</div>
-                    <div id="whatIfSummary" class="whatif-summary" hidden><div id="whatIfSummaryChips" class="whatif-chips"></div><button type="button" class="btn btn-outline-secondary btn-sm" id="buttonWhatIfEditSetup" data-i18n="common:whatIf.editSetup">Edit setup</button></div>
+                    <div id="whatIfSummary" class="whatif-summary" hidden><div id="whatIfSummaryChips" class="whatif-chips"></div><button type="button" class="btn btn-outline-secondary btn-sm" id="buttonWhatIfEditSetup">Edit setup</button></div>
                     <div class="row" id="whatIfSetup">
                         <div class="col-md-5 whatif-col">
                             <div class="row g-1">
@@ -1935,13 +2076,13 @@
                             <div class="whatif-sec">
                                 <div class="whatif-h"><span data-i18n="common:whatIf.players">Players</span><span class="whatif-help" tabindex="0" data-whatif-tip="choicesNote">?</span></div>
                                 <div id="whatIfPlayers"></div>
+                                <div id="whatIfSearched"></div>
                             </div>
                             <div class="row gx-2">
                                 <div class="col-6"><div class="input-group input-group-sm"><label for="selectWhatIfZone" class="input-group-text" data-i18n="common:whatIf.zone">Zone</label><select id="selectWhatIfZone" class="form-select form-select-sm"></select><div class="input-group-text" data-i18n-title="party.planetsOnlyHint" title="Hides the fights against one kind of monster. Turn off to list every zone."><input class="form-check-input mt-0 me-1" type="checkbox" id="whatIfPlanetsOnlyToggle" checked><label class="form-check-label text-nowrap" for="whatIfPlanetsOnlyToggle" data-i18n="party.planetsOnly">Planets only</label></div></div></div>
                                 <div class="col-6"><div class="input-group input-group-sm"><label for="selectWhatIfTier" class="input-group-text" data-i18n="common:whatIf.tier">Tier</label><select id="selectWhatIfTier" class="form-select form-select-sm"></select></div></div>
                             </div>
-                            <div class="input-group input-group-sm"><label for="inputWhatIfShrineCap" class="input-group-text" data-i18n="common:whatIf.shrineCap">Guild shrine level (the cap; empty = the game's maximum)</label><input id="inputWhatIfShrineCap" type="number" min="0" step="1" value="" class="form-control form-control-sm">
-                            </div>
+                            <div id="whatIfShrineCaps"><div class="small text-muted" data-i18n="common:whatIf.shrineCap">Guild shrine levels (each the cap of its shrine; empty = the game's maximum)</div><div class="whatif-shrine-caps"></div><div id="whatIfShrineCapsFrom" class="small text-muted" hidden></div></div>
                         </div>
                         <div class="col-md-7 whatif-col">
                             <div class="whatif-sec">
@@ -1964,6 +2105,7 @@
                             </div>
                         </div>
                     </div>
+                    <div id="whatIfNoAbilities" class="whatif-callout mb-0" role="status" hidden></div>
                             <div class="flex-wrap gap-2 align-items-center whatif-toolbar" id="whatIfStartRow">
                                 <!-- One Start / Stop button: its label, look and state are drawn by whatIfDrawSearchButton (src/main.js) -->
                                 <button type="button" class="btn btn-primary btn-sm" id="buttonWhatIfSearch">Start</button>
@@ -1971,10 +2113,23 @@
                                 <select id="selectWhatIfResult" class="form-select form-select-sm" style="width: auto;"></select>
                                 <button type="button" class="btn btn-secondary btn-sm" id="buttonWhatIfLoad" data-i18n="common:whatIf.load">Show</button>
                             </div>
+                    <!-- Search over places (src/whatif/placesPanel.mjs, drawn by whatIfDrawPlaces* in src/main.js): the picker and survival ticks behind a fold, one Places button, earlier runs, the run's block -->
+                    <div id="whatIfPlaces" class="whatif-places">
+                        <div id="whatIfPlacesFold"></div>
+                        <div id="whatIfPlacesSetup" class="whatif-more" hidden><div id="whatIfPlacesPicker"></div><div id="whatIfSurvivalLevers"></div></div>
+                        <div class="flex-wrap gap-2 align-items-center whatif-toolbar" id="whatIfPlacesRow">
+                            <button type="button" class="btn btn-primary btn-sm" id="buttonWhatIfPlaces">Search places</button>
+                            <span class="ms-3" data-i18n="common:whatIf.places.earlier">Earlier runs of places</span>
+                            <select id="selectWhatIfPlacesRun" class="form-select form-select-sm" style="width: auto;"></select>
+                            <button type="button" class="btn btn-secondary btn-sm" id="buttonWhatIfPlacesLoad" data-i18n="common:whatIf.load">Show</button>
+                        </div>
+                        <div id="whatIfPlacesRun"></div>
+                    </div>
                     <div id="whatIfProgress"></div>
                     <div id="whatIfMessage" class="whatif-warn"></div>
                     <div id="whatIfDiff"></div>
                     <div id="whatIfResult"></div>
+                    <div id="whatIfCharts"></div>
                     <div id="whatIfRounds"></div>
                 </div>
             </div>
@@ -2273,7 +2428,7 @@
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" data-i18n="characterManagement.house">House Rooms</h5>
+                    <h5 class="modal-title" data-i18n="sharableProfile.house">House Rooms</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
@@ -2348,10 +2503,10 @@
         </div>
         <!-- #endregion -->
     </div>
-    <script src="js/i18n.js?v=5f3437a1"></script>
+    <script src="js/i18n.js?v=a2e4dd10"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.2.0/js/bootstrap.bundle.min.js" integrity="sha512-9GacT4119eY3AcosfWtHMsT5JyZudrexyEVzTBWV3viP/YfB9e2pEy3N7WXL3SV6ASXpTU0vzzSxsbfsuUH4sQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js" integrity="sha512-Y51n9mtKTVBh3Jbx5pZSJNDDMyY+yGe77DGtBPzRlgsf/YLCh13kSZ3JmfHGzYFCmOndraf0sQgfM654b7dJ3w==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <script src="bundle.5f3437a1.js" type="module"></script>
+    <script src="bundle.a2e4dd10.js" type="module"></script>
 </body>
 <footer>
     <div style="text-align: center;">

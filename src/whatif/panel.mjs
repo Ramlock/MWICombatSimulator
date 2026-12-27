@@ -37,6 +37,8 @@ export const API = {
     done: (id) => '/api/search/' + encodeURIComponent(id) + '/done',
     results: '/api/results',
     result: (id) => '/api/results/' + encodeURIComponent(id),
+    // A saved search's round records (rounds.jsonl as one array): the chart's history of an earlier search.
+    rounds: (id) => '/api/results/' + encodeURIComponent(id) + '/rounds',
 };
 
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -84,12 +86,14 @@ function pm(v, half) {
     // A gain green, a loss red (its minus sign says it too), the error dim: as in gainCell.
     return `<span class="${v < 0 ? 'whatif-loss' : 'whatif-gain'}">${p.main}</span>${p.err === null ? '' : '<span class="whatif-pm"> ± ' + p.err + '</span>'}`;
 }
-// One table cell for the party gain or the buyer's gain, in the rounds tables and the Best tables (the one helper for both columns). `seeds`: the
-// runs the figure rests on (null = not known, an older result: the figure is drawn). Fewer than FIGURE_MIN_SEEDS: a dim "—" and a hover text.
-function pmCell(v, half, t, seeds = null) {
+// One table cell for a figure that rests on runs: the party gain, the buyer's gain (rounds tables and Best tables) and the payback of a rounds-table
+// row (the one helper for these columns). `seeds`: the runs the figure rests on (null = not known, an older result: the figure is drawn). Fewer than
+// FIGURE_MIN_SEEDS: a dim "—" and a hover text, in every such column alike.
+function figCell(html, t, seeds = null) {
     if (Number.isFinite(seeds) && seeds < FIGURE_MIN_SEEDS) return `<td class="num whatif-dim" title="${esc(t('rounds.needsMoreRuns'))}">—</td>`;
-    return `<td class="num">${pm(v, half)}</td>`;
+    return `<td class="num">${html}</td>`;
 }
+const pmCell = (v, half, t, seeds = null) => figCell(pm(v, half), t, seeds);
 // One figure in a line of text: "no change", or "<value> ± <error>".
 const figure = (v, se, t, floor) => (isNoChange(v, se, floor) ? noChange(v, se, t) : num(fit(v, se)) + ' ± ' + marginHtml(fit(v, se), se));
 // One cell for a gain and its error, "<value> ± <error>": "no change" (the real value as title) when it reads as no change.
@@ -125,24 +129,72 @@ export function slotHasData(json) {
     return Object.values(s.abilities || {}).some((a) => a && a.abilityHrid);
 }
 
+// The window's player ticks when it opens. hasData: one boolean per player tab, in tab order (slotHasData of its slot). kept: what openTicks
+// returned at the last open, with `ticked` brought up to date by the window's own tick changes since; null on the page load's first open.
+// First open: the players whose slot holds a character, or the first player when none does. Every later open: the window's ticks as it was left (a close and reopen forgets
+// nothing), plus a player whose slot came to hold a character since the last open (a new import or setup). A slot that held one already
+// keeps its tick as left, even when a new import replaced it; one that held a character and holds none now (its tab cleared, or a group import
+// that did not carry it) is unticked. Returns { ticked, hadData } (slot ids as strings), to keep for the next open.
+export function openTicks(hasData, kept) {
+    const ids = hasData.map((_, i) => String(i + 1));
+    const withData = ids.filter((_, i) => hasData[i]);
+    // A first open with no slot holding a character ticks the first player.
+    if (!kept) return { ticked: withData.length ? withData : ids.slice(0, 1), hadData: withData };
+    const had = new Set(kept.hadData);
+    const left = new Set(kept.ticked);
+    // A slot that held a character at the last open and holds none now (cleared, or emptied by a group import) is unticked; a slot ticked
+    // by hand that never held one stays ticked.
+    const has = (id) => withData.includes(id);
+    return { ticked: ids.filter((id) => (left.has(id) && (has(id) || !had.has(id))) || (has(id) && !had.has(id))), hadData: withData };
+}
+
+// ---- The Search ticks: which players in the simulation the search tries changes on ----
+// Every player is searched unless the user took the player's Search tick off. The names taken off are kept in the browser (one key, a JSON list), by
+// character name whatever the party: the same key a budget and an export go by.
+export const SEARCH_OFF_KEY = 'whatIfNotSearched';
+// A tab with no character name ("Player 2"): whoever sits in it next is someone else, so it is never kept.
+const isTabName = (name) => /^Player \d+$/.test(name);
+export function parseSearchOff(text) {
+    try { const l = JSON.parse(text); return Array.isArray(l) ? l.filter((n) => typeof n === 'string' && n && !isTabName(n)) : []; } catch (e) { return []; }
+}
+export const searchOffText = (names) => JSON.stringify([...new Set(names)].filter((n) => !isTabName(n)).sort());
+
+// The searched players the notice above Start names: those with no learned-ability list in their kept export (none kept, or one without the list), for
+// whom the search tries no other ability. searched: [{ name, kept }]. tick: the Abilities box ({ disabled, checked }); a box the user unticked asks for
+// no such changes, so nobody is named, while a box that is off for want of a list still names them.
+export function noAbilityList(searched, tick) {
+    if (!tick || (!tick.disabled && !tick.checked)) return [];
+    return searched.filter((p) => !exportHolds(p.kept, 'abilities')).map((p) => p.name);
+}
+
 // The request body of POST /api/search (delivery design, section 10). budgets: { "<player>": coin }.
 // marketplace: the market snapshot fetched when the search starts ({ marketData, timestamp }), sent as it came.
-export function searchBody({ slots, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct }) {
+// players: the names of the players searched (the window's Search ticks), every slot when not given; the others are in the simulation as they stand.
+// The search refuses a budget of a player it does not search, so budgets and exports are those of the searched ones only.
+export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
     if (tier !== undefined && tier !== null && tier !== '') options.tier = Number(tier);
     if (marketplace) options.marketplace = marketplace;
-    const body = { setups, options, goal, budgets, levers, players: setups.map((s) => s.name) };
+    // "Rules: live / test server": a page on Test server searches on the test rules (the runner passes --rules test); live sends nothing,
+    // so a live request is the one it was before the switch.
+    if (rules === 'test') options.rules = 'test';
+    const searched = setups.map((s) => s.name).filter((n) => !players || players.includes(n));
+    const ofSearched = (map) => Object.fromEntries(Object.entries(map || {}).filter(([n]) => searched.includes(n)));
+    const body = { setups, options, goal, budgets: ofSearched(budgets), levers, players: searched };
     // exports: { "<player name>": that player's character export }, only for players that have one.
-    if (exports && Object.keys(exports).length) body.export = exports;
+    const sent = ofSearched(exports);
+    if (Object.keys(sent).length) body.export = sent;
     // The payback limit in days (0 = no limit): the runner passes it to the search as --max-payback.
     if (maxPayback !== undefined && maxPayback !== null && maxPayback !== '') body.maxPayback = Number(maxPayback);
     // The smallest gain worth showing, in % of the buyer's own profit per day (src/whatif/minGain.mjs): sent as --min-gain-pct only when it is not the
     // default, so a runner from before the setting still takes a search left at the default.
     if (Number.isFinite(minGainPct) && minGainPct !== MIN_GAIN_PCT) body.minGainPct = minGainPct;
-    // The guild's shrine level (one for every buff), only with Shrines ticked; empty = the game's maximum (sent as nothing): --shrine-cap.
-    if (shrineCap !== undefined && shrineCap !== null && shrineCap !== '' && (levers || []).includes('shrines')) body.shrineCap = Number(shrineCap);
+    // The guild's shrine levels, only with Shrines ticked (--shrine-cap): { <shrine slug>: level } for the filled fields (a shrine left empty =
+    // the game's maximum, sent as nothing); a plain number (the older single field) stays one level for every shrine.
+    const caps = shrineCapBody(shrineCap);
+    if (caps !== null && (levers || []).includes('shrines')) body.shrineCap = caps;
     return body;
 }
 
@@ -150,10 +202,13 @@ export function searchBody({ slots, goal, budgets, levers, zone, tier, marketpla
 // The levers that skip a player with none (the optimizer's skippedNoExport). Ability levels are not among them: without
 // the export they keep their labelled upper-bound cost.
 export const EXPORT_LEVERS = ['owned', 'abilities'];
+// Whether a kept export (or null) holds what a lever reads: the inventory for owned, the learned-ability list for abilities. An export may carry one only.
+const EXPORT_FIELD = { owned: 'inventory', abilities: 'learnedAbilities' };
+export const exportHolds = (kept, lever) => Array.isArray(kept?.[EXPORT_FIELD[lever]]);
 export const exportKey = (name) => 'whatIfExport:' + name;
 // The boxes of the levers that need a character export ("Items you own", "Abilities"): off, unticked and not interactable (with a tooltip
-// saying why) while no ticked player has a kept export, and on, ticked, the moment one has. `hasExport`: some ticked player has a kept
-// export; `wasDisabled`: the box was off before (true on the first draw); `wasChecked`: its tick before. Returns the box's state.
+// saying why) while no searched player's kept export holds what the lever reads (exportHolds), and on, ticked, the moment one does. `hasExport`:
+// some searched player's does; `wasDisabled`: the box was off before (true on the first draw); `wasChecked`: its tick before. Returns the box's state.
 export function exportLeverView({ hasExport, wasDisabled, wasChecked }, t) {
     if (!hasExport) return { disabled: true, checked: false, title: t('exportLeverOff') };
     return { disabled: false, checked: wasDisabled ? true : !!wasChecked, title: '' };
@@ -165,9 +220,21 @@ export function parseExport(text) {
     } catch (e) { /* not JSON */ }
     return { ok: false };
 }
+// What a player's budget box starts at while nobody typed in it: the liquid Coin of that player's kept character export (its `coin`, written by
+// the tracker; a party export carries none), as a whole number; '' (no limit) with no kept export or no `coin` in it.
+// A kept coin of 0 also gives '' (no limit: 0 means no limit to the search), and noCoinHeld says so under the box.
+const keptCoin = (kept) => { const coin = Number(kept?.coin); return kept && kept.coin !== undefined && kept.coin !== null && kept.coin !== '' && Number.isFinite(coin) && coin >= 0 ? Math.floor(coin) : null; };
+export function budgetDefault(kept) {
+    const coin = keptCoin(kept);
+    return coin ? String(coin) : '';
+}
+// Whether the kept export shows no Coin held (its coin is 0): the window then notes it under the empty box.
+export const noCoinHeld = (kept) => keptCoin(kept) === 0;
+
 // The mark under a player's budget: where that player's owned items and abilities come from. kept: the stored export or null.
 export function exportStatus(kept, t) {
-    return t(kept ? 'exportFromTracker' : 'exportFromNone');
+    const items = exportHolds(kept, 'owned'), abilities = exportHolds(kept, 'abilities');
+    return t(items && abilities ? 'exportFromTracker' : items ? 'exportItemsOnly' : abilities ? 'exportAbilitiesOnly' : 'exportFromNone');
 }
 
 // The request with the market snapshot fetched now (delivery design section 3). Returns { body }, or { error } when
@@ -181,6 +248,29 @@ export async function searchRequest(params, getMarketplace) {
 
 // The settings of a request, without its prices: the body searchBody builds with no market snapshot, as one string. Two starts with the
 // same key differ only in their prices; the window offers Resume on a stopped search while its settings still give the key it was started with.
+// shrineCap as the window holds it: a number or text (one level for every shrine) or { <slug>: text } (the per-shrine fields) -> the body's form, null when empty.
+export function shrineCapBody(cap) {
+    if (cap === undefined || cap === null || cap === '') return null;
+    if (typeof cap !== 'object') return Number(cap);
+    const out = Object.fromEntries(Object.entries(cap).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '').map(([k, v]) => [k, Number(v)]));
+    return Object.keys(out).length ? out : null;
+}
+
+// The guild's level of each combat shrine as the ticked players' imports carry it (the Combat Tracker's guildShrineLevels, kept with the slot):
+// slot JSONs (strings or objects) -> { <shrine slug>: the highest whole level of 0 or more across them }, null when none carries one.
+// The window fills each shrine field the user has not typed into from it.
+export function shrineLevelsFromSlots(jsons) {
+    const out = {};
+    for (const json of jsons || []) {
+        let set = json;
+        if (typeof json === 'string') { try { set = JSON.parse(json); } catch { continue; } }
+        const levels = set?.guildShrineLevels;
+        if (!levels || typeof levels !== 'object') continue;
+        for (const [slug, v] of Object.entries(levels)) if (Number.isInteger(v) && v >= 0) out[slug] = Math.max(out[slug] ?? 0, v);
+    }
+    return Object.keys(out).length ? out : null;
+}
+
 export const settingsKey = (params) => JSON.stringify(searchBody({ ...params, marketplace: null }));
 
 // Apply ops to the page's slots. Returns { missing: [player names no slot holds] } and applies nothing when any op
@@ -277,6 +367,13 @@ export function pollDelay(status, pressed, now, fastUntil) {
 // The name of a greedy-step race by the change it looks for: the screen is the race for change 1 (progress.partScreen), the race of
 // "greedy step n" (the search's stage name, tools/whatif/core.mjs) runs after change n and looks for change n + 1. The one place the +1 is made.
 const stepLabel = (t, index) => t('progress.partStep', { n: Number(index) + 1 });
+// The name a stage of a round record goes by in the window ('foods', 'drinks', 'screen', 'greedy step N'): the same words the progress parts use (the chart's titles).
+export function stageLabel(stage, t) {
+    const s = String(stage), step = /^greedy step (\d+)$/.exec(s), groups = /^(.+) groups$/.exec(s);
+    // A set that did not fit the budgets races its budget groups as a race of its own ('screen groups', 'greedy step N groups').
+    if (groups) return t('chart.groupsStage', { stage: stageLabel(groups[1], t) });
+    return s === 'foods' ? t('progress.partFoods') : s === 'drinks' ? t('progress.partDrinks') : s === 'screen' ? t('progress.partScreen') : step ? stepLabel(t, step[1]) : s;
+}
 // The two buttons of the race stage that runs now (main.js posts API.done with the mode): "Accept current winner" (only while some pool without a
 // lock has a leader whose figure is shown with a gain above 0: row.acceptable) and "Skip <stage>". Both end the stage at once (its runs in flight
 // are ended): Accept with its pick as it is, Skip with nothing taken. `pressed` ({ key, mode }, main.js): the button pressed on this part stays drawn
@@ -294,13 +391,15 @@ const ARROW = /-&gt;|→/g;
 const arrowed = (html) => { const parts = html.split(', '); return parts.length > 1 && parts.every((x) => (x.match(ARROW) || []).length === 1) ? parts.map(arrowOne).join(', ') : arrowOne(html); };
 function stageButtons(t, acceptable, key, pressed, stopping = false) {
     const done = pressed && pressed.key === key ? pressed.mode : null;
-    const b = (mode, text, tip) => `<button type="button" class="btn btn-outline-secondary btn-sm py-0 whatif-stage-done${done === mode ? ' whatif-pending' : ''}" data-whatif-done="${mode}" data-whatif-part="${esc(key)}" title="${esc(t(tip))}"${done || stopping ? ' disabled' : ''}>${esc(done === mode ? t(mode === 'accept' ? 'progress.stageAccepting' : 'progress.stageSkipping') : text)}</button>`;
+    const b = (mode, text, tip) => `<button type="button" class="btn btn-outline-light btn-sm py-0 whatif-stage-done${done === mode ? ' whatif-pending' : ''}" data-whatif-done="${mode}" data-whatif-part="${esc(key)}" title="${esc(t(tip))}"${done || stopping ? ' disabled' : ''}>${esc(done === mode ? t(mode === 'accept' ? 'progress.stageAccepting' : 'progress.stageSkipping') : text)}</button>`;
     // With no winner to accept, a hidden slot of the same size stands in for Accept, so its coming and going never changes the row's height.
     return (acceptable > 0 || done === 'accept' ? b('accept', t('progress.stageAccept'), 'progress.stageAcceptTip') : '<span class="btn btn-sm py-0 whatif-btn-slot" aria-hidden="true">&nbsp;</span>') + ' ' + b('skip', t('progress.stageSkip'), 'progress.stageSkipTip');
 }
 // The Search progress table's column widths (a fixed layout: no state, badge, count, bar or text of a row moves a column; the Details column takes the rest
-// of the width and cuts a long text, its whole text in its tooltip). One per column of `cols` below, in order; null = the rest.
-export const PART_COL_WIDTHS = ['1.75rem', '10rem', '10.5rem', '4rem', '5.5rem', '6rem', '6rem', '5.5rem', '5.5rem', '8rem', null, '16rem'];
+// of the width and cuts a long text, its whole text in its tooltip). One per column of `cols` below, in order; null = the rest. Each title fits its column on one line in en, pt and zh (whatif-window.mjs, "column titles").
+// Each width is a CSS variable's fallback (--whatif-col-<i>): a narrower window (under 1700 px, index.html) sets narrower widths there, so Details keeps room
+// and the buttons stay in their column (whatif-window.mjs, "at 1366").
+export const PART_COL_WIDTHS = ['1.75rem', '10rem', '10.5rem', '4rem', '5.5rem', '6rem', '6rem', '5.5rem', '6.5rem', '8rem', null, '16rem'];
 // Markup to plain text, for a title attribute (escaped again where it is put in one).
 const plainOf = (html) => String(html).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 export function renderParts(status, t, pressed = null, stopping = false, names = null) {
@@ -347,7 +446,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         }
         if (race && r.separate) text = r.separate.rounds === null ? t('progress.separateFar') : plural(t, 'progress.separateRounds', r.separate.rounds, { n: num(r.separate.rounds) });
         const mark = { done: '✓', running: '▶︎', waiting: '○', halted: '■︎', skipped: '–' }[cls];
-        const stKey = cls !== 'running' ? (r.state === 'done' && r.skipped ? 'ended' : cls) : r.state === 'done' ? 'checkingWinner' : rounded ? (r.phase === 'reading' ? 'checking' : 'searching') : 'running';
+        const stKey = cls !== 'running' ? (r.state === 'done' && r.skipped ? 'ended' : cls) : r.state === 'done' ? 'checkingWinner' : rounded ? 'searching' : 'running';
         const st = `<span class="whatif-chip whatif-st-${cls}"${text ? ` title="${esc(plainOf(text))}"` : ''}>${esc(t('progress.st.' + stKey))}</span>`;
         const pct = (r.state === 'running' || r.state === 'halted') && r.runsPlanned > 0 ? Math.min(100, Math.max(0, Number.isFinite(r.fill) ? r.fill * 100 : (r.runsDone / r.runsPlanned) * 100)) : 0;
         // Runs: a race stage's count; another part's "done / planned", with a thin bar while it runs (a waiting part has none; a waiting
@@ -369,14 +468,16 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
             : [...(r.kept && r.state !== 'waiting' ? [`<span class="whatif-part-kept">${plural(t, 'progress.keptRuns', r.kept.total, { kept: num(r.kept.kept), total: num(r.kept.total) })}</span>`] : []),
                 ...(lastFail ? [`<span class="whatif-part-what" data-left-out="${failed.length}" data-ending="${esc(lastFail.ending ?? '')}">${esc(t(lastFail.ending === 'unsure' ? (over ? 'progress.unsureEnded' : 'progress.unsureGoesOn') : over ? 'progress.leftOutEnded' : 'progress.leftOutGoesOn'))} ${whatHtml(lastFail)}</span>`] : []),
                 // The changes that winner had put out and that came back into the race (progress.stageBack), while the race goes on.
-                ...(lastFail && !over && Number(r.back) > 0 ? [`<span class="whatif-part-runs whatif-part-back">${plural(t, 'progress.backInRace', r.back, { n: num(r.back) })}</span>`] : [])];
+                ...(lastFail && !over && Number(r.back) > 0 ? [`<span class="whatif-part-runs whatif-part-back">${plural(t, 'progress.backInRace', r.back, { n: num(r.back) })}</span>`] : []),
+                // The runs going at this moment (progress.inFlight.runs, the core's count), on the running race stage's row only.
+                ...(race && Number(p.inFlight?.runs) > 0 ? [`<span class="whatif-part-runs whatif-part-flying">${plural(t, 'progress.inFlight', p.inFlight.runs, { n: num(p.inFlight.runs) })}</span>`] : [])];
         const failTip = failed.map((f) => plainOf(t('progress.leftOutTip', { change: whatHtml(f), ending: f.ending ? endingText(f, t, f.goal) : esc(t('progress.leftOutPlain')), gain: pm(f.gainPerUser, f.sePerUser), buyer: pm(f.buyerNet, f.buyerNetSe), seeds: num(f.seeds) }))).join('\n');
         const detail = bits.length ? `<td class="whatif-part-detail"><div class="whatif-part-detail-in" title="${esc(bits.map(plainOf).join(' · '))}">${bits.join('')}</div>${help(esc(failTip))}</td>` : '<td class="whatif-part-detail"></td>';
         return `<tr class="whatif-part whatif-part-${cls}${rounded ? ' whatif-part-race' : ''}" data-kind="${esc(r.kind)}" data-state="${cls}"><td class="whatif-part-mark">${mark}</td><td class="whatif-part-label"><b>${esc(label)}</b>${help(esc(labelTip))}</td><td>${st}</td>${round}${runs}${cell(r.simHours)}${cell(over ? null : rounded ? r.contending : left)}${cell(over ? null : r.paused)}${cell(r.dropped)}${pctCell}${detail}<td class="whatif-part-btns">${race ? stageButtons(t, r.acceptable, partKey(r), pressed, stopping) : ''}</td></tr>`;
     }).join('');
     const cols = ['', 'stage', 'state', 'round', 'runs', 'hours', 'contending', 'paused', 'dropped', 'progress', 'detail', ''];
     const head = cols.map((c, i) => `<th${i >= 3 && i <= 8 ? ' class="num"' : ''}>${c ? esc(t('progress.col.' + c)) : ''}${c === 'progress' ? help(esc(t('progress.col.progressTip'))) : ''}</th>`).join('');
-    const colgroup = `<colgroup>${PART_COL_WIDTHS.map((w) => (w ? `<col style="width: ${w}">` : '<col>')).join('')}</colgroup>`;
+    const colgroup = `<colgroup>${PART_COL_WIDTHS.map((w, i) => (w ? `<col style="width: var(--whatif-col-${i}, ${w})">` : '<col>')).join('')}</colgroup>`;
     const figs = [];
     if (running >= 0) figs.push(fig(t('progress.col.part'), `${num(running + 1)} / ${num(parts.length)}`));
     if (p.secondsPerRun !== undefined && p.secondsPerRun !== null) figs.push(fig(t('progress.secondsPerRunCap'), `<span title="${esc(p.secondsPerRun)}">${esc(Number(p.secondsPerRun).toFixed(2))}</span>`));
@@ -445,7 +546,7 @@ export function renderRounds(round, t, names = null) {
             const status = t('rounds.status.' + sk), statusTip = t('rounds.status.' + sk + 'Tip', vals);
             const figSeeds = figureSeeds(l);
             const hours = Number.isFinite(l.hours) ? `<td class="num" title="${esc(t('rounds.hoursTitle', { search: formatNumber(l.searchHours), fresh: formatNumber(l.readHours) }))}">${num(l.hours)}</td>` : '<td class="num">—</td>';
-            return `<tr data-status="${esc(l.status)}"${l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds)}${pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds)}<td class="num">${l.tooFew || l.payback == null ? '—' : num(l.payback)}</td><td>${chip(esc(status), 'whatif-st-' + esc(l.status), esc(statusTip))}</td></tr>`;
+            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds)}${pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds)}${figCell(l.tooFew ? '—' : paybackCell({ payback: l.payback ?? null }, null, [l.buyerNet, halfOf(l.netLow, l.netHigh)]), t, figSeeds)}<td>${chip(esc(status), 'whatif-st-' + esc(l.status), esc(statusTip))}</td></tr>`;
         }).join('');
         const head2 = `<th class="num c-cost">${esc(t('rounds.col.cost'))}</th><th class="num c-hours">${esc(t('rounds.col.hours'))}</th>${gainTh(t, 'partyGain', ' c-gain')}${gainTh(t, 'buyerGain', ' c-gain')}<th class="num c-pay">${esc(t('rounds.col.payback'))}</th><th class="c-status">${esc(t('rounds.col.status'))}</th>`;
         const thead = bySlot ? `<tr>${titleTh}${head2.replace(/<th /g, '<th rowspan="2" ')}</tr><tr>${slotHead}</tr>` : `<tr>${titleTh}${head2}</tr>`;
@@ -468,6 +569,7 @@ export function duration(s) {
 // combatTriggerConditionNames; a house room is written as its English name and is looked up by that name in
 // houseRoomNames. A refined item has its own itemNames entry (with the page's "★"), so it needs no rule here.
 const NAME_TABLES = {
+    itemCategoryNames: '/item_categories/', // a food or drink slot of the setup warning: "Food 1"
     itemNames: '/items/',
     abilityNames: '/abilities/',
     skillNames: '/skills/',
@@ -475,6 +577,7 @@ const NAME_TABLES = {
     combatTriggerDependencyNames: '/combat_trigger_dependencies/',
     combatTriggerConditionNames: '/combat_trigger_conditions/',
     actionNames: '/actions/', // the zone: "combat/fly"
+    itemCategoryPluralNames: '/item_categories/', // a drinks filling: "Drinks: ..."
     houseRoomNames: '/house_rooms/', // the "where the page differs" warning holds room hrids
     guildShrineNames: '/guild_shrines/', // a shrine change: "force 2 -> 3"
     combatTriggerComparatorNames: '/combat_trigger_comparators/', // and trigger terms as JSON
@@ -506,6 +609,18 @@ const swap = (text, tables, names) => text.replace(SLUG, (id) => {
     for (const table of tables) { const name = names.get(table, id); if (name !== null) return name; }
     return typeof names.words?.[id] === 'string' ? names.words[id] : id;
 });
+const FILL_EN = { kept: 'trigger kept', copied: 'trigger copied from {x}' };
+const FILL_NOTE = /(\(trigger kept\)|\(trigger copied from [^)]*\))/;
+function fillShown(kind, parts, names) {
+    const word = (kind === 'food' ? names.get('itemCategoryNames', 'food') : names.get('itemCategoryPluralNames', 'drink')) ?? kind;
+    const w = { ...FILL_EN, ...(names.words?.trig || {}) };
+    const shown = parts.split(FILL_NOTE).map((s, i) => {
+        if (i % 2 === 0) return swap(s, ITEMS_ETC, names).replace(/ -> /g, ' → '); // the window's arrow, as the tables draw it
+        if (s === '(trigger kept)') return '(' + w.kept + ')';
+        return '(' + w.copied.replace('{x}', swap(s.slice('(trigger copied from '.length, -1), ITEMS_ETC, names)) + ')';
+    }).join('');
+    return word + ': ' + shown;
+}
 // A desc with every game id replaced by its name; an id with no name stays. `players` are the names the result
 // holds: the player name leads the desc and is never touched. Trigger descs ("<owner> trigger: <terms>") read the
 // owner as an item or ability and the terms as trigger dependency and condition (a condition can share an id with an ability).
@@ -519,6 +634,10 @@ export function localizeDesc(desc, names, players = [], dropPlayer = null) {
     const rest = text.slice(skip);
     const room = names.rooms.find(([en]) => rest.startsWith(en + ' '));
     if (room) return head + room[1] + rest.slice(room[0].length);
+    // A food or drinks filling ("food: a -> b (trigger kept), empty -> c (trigger copied from a)", foodfill.mjs / drinkfill.mjs): the game's
+    // words for food and drinks, the slot changes with their names and the window's arrow, the trigger notes in the window's words (the tables and the charts' labels).
+    const fill = /^(food|drinks): /.exec(rest);
+    if (fill) return head + fillShown(fill[1], rest.slice(fill[0].length), names);
     const at = rest.indexOf(' trigger: ');
     // Two trigger changes of one owner in a row ("<change>; then <player> <owner> trigger: <change>"): each part is worded alone.
     const then = rest.indexOf(`; ${TRIG_EN.then} `);
@@ -543,7 +662,13 @@ const costCell = (row) => (upper(row) ? '≤ ' : '') + num(row.cost);
 // In the confirmation lines, a payback that is not a number above 0 (a saved 0 means nothing was bought) is missing.
 const confirmedPayback = (v) => (typeof v === 'number' && v > 0 ? v : null);
 // A cost of exactly 0 (a free change) has nothing to pay back: that reads as words, not as the dash of a cost with no gain.
-const paybackCell = (row, t) => (row.payback === null || row.payback === undefined ? (row.cost === 0 && t ? esc(t('result.noCost')) : '—') : (upper(row) ? '≤ ' : '') + num(row.payback));
+// `gain`: [value, error] of the gain the payback rests on (with `floor`): when it reads as no change (isNoChange), days beside it would contradict
+// it, so the cell is a dash with the real days as its hover title, as the gain cells do. The one helper of every Payback cell.
+const paybackCell = (row, t, gain = null, floor = null) => {
+    if (row.payback === null || row.payback === undefined) return row.cost === 0 && t ? esc(t('result.noCost')) : '—';
+    const days = (upper(row) ? '≤ ' : '') + num(row.payback);
+    return gain && isNoChange(gain[0], gain[1], floor) ? `<span title="${esc((upper(row) ? '≤ ' : '') + String(Number(row.payback.toFixed(1))))}">—</span>` : days;
+};
 
 // The split of a row: the party's gain per user and its error, then the buyer's gain per day and its error (profit goal; "—" on the EXP
 // goal and on a result saved before the buyer's net). hasSplit: the row carries the buyer's split, so Payback is the buyer's.
@@ -565,7 +690,7 @@ const NOTE_KEYS = { 'old item has no buyer, kept, not counted': 'noteNoBuyer' };
 function priceHow(s, t) {
     const path = String(s?.costPath || '');
     if (/^time\b/.test(path)) return t('price.time');
-    return PATH_KEYS[path] ? t('price.' + PATH_KEYS[path]) : path;
+    return path.split(' + ').map((p) => (PATH_KEYS[p] ? t('price.' + PATH_KEYS[p]) : p)).join(' + '); // a set's path: its members' paths joined by " + " (core.mjs)
 }
 const priceNotes = (s, t) => String(s?.note || '').split('; ').filter((x) => x && !/^upper bound/.test(x)).map((x) => (NOTE_KEYS[x] ? t('price.' + NOTE_KEYS[x]) : x)).join('; ');
 export function pricePath(s, t) {
@@ -589,13 +714,18 @@ const pathAfter = (s, t) => { if (isPlainBuy(s)) return ''; const how = pathHtml
 const isTimeOnly = (s) => s.timeOnly === true || /^time/.test(String(s.costPath || ''));
 // A chosen change (withFresh) with a fresh reading and a cost: the cost over the fresh buyer's gain (paybackDays, the search's own helper);
 // with no cost or no positive buyer's gain, or any other row, what the row says.
-const buyerPayback = (row, goalExp, t, withFresh = false) => {
+// The gain it rests on: the buyer's (the reading gainCells shows) whenever the row carries one on the profit goal (a row's payback is the cost over
+// the buyer's gain: core.mjs, and a "so far" row's from its round record), else the party's (the EXP goal, a result saved before the buyer's net).
+const buyerPayback = (row, goalExp, t, withFresh = false, floor = null) => {
+    const f = withFresh ? row.fresh : null;
     const days = withFresh && !goalExp && !row.members ? paybackDays(row.cost, row.fresh?.buyerNet) : null; // a set carries its own payback (its payer's)
-    if (days !== null) return paybackCell({ payback: days, costBound: row.costBound, cost: row.cost }, t);
-    return goalExp || !hasSplit(row) ? paybackCell(row, t) : paybackCell({ payback: row.paybackOwn, costBound: row.costBound, cost: row.cost }, t);
+    const net = reading(row.members ? null : f, row, 'buyerNet', 'buyerNetSe'), party = reading(f, row, 'gainPerUser', 'sePerUser');
+    if (days !== null) return paybackCell({ payback: days, costBound: row.costBound, cost: row.cost }, t, net, floor);
+    if (goalExp || !hasSplit(row)) return paybackCell(row, t, !goalExp && Number.isFinite(net[0]) ? net : party, floor);
+    return paybackCell({ payback: row.paybackOwn, costBound: row.costBound, cost: row.cost }, t, net, floor);
 };
 // The Payback cell: the words of a free change (class whatif-free) may wrap, so a narrow window gives the room to the Change column.
-const paybackTd = (row, goalExp, t, withFresh = false) => { const html = buyerPayback(row, goalExp, t, withFresh); return `<td class="num${html === esc(t('result.noCost')) ? ' whatif-free' : ''}">${html}</td>`; };
+const paybackTd = (row, goalExp, t, withFresh = false, floor = null) => { const html = buyerPayback(row, goalExp, t, withFresh, floor); return `<td class="num${html === esc(t('result.noCost')) ? ' whatif-free' : ''}">${html}</td>`; };
 
 // ---- Best foods and drinks (result.best) ----
 // One line per player: "<player>: A, B, C" in slot order. A food shows its trigger in parentheses when it has one (the readable
@@ -687,7 +817,7 @@ export function bestBlock(result, t, names = null, running = false, floor = null
         // A group with an entry still so far (its stage is running) carries the same "so far" mark as the steps heading.
         const endedRound = result.endedByUser?.[kind];
         // A stage the user has ended no longer reads "so far": it says "ended by you after round N" alone (its pick check shows on its progress row).
-        const soFar = (endedRound === undefined && who.some((p) => per[p].soFar) ? chip(esc(t('result.soFar')), 'whatif-st-running') : '')
+        const soFar = (endedRound === undefined && who.some((p) => per[p].soFar) ? chip(esc(t('result.soFar')), 'whatif-st-running', esc(t(running === 'stopped' ? 'result.stoppedMark' : 'result.running'))) : '')
             + (endedRound !== undefined ? `<span data-ended="${kind}">${chip(esc(t('progress.st.ended')))}${help(esc(endedText(t, endedRound, result.endedBySkip?.[kind])))}</span>` : '');
         if (!who.length) return `<div class="whatif-h whatif-chips" data-best="${kind}" data-best-none><span>${esc(label)}</span>${chip(esc(t('result.noChange')))}${soFar}</div>`;
         const head = `<th>${esc(t('col.player'))}</th>` + Array.from({ length: slots }, (_, i) => `<th>${esc(t('result.slot', { n: i + 1 }))}</th>`).join('') + colHead(t) + '<th></th>';
@@ -701,8 +831,18 @@ export function bestBlock(result, t, names = null, running = false, floor = null
     const anySoFar = ['foods', 'drinks'].some((k) => Object.values(best[k] || {}).some((e) => e.soFar));
     return `<div class="whatif-best">${foods}${drinks}</div>`;
 }
-// The one line of every detail list: its bold heading (html), its small grey note (html, may be '') and, at the right end of the same line, the toggle
+// The one line of every detail list: its bold heading (html), its small grey note (html, may be '') and, right after them on the same line (on the left, his fix 2026-12-12), the toggle
 // that opens the body with id `id` (none when `id` is null: a heading with nothing to open). `show` / `hide` are the toggle's two texts (plain).
+// The window's small parts, shared with the places block (placesPanel.mjs): one helper each, so both draw alike.
+export { chip, help, fig, esc, num, pm as pmHtml, foldLine };
+// When an earlier search or run of places was saved, as the lists show it: the local date and time to the minute ("2026-12-11 02:04"). The runner sends an ISO
+// time (UTC); a text that is no time is shown as it came.
+export function whenText(iso) {
+    const d = new Date(iso ?? '');
+    if (!Number.isFinite(d.getTime())) return String(iso ?? '');
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 function foldLine(id, heading, note, show, hide, n = null) {
     const toggle = id ? `<button type="button" class="btn btn-link btn-sm p-0 whatif-fold" data-whatif-more="${id}" data-show="${esc(show)}" data-hide="${esc(hide)}">${esc(show)}</button>` : '';
     return `<div class="whatif-fold-line"><span class="fw-bold">${heading}</span>${n !== null ? chip(num(n), 'whatif-chip-n') : ''}${help(note)}${toggle}</div>`;
@@ -761,6 +901,54 @@ export function soFarSteps(round, progress, steps = []) {
         .map((l) => ({ player: l.player, desc: l.desc, gainPerUser: l.reading, sePerUser: halfOf(l.low, l.high), buyerNet: l.buyerNet, buyerNetSe: halfOf(l.netLow, l.netHigh), cost: l.cost, payback: l.payback, soFar: true }));
 }
 // soFar: the "so far" rows (soFarSteps), drawn under the chosen changes while the search runs.
+// ---- Every change, its last figure and why it went out (result.changes, saved by the search each round: rounds.mjs changeEntry) ----
+// The owner, 2026-12-12: "'See details' then lists every change with that figure and reason, grouped by player and kind". The changes the search raced come from
+// result.changes; the ones it never raced (no seller, over budget, over the payback limit, not best in slot, dominated, another style) from their own lists, with
+// that list as their state. Grouped by player (the party's order) then kind (CHANGE_KINDS order), sorted by figure within a group. A result saved before
+// result.changes existed shows one note instead (result.ch.old). Reads saved fields only; computes no figure.
+export const CHANGE_KINDS = ['house', 'shrine', 'equip', 'food', 'drink', 'ability', 'order', 'trigger', 'owned', 'other'];
+const KIND_OF = { house: 'house', shrine: 'shrine', equip: 'equip', food: 'food', 'food-fill': 'food', drink: 'drink', 'drink-fill': 'drink', ability: 'ability', book: 'ability', order: 'order', trigger: 'trigger', owned: 'owned' };
+export const changeKind = (e) => KIND_OF[e.kind] ?? (/^ability|order$/i.test(e.kind || '') ? 'ability' : 'other');
+const LIST_STATES = [['apart', 'apart'], ['overBudget', 'overBudget'], ['overPayback', 'overPayback'], ['notBestInSlot', 'notBestInSlot'], ['dominated', 'dominated'], ['otherStyle', 'otherStyle']];
+export function changeRows(result) {
+    const rows = [...(result.changes || [])];
+    const have = new Set(rows.map((e) => e.id + '|' + e.desc));
+    for (const [list, state] of LIST_STATES) for (const a of result[list] || []) {
+        if (have.has(a.id + '|' + a.desc)) continue;
+        have.add(a.id + '|' + a.desc);
+        rows.push({ id: a.id ?? null, desc: a.desc, player: a.player ?? null, kind: a.kind ?? (/^ability/.test(a.slot || '') ? 'ability' : a.slot ? 'equip' : null), cost: Number.isFinite(a.cost) ? a.cost : null, party: null, buyer: null, payback: Number.isFinite(a.paybackDays) ? { v: a.paybackDays } : null, state, note: a.note ?? null });
+    }
+    return rows;
+}
+function changesBlock(result, t, shown, td) {
+    if (!result.changes) return `<div class="whatif-dim small mb-2" data-changes-old>${esc(t('result.ch.old'))}</div>`;
+    const rows = changeRows(result), order = result.players || (result.setups || []).map((x) => x.name), byId = new Map(rows.filter((e) => e.id).map((e) => [e.id, e]));
+    const pAt = (p) => { if (p === null || p === undefined) return order.length + 1; const i = order.indexOf(p); return i < 0 ? order.length : i; };
+    const figOf = (e) => (e.buyer ?? e.party)?.v ?? -Infinity;
+    rows.sort((a, b) => pAt(a.player) - pAt(b.player) || String(a.player ?? '').localeCompare(String(b.player ?? '')) || CHANGE_KINDS.indexOf(changeKind(a)) - CHANGE_KINDS.indexOf(changeKind(b)) || figOf(b) - figOf(a));
+    const name = (id) => (id === 'current' ? esc(t('result.ch.current')) : byId.has(id) ? shown(byId.get(id)) : esc(id));
+    const reason = (e) => {
+        const w = e.why;
+        if (e.state === 'apart') { const bare = t('result.ch.why.apartBare'), n = String(e.note ?? '').trim(); return !n || [bare, 'unknown cost'].includes(n.toLowerCase()) ? esc(bare) : t('result.ch.why.apart', { note: esc(n) }); } // "unknown cost: <note>", never the note twice
+        if (!w) return esc(t('result.ch.state.' + e.state));
+        const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
+        const by = (w.by || []).map(name).join(', ');
+        const main = w.out === 'bar' ? t('result.ch.why.bar', { bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: num(w.payLimit) }) : t('result.ch.why.' + w.out, { by });
+        return main + ' · ' + at;
+    };
+    const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];
+    const out = [];
+    let group = null;
+    for (const e of rows) {
+        const g = (e.player ?? '') + '|' + changeKind(e);
+        if (g !== group) { group = g; out.push(`<tr class="whatif-group"><th colspan="5">${esc(e.player ?? '')}${e.player ? ' · ' : ''}${esc(t('result.ch.kind.' + changeKind(e)))}</th></tr>`); }
+        const f = e.buyer ?? e.party, pb = e.payback;
+        const pbHtml = pb && Number.isFinite(pb.v) ? num(pb.v) + (Number.isFinite(pb.lo) ? ` <span class="whatif-pm">(${num(pb.lo)}–${Number.isFinite(pb.hi) ? num(pb.hi) : '∞'})</span>` : '') : e.cost === 0 ? esc(t('result.noCost')) : '—';
+        out.push(`<tr data-change-state="${esc(e.state)}"${e.why ? ` data-out="${esc(e.why.out)}"` : ''}>${td(shown(e))}${td(f ? pm(f.v, f.pm) : '—', true)}${td(Number.isFinite(e.cost) ? num(e.cost) : '—', true)}${td(pbHtml, true)}<td class="text-start whatif-why">${reason(e)}</td></tr>`);
+    }
+    return closedList('ch.list', 'whatIfChanges', out, { n: rows.length }, t, head);
+}
+
 export function renderResult(result, t, now = Date.now(), names = null, running = false, soFar = []) {
     if (!result) return '';
     const L = [];
@@ -787,8 +975,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     const endedStages = Object.entries(result.endedByUser || {}).filter(([k]) => k !== 'foods' && k !== 'drinks');
     if (!running || result.steps?.length || soFar.length) L.push(`<div class="whatif-h">${esc(t('result.steps'))}${result.best ? help(esc(t('result.bestBaseline'))) : ''}${running ? ' <span class="text-secondary fw-normal small">· ' + esc(t('result.soFar')) + '</span>' : ''}</div>`);
     for (const [stage, n] of endedStages) {
-        const m = /^greedy step (\d+)$/.exec(stage), name = m ? stepLabel(t, Number(m[1])) : stage === 'screen' ? t('progress.partScreen') : stage;
-        L.push(`<div class="small text-secondary" data-ended="${esc(stage)}">${esc(name)} · ${esc(endedText(t, n, result.endedBySkip?.[stage]))}</div>`);
+        L.push(`<div class="small text-secondary" data-ended="${esc(stage)}">${esc(stageLabel(stage, t))} · ${esc(endedText(t, n, result.endedBySkip?.[stage]))}</div>`);
     }
     if (!result.steps?.length && !soFar.length) { if (!running) L.push(`<div class="text-secondary" data-no-steps="${noStepsWhy(result)}">${noStepsText(result, t)}</div>`); }
     else {
@@ -807,7 +994,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
             const end = s.soFar ? `<td>${chip(esc(t('result.soFar')), 'whatif-st-running', esc(t('result.soFarRowTip')))}</td>`
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
             return `<tr${cls}><td>${s.soFar ? '' : i + 1}</td><td>${esc(who)}</td><td class="chg"${tip}>${what}${s.acceptedAsIs ? asIsMark(t) : ''}</td>` +
-                gainCells(s, goalExp, t, floor, true) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t, true)}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
+                gainCells(s, goalExp, t, floor, true) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t, true, floor)}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
         };
         (result.steps || []).forEach((s, i) => L.push(stepRow(s, i)));
         // Below the confirmed rows, the "so far" rows of the Change being searched.
@@ -821,14 +1008,14 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         const perPlayer = !goalExp && !!c.buyerByPlayer;
         const bound = (result.steps || []).some(upper) ? 'upper' : undefined;
         if (!perPlayer) L.push(`<div class="mb-2">${esc(t(goalExp ? 'result.confirmed' : 'result.confirmedParty'))}: <b>${figure(c.gainPerUser, c.sePerUser, t, floor)}</b> ${esc(t('result.perUserDay'))}, ` +
-            `${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}, ${esc(t('col.payback'))} ${paybackCell({ payback: confirmedPayback(c.payback), costBound: bound, cost: c.cost }, t)}</div>`);
+            `${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}, ${esc(t('col.payback'))} ${paybackCell({ payback: confirmedPayback(c.payback), costBound: bound, cost: c.cost }, t, [c.gainPerUser, c.sePerUser], floor)}</div>`);
         if (perPlayer) {
             // One table: Player, the buyer's gain per day and its error, the days he takes to pay back (a player who bought nothing, his running
             // spend exactly 0, has nothing to pay back: the free wording, not a dash), then the split note.
             const party = `<tr data-confirm-row="party"><td>${esc(t('result.confirmedPartyRow'))}</td>${gainCell(c.gainPerUser, c.sePerUser, t, floor)}<td class="num">—</td><td class="small">${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}</td></tr>`;
             const body = party + Object.entries(c.buyerByPlayer).map(([p, b]) => {
                 const free = c.runningSpend?.[p] === 0;
-                const payback = free ? esc(t('result.noCost')) : paybackCell({ payback: confirmedPayback(b.payback), costBound: bound });
+                const payback = free ? esc(t('result.noCost')) : paybackCell({ payback: confirmedPayback(b.payback), costBound: bound }, null, [b.gain, b.se], floor);
                 return `<tr><td>${esc(p)}</td>${gainCell(b.gain, b.se, t, floor)}<td class="num${free ? ' whatif-free' : ''}">${payback}</td><td class="small">${supplyNote(c, p, t, c.sePerUser, floor)}</td></tr>`;
             }).join('');
             L.push(`<table class="table table-sm whatif-table whatif-confirm" data-confirm="players"><thead><tr><th>${esc(t('col.player'))}</th><th class="num">${esc(t('result.gainPerDay'))}</th><th class="num">${esc(t('result.paysBackIn'))}</th><th></th></tr></thead><tbody>${body}</tbody></table>`);
@@ -841,13 +1028,16 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (answer.length) answer.unshift(`<div class="whatif-h">${esc(t('result.answer'))}</div>`);
     // What a limit or a missing price left out, and stale prices: one row of chips under the answer, each opening its list under See details.
     // (No chip for the changes with no known cost: their list under See details says it.)
-    const leftOut = [['overPayback', 'leftOutPayback', 'whatIfOverPayback', { days: formatNumber(result.options?.maxPaybackDays) }], ['overBudget', 'leftOutBudget', 'whatIfOverBudget', {}]]
+    // notBestInSlot: the enhancement steps the best-in-slot rule never offered (tools/whatif/bestinslot.mjs, result.json notBestInSlot).
+    const leftOut = [['overPayback', 'leftOutPayback', 'whatIfOverPayback', { days: formatNumber(result.options?.maxPaybackDays) }], ['overBudget', 'leftOutBudget', 'whatIfOverBudget', {}], ['notBestInSlot', 'leftOutNotBest', 'whatIfNotBestInSlot', {}]]
         .filter(([k]) => result[k]?.length).map(([k, key, id, p]) => { const n = result[k].length; return `<button type="button" class="whatif-chip whatif-chip-warn" data-left-out="${k}" data-whatif-more="${id} whatIfDetails" title="${esc(t('result.' + k + 'Note', { n, ...p }))}">${esc(plural(t, 'result.' + key, n, { n }))}</button>`; });
     const under = answer.length ? [...leftOut, pricesChip].filter(Boolean) : [];
     if (!answer.length) topChips.push(...leftOut, ...(pricesChip ? [pricesChip] : []));
     const chipsRow = under.length ? [`<div class="whatif-chips mb-2">${under.join('')}</div>`] : [];
     L.splice(bestAt, 0, ...answer, ...chipsRow);
-    if (topChips.length) L.splice(topAt, 0, `<div class="mb-2 whatif-chips whatif-context">${topChips.join('')}</div>`);
+    // The running mark alone (no base profit yet, nothing left out) is no line of its own when a Best foods or drinks heading already carries "so far" (with the same tooltip).
+    const markOnly = running === true && topChips.length === 1 && L.some((x) => x.includes('whatif-h whatif-chips') && x.includes('whatif-st-running'));
+    if (topChips.length && !markOnly) L.splice(topAt, 0, `<div class="mb-2 whatif-chips whatif-context">${topChips.join('')}</div>`);
     const hiddenRow = (s) => s.hiddenFood || s.hiddenAlt; // hiddenFood: a food row the search left out (one per player); hiddenAlt: another value of a setting a kept row already changes (one row per setting)
     const anySingles = (result.singles || []).some((s) => !hiddenRow(s));
     // Everything below is detail: it sits closed behind one "See details" toggle (each list still closed on its own under it).
@@ -863,7 +1053,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         const eachHead = '<thead><tr>' + [t('col.player'), t('col.change')].map((h) => `<th>${esc(h)}</th>`).join('') + colHead(t) + [t('col.cost'), t('col.payback')].map((h) => `<th class="num">${esc(h)}</th>`).join('') + `<th>${esc(t('col.costPath'))}</th>` + '<th></th></tr></thead>';
         // Accepted rows first; the grey rows sit in a second body, collapsed behind one toggle (N is a row count).
         const row = (s, i) => `<tr${s.accepted ? '' : ' class="whatif-weak"'}><td>${esc(s.player)}</td><td class="chg">${shown(s)}</td>` +
-            gainCells(s, goalExp, t, floor) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t)}` + pathCell(s, t) +
+            gainCells(s, goalExp, t, floor) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t, false, floor)}` + pathCell(s, t) +
             (isTimeOnly(s) ? '<td></td>' : `<td><button type="button" class="btn ${s.accepted ? 'btn-primary' : 'btn-secondary'} btn-sm py-0" data-whatif-apply="single:${i}">${esc(t('apply'))}</button></td>`) + '</tr>';
         const rows = result.singles.map((s, i) => [s, i]).filter(([s]) => !hiddenRow(s));
         const weak = rows.filter(([s]) => !s.accepted);
@@ -887,6 +1077,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (result.singlesNotShown > 0 && (anySingles || !running)) D.push(`<div class="small text-secondary mb-2" data-singles="not-shown">${yet ? plural(t, 'result.singlesNotShownYet', result.singlesNotShown, { n: num(result.singlesNotShown), need: num(readMin) }) : t('result.singlesNotShown', { n: num(result.singlesNotShown) })}</div>`);
     const H = { player: [t('col.player')], change: [t('col.change')], cost: [t('col.cost'), true], payback: [t('col.payback'), true] };
     const td = (html, isNum = false) => `<td${isNum ? ' class="num"' : ''}>${html}</td>`;
+    D.push(changesBlock(result, t, shown, td));
     if (result.overBudget?.length) {
         // The list sits closed behind one toggle, as the grey singles do; the heading keeps its count.
         D.push(closedList('overBudget', 'whatIfOverBudget', result.overBudget.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}${td(costCell(a) + pathAfter(a, t), true)}</tr>`), {}, t, [H.player, H.change, H.cost]));
@@ -895,6 +1086,10 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // The changes the payback limit left out (result.options.maxPaybackDays): each with its cost and the days it would take to pay back.
         const days = (a) => (Number.isFinite(a.paybackDays) ? num(a.paybackDays) : chip(esc(t('result.overPaybackNever'))));
         D.push(closedList('overPayback', 'whatIfOverPayback', result.overPayback.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}${td(costCell(a) + pathAfter(a, t), true)}${td(days(a), true)}</tr>`), { days: formatNumber(result.options?.maxPaybackDays) }, t, [H.player, H.change, H.cost, H.payback]));
+    }
+    if (result.notBestInSlot?.length) {
+        // The enhancement steps on a worn item that is not best in slot (row 166's rule): never offered, so no cost or payback; the reason is the list's own.
+        D.push(closedList('notBestInSlot', 'whatIfNotBestInSlot', result.notBestInSlot.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}</tr>`), {}, t, [H.player, H.change]));
     }
     if (result.notConfirmed?.length) {
         // The picks the search left out because their fresh reading did not confirm them: closed behind one toggle, like the over-budget list.
@@ -986,6 +1181,9 @@ export function diffLabel(field, names, t) {
     if (!names) return field;
     const level = /^([a-z]+)Level$/.exec(field);
     if (level) { const skill = names.get('skillNames', level[1]); return skill === null ? field : t('diff.level', { skill }); }
+    // A food, drink or ability slot ("food 1"): the game's own word for it (its item category; an ability slot: words.ability, the game's abilitySlot word) and its number.
+    const slot = /^(food|drink|ability) (\d+)$/.exec(field);
+    if (slot) { const w = slot[1] === 'ability' ? names.words?.ability : names.get('itemCategoryNames', slot[1]); return w ? `${w} ${slot[2]}` : field; }
     if (/^[a-z_]+$/.test(field)) return names.get('equipmentTypeNames', field) ?? field;
     // A trigger field as the result table words a trigger change's owner: "<owner name> trigger" (trigWords: the window's own word).
     if (field.startsWith('triggers ')) return hridsToNames(field.slice(9), names) + ' ' + trigWords(names).trigger;

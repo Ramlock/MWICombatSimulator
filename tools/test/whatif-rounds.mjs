@@ -1,5 +1,6 @@
 // Test: the pure part of the search that keeps refining (tools/whatif/rounds.mjs): the t range, the bounds, the pause test and its
-// resume, the lock helpers. No page, no runs, no private data. Usage: node tools/test/whatif-rounds.mjs   Exit code 0 on pass, 1 on fail.
+// resume, the lock helpers. No page, no runs, no private data. Usage: node tools/test/run-tests.mjs whatif-rounds.mjs   Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -156,7 +157,7 @@ const goal = 'profit';
     check(takes.get('*')?.id === 'l', 'tie: Accept current winner skips the tied change and takes the one still in');
 }
 // The tie rule in both directions (the owner, 2026-11-14): A and B are tied only when A's upper end minus B's lower end AND B's upper end minus A's lower
-// end are both below the bar; a tied change keeps its A (tiedTo) and comes back when that A goes out for any reason or is refuted (releaseTied).
+// end are both below the bar; a tied change keeps its A (tiedTo) and comes back when that A goes out for any reason or is refuted (releaseOut).
 {
     const E = (cands, bars = new Map([['A', 10]]), extra = {}) => R.eliminate(cands, { goal, mult: 3, bars, ...extra });
     const ids = (p) => p.changes.map((c) => c.id).join();
@@ -184,12 +185,74 @@ const goal = 'profit';
     const tiedFirst = t.out === 'tied';
     l.est = est(50, 1); r = E(set, undefined, { payLimit: 15 });
     check(tiedFirst && l.out === 'payback' && !t.out && ids(r[0]) === 't', 'tie returns: the tied change comes back when its A goes out by the payback limit', JSON.stringify(set.map((c) => c.out)));
-    // A refuted by the pick check (left out of every pool): the race's releaseTied brings the tied change back, and so does the next elimination.
+    // A refuted by the pick check (left out of every pool): the race's releaseOut brings the tied change back, and so does the next elimination.
     [l, t] = pair(); set = [t, l]; E(set); l.refuted = true;
-    const back = typeof R.releaseTied === 'function' ? R.releaseTied(set) : [];
-    check(back.length === 1 && back[0] === t && !t.out, 'tie returns: releaseTied brings the tied change back when its A is refuted');
+    const back = typeof R.releaseOut === 'function' ? R.releaseOut(set) : [];
+    check(back.length === 1 && back[0] === t && !t.out, 'tie returns: releaseOut brings the tied change back when its A is refuted');
     [l, t] = pair(); set = [t, l]; E(set); l.refuted = true; r = E(set);
     check(!t.out && ids(r[0]) === 't', 'tie returns: the elimination after a refuted A has the tied change standing', JSON.stringify(set.map((c) => c.out)));
+}
+// A knocked-out change comes back when the change that knocked it out leaves the race (the owner's pick, 2026-11-27: "Knocked-out changes come back"): by the
+// bar, by the payback limit or beaten by a third one; only when no other change that had put it out still stands; along the chain; never what the current setup beats.
+{
+    const E = (cands, bars = new Map([['A', 10]]), extra = {}) => R.eliminate(cands, { goal, mult: 3, bars, ...extra });
+    const ids = (p) => p.changes.map((c) => c.id).join();
+    const est = (q, se) => ({ net: q, netSe: se, gain: q, se, accepted: q > 2 * se });
+    const outs = (list) => list.map((c) => `${c.id}:${c.out ?? '-'}`).join(' ');
+    // The paid pool compares per coin: cheap (40 +- 6 for 10: 3.4..4.6 per coin) beats big (500 +- 30 for 1000: 0.47..0.53 per coin), which gains far more.
+    const pair = (big = {}) => { const cheap = cand('cheap', 40, 2, 10), b = cand('big', 500, 10, 1000, big); return [cheap, b]; };
+    let [cheap, big] = pair(), set = [cheap, big], r = E(set);
+    check(big.out === 'beaten' && !cheap.out && ids(r[0]) === 'cheap', 'comes back (setup): a cheap change leading per coin puts out the one with the far bigger gain', outs(set));
+    big.status = 'paused'; cheap.est = est(2, 1); r = E(set);
+    check(cheap.out === 'bar' && !big.out && ids(r[0]) === 'big' && r[0].noChange === false, 'comes back: the cheap leader falls under the bar, the change only it had put out stands again and is the last candidate (today the pool ended empty)', outs(set));
+    check(big.status === undefined && !big.beatenBy, 'comes back: a returning change is in contention again, its record of who put it out cleared', String(big.status));
+    // The payback limit: cheap's gain falls to 0.5 +- 0.1 (10 / 0.8 = 12.5 days at best, limit 12); big pays back in 1000 / 530 days.
+    [cheap, big] = pair(); set = [cheap, big]; E(set, new Map(), { payLimit: 12 });
+    const first = big.out;
+    cheap.est = est(0.5, 0.1); r = E(set, new Map(), { payLimit: 12 });
+    check(first === 'beaten' && cheap.out === 'payback' && !big.out && ids(r[0]) === 'big', 'comes back: the leader goes over the payback limit', outs(set));
+    // Beaten by a third change: a (100 +- 3) puts out x (90 +- 3: 93 < 97) ; m (100 +- 30: 70..130) stands. a falls to 60 +- 3 and m closes to 91 +- 3 (88..94): a is
+    // beaten by m, x (87..93) reaches m's lower end 88 and stands again.
+    const bars0 = new Map();
+    let a = cand('a', 100, 1), x = cand('x', 90, 1), m = cand('m', 100, 10);
+    set = [a, x, m]; E(set, bars0);
+    const second = [x.out, m.out].join();
+    a.est = est(60, 1); m.est = est(91, 1); r = E(set, bars0);
+    check(second === 'beaten,' && a.out === 'beaten' && !x.out && !m.out && ids(r[0]) === 'x,m', 'comes back: the leader is beaten by a third change that does not beat the returning one', outs(set));
+    // The same, the third change beats both: x is judged again and goes back out, put out by the third one now.
+    a = cand('a', 100, 1); x = cand('x', 90, 1); m = cand('m', 100, 10); set = [a, x, m]; E(set, bars0);
+    a.est = est(60, 1); m.est = est(120, 1); r = E(set, bars0);
+    check(a.out === 'beaten' && x.out === 'beaten' && x.beatenBy?.length === 1 && x.beatenBy[0] === m && ids(r[0]) === 'm', 'judged again: a change the third one beats too stays out', outs(set));
+    m.est = est(5, 1); r = E(set, new Map([['A', 10]]));
+    check(m.out === 'bar' && a.out === 'beaten' && !x.out && ids(r[0]) === 'x', 'chain: the third one falls under the bar, both are judged again without it', outs(set));
+    // Two had put it out: one leaves, the other still stands (its range has moved): it stays out until that one leaves too.
+    let b1 = cand('b1', 100, 1), b2 = cand('b2', 100, 1);
+    x = cand('x', 90, 1); set = [b1, b2, x]; E(set, bars0);
+    b1.est = est(2, 1); b2.est = est(92, 1); r = E(set);
+    check(b1.out === 'bar' && !b2.out && x.out === 'beaten' && ids(r[0]) === 'b2', 'stays out: another change that had put it out still stands', outs(set));
+    b2.est = est(2, 1); r = E(set);
+    check(b2.out === 'bar' && !x.out && ids(r[0]) === 'x', 'comes back: the last change that had put it out leaves', outs(set));
+    // The chain: top puts out mid in one round, mid (not top, whose range is wide) had put out low before; top leaves: mid comes back, low stays out (mid stands
+    // and beats it); then mid falls under a raised bar: low comes back with it.
+    let top = cand('top', 100, 20), mid = cand('mid', 80, 1), low = cand('low', 60, 1);
+    set = [low, mid, top]; E(set, bars0);
+    const third = outs(set);
+    top.est = est(100, 1); E(set, bars0);
+    const fourth = outs(set);
+    top.est = est(2, 1); r = E(set);
+    check(third === 'low:beaten mid:- top:-' && fourth === 'low:beaten mid:beaten top:-' && ids(r[0]) === 'mid' && low.out === 'beaten', 'chain: the leader leaves, the one it had put out returns and still holds out the one it had put out itself', `${third} | ${fourth} | ${outs(set)}`);
+    mid.est = est(2, 1); r = E(set);
+    check(mid.out === 'bar' && !low.out && ids(r[0]) === 'low', 'chain: the returned one leaves, the one it had put out returns', outs(set));
+    // The chain in one round: the leader and the returning one both go under the bar (the bar has risen since), the one below both stands again at once.
+    top = cand('top', 100, 1, 10); mid = cand('mid', 12, 0.5, 2); low = cand('low', 200, 1, 100);
+    set = [low, mid, top]; E(set);
+    const fifth = outs(set);
+    top.est = est(2, 1); r = E(set, new Map([['A', 20]]));
+    check(fifth === 'low:beaten mid:beaten top:-' && top.out === 'bar' && mid.out === 'bar' && !low.out && ids(r[0]) === 'low', 'chain in one round: the leader and the returning one go out, the one only they had put out stands', `${fifth} | ${outs(set)}`);
+    // What the current setup beats never comes back.
+    const neg = cand('neg', -50, 1);
+    a = cand('a', 100, 1); set = [a, neg]; E(set, bars0); a.est = est(2, 1); r = E(set);
+    check(a.out === 'bar' && neg.out === 'beaten' && ids(r[0]) === '' && r[0].noChange === true, 'stays out: a change the current setup beats', outs(set));
 }
 // The projection: the rounds needed for the sum of the top two margins to fall under the gap between the means, margins shrinking as 1/sqrt(rounds).
 {
@@ -317,6 +380,34 @@ console.log(fails ? `${fails} FAILED` : 'all passed');
     check(F.showsFigure({ status: 'zero', readingSeeds: 20 }) === false, 'showsFigure: a range that reaches 0 (written as ≈ 0) is not shown');
     check(F.showsFigure({ status: 'ok', readingSeeds: 20, tooFew: true }) === false, 'showsFigure: a row flagged too few is not shown');
     check(F.showsFigure({ status: 'first', seeds: 6 }) === true && F.showsFigure({ status: 'first', seeds: 3 }) === false, 'showsFigure: a first-look row counts its own seeds');
+}
+
+// Why each change went out (result.changes): stampOut keeps the round, the stage and what it was measured against when a change goes out, and drops it when
+// the change comes back; changeEntry is the one saved entry of a change (its latest figure with the 99 % half-width, its state and its reason).
+{
+    const seeds16 = Array.from({ length: 16 }, (_, i) => i + 1);
+    const mk = (id, player, q, se, cost = 0) => ({ id, desc: id, kind: 'house', player, cost: { cost }, monotone: false, est: { net: q, netSe: se, gain: q * 2, se: se * 2, seeds: seeds16, score: cost > 0 ? q / cost : q }, k: 16 });
+    const bar = mk('bar', 'A', 2, 1), pay = mk('pay', 'B', 2, 1, 1000), x = mk('x', 'C', 100, 1), y = mk('y', 'C', 10, 1), ta = mk('ta', 'D', 100, 5), tb = mk('tb', 'D', 95, 5);
+    const all = [bar, pay, x, y, ta, tb], bars = new Map([['A', 10], ['D', 50]]), opts = { goal, mult: 3, byPlayer: true, bars, payLimit: 100 };
+    R.eliminate(all, opts);
+    R.stampOut(all, { round: 4, stage: 'screen', bars, payLimit: 100 });
+    const e = (c) => R.changeEntry(c, { goal, n: 2, coverage: 0.99 });
+    check(e(bar).state === 'out' && e(bar).why?.out === 'bar' && e(bar).why.bar === 10 && e(bar).why.round === 4 && e(bar).why.stage === 'screen', 'out reason: under the bar, with the bar, the round and the stage', JSON.stringify(e(bar).why));
+    check(e(pay).why?.out === 'payback' && e(pay).why.payLimit === 100, 'out reason: over the payback limit, with the limit', JSON.stringify(e(pay).why));
+    check(e(y).why?.out === 'beaten' && JSON.stringify(e(y).why.by) === '["x"]', 'out reason: beaten, with the change that beat it', JSON.stringify(e(y).why));
+    check(e(tb).why?.out === 'tied' && JSON.stringify(e(tb).why.by) === '["ta"]', 'out reason: tied, with the change it is tied to', JSON.stringify(e(tb).why));
+    check(e(x).state === 'contending' && e(x).why === null, 'a change still standing has no reason');
+    const m = R.tMult(0.99, 15);
+    check(near(e(y).buyer.v, 10, 1e-12) && near(e(y).buyer.pm, m * 1, 1e-9) && near(e(y).party.v, 10, 1e-12) && near(e(y).party.pm, m * 1, 1e-9) && e(y).seeds === 16, 'entry: the buyer\'s net and the party gain per user, each with its 99 % half-width (t at seeds - 1)', JSON.stringify(e(y)));
+    check(near(e(pay).payback.v, 500, 1e-9) && near(e(pay).payback.lo, 1000 / (2 + m), 1e-9) && e(pay).payback.hi === null, 'entry: payback = cost / net, its best case from the high end, never when the low end is at or under 0', JSON.stringify(e(pay).payback));
+    // The half-width is t at the estimate's own df (diffStat: Welch on the same-seed error, TODO row 169; netDf for the buyer's net), not at seeds - 1.
+    const yd = e({ ...y, est: { ...y.est, df: 6, netDf: 4 } });
+    check(near(yd.party.pm, R.tMult(0.99, 6) * 1, 1e-9) && near(yd.buyer.pm, R.tMult(0.99, 4) * 1, 1e-9), 'entry: the 99 % half-width is t at the estimate\'s df (party) and netDf (buyer)', JSON.stringify(yd));
+    check(R.changeEntry({ ...x, refuted: true }, { goal, n: 2 }).state === 'refuted' && R.changeEntry(x, { goal, n: 2, leaders: new Set([x]) }).state === 'leader', 'entry: refuted and leader states');
+    // y comes back once x has left (refuted): its reason goes.
+    x.refuted = true; R.eliminate(all, opts); R.stampOut(all, { round: 5, stage: 'screen', bars, payLimit: 100 });
+    check(!y.out && e(y).why === null && !('outAt' in y), 'a change that comes back loses its reason', JSON.stringify(e(y).why));
+    check(e(bar).why.round === 4, 'a change still out keeps the round it went out in');
 }
 
 process.exit(fails ? 1 : 0);

@@ -6,13 +6,30 @@
         "dropPrices": "掉落物价格"
     },
     "talismans": {
-        "title": "Talismans",
-        "power": "Talisman Power"
+        "title": "符石",
+        "power": "符石威力",
+        "fromText": "依据游戏内说明模拟，未经实战核对",
+        "names": {
+            "melee_accuracy": "近战精准度",
+            "melee_damage": "近战伤害",
+            "melee_evasion": "近战闪避",
+            "elemental_amplify": "元素增幅",
+            "elemental_penetration": "元素穿透",
+            "elemental_resistance": "元素抗性",
+            "thorns": "荆棘",
+            "consistency": "稳定",
+            "smite": "制裁",
+            "overkill": "过量伤害",
+            "echo": "回响",
+            "shatter": "破甲",
+            "fortify": "坚守"
+        }
     },
     "equipment": {
-        "presets": "Presets"
+        "presets": "预设"
     },
     "player": "玩家",
+    "clearPlayer": "清空",
     "trigger": "触发条件",
     "getPrices": "获取价格",
     "editPrices": "编辑价格",
@@ -31,6 +48,8 @@
         "importExport": "导入/导出",
         "darkMode": "黑暗模式",
         "isoNumbers": "ISO 数字格式",
+        "installTracker": "安装战斗记录脚本",
+        "installTrackerHint": "需要用户脚本管理器（Tampermonkey、Violentmonkey）。",
         "load": "加载",
         "save": "保存",
         "delete": "删除",
@@ -47,6 +66,12 @@
     "noRNGRevenue": "期望收入",
     "dropTotal": "掉落物合计",
     "noRNGDrops": "非随机掉落物",
+    "unpricedDropsTitle": "无市场价格的掉落物",
+    "unpricedDropsPerHour": "每小时",
+    "unpricedDropsPrice": "你的价格",
+    "unpricedDropsTyped": "手动输入",
+    "unpricedProfitWithout": "不计这些掉落物的每小时利润",
+    "unpricedProfitTyped": "按你输入价格的每小时利润",
     "xpChart": {
         "xp": "经验",
         "party": "队伍",
@@ -150,24 +175,46 @@
             "then": "然后",
             "gameDefault": "游戏默认（{{x}}）",
             "drop": "删除 {{x}}",
-            "add": "添加 {{x}}"
+            "add": "添加 {{x}}",
+            "kept": "保留触发条件",
+            "copied": "触发条件复制自 {{x}}"
         },
         "button": "假设分析",
         "title": "假设分析",
         "get": {
-            "why": "“假设分析”会在后台运行很长的搜索（常常要几个小时），以最低优先级使用你电脑的所有核心，这样你仍可正常使用电脑。网页做不到这一点，所以需要在你自己的电脑上运行一个小程序：运行器。它不会向外发送任何数据；搜索和页面都在你的电脑上运行。",
+            "why": "“假设分析”会在后台运行很长的搜索（常常要几个小时），以最低优先级使用你电脑的所有核心，这样你仍可正常使用电脑。网页做不到这一点，所以需要在你自己的电脑上运行一个小程序：运行器。本页面把你的配置发给它，搜索在你的电脑上运行，运行器不会向外发送任何数据。",
+            "startHeading": "1. 下载并启动运行器",
             "download": "下载运行器（Windows）",
             "step1": "把 WhatIfRunner.exe 保存到任意位置（下载文件夹即可），然后双击它。它只是一个文件，无需解压或安装。",
             "step2": "如果 Windows 显示“打开文件 - 安全警告”（“无法验证发布者”），请点击“运行”。如果显示“Windows 已保护你的电脑”（SmartScreen），请点击“更多信息”，再点击“仍要运行”。该程序没有签名，所以第一次出现这样的警告是正常的。",
-            "step3": "会打开一个黑色窗口，浏览器也会打开 http://127.0.0.1:8787/ 的标签页。使用页面期间请保持黑色窗口打开。",
-            "step4": "在那个标签页里，“导入/导出”旁边的“假设分析”按钮会打开搜索窗口。请用“导入/导出”带入一次你的配置：那个页面有自己单独保存的配置。",
+            "step3": "会打开一个黑色窗口，浏览器也会在新标签页中打开本页面。两个标签页都可以使用。使用“假设分析”期间请保持黑色窗口打开。",
+            "connectHeading": "2. 连接",
             "linuxHeading": "Linux（尚未测试，请告诉我们结果）",
             "linuxDownload": "下载压缩包",
             "linuxStep1": "解压：unzip WhatIfRunner.zip，会生成文件夹 WhatIfRunner。",
             "linuxStep2": "安装 Node.js 24 或更新版本（用包管理器、nodejs.org，或 nvm install 24）。node --version 必须显示 v24 或更高。",
             "linuxStep3": "在终端中运行：cd WhatIfRunner，然后 node tools/whatif/runner/server.mjs --port 8787",
-            "linuxStep4": "在浏览器中打开 http://127.0.0.1:8787/ ，并保持终端打开。在终端中按 Ctrl+C 可停止运行器。",
+            "linuxStep4": "保持终端打开，然后在本页面点击“连接”。在终端中按 Ctrl+C 可停止运行器。",
             "linuxReport": "请告诉我们每一步发生了什么：确切的错误信息、你的发行版和 Node 版本。"
+        },
+        "link": {
+            "connect": "连接",
+            "connectNote": "浏览器会询问是否允许本页面“访问此设备上的其他应用和服务”。那就是运行器，请选择“允许”。",
+            "checking": "正在查找运行器…",
+            "waiting": "运行器没有运行。请启动它；它一有响应，本窗口就会自动连接。",
+            "waitingOld": "如果它正在运行，可能是它的版本比本页面旧。",
+            "getNew": "获取新版运行器",
+            "blocked": "你的浏览器阻止了本页面访问运行器。",
+            "blockedUndo": "解除方法：点击地址栏左侧的图标，打开“网站设置”，找到关于此设备上的应用和服务的设置，选择“允许”，然后重新加载本页面。",
+            "blockedAddress": "或者把这个地址复制到新标签页中打开：",
+            "other": "端口 8787 正被另一个程序占用。请关闭那个程序，启动运行器，然后点击“连接”。",
+            "old": "这个运行器对本页面来说太旧：可以打开已完成的搜索，但不能开始新的搜索。",
+            "newer": "本页面比运行器旧：请重新加载。",
+            "reload": "重新加载页面",
+            "engine": "运行器的模拟器与本页面不是同一个版本：它的结果可能与本页面的不同。",
+            "framed": "本页面嵌在其他网站中时，“假设分析”无法使用。请直接打开本页面：",
+            "unsupported": "这个浏览器无法访问运行器。请使用 Chrome 或 Edge。",
+            "brave": "Brave 不会自动询问：请在新标签页中打开 brave://settings/content/localhostAccess，在那里允许 https://ramlock.github.io，然后重新加载本页面。"
         },
         "version": "运行器 {{runner}}，引擎 {{engine}}",
         "goalLabel": "目标",
@@ -189,14 +236,23 @@
         "starting": "正在开始…",
         "stopping": "正在停止…",
         "stateChip": { "idle": "空闲", "starting": "正在开始", "searching": "搜索中", "stopping": "正在停止", "stopped": "已由你停止", "done": "已完成", "error": "错误" },
-        "shrineCap": "公会的神龛等级（上限；留空 = 游戏最高等级）",
+        "places": {"title":"按地点搜索","titleTip":"一次覆盖多个星球和等级的运行：先对每个勾选的地点看一眼，在最好的地点（主地点）做完整搜索，然后在该结果之上对其他地点看第二眼：只搜索其中最好的 {{n}} 个，且仅当其仍可能胜出时。其余地点保留看一眼的数值和“仍然搜索”按钮。它在运行器中运行，关闭此窗口后仍会继续。","show":"显示","hide":"隐藏","start":"搜索地点","earlier":"之前的地点运行","picker":"地点","pickedCount":"{{n}} / {{total}} 个地点","pickerTip":"每个星球（与“仅星球”相同的列表），等级 T0 到 T5。勾选等级表头或星球名称会勾选整列或整行。","planet":"星球","survival":"生存调整项","survivalTip":"死亡可测的地点（其 99% 区间不含 0）会先在主地点结果之上用这些调整项进行生存搜索。","runTitle":"地点运行","home":"主地点","deathsLimit":"死亡上限","deathsLimitTip":"算作会死亡的每玩家每小时死亡次数。留空：无上限，仅凭死亡不会舍弃任何地点（由其数值决定）。设置后：任何最新死亡次数（如有生存搜索，则为其后）达到或超过此值的地点都会被舍弃，主地点为低于此值的最佳地点（如有）。","deathsLimitNone":"无","allowance":"余量","allowanceTip":"主地点搜索确认收益的两倍：最佳情况加上此值仍达不到目前最佳地点的地点会被舍弃。","progress":"进度","runs":"次运行","part":{"firstLook":"第一眼","homeSearch":"主地点搜索","secondLook":"第二眼","survival":"生存搜索","searches":"搜索"},"col":{"place":"地点","status":"状态","goal":{"profit":"队伍利润/天","exp":"队伍经验/小时"},"goalTip":"该地点的总计：其搜索的改动在新的运行上测得，± 其 99 % 区间。灰色数字只是看一眼（该地点尚未搜索）。","deaths":"死亡/小时","deathsTip":"每玩家每小时死亡次数。","changes":"改动","cost":"花费","costTip":"该地点相对原队伍的全部改动的花费：主地点搜索、生存搜索和它自己的花费之和。"},"st":{"home":"主地点","homeDone":"主地点，完成","homeWith":"主地点，{{what}}","waiting":"等待中","searching":"搜索中","survivalRunning":"生存搜索","measuring":"测量中","searched":"已搜索","searchedAnyway":"已强制搜索","dropped":"已舍弃：最佳情况 {{best}} < {{lo}}","droppedTip":"其一眼的上限加上余量低于目前最佳的下限。","notBest": "不在最好的 {{n}} 个之中","notBestTip": "除主地点外，只搜索第二眼中最好的 {{n}} 个地点。该地点保留其看一眼的数值；“仍然搜索”会对它进行完整搜索。","dies":"会死亡","diesTip":"其最新死亡次数（如有生存搜索，则为其后）达到或超过死亡上限。"},"others":"其他地点","othersTip":"除主地点、第二眼中最好的 {{n}} 个地点以及另外搜索过的地点之外的所有地点。","lookOnly":"只是看一眼：该地点尚未搜索。","open":"打开","apply":"应用","anyway":"仍然搜索","anywayTip":"对该地点进行完整搜索，跳过生存规则和舍弃规则。","noPlaces":"请至少勾选一个地点。","placesRunning":"运行器中有一次地点运行正在进行：显示在下方。开始搜索前请先停止它。","searchRunning":"运行器中有一次搜索正在进行：开始地点运行前请先停止它或等它结束。","anywayBusy":"运行仍在进行：请先停止它或等它结束，然后再按“仍然搜索”。","anywayQueued":"{{place}} 将进行完整搜索。","applied":"已应用 {{place}}：其改动，并把区域和等级设为该地点。","deathsLimitBad":"死亡上限必须留空（无上限）或为正数。"},
+        "shrineCap": "公会各神龛等级（各自为该神龛的上限；留空 = 游戏最高等级）",
+        "shrineCapFrom": "已按所勾选玩家的 Combat Tracker 导入中的公会神龛等级填写（取其中最高）；可直接输入覆盖。",
         "players": "玩家",
         "zone": "区域",
         "tier": "难度",
-        "choicesNote": "打开此窗口时，标签页中有配置的玩家默认勾选；在此的更改只影响本次搜索。",
+        "choicesNote": "标签页中有配置的玩家默认勾选；关闭后再打开此窗口，你的勾选保持不变。名字下方的“搜索”表示是否为该玩家尝试更改：对无法更改其配置的玩家取消勾选，他仍以现有配置参战。此选择会按角色记住。在此的更改只影响本次搜索。",
+        "searchTick": "搜索",
+        "searchTickFor": "为 {{player}} 搜索更改",
+        "simulatedOnly": "仅模拟",
+        "noAbilities": "缺少 {{players}} 的已学技能列表：搜索不会为其尝试其他技能。如需包含，请导入其本人从 Combat Tracker 导出的角色数据。",
         "exportLeverOff": "需要角色导出，它来自 Tracker 导入。",
         "exportFromTracker": "物品和技能：Tracker 导入",
         "exportFromNone": "物品和技能：无",
+        "exportItemsOnly": "物品：Tracker 导入；技能：无",
+        "exportAbilitiesOnly": "技能：Tracker 导入；物品：无",
+        "noCoinHeld": "Tracker：未持有金币",
         "levers": "搜索范围",
         "lever": {
             "equip": {
@@ -250,10 +306,11 @@
         "earlier": "以往的搜索",
         "load": "显示",
         "noPlayers": "请至少勾选一名要模拟的玩家。",
+        "noSearched": "请至少为一名玩家勾选“搜索”。",
         "badBudget": "{{player}} 的预算不是有效的金币数。",
         "badMaxPayback": "回本期限不是有效的天数（0 表示不限）。",
         "badMinGain": "值得显示的最小收益不是有效的百分比（0 或以上）。",
-        "badShrineCap": "公会的神龛等级不是有效的整数（留空表示游戏最高等级）。",
+        "badShrineCap": "公会的{{shrine}}等级不是 0 或以上的整数（留空表示游戏最高等级）。",
         "shrine": {
             "split": "需要 {{tokens}} 公会代币；公会信用点：以市场物品购买需 {{coin}} 金币，或用剩余的 {{alt}} 公会代币支付"
         },
@@ -278,7 +335,7 @@
             "stageAccepting": "正在采纳…",
             "stageSkipping": "正在跳过…",
             "col": { "stage": "阶段", "state": "状态", "round": "轮次", "runs": "运行次数", "hours": "模拟小时", "contending": "仍在竞争", "paused": "暂时搁置", "dropped": "已排除", "part": "阶段", "progress": "进度", "progressTip": "已排除的改动占本阶段全部改动的比例。按改动计数，不是时间。", "detail": "详情" },
-            "st": { "done": "已完成", "running": "运行中", "waiting": "等待中", "halted": "已停止", "skipped": "未运行", "ended": "由你结束", "searching": "搜索中", "checking": "核对领先者", "checkingWinner": "核对胜出者" },
+            "st": { "done": "已完成", "running": "运行中", "waiting": "等待中", "halted": "已停止", "skipped": "未运行", "ended": "由你结束", "searching": "搜索中", "checkingWinner": "核对胜出者" },
             "stage": "阶段",
             "candidatesLeft": "剩余候选",
             "runs": "运行次数",
@@ -322,8 +379,6 @@
             "skippedNoPick": "未运行：没有选出任何更改。",
             "keptRuns": "本轮 {{total}} 次运行中有 {{kept}} 次沿用停止前的结果", "keptRunsOne": "本轮 {{total}} 次运行中有 {{kept}} 次沿用停止前的结果", "leftOutGoesOn": "核对未通过，已剔除，搜索继续：", "leftOutEnded": "核对未通过，已剔除：", "unsureGoesOn": "太小，无法判断，搜索继续：", "unsureEnded": "太小，无法判断：", "leftOutPlain": "核对未通过，已剔除", "backInRace": "{{n}} 个候选重新参与竞争", "backInRaceOne": "{{n}} 个候选重新参与竞争", "leftOutTip": "{{change}}：{{ending}}，基于新的运行（每侧 {{seeds}} 次）。每位用户的共享战利品收益 {{gain}}；买家收益 {{buyer}}。",
             "skippedNoStep": "未运行：没有接受任何步骤。",
-            "phaseSearch": "搜索仍在竞争的候选",
-            "phaseReading": "用新运行核对领先者",
             "runsOf": "{{done}} / {{total}} 次运行",
             "runsOfOne": "{{done}} / {{total}} 次运行",
             "upTo": "最多 {{n}} 次运行",
@@ -331,7 +386,24 @@
             "timeLeft": "剩余 {{time}}",
             "done": "完成",
             "secondsPerRunCap": "每次运行秒数",
-            "elapsed": "已用时间"
+            "elapsed": "已用时间",
+            "inFlight": "{{n}} 次运行进行中",
+            "inFlightOne": "{{n}} 次运行进行中"
+        },
+        "chart": {
+            "round": "轮次",
+            "toBeat": "需超越",
+            "paybackUp": "{{col}}（越短越靠上）",
+            "rounds": "{{n}} 轮",
+            "roundsOne": "{{n}} 轮",
+            "running": "运行中",
+            "firstLook": "初步结果：来自最初几次运行的数值，尚无折线。",
+            "noFigures": "目前没有任何更改具备数值所需的 {{n}} 次新运行。",
+            "noFiguresEnded": "没有任何更改具备过数值所需的 {{n}} 次新运行。",
+            "noRounds": "{{stage}}：在第一轮完成前已结束，因此没有图表。",
+            "tipFigure": "{{value}} [{{low}}, {{high}}] · 第 {{round}} 轮",
+            "tipFigureOne": "{{value}} · 第 {{round}} 轮",
+            "groupsStage": "{{stage}}·预算分组"
         },
         "rounds": {
             "coverageK": "覆盖率",
@@ -369,6 +441,47 @@
             "none": "暂无领先者"
         },
         "result": {
+            "ch": {
+                "list": "所有改动",
+                "listNote": "（{{n}} 项：每项最后的数值及出局原因）",
+                "old": "此结果保存于搜索记录每项改动的最后数值和原因之前；重新运行即可查看。",
+                "figure": "买家收益",
+                "stateCol": "状态或原因",
+                "current": "当前配置",
+                "at": "第 {{round}} 轮，{{stage}}",
+                "kind": {
+                    "house": "房屋",
+                    "shrine": "神龛",
+                    "equip": "装备",
+                    "food": "食物",
+                    "drink": "饮料",
+                    "ability": "技能",
+                    "order": "技能顺序",
+                    "trigger": "触发条件",
+                    "owned": "已拥有的物品",
+                    "other": "其他"
+                },
+                "state": {
+                    "contending": "竞争中",
+                    "leader": "领先",
+                    "paused": "暂时搁置",
+                    "refuted": "被选取检查排除",
+                    "out": "出局",
+                    "overBudget": "超出预算",
+                    "overPayback": "回本太慢",
+                    "notBestInSlot": "不是该栏位最佳",
+                    "dominated": "没有任何属性更好",
+                    "otherStyle": "仅有其他风格的加成"
+                },
+                "why": {
+                    "bar": "最好情况低于值得显示的最小收益（{{bar}}）",
+                    "payback": "即使最好情况也无法在 {{days}} 天内回本",
+                    "beaten": "被 {{by}} 超过",
+                    "tied": "与 {{by}} 打平",
+                    "apart": "成本未知：{{note}}",
+                    "apartBare": "成本未知"
+                }
+            },
             "goal": "目标",
             "baseProfit": "当前利润（每名玩家每天）",
             "baseProfitTip": "队伍按当前配置的每日利润，除以玩家人数：这里每项收益的比较基准。",
@@ -442,6 +555,10 @@
             "leftOutPaybackOne": "1 项超过回本期限",
             "leftOutBudget": "{{n}} 项超出预算",
             "leftOutBudgetOne": "1 项超出预算",
+            "leftOutNotBest": "{{n}} 项不是该栏位最佳",
+            "leftOutNotBestOne": "1 项不是该栏位最佳",
+            "notBestInSlot": "不是该栏位最佳",
+            "notBestInSlotNote": "（{{n}} 项，不提供：每项都是强化一件不是该栏位最佳的已穿戴装备）",
             "upperChip": "上限",
             "pricesChip": "价格：旧快照",
             "overPaybackShow": "显示这 {{n}} 项回本太慢的改动",
@@ -513,6 +630,28 @@
             "page": "此处",
             "result": "搜索中",
             "level": "{{skill}}等级"
+        }
+    },
+    "personalBuffs": {
+        "global": "全局",
+        "perPlayer": "个人"
+    },
+    "rulesSwitch": {
+        "label": "规则",
+        "live": "正式服",
+        "test": "测试服",
+        "same": "目前两个服务器的规则相同。",
+        "unverifiedTitle": "未经验证的规则",
+        "unverifiedHint": "没有来源能确定这些规则；每项默认采用原版模拟器的理解。",
+        "toggles": {
+            "CHARGE_USES_CAST_SPEED": "施法速度缩短蓄力（龙息）",
+            "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "蓄力期间被眩晕或沉默会消耗冷却",
+            "SPECIAL_ONCE_AT_BEST_GRADE": "每个特殊护符词条只计一次，取最高等级"
+        },
+        "notes": {
+            "dragonbreathHit": "龙息命中：常规命中公式，10 + 攻击等级 对 10 + 防御等级。",
+            "thornsCritSource": "荆棘和反击使用其拥有者的暴击率和暴击伤害。",
+            "smiteCurve": "惩戒随目标最大生命值线性增长，10,000 时达到满额。"
         }
     }
 }
