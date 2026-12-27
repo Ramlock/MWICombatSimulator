@@ -143,5 +143,24 @@ const stopLinear = (factor, room) => (p, knee) => Math.max(0, Math.min(room, kne
     }
 }
 
+// ---- A next level the books already bought reach costs nothing more: it does not end the walk ----
+// The gain per level is far above what any level's books cost and stops at a knee, so every level up to the knee is worth its books and none past it is:
+// the walk must end exactly there. Below about level 20 the levels are less than 500 XP apart, so one 500 XP book covers several of them.
+{
+    const bookXp = 500, price = 5e4, limit = HORIZON_DAYS, rich = 1e6;
+    const booksFor = (L) => 1 + Math.ceil(XP[L - 1] / bookXp); // the first book teaches level 1 with no XP
+    const sw = (perLevel, knee, dayOne) => switchChangeAt({ dayOne, costAt: (L) => price * booksFor(L), xpAfter: (L) => (booksFor(L) - 1) * bookXp, newPerDay: 0, newPerLevel: perLevel, newKnee: knee, oldXp: 0, oldPerDay: 0, oldPerLevel: 0 });
+    check(booksFor(2) === booksFor(3), 'setup: with a 500 XP book, level 3 of a new ability needs no further book after level 2');
+    const s30 = stopOf({ from: 0, changeAt: sw(rich, 30, 1000), limit, table: XP });
+    check(s30.level === 30 && s30.cost === price * booksFor(30), 'free level: a switch whose gain pays for 30 levels is recommended at 30, not where one book covers two levels', JSON.stringify(s30));
+    const held = (from, knee, perLevel) => { const x0 = XP[from - 1], n = (L) => Math.ceil((XP[L - 1] - x0) / bookXp); return { n, stop: stopOf({ from, limit, table: XP, changeAt: booksChangeAt({ xpNow: x0, perDay: 0, costAt: (L) => price * n(L), xpAfter: (L) => x0 + n(L) * bookXp, perLevel, knee }) }) }; };
+    const h = held(5, 18, rich);
+    check(h.n(6) === h.n(7) && h.stop.level === 18 && h.stop.cost === price * h.n(18), 'free level: a held ability under level 20 is raised past the levels one book covers', JSON.stringify(h.stop));
+    const one = stopOf({ from: 0, changeAt: sw(0, undefined, 1e6), limit, table: XP });
+    check(one.level === 1 && one.cost === price, 'free level: levels that earn nothing are still not bought (a switch worth its first book alone stops at level 1)', JSON.stringify(one));
+    const change = (gains) => (L) => ({ cost: 100, gain: gains[L], leads: [] }), end = (gains) => stopOf({ from: 0, changeAt: change(gains), limit, table: XP.slice(0, 3) }).level;
+    check(end([0, 50, 50, 60]) === 3 && end([0, 50, 49, 60]) === 1, 'free level: taken when it loses no Coin, not taken when it does');
+}
+
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);

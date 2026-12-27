@@ -45,7 +45,7 @@ The game's experience table is `tools/whatif/levelExperienceTable.json` (`table[
 
 `stoppingLevel({ from, changeAt, limit, measuredTo, table, top = 200 })`
 
-- Levels one at a time while the next level alone still pays back within `limit` (the Payback limit, or the horizon when there is none); the top level is the only other end.
+- Levels one at a time while the next level alone still pays back within `limit` (the Payback limit, or the horizon when there is none); the top level is the only other end. A next level that needs no further book (the books already bought reach it: below about level 20 a 500 XP book covers several levels) costs nothing, so it has no payback to judge: it is taken as long as it loses no Coin over the limit, and the walk goes on to the next level that does cost something.
 - `changeAt(level)` gives the change of having `level` instead of today (as `payback` takes it; its leads in the same order at every level, with the same `without` clocks). The next level alone is the change from `n` to `n + 1`: the difference in cost and day-one gain, and each lead's `with` at `n + 1` against its `with` at `n`, judged by `payback` with `maxDays = limit`.
 - Returns `{ level, levels, cost, payback, pastMeasured }`: where the recommendation stops (`from` when not one level pays back), how many levels, the whole change's cost and payback, and whether the level lies past `measuredTo` (today's level plus the largest measured step), so the search knows to measure further. The next level alone keeps the leads' knees.
 
