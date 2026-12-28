@@ -48,6 +48,7 @@
         "specialAbilityResults": "Resultados das técnicas especiais",
         "equipmentSets": "Conjuntos",
         "importExport": "Importar/Exportar",
+        "imported": "✓ Importado: {{names}}",
         "darkMode": "Modo escuro",
         "isoNumbers": "Números ISO",
         "installTracker": "Instalar o rastreador de combate",

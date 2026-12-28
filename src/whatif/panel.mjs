@@ -1122,7 +1122,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
                 const first = k === 0 && j === 0, inside = j < mine.length - 1 ? ' whatif-line' : '';
                 const cost = ownCost ? (j === 0 ? over(`<td class="num"${sum}>${costCell({ cost: mine.reduce((a, x) => a + x.cost, 0), costBound: s.costBound })}</td>`, mine.length) : '') : first ? over(`<td class="num">${costCell(s)}</td>`, n) : '';
                 const path = ownPath ? pathCell(m, t).replace('class="wrap"', `class="wrap${inside}"`) : first ? over(pathCell(s, t), n) : '';
-                return `<tr${cls}${first ? '' : ' data-set-line'}>${first ? over(num1, n) : ''}${j === 0 ? over(`<td data-set-player>${esc(m.player)}</td>`, mine.length) : ''}<td class="chg${inside}" title="${tip}"${first ? ` data-set="${n}"` : ''}>${shown(m)}${first ? marks : ''}</td>` +
+                return `<tr${cls ? cls.replace('class="', 'class="whatif-set ') : ' class="whatif-set"'}${first ? '' : ' data-set-line'}>${first ? over(num1, n) : ''}${j === 0 ? over(`<td data-set-player>${esc(m.player)}</td>`, mine.length) : ''}<td class="chg${inside}" title="${tip}"${first ? ` data-set="${n}"` : ''}>${shown(m)}${first ? marks : ''}</td>` +
                     `${first ? over(gains, n) : ''}${cost}${first ? over(pays, n) : ''}${path}${first ? over(end, n) : ''}</tr>`;
             }));
             return lines.join('');

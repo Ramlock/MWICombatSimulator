@@ -54,12 +54,31 @@ try {
 
     check('the page loads', await load());
 
+    if (shots) {
+        fs.mkdirSync(shots, { recursive: true });
+        await js(`document.getElementById('mooPassToggle').scrollIntoView({ block: 'center' }), true`); await sleep(300);
+        fs.writeFileSync(path.join(shots, 'switches-page.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        await js('window.scrollTo(0, 0), true');
+    }
+
     // Group, All players.
     check('the popup opens', await openPopup());
     await tab('group-combat-tab'); await setBox('inputSetGroupCombatAll', JSON.stringify(party));
     await importClick();
     check('all players: a good import closes the popup', await closed());
     check('all players: the tabs show the names', JSON.stringify(await tabs()) === JSON.stringify(['Alice', 'Bob', 'Cara', 'Player 4', 'Player 5']), JSON.stringify(await tabs()));
+    // The line beside the buttons: who was imported (a blank player of the pasted group is not named), in the page's language, moving nothing, gone after a few seconds.
+    const note = () => js(`(() => { const e = document.getElementById('importNote'); return e.hidden ? '' : e.textContent; })()`);
+    const places = () => js(`JSON.stringify([...document.querySelectorAll('#buttonEquipmentSets, #buttonImportExport, #buttonWhatIf, #darkModeToggle, #isoNumbersToggle, #playerTab')].map((e) => { const b = e.getBoundingClientRect(); return [e.id, b.left, b.top]; }))`);
+    check('all players: a line says who was imported', await note() === '✓ Imported: Alice, Bob, Cara', await note());
+    const withNote = await places();
+    check('the line covers no other control', await js(`(() => { const n = document.getElementById('importNote').getBoundingClientRect(); return [...document.querySelectorAll('button, input, select, label')].filter((e) => e.offsetParent).every((e) => { const b = e.getBoundingClientRect(); return b.right <= n.left || b.left >= n.right || b.bottom <= n.top || b.top >= n.bottom; }); })()`));
+    if (shots) {
+        fs.mkdirSync(shots, { recursive: true });
+        fs.writeFileSync(path.join(shots, 'import-note.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    }
+    check('the line goes after a few seconds', await until(`document.getElementById('importNote').hidden`, 9000));
+    check('no button or switch moves when it goes', await places() === withNote, withNote + ' ' + await places());
     check('all players: the boxes are emptied', (await js(`document.getElementById('inputSetGroupCombatAll').value`)) === '');
     if (shots) {
         await sleep(500);
@@ -74,6 +93,7 @@ try {
     await setBox('inputSetGroupCombatplayer4', JSON.stringify(set('Dan', 44)));
     await importClick();
     check('per-player boxes: a good import closes the popup', await closed());
+    check('per-player boxes: the line names that player alone', await note() === '✓ Imported: Dan', await note());
     check('per-player boxes: the tab shows the name', (await tabs())[3] === 'Dan', JSON.stringify(await tabs()));
 
     // Solo.
@@ -81,6 +101,7 @@ try {
     await setBox('inputSetSolo', JSON.stringify(set('Eve', 55)));
     await importClick();
     check('solo: a good import closes the popup', await closed());
+    check('solo: the line names the player', await note() === '✓ Imported: Eve', await note());
     check('solo: the tab shows the name', (await tabs())[0] === 'Eve', JSON.stringify(await tabs()));
     check('solo: the box is emptied', (await js(`document.getElementById('inputSetSolo').value`)) === '');
 
@@ -89,7 +110,9 @@ try {
 
     // A bad paste: the popup stays open and the text stays in the box (no import, nothing reset).
     await tab('solo-tab'); await setBox('inputSetSolo', '{nope');
+    await js(`document.getElementById('importNote').hidden = true`);
     await importClick(); await sleep(1200);
+    check('a bad paste: no line', await note() === '', await note());
     check('a bad paste: the popup stays open', await shown('importExportModal'));
     check('a bad paste: the pasted text stays in the box', (await js(`document.getElementById('inputSetSolo').value`)) === '{nope');
     check('a bad paste: the tabs are as they were', JSON.stringify(await tabs()) === JSON.stringify(['Eve', 'Bob', 'Cara', 'Dan', 'Player 5']), JSON.stringify(await tabs()));

@@ -48,6 +48,7 @@
         "specialAbilityResults": "Special Ability Results",
         "equipmentSets": "Equipment Sets",
         "importExport": "Import/Export",
+        "imported": "✓ Imported: {{names}}",
         "darkMode": "Dark Mode",
         "isoNumbers": "ISO numbers",
         "installTracker": "Install the combat tracker",

@@ -38,7 +38,7 @@
         .whatif-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
         .whatif-table th.num { text-align: right; }
         .whatif-table td.whatif-span { text-align: center; }
-        .whatif-table th.num + th:not(.num), .whatif-table td.num + td:not(.num) { padding-left: 16px; }
+        .whatif-table th.num + th:not(.num), .whatif-table td.num + td:not(.num), .whatif-table tr.whatif-set > td.wrap { padding-left: 16px; }
         .whatif-rounds .whatif-table { table-layout: fixed; width: 100%; }
         .whatif-rounds .whatif-table th.c-cost { width: 6em; }
         .whatif-rounds .whatif-table th.c-hours { width: 7em; }
@@ -102,6 +102,8 @@
         .whatif-pcell .whatif-chip { white-space: normal; align-self: flex-start; font-size: .75rem; }
         body.dark-mode #whatIfBudgets input.form-control.is-invalid { border-color: #dc3545; }
         body.dark-mode .whatif-warn { color: #f0c060; }
+        /* A switch that is off, on the whole page: dark, with a light edge and knob. On is blue, and greyed out is Bootstrap's own half opacity. */
+        body.dark-mode .form-switch .form-check-input:not(:checked) { background-color: #212529; border-color: #adb5bd; background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23adb5bd'/%3e%3c/svg%3e"); }
         body.dark-mode .whatif-progress { background-color: #1e2125; border: 1px solid #6c757d; }
         body.dark-mode .whatif-progress .progress-bar { background-color: #3d8bfd; }
         .whatif-parts-table td.whatif-part-label { white-space: normal; overflow-wrap: anywhere; }
@@ -214,6 +216,7 @@
         .whatif-stage-done.whatif-pending:disabled { opacity: 1; color: #f0c060; border-color: #b07800; }
         body.dark-mode #whatIfModal .whatif-table > thead th { background: #2b3035; }
         body.dark-mode #whatIfModal .whatif-table > tbody > tr:nth-child(even) > td { background-color: rgba(255, 255, 255, .03); }
+        body.dark-mode #whatIfModal .whatif-table > tbody > tr.whatif-set > td { background-color: transparent; } /* a set's lines are one row: one background */
         #whatIfModal .whatif-table td.num, .whatif-fig-v { font-variant-numeric: tabular-nums; }
         #whatIfModal .whatif-best .whatif-best-table, #whatIfModal .whatif-rounds .whatif-table { margin-bottom: .75rem; }
         .whatif-parts-table tr.whatif-part-running .whatif-part-mark { color: #6ea8fe; }
@@ -1008,6 +1011,10 @@
                                     data-bs-toggle="modal" data-bs-target="#whatIfModal" data-i18n="common:whatIf.button">
                                     What-if
                                 </button>
+                            </div>
+                            <div class="col-md-auto px-0 position-relative">
+                                <!-- Out of the flow: the row and the switches beside it never move when it comes and goes. -->
+                                <span id="importNote" class="position-absolute text-nowrap text-success fw-semibold py-2" role="status" hidden></span>
                             </div>
                         </div>
                         <div class="row mb-2 pt-3">

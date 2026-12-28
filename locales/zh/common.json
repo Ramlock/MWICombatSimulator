@@ -48,6 +48,7 @@
         "specialAbilityResults": "特殊能力结果",
         "equipmentSets": "模拟装备方案",
         "importExport": "导入/导出",
+        "imported": "✓ 已导入：{{names}}",
         "darkMode": "黑暗模式",
         "isoNumbers": "ISO 数字格式",
         "installTracker": "安装战斗记录脚本",

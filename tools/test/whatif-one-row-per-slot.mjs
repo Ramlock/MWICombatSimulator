@@ -94,18 +94,18 @@ const alike = (a, b) => JSON.stringify([a.result.steps, a.result.searchSteps, a.
 {
     // Another item for the legs, cheaper than the owned ones sell for: one gains, one loses. The owned item one level down is never offered.
     const market = M({ [LEGS]: { 3: { a: 500_000, b: 0 }, 4: { a: 0, b: 1_000_000 } }, '/items/rainbow_plate_legs': { 5: { a: 900_000, b: 0 } }, '/items/burble_plate_legs': { 5: { a: 100_000, b: 0 } } });
-    const run = await runSynthetic(one([{ match: swap('rainbow_plate_legs'), loot: 80_000 }, { match: swap('burble_plate_legs'), loot: -40_000 }], market), { ...flags, slots: 'legs', 'max-steps': 3 }), [a] = run.result.steps;
+    const run = await runSynthetic(one([{ match: swap('rainbow_plate_legs'), loot: 80_000 }, { match: swap('burble_plate_legs'), loot: -40_000 }], market), { ...flags, swaps: true, slots: 'legs', 'max-steps': 3 }), [a] = run.result.steps;
     check('a cheaper item that gains is taken, one that loses is not', run.result.steps.length === 1 && /rainbow_plate_legs \+5$/.test(a.desc) && near(a.gain, 80_000, 3000), say(run));
     check('it frees Coin: its cost is below 0, it has no payback, and nothing is spent', near(a?.cost, 900_000 - sold) && a?.payback === null && a?.runningCost === 0 && run.result.confirmation?.cost === 0, JSON.stringify([a?.cost, a?.payback, a?.runningCost]));
     const ids = new Set(run.rounds.flatMap((r) => r.pools.flatMap((p) => p.leaders.map((l) => l.id))));
     check('the owned item sold down a level is never tried, before or after the swap', !run.result.candidateList.some((c) => /crimson_plate_legs\+3/.test(c.id)) && ![...ids].some((id) => /crimson_plate_legs\+3/.test(id)), [...ids].join(' '));
 }
 {
-    // The body one level up gains about the smallest gain worth showing (0.12 % of 900k = 1,080 a day): it stops at the run limit, alone.
-    const ID = 'Alice:body=crimson_plate_body+5', at = (loot, searchBonus = 0) => one([{ match: up('body', 1), loot, searchBonus }]), opts = { ...flags, slots: 'body', 'max-steps': 2 };
+    // The body one level up gains about the smallest gain worth showing (0.12 % of 900k = 1,080 a day): it stops at the run limit, alone. It costs 10k, so it pays back in time.
+    const ID = 'Alice:body=crimson_plate_body+5', near10k = M({ '/items/crimson_plate_body': { 4: { a: 0, b: 1_000_000 }, 5: { a: 970_000, b: 0 } } }), at = (loot, searchBonus = 0) => one([{ match: up('body', 1), loot, searchBonus }], near10k), opts = { ...flags, slots: 'body', 'max-steps': 2 };
     const state = (r) => r.result.changes.find((c) => c.id === ID)?.state, wasNear = (r) => r.rounds.some((x) => x.stage === 'screen' && x.pools.some((p) => p.leaders.some((l) => l.id === ID && l.status === 'near')));
     const yes = await runSynthetic(at(1300), opts), step = yes.result.steps[0];
-    check('at the limit: the best one gets the check on fresh runs, passes and is recommended', wasNear(yes) && step?.id === ID && step.fresh?.accepted && step.fresh.seeds >= 16 && state(yes) !== 'near' && yes.seen.checking.has('step 1'), say(yes) + state(yes));
+    check('at the limit: the best one gets the check on fresh runs, passes and is recommended', wasNear(yes) && step?.id === ID && step.fresh?.accepted && step.fresh.seeds >= 16 && state(yes) !== 'near' && yes.seen.checking.has('step 1'), say(yes) + state(yes) + JSON.stringify(yes.result.notConfirmed));
     const no = await runSynthetic(at(-5000, 6300), opts), last = no.rounds.filter((r) => r.stage === 'screen').at(-1);
     check('at the limit: the fresh runs say no: nothing is recommended and the search ends', wasNear(no) && !no.outcome.stopped && no.result.steps.length === 0 && no.seen.checking.has('step 1'), say(no));
     check('at the limit: it stays listed as before, in no left-out list', state(no) === 'near' && last.pools.some((p) => p.leaders.some((l) => l.id === ID && l.status === 'near')) && ![...no.result.notConfirmed, ...no.result.overPayback].some((c) => c.id === ID), state(no));
