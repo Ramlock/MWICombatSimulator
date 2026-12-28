@@ -94,6 +94,24 @@ const withTrigger = () => ({ ...result, setups: result.setups.map((x, i) => (i ?
 // serveBooks: a result with ability books: a books step with its total (levels, cost, payback) marked "not even" with its knee, a switch step marked
 // "evenness assumed" with the levels its gain's high end would reach, and the rows not bought, each with its reason (one past 5 years, one not measured).
 let serveBooks = false;
+// serveRows: a result with a row bought once over two steps, a set of two players, and a left-out change of each reason (invented players and figures).
+const rowsResult = (() => {
+    const step = (player, desc, gain, cost, days, more = {}) => ({ id: desc, player, kind: 'equip', desc: `${player} ${desc}`, gainPerUser: gain, sePerUser: gain * 0.06, buyerNet: gain, buyerNetSe: gain * 0.06, sharedGainPerUser: gain, cost, payback: days, paybackOwn: days, costPath: 'buy, sell old', note: '', accepted: true, ops: [{ op: 'level', player, skill: 'magic', delta: 1 }], ...more });
+    const member = (player, desc, cost, gain) => ({ id: desc, player, desc: `${player} ${desc}`, kind: 'equip', cost, costPath: 'buy, sell old', note: '', marginal: { gainPerUser: gain, sePerUser: gain * 0.1 } });
+    const mage = { style: 'magic', element: 'fire', kind: 'magic' }, none = { styles: [], elements: [] };
+    const out = (player, slot, change, bound, wants) => ({ id: `${player}:${slot}`, player, slot, desc: `${player} ${slot} ${change}`, bound, wants });
+    return { ...result, budgets: { Alice: 5e6, Bob: 5e6, Cara: 5e6 }, players: ['Alice', 'Bob', 'Cara'],
+        steps: [
+            step('Alice', 'feet cotton_boots +0 -> sorcerer_boots +3', 104000, 240000, 2.3, { mergedFrom: [1, 3] }),
+            step('Alice', 'legs royal_nature_robe_bottoms +0 -> royal_fire_robe_bottoms +0', 90000, -350000, null),
+            { ...step('Alice', 'set', 128000, 840000, 6.6), player: null, kind: 'set', payer: 'Alice', buyers: { Alice: { buyerNet: 74000, buyerNetSe: 5000, cost: 490000, payback: 6.6 }, Bob: { buyerNet: 60000, buyerNetSe: 5000, cost: 350000, payback: 5.8 } },
+                members: [member('Alice', 'head cotton_hat +2 -> +5', 290000, 40000), member('Alice', 'ring ring_of_rare_find +0 -> ring_of_critical_strike +0', 200000, 34000), member('Bob', 'body crimson_plate_body +3 -> +5', 230000, 38000), member('Bob', 'feet crimson_boots +0 -> +3', 120000, 22000)] },
+        ],
+        singles: [], notConfirmed: [], overBudget: [], overPayback: [], dominated: [], apart: [], changes: [], confirmation: null,
+        otherStyle: [out('Alice', 'body', 'silk_robe_top +2 -> crimson_plate_body +2', { ...none, penalty: ['magicAccuracy'] }, mage), out('Alice', 'main_hand', 'redwood_fire_staff +1 -> redwood_water_staff +1', { styles: ['magic'], elements: ['water'] }, mage),
+            out('Bob', 'head', 'crimson_helmet +0 -> umbral_hood +0', { styles: ['ranged'], elements: [] }, { style: 'melee', element: null, kind: 'slash' }), out('Cara', 'head', 'umbral_hood +3 -> crimson_helmet +3', { ...none, defenseOnly: true }, { style: 'ranged', element: null, kind: 'ranged' })] };
+})();
+let serveRows = false;
 const bookStep = (id, desc, cost, payback, book, versus, ops) => ({ id, player: 'Player 1', desc, gain: 2600, se: 300, gainPerUser: null, sePerUser: null, buyerNet: 2600, buyerNetSe: 300, cost, payback, costPath: 'books', note: '', accepted: true, ops, book, versus });
 const booksResult = {
     ...result,
@@ -155,7 +173,7 @@ const server = http.createServer((req, res) => {
     if (/^\/api\/results\/[^/]+\/rounds$/.test(url.pathname)) { roundsFetches++; return send(res, 200, savedRounds); }
     if (url.pathname === '/api/results/search-stopped') return send(res, 200, stoppedReport());
     if (url.pathname === '/api/results/search-other') return send(res, 200, { ...result, request: otherRequest });
-    if (url.pathname.startsWith('/api/results/')) return send(res, 200, serveBooks ? booksResult : serveBig ? bigResult : serveOlder ? olderResult : serveTrigger ? withTrigger() : result);
+    if (url.pathname.startsWith('/api/results/')) return send(res, 200, serveRows ? rowsResult : serveBooks ? booksResult : serveBig ? bigResult : serveOlder ? olderResult : serveTrigger ? withTrigger() : result);
     if (url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     const file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
     if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
@@ -290,6 +308,10 @@ try {
     await js(`(() => { const b = document.querySelector('#whatIfBudgets input[data-player="Player 2"]'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('whatIfPlayer_2').click(); document.getElementById('whatIfPlayer_1').click(); return true; })()`);
     await js(reopen);
     check('opening again after ticking back the player that holds data shows it ticked alone', await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-simulate')].map((b) => b.checked).join() === 'true,false,false,false,false' && document.getElementById('whatIfMessage').textContent === '' && !!document.querySelector('#whatIfBudgets input[data-player="Player 1"]')`));
+    // Every switch of the page and the window: off is dark with a light edge and knob, greyed out the same at half opacity, on is blue. Player 2 is off here, its Search greyed out.
+    const look = await js(`(() => { const of = (e) => { const s = getComputedStyle(e), c = s.backgroundColor.match(/[0-9.]+/g).map(Number); return { on: e.checked, grey: e.disabled, light: Math.max(...c.slice(0, 3)), blue: c[2] > 200 && c[0] < 60, opacity: Number(s.opacity), knob: s.backgroundImage.includes('adb5bd'), edge: s.borderTopColor }; }; const all = [...document.querySelectorAll('.form-switch .form-check-input')].map(of), off = all.filter((x) => !x.on); return { n: all.length, off: off.length, good: off.every((x) => x.light < 60 && x.knob && x.edge === 'rgb(173, 181, 189)' && x.opacity === (x.grey ? 0.5 : 1)) && all.filter((x) => x.on).every((x) => x.blue), all }; })()`);
+    check('switches: off is dark on the whole page, on is blue, greyed out is fainter than off', look.good && look.off >= 5 && look.all.some((x) => x.grey && !x.on) && look.all.some((x) => x.on), JSON.stringify(look));
+    await shot('whatIfModal', 'switches-window.png');
     // The window's own zone and tier for the request (a zone and tier other than the page's).
     const windowZone = await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = s.options[4].value; s.dispatchEvent(new Event('change', { bubbles: true })); const t = document.getElementById('selectWhatIfTier'); t.value = '1'; return s.value; })()`);
     // That zone is a single monster, no planet: the three old ability boxes show there and the ability loadout does not. The first planet of the list is then picked for the next check, and the zone put back after it.
@@ -1061,6 +1083,29 @@ try {
     }
     await js(`i18next.changeLanguage('en').then(() => true)`);
     serveBooks = false;
+    // One row per slot, one line per player in a set, and why each change was left out (rowsResult), at the usual sizes; pictures with --shots.
+    serveRows = true;
+    for (const [w, h] of [[1600, 1000], [1366, 768], [1920, 1080]]) {
+        await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+        await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
+        const lines = `[...document.querySelectorAll('#whatIfResult tr')].filter((r) => r.querySelector('[data-set]') || r.matches('[data-set-line]'))`;
+        // Waited for: the charts under the table are drawn again a moment after the window gets narrower.
+        check(`at ${w}x${h} a set is one line per change, the lines of a player beside their name, on one background, with no horizontal scroll`, await until(`${lines}.length === 4 && (() => { const R = ${lines}, body = document.querySelector('#whatIfModal .modal-body'), who = [...document.querySelectorAll('#whatIfResult [data-set-player]')]; const box = (e) => e.getBoundingClientRect(); return who.map((x) => x.textContent).join() === 'Alice,Bob' && who.every((x) => x.rowSpan === 2) && body.scrollWidth <= body.clientWidth && R.every((r) => r.querySelector('td.chg').textContent.includes('→')) && box(who[1]).top >= box(R[1].querySelector('td.chg')).bottom - 1 && new Set(R.map((r) => box(r.querySelector('td.wrap .whatif-chip')).left)).size === 1 && new Set(R.flatMap((r) => [...r.children].map((c) => getComputedStyle(c).backgroundColor))).size === 1; })()`), await js(`JSON.stringify((() => { const R = ${lines}, b = document.querySelector('#whatIfModal .modal-body'); return { lines: R.length, scroll: [b.scrollWidth, b.clientWidth], chips: R.map((r) => r.querySelector('td.wrap .whatif-chip')?.getBoundingClientRect().left), backs: R.map((r) => [...r.children].map((c) => getComputedStyle(c).backgroundColor)) }; })())`));
+        await js(`(() => { document.querySelector('#whatIfResult [data-set]').scrollIntoView({ block: 'center' }); return true; })()`);
+        if (shots) { await new Promise((r) => setTimeout(r, 300)); await shot('whatIfModal', `rows-steps-${w}.png`); }
+        await openFolds('whatIfDetails', 'whatIfOtherStyle');
+        check(`at ${w}x${h} each left-out change says why, on one line`, await js(`(() => { const R = [...document.querySelectorAll('#whatIfOtherStyle tbody tr')]; return R.map((r) => r.children[2].textContent).join('|') === "lowers magic accuracy|water only; Alice deals fire|ranged only; Bob's style is slash|made for Defense, no ranged stat" && R.every((r) => r.getBoundingClientRect().height < 40); })()`), await js(`document.getElementById('whatIfOtherStyle').textContent`));
+        await js(`(() => { document.getElementById('whatIfOtherStyle').scrollIntoView({ block: 'center' }); return true; })()`);
+        if (shots) { await new Promise((r) => setTimeout(r, 300)); await shot('whatIfModal', `rows-left-out-${w}.png`); }
+    }
+    for (const [lang, why, sum] of [['pt', 'só água; Alice causa dano de fogo', 'Custo do passo inteiro'], ['zh', '仅限水系；Alice 造成火系伤害', '整个步骤的花费']]) {
+        await js(`i18next.changeLanguage('${lang}').then(() => true)`);
+        check(`rows: in ${lang} the reasons and the cost of the whole step read in its language`, await until(`document.getElementById('whatIfOtherStyle')?.textContent.includes(${JSON.stringify(why)}) && [...document.querySelectorAll('#whatIfResult td.num[title]')].some((x) => x.title.includes(${JSON.stringify(sum)}))`), await resultText());
+        await openFolds('whatIfDetails', 'whatIfOtherStyle');
+        if (shots) { await js(`(() => { document.getElementById('whatIfOtherStyle').scrollIntoView({ block: 'center' }); return true; })()`); await new Promise((r) => setTimeout(r, 300)); await shot('whatIfModal', `rows-left-out-${lang}.png`); await js(`(() => { document.querySelector('#whatIfResult [data-set]').scrollIntoView({ block: 'center' }); return true; })()`); await new Promise((r) => setTimeout(r, 300)); await shot('whatIfModal', `rows-steps-${lang}.png`); }
+    }
+    await js(`i18next.changeLanguage('en').then(() => true)`);
+    serveRows = false;
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
     await new Promise((r) => setTimeout(r, 400));
     check('at 1100 wide each player still has one line, and no name is cut', await js(playerLines));

@@ -8,7 +8,8 @@
 //   replaces the request's own. Both are off by default and meant for showing a search from saved runs.
 //
 // Interface (JSON over HTTP):
-//   GET  /api/version              { runner, engine, api }: api is the request and answer format (RUNNER_API, src/whatif/runnerLink.mjs)
+//   GET  /api/version              { runner, engine, api, built, busy }: api is the request and answer format (RUNNER_API, src/whatif/runnerLink.mjs), built the time of
+//                                  its commit in seconds (null: not known), busy whether anything runs in it (a newer runner's start reads both: older.mjs)
 //   POST /api/search               body { setups, options: { zone, tier, comdrop, comexp, moopass, seals, prices | marketplace }, goal, budgets,
 //                                  levers, players, stages, keep, export?, ...the optimizer's own flags without the
 //                                  dashes }; answer { id }. One search at a time: 409 { error, running } otherwise.
@@ -45,6 +46,7 @@ import { isMarketplace } from '../../../src/marketplace.mjs';
 import { PAGE_ORIGIN, PAGE_URL, RUNNER_API, RUNNER_PORT } from '../../../src/whatif/runnerLink.mjs';
 import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
 import { forkJob } from './fork-job.mjs';
+import { builtAt, offerToStop, sayKeepOpen } from './older.mjs';
 import { createPlacesJob } from './places-job.mjs';
 import { createGearJob } from './gear-job.mjs';
 import { simVersion } from '../simversion.cjs';
@@ -182,7 +184,7 @@ export function createRunner(opts = {}) {
     // optimizer it forks is set to the lowest at once (fork-job.mjs), and its run processes take the optimizer's.
     if (opts.lowPriority !== false) os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
     const commit = buildCommit();
-    const version = { runner: RUNNER_VERSION + (commit ? '+' + commit : ''), engine: opts.engine ?? buildEngine(), api: RUNNER_API };
+    const version = { runner: RUNNER_VERSION + (commit ? '+' + commit : ''), engine: opts.engine ?? buildEngine(), api: RUNNER_API, built: opts.built !== undefined ? opts.built : builtAt(ROOT) };
     const simNow = opts.simVersion !== undefined ? opts.simVersion : scenario ? null : simVersion();
     const searches = new Map(); // id -> { state, progress, error, handle }
     let running = null;
@@ -315,7 +317,7 @@ export function createRunner(opts = {}) {
             const url = new URL(req.url, 'http://' + req.headers.host);
             const p = url.pathname;
             let m;
-            if (req.method === 'GET' && p === '/api/version') return send(res, 200, version);
+            if (req.method === 'GET' && p === '/api/version') return send(res, 200, { ...version, busy: !!seams.busy() });
             if (req.method === 'POST' && p === '/api/search') {
                 if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Content-Type must be application/json' });
                 const r = start(await readBody(req));
@@ -379,7 +381,7 @@ export function createRunner(opts = {}) {
     };
 }
 
-// Is the holder of this loopback port one of our runners? Its /api/version answers { runner, engine }; a stranger's server does not.
+// Is the holder of this loopback port one of our runners? Its /api/version answers { runner, engine, built? }; a stranger's server does not.
 // Returns that version, or null for a stranger. A runner of ours busy with a search can take seconds to answer (its event loop is
 // shared with the search's messages, on a full CPU), so the probe waits up to HOLDER_WAIT_MS for an answer. The wait is only that long
 // for a holder that takes the connection and stays silent: a stranger that answers anything (another web server) or refuses the
@@ -389,7 +391,7 @@ export async function holderVersion(port, wait = HOLDER_WAIT_MS) {
     try {
         const r = await fetch(`http://127.0.0.1:${port}/api/version`, { signal: AbortSignal.timeout(wait) });
         const j = await r.json();
-        return r.ok && typeof j?.runner === 'string' && typeof j?.engine === 'string' ? { runner: j.runner, engine: j.engine } : null;
+        return r.ok && typeof j?.runner === 'string' && typeof j?.engine === 'string' ? { runner: j.runner, engine: j.engine, ...(Number.isFinite(j.built) ? { built: j.built } : {}) } : null;
     } catch { return null; }
 }
 
@@ -404,7 +406,7 @@ export function openBrowser(url) {
 
 // Exit codes of a start: 1 = could not start (the port is used by something that is not our runner, or any other failure),
 // 3 = a runner of the same version already answers on the port (the page is opened with --open, nothing is started),
-// 4 = a runner of another version holds the port (nothing is started, nothing is opened).
+// 4 = a runner of another version holds the port (nothing is started, nothing is opened), unless it is older, idle and the player says to stop it (older.mjs).
 export const EXIT_ALREADY_RUNNING = 3;
 export const EXIT_OTHER_VERSION = 4;
 
@@ -426,12 +428,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
                 if (open) openPage();
                 process.exit(EXIT_ALREADY_RUNNING);
             }
-            log(`A What-if runner of another version is already running on ${there}: ${fmt(held)}. This one is ${fmt(r.version)}. Close that one and start this again. The page is not opened.`);
-            process.exit(EXIT_OTHER_VERSION);
+            const end = await offerToStop({ held, mine: r.version, port, log });
+            if (end === 'other') log(`A What-if runner of another version is already running on ${there}: ${fmt(held)}. This one is ${fmt(r.version)}. Close that one and start this again. The page is not opened.`);
+            if (end !== 'free') process.exit(EXIT_OTHER_VERSION);
+            url = await r.listen(port).catch((again) => { log(`The runner could not start: ${again.message}`); process.exit(1); });
+        } else {
+            log(e.code === 'EADDRINUSE' ? `EADDRINUSE: port ${port} is used by another program (not the What-if runner).` : `The runner could not start: ${e.message}`);
+            process.exit(1);
         }
-        log(e.code === 'EADDRINUSE' ? `EADDRINUSE: port ${port} is used by another program (not the What-if runner).` : `The runner could not start: ${e.message}`);
-        process.exit(1);
     }
     log(`What-if runner ${url} (results: ${path.resolve(arg('results', DEFAULT_RESULTS))}, searches at the lowest priority). The page that uses it: ${PAGE_URL}${port === RUNNER_PORT ? '' : `, which looks for a runner on port ${RUNNER_PORT} only`}`);
     if (open) openPage();
+    sayKeepOpen();
 }

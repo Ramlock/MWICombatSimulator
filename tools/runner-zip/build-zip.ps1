@@ -55,7 +55,7 @@ try {
     Copy-Item $node (Join-Path $root 'node.exe')
     # The engine the runner names (server.mjs, buildEngine): the bundle hash of the page built in the same commit.
     if (((git -C $repo show "${sha}:dist/index.html") -join "`n") -notmatch 'bundle\.([0-9a-f]+)\.js') { throw "commit ${short}: dist/index.html names no bundle" }
-    "node v$NodeVersion; engine $($Matches[1]); commit $short" | Set-Content (Join-Path $root 'VERSION.txt')
+    "node v$NodeVersion; engine $($Matches[1]); commit $short; built $(git -C $repo show -s --format=%ct $sha)" | Set-Content (Join-Path $root 'VERSION.txt')
 
     $outFull = [IO.Path]::GetFullPath($Out)
     if (Test-Path $outFull) { Remove-Item -LiteralPath $outFull -Force }

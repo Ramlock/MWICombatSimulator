@@ -5,6 +5,7 @@
 // and where the page's setup differs from the one the search ran on.
 import { MIN_GAIN_PCT } from './minGain.mjs';
 import { EN as TRIG_EN, readChange, readList, changeWords, listWords, termOf } from './trigger-words.mjs';
+import { whyLeftOut } from './leftOutWhy.mjs'; // why a change of another style or element was left out
 import { applyOps, applyMeasured } from './applyOps.mjs';
 import { numberHtml, formatNumber, unitOf } from '../numberFormat.js';
 import { isMarketplace } from '../marketplace.mjs';
@@ -659,6 +660,10 @@ const NAME_TABLES = {
     houseRoomNames: '/house_rooms/', // the "where the page differs" warning holds room hrids
     guildShrineNames: '/guild_shrines/', // a shrine change: "force 2 -> 3"
     combatTriggerComparatorNames: '/combat_trigger_comparators/', // and trigger terms as JSON
+    combatStyleNames: '/combat_styles/', // why a change was left out (leftOutWhy.mjs): the player's style and element, a stat, a buff
+    damageTypeNames: '/damage_types/',
+    buffTypeNames: '/buff_types/',
+    combatStats: '',
 };
 // The lookups `localizeDesc` takes, from the game bundle of the shown language (`current`) and of English (`english`,
 // the fallback i18next uses and the language the room names are written in). A bundle is { itemNames: { "/items/x": name }, ... }.
@@ -1090,18 +1095,37 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // the race's pick, whose payback it beat: s.versus) and that it was measured once against the start, not on top of the steps before it.
         // An ability loadout's step (s.loadout) was bought the same way.
         const bookStep = (s) => (s.book || s.loadout ? bookMarks(s.book, t) + help(esc(t((s.book ? 'books.' : 'loadout.') + (s.versus != null ? 'stepTip' : 'stepTipAlone'), { versus: paybackText(s.versus, t, true) }))) : '');
+        // One purchase per slot: a row that took several steps of the search says which, and that its gain is their sum until it is measured again.
+        const mergedNote = (s) => (s.mergedFrom?.length > 1 ? help(esc(t('result.mergedTip', { steps: s.mergedFrom.join(', ') }) + (s.pending ? ' ' + t('result.pendingTip') : ''))) : s.pending ? help(esc(t('result.pendingTip'))) : '');
         const stepRow = (s, i) => {
-            // A step that holds a set accepted together: its members joined, each worded alone, the players joined, and each member's own gain (its marginal) in the tooltip.
-            const set = Array.isArray(s.members) && s.members.length > 1;
-            const tip = set ? ` title="${esc([t('result.setMarginals'), ...s.members.map((m) => `${localizeDesc(m.desc, names, [m.player, ...known], m.player)}: ${m.marginal ? `${plainNum(m.marginal.gainPerUser)} ± ${plainNum(m.marginal.sePerUser)}` : '—'}`),
-                ...(s.buyers && Object.keys(s.buyers).length > 1 ? Object.entries(s.buyers).map(([p, b]) => t('result.setBuyer', { who: p, net: plainNum(b.buyerNet), days: paybackText(b.payback, t, true) })) : [])].join(String.fromCharCode(10)))}" data-set="${s.members.length}"` : '';
-            const who = set ? [...new Set(s.members.map((m) => m.player))].join(', ') : s.player, what = set ? s.members.map((m) => shown(m)).join(' + ') : shown(s);
             const cls = s.soFar ? ` class="whatif-so-far${s.rough ? ' whatif-rough' : ''}" data-so-far` : s.accepted === false ? ' class="whatif-weak"' : '';
             const end = s.soFar ? `<td>${chip(esc(t('result.soFar')), 'whatif-st-running', esc(t('result.soFarRowTip')))}</td>`
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
-            return `<tr${cls}><td>${s.soFar ? '' : i + 1}</td><td>${esc(who)}</td><td class="chg"${tip}>${what}${s.acceptedAsIs ? asIsMark(t) : ''}${bookStep(s)}</td>` +
-                (s.rough ? roughCell(roughFig(s.gainPerUser, s.sePerUser)) + roughCell(goalExp ? '—' : roughFig(s.buyerNet, s.buyerNetSe)) : gainCells(s, goalExp, t, floor, true)) +
-                `<td class="num">${costCell(s)}</td>${s.rough ? roughCell(paybackCell(s, t)) : paybackTd(s, goalExp, t, true, floor)}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
+            const num1 = `<td>${s.soFar ? '' : i + 1}</td>`, marks = `${s.acceptedAsIs ? asIsMark(t) : ''}${bookStep(s)}${mergedNote(s)}`;
+            const gains = s.rough ? roughCell(roughFig(s.gainPerUser, s.sePerUser)) + roughCell(goalExp ? '—' : roughFig(s.buyerNet, s.buyerNetSe)) : gainCells(s, goalExp, t, floor, true);
+            const pays = s.rough ? roughCell(paybackCell(s, t)) : paybackTd(s, goalExp, t, true, floor);
+            if (Array.isArray(s.members) && s.members.length > 1) return setRows(s, { cls, num1, marks, gains, pays, end });
+            return `<tr${cls}>${num1}<td>${esc(s.player)}</td><td class="chg">${shown(s)}${marks}</td>${gains}<td class="num">${costCell(s)}</td>${pays}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
+        };
+        // A step that holds a set accepted together: one line per change under its player, each change with how it is bought and each player with their own cost (the
+        // sum on hover); what is the whole set's (its number, gains, payback and button) stands once beside the lines. On hover of a change: each member's own gain
+        // (its marginal) and each buyer's payback.
+        const setRows = (s, { cls, num1, marks, gains, pays, end }) => {
+            const tip = esc([t('result.setMarginals'), ...s.members.map((m) => `${localizeDesc(m.desc, names, [m.player, ...known], m.player)}: ${m.marginal ? `${plainNum(m.marginal.gainPerUser)} ± ${plainNum(m.marginal.sePerUser)}` : '—'}`),
+                ...(s.buyers && Object.keys(s.buyers).length > 1 ? Object.entries(s.buyers).map(([p, b]) => t('result.setBuyer', { who: p, net: plainNum(b.buyerNet), days: paybackText(b.payback, t, true) })) : [])].join(String.fromCharCode(10)));
+            const who = [...new Set(s.members.map((m) => m.player))], of = who.map((p) => s.members.filter((m) => m.player === p)), n = s.members.length;
+            const over = (html, rows) => (rows > 1 ? html.replace(/<td/g, `<td rowspan="${rows}"`) : html);
+            // Members with no cost or price path of their own (an older saved result): the set's own, once.
+            const ownCost = s.members.every((m) => Number.isFinite(m.cost)), ownPath = s.members.every((m) => m.costPath);
+            const sum = who.length > 1 ? ` title="${esc(t('result.setCost', { cost: plainNum(s.cost) }))}"` : '';
+            const lines = of.flatMap((mine, k) => mine.map((m, j) => {
+                const first = k === 0 && j === 0, inside = j < mine.length - 1 ? ' whatif-line' : '';
+                const cost = ownCost ? (j === 0 ? over(`<td class="num"${sum}>${costCell({ cost: mine.reduce((a, x) => a + x.cost, 0), costBound: s.costBound })}</td>`, mine.length) : '') : first ? over(`<td class="num">${costCell(s)}</td>`, n) : '';
+                const path = ownPath ? pathCell(m, t).replace('class="wrap"', `class="wrap${inside}"`) : first ? over(pathCell(s, t), n) : '';
+                return `<tr${cls ? cls.replace('class="', 'class="whatif-set ') : ' class="whatif-set"'}${first ? '' : ' data-set-line'}>${first ? over(num1, n) : ''}${j === 0 ? over(`<td data-set-player>${esc(m.player)}</td>`, mine.length) : ''}<td class="chg${inside}" title="${tip}"${first ? ` data-set="${n}"` : ''}>${shown(m)}${first ? marks : ''}</td>` +
+                    `${first ? over(gains, n) : ''}${cost}${first ? over(pays, n) : ''}${path}${first ? over(end, n) : ''}</tr>`;
+            }));
+            return lines.join('');
         };
         (result.steps || []).forEach((s, i) => L.push(stepRow(s, i)));
         // Below the confirmed rows, the "so far" rows of the Change being searched.
@@ -1231,7 +1255,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     // The swaps the search skipped (no better on any stat; only another style's bonuses) and the players the export levers skipped: one count line each.
     const swapRow = (a) => `<tr>${td(esc(a.player))}${td(shown(a))}</tr>`;
     if (result.dominated?.length) D.push(countList(t('result.dominatedK'), plural(t, 'result.dominated', result.dominated.length, { n: result.dominated.length }), 'whatIfDominated', result.dominated.map(swapRow), [H.player, H.change], t));
-    if (result.otherStyle?.length) D.push(countList(t('result.otherStyleK'), plural(t, 'result.otherStyle', result.otherStyle.length, { n: result.otherStyle.length }), 'whatIfOtherStyle', result.otherStyle.map(swapRow), [H.player, H.change], t));
+    if (result.otherStyle?.length) D.push(countList(t('result.otherStyleK'), plural(t, 'result.otherStyle', result.otherStyle.length, { n: result.otherStyle.length }), 'whatIfOtherStyle', result.otherStyle.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}<td class="text-start whatif-why">${esc(whyLeftOut(a, t, names))}</td></tr>`), [H.player, H.change, [t('result.leftOutWhy.col')]], t));
     if (result.skippedNoExport?.length) {
         const lever = (g) => t('lever.' + g.lever + '.name');
         const n = new Set(result.skippedNoExport.flatMap((g) => g.players)).size;
