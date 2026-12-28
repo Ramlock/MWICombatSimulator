@@ -76,10 +76,10 @@ try {
     const run = async (expression) => { const r = await page.send('Runtime.evaluate', { expression: `(async () => { ${expression} })()`, awaitPromise: true, returnByValue: true }, 120000); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
     const size = (width, height, deviceScaleFactor = 1) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
     let loads = 0;
-    const open = async (store = {}, lang) => {
+    const open = async (store = {}, lang, src = SRC) => {
         await page.send('Page.navigate', { url: 'https://www.milkywayidle.com/game?' + ++loads });
         for (let i = 0; ; i++) { if (await run(`return document.readyState === 'complete' && location.search === '?${loads}'`)) break; if (i > 100) throw new Error('the stand-in page did not load'); await new Promise((r) => setTimeout(r, 50)); }
-        await run(`localStorage.clear(); ${lang ? `localStorage.setItem('i18nextLng', '${lang}');` : ''} ${HARNESS.replace('STORE', JSON.stringify(store)).replace('abilityDetailMap: ABILITIES', 'abilityDetailMap: ' + JSON.stringify(ABILITIES))}; T.boot(${JSON.stringify(SRC)}); T.init();`);
+        await run(`localStorage.clear(); ${lang ? `localStorage.setItem('i18nextLng', '${lang}');` : ''} ${HARNESS.replace('STORE', JSON.stringify(store)).replace('abilityDetailMap: ABILITIES', 'abilityDetailMap: ' + JSON.stringify(ABILITIES))}; T.boot(${JSON.stringify(src)}); T.init();`);
     };
     const mouse = (type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
     const clickAt = async (x, y) => { await mouse('mousePressed', x, y); await mouse('mouseReleased', x, y); };
@@ -288,6 +288,17 @@ try {
             assert.ok((await run(`const s = document.createElement('style'); s.textContent = '.panel:not(.folded) .hd{flex-wrap:nowrap}.panel:not(.folded) .hd::after{content:none}.hd .seg{flex:0 1 auto}'; T.q('.hd').getRootNode().append(s); const c = T.cut(); s.remove(); return c`)).some((c) => c.startsWith('seg')), lang + ': the check finds a cut switch');
         }
         await click('.fold'); await run('await T.wait(50)'); assert.deepEqual(await run(`return [Math.round(T.box('.hd').h), T.shown('.hd .seg'), T.cut()]`), [40, false, []]);
+    });
+
+    await test('after the fights have ended, a change of the width draws the chart again for it', async () => {
+        const widths = async (src) => {
+            await size(860, 800); await open({}, 'en', src); await run(`T.play(1, ${PER}, 900); T.fight(); for (let s = 0; s < 6; s++) { T.off += 1000; ${PER}.forEach((d, i) => T.hit(i, d)); } T.off += 60000; await T.wait(1200)`);
+            await size(420, 800); return run(`await T.wait(1200); const s = T.q('svg[viewBox]'); return [Number(s.getAttribute('viewBox').split(' ')[2]), Math.max(220, s.parentNode.clientWidth)]`);
+        };
+        const [drawn, wide] = await widths(); assert.equal(drawn, wide); await shot('resized-420.png');
+        // the check itself: a script that only moves the box, as before 0.17.2, leaves the chart of the wide window
+        const bad = SRC.replace('layout(); schedule(); }', 'layout(); }'); assert.notEqual(bad, SRC); const [old, now] = await widths(bad); assert.ok(old > now + 20, old + " for " + now);
+        await size(1600, 900);
     });
 
     await test('one scroll axis: a low window scrolls the panel up and down only', async () => {

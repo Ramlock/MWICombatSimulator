@@ -3,6 +3,8 @@
 // The stat model alone, against totals the game sent: item-stats-recorded.test.mjs. The line on the page: item-lines-page.test.mjs.
 // Run: node userscript/test/item-lines.test.cjs
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createStatModel, createDamageModel, createItemModel, createOrderSplit, attributeBonuses, ITEMS, wornOf, furyStacks, curseStacks, applyItemUpdates } = require('../mwics-exporter.user.js');
 const near = (a, b, what, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, (what || '') + ': ' + a + ' is not ' + b);
 
@@ -14,7 +16,7 @@ const CLIENT = {
         '/items/staff': staff({ magicDamage: 1 }), '/items/good_staff': staff({ magicDamage: 1.2 }), '/items/wand': { equipmentDetail: { ...staff({ magicDamage: 1.2 }).equipmentDetail, type: '/equipment_types/main_hand' } },
         '/items/power_ring': gear('ring', { magicDamage: 0.1 }, { magicDamage: 0.01 }), '/items/haste_ring': gear('ring', { abilityHaste: 25 }), '/items/sharp_ring': gear('ring', { magicAccuracy: 1 }), '/items/heavy_ring': gear('ring', { armor: 50 }),
         '/items/fury_ring': gear('ring', { fury: 0.1 }), '/items/curse_ring': gear('ring', { curse: 0.1 }), '/items/quick_ring': gear('ring', { attackSpeed: 0.1 }),
-        '/items/belt': gear('belt', { talismanSlots: 1 }), '/items/life_ring': gear('ring', { maxHitpoints: 200 }), '/items/moss_boots': gear('feet', { hpRegenPer10: 0.01, mpRegenPer10: 0.005 }),
+        '/items/belt': gear('belt', { talismanSlots: 1 }), '/items/bloom_ring': gear('ring', { bloom: 0.3 }), '/items/care_ring': gear('ring', { healingAmplify: 0.1 }, { healingAmplify: 0.002 }), '/items/leech_ring': gear('ring', { lifeSteal: 0.02 }), '/items/life_ring': gear('ring', { maxHitpoints: 200 }), '/items/moss_boots': gear('feet', { hpRegenPer10: 0.01, mpRegenPer10: 0.005 }),
         '/items/orb': gear('off_hand', { magicDamage: 0.1 }), '/items/brush': { equipmentDetail: { type: '/equipment_types/milking_tool' } }, '/items/milk': {},
     },
     talismanModifierDetailMap: { '/talisman_modifiers/might': { groupHrid: '/talisman_modifier_groups/common', targetHrid: '/talisman_modifier_targets/combat_stat', keys: ['MagicDamage'], gradeValues: [0.2] } },
@@ -28,9 +30,9 @@ const foe = (hrid, evasion) => ({ hrid: '/monsters/' + hrid, currentHitpoints: 1
 // One player in a zone. o.mates: the part of the damage that teammates' buffs added.
 // The damage sums and the item model hear the same messages, the item model first, as on the page.
 function rig(o = {}) {
-    const store = o.store || {}, sums = o.sums || {}, tals = o.talismans || [], todo = [], x = { t: o.t || T0, worn: o.worn || [at('two_hand', 'staff')], place: 'zone T1', store, sums };
+    const client = o.client || CLIENT, store = o.store || {}, sums = o.sums || {}, tals = o.talismans || [], todo = [], x = { t: o.t || T0, worn: o.worn || [at('two_hand', 'staff')], place: 'zone T1', store, sums };
     const damage = createDamageModel({ place: () => x.place, load: (id) => sums[id], save: (id, s) => { sums[id] = JSON.parse(JSON.stringify(s)); } });
-    const items = createItemModel({ client: () => CLIENT, worn: () => (x.worn ? wornOf(x.worn, tals) : null), self: () => 7, ticking: damage.ticking,
+    const items = createItemModel({ client: () => client, worn: () => (x.worn ? wornOf(x.worn, tals) : null), self: () => 7, ticking: damage.ticking,
         view: (now, id) => { const v = damage.view('session', now, id); if (v && o.mates) for (const r of v.rows) r.own = r.dealt * (1 - o.mates); return v; }, place: () => x.place, load: (id) => store[id] || null, save: (id, s) => { store[id] = JSON.parse(JSON.stringify(s)); }, rand: o.rand, ahead: o.ahead, ready: () => { x.told = (x.told || 0) + 1; },
         idle: (fn) => { todo.push(fn); } });
     // idle: the page has nothing to do for n evaluations, or for as many as are asked for
@@ -38,7 +40,7 @@ function rig(o = {}) {
     x.share = (hrid, level = 0) => { let r = items.share('/items/' + hrid, level, x.t); if (r && r.waits) { x.idle(); r = items.share('/items/' + hrid, level, x.t); } return r; };
     // sent: the gear in the stats the game sends, when it is not the worn one
     x.fight = (foes = [foe('a', 100)], { sent = x.worn, buffs = [] } = {}) => {
-        const m = createStatModel(CLIENT), T = m.totals(LEVELS, buffs, m.gear(wornOf(sent, tals)));
+        const m = createStatModel(client), T = m.totals(LEVELS, buffs, m.gear(wornOf(sent, tals)));
         const msg = { battleId: x.t, combatStartTime: 'run', players: [{ character: { id: 7, name: 'P' }, combatAbilities: (o.abilities || ['bolt']).map((a) => ({ abilityHrid: '/abilities/' + a, level: 1 })), ...T }], monsters: foes };
         x.foes = foes; items.watch.start(msg, x.t, 7); damage.watch.start(msg, x.t, 7);
     };
@@ -76,6 +78,19 @@ test('a one-handed weapon takes the place of the two-handed one', () => {
     near(back.change, 100.5 / 115.5 - 1, 'and the other way round it takes the place of both hands'); assert.deepEqual(back.instead.map((i) => i.hrid), ['/items/wand', '/items/orb']);
 });
 test('armor adds no damage: 0, not nothing', () => { const r = simple().swap('heavy_ring'); assert.equal(r.change, 0); assert.equal(r.rate, 0); });
+test('a swap says when it changes Bloom, healing amplify or life steal, also by the enhancement alone; a worn item never does', () => {
+    const heals = (worn, hrid, level) => simple({ worn: [at('two_hand', 'staff'), ...worn] }).swap(hrid, level).heals;
+    for (const r of ['bloom_ring', 'care_ring', 'leech_ring']) { assert.equal(heals([], r), true, r + ' put on'); assert.equal(heals([at('ring', r)], 'power_ring'), true, r + ' taken off'); assert.equal(heals([at('ring', r)], 'good_staff'), false, r + ' stays on'); }
+    assert.equal(heals([at('ring', 'care_ring', 5)], 'care_ring', 0), true, 'enhanced less'); assert.equal(heals([at('ring', 'leech_ring', 5)], 'leech_ring', 0), false, 'its enhancement adds no healing');
+    assert.equal(heals([], 'heavy_ring'), false, 'armor is no healing');
+    assert.equal('heals' in simple({ worn: [at('two_hand', 'staff'), at('ring', 'care_ring')] }).share('care_ring'), false);
+});
+test("the mark on the game's own items: a staff without Bloom for the trident with it, a less enhanced trident; not on a ring of critical strike or a less enhanced hat", () => {
+    const data = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'combatsimulator', 'data', f + '.json'), 'utf8'));
+    const client = { ...CLIENT, itemDetailMap: data('itemDetailMap'), enhancementLevelTotalBonusMultiplierTable: data('enhancementLevelTotalBonusMultiplierTable') };
+    const x = simple({ client, abilities: [], worn: [at('main_hand', 'blooming_trident_refined', 10), at('ring', 'ring_of_regeneration', 10), at('head', 'magicians_hat_refined', 10)] });
+    assert.deepEqual([x.swap('jackalope_staff', 10), x.swap('blooming_trident_refined', 5), x.swap('ring_of_critical_strike', 10), x.swap('magicians_hat_refined', 5)].map((r) => r.heals), [true, true, false, false]);
+});
 test('each source is moved by what the item does to it: haste for the ability alone, attack speed for auto attacks alone', () => {
     const x = rig(); x.fight(); x.hit(3000); x.hit(7000, '/abilities/bolt'); x.pass(20000);
     // 10 s of cooldown and a cast of 1 s / 1.045 (90 attack levels / 2000): 25 haste makes the cooldown 8 s

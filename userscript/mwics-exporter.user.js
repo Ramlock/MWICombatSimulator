@@ -896,6 +896,8 @@
             const snap = snapOf(msg.players || []);
             try { if (old) closeEncounter(old, snap, msg, t); } finally { openEncounter(msg, snap, t, gap); }
         }
+        // Closes the fight under way at its last message, as a stop of combat does, so that a save right before a reload holds it.
+        function stop() { const old = S.cur; S.cur = null; if (old) closeEncounter(old, [], {}, old.lastAt); }
         function openEncounter(msg, snap, t, gap) {
             const players = msg.players || [], monsters = msg.monsters || [];
             ensureWindow(msg, players, monsters, snap, t, gap);
@@ -1261,7 +1263,7 @@
         }
         function clear() { S.windows = []; S.encounters = []; S.quests = []; S.win = null; S.cur = null; S.prev = null; S.dot = []; S.series = []; S.carry = []; S.manaFood = []; S.manaWait = []; S.stats = { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 }; S.groups = new Map(); }
 
-        return { handle, setSelf, setZone, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
+        return { handle, stop, setSelf, setZone, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
     }
 
     // ================= Live damage panel: whose buffs were in a hit (pure; no DOM) =================
@@ -1629,7 +1631,8 @@
     // - A battle the game sends again (a reconnect: the same battleId and combatStartTime) is the same fight, which goes on. The time away counts like
     //   the wait between two fights, for at most IDLE_MS.
     // - A session is the fights since the zone or the party changed, or since the button. It is saved per character at the end of each fight,
-    //   so it goes on after a page reload; the fight a reload breaks off is not in it.
+    //   so it goes on after a page reload; the fight a reload breaks off is not in it, except when the script itself reloads the page (stop). It keeps the
+    //   last battle closed into it (closed): when the game sends that one again after the reload, its damage and time go on and it stays one fight.
     const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, POINTS: 60, STEP: 3000, NAMES: 24, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
     // - The part of a player's damage that came from teammates' buffs (createBuffCredit) is kept per giver and ability as [exact, average]; giver -1
     //   (saved as '') is a buff whose caster is not known. Every player's own part is the rest, so a bar always adds up to the damage dealt.
@@ -1703,7 +1706,7 @@
         function close(t) {
             cur.ms = timeOf(cur, t);
             if (session) {
-                session.ms += cur.ms; session.fights++; session.other += cur.other;
+                session.ms += cur.ms; if (!cur.again) session.fights++; session.closed = cur.battle; session.other += cur.other;
                 cur.players.forEach((p, i) => { session.dealt[p.id] = (session.dealt[p.id] || 0) + cur.dealt[i]; });
                 merge(session, cur);
                 addFight(session.line, cur, cur.ms);
@@ -1728,7 +1731,8 @@
                 selfId = self;
                 if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, gain: {}, gainFrom: 0, line: { step: PANEL.STEP, pts: [] } };
                 if (!session.place) session.place = place;
-                cur = { battle, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), gain: each(), line: { step: PANEL.STEP, pts: [] }, other: 0 };
+                const again = battle !== null && battle === session.closed;
+                cur = { battle, again, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), gain: each(), line: { step: PANEL.STEP, pts: [] }, other: 0 };
                 if (!credit && players.length > 1) { const map = deps.abilities ? deps.abilities() : null; if (map) credit = createBuffCredit(map); }
                 cur.credit = !!credit && players.length > 1;
                 if (credit) credit.start(msg, t);
@@ -1753,6 +1757,7 @@
             },
             gain(g) { if (cur && cur.gain[g.slot]) put(cur.gain[g.slot], g.source, [g.hp, g.mp]); },
             update(t) { if (cur) cur.last = t; },
+            stop() { if (cur) close(cur.last); }, // the fight under way goes into the session as far as it came
         };
         // What to show now, in raw numbers: span 'fight' or 'session'; null while there is nothing to show yet (waiting for a fight to start).
         // id: the player whose details are wanted too. mode 'credited': each bar is the player's own damage plus what their buffs and debuffs added
@@ -1765,7 +1770,7 @@
                 f = cur;
                 if (!f || !s) return null;
                 const live = timeOf(f, now), sum = Object.fromEntries(KEPT.map((k) => [k, mix({}, s[k])]));
-                ms = s.ms + live; gainMs = ms - s.gainFrom; fights = s.fights + 1; other = s.other + f.other;
+                ms = s.ms + live; gainMs = ms - s.gainFrom; fights = s.fights + (f.again ? 0 : 1); other = s.other + f.other;
                 dealt = f.players.map((p, i) => (s.dealt[p.id] || 0) + f.dealt[i]);
                 merge(sum, f);
                 all = Object.fromEntries(KEPT.map((k) => [k, f.players.map((p) => sum[k][p.id])]));
@@ -1855,6 +1860,8 @@
     const ITEMS = { WEIGH_FIGHTS: 20, SAVE_MS: 60000, FURY_MAX: 5, ECHO: 0.5, ORDERS: 480, UPTIME_STEP: 0.05, SLICE_MS: 3 };
     // Buffs with no part in the damage.
     const NO_DAMAGE = /^(hp_regen|mp_regen|wisdom|rare_find|combat_drop_rate|combat_drop_quantity|max_hitpoints|max_manapoints|stamina_level|intelligence_level|life_steal|healing_amplify|threat|tenacity)$/;
+    // The gear stats that heal, the player or the party: a swap that changes one of them also changes how often someone dies, which no figure here counts.
+    const HEALS = ['bloom', 'healingAmplify', 'lifeSteal'];
     // Buffs with a part in the regeneration.
     const BODY = /^(hp_regen|mp_regen|max_hitpoints|max_manapoints|stamina_level|intelligence_level)$/;
     // The Blaze weapon effect, which the game's ability data does not list (the simulator's ability.js).
@@ -1973,7 +1980,8 @@
             if (!s) return prev ? { s: prev, live: false } : null;
             return { s: { ...cur, ms: Math.max(1, cur.ms + Math.min(now, cur.last + PANEL.IDLE_MS) - cur.t0), sums: s }, live: deps.ticking(now) };
         }
-        // An item the player does not wear, put in the place of what is in its slot: { change (a fraction), rate (damage a second more), instead, place, live }.
+        // An item the player does not wear, put in the place of what is in its slot: { change (a fraction), rate (damage a second more), heals (it changes a stat of HEALS), instead, place, live }.
+        // The time a player is dead and the casts are the recorded ones: change is that of the damage while alive.
         // null: nothing to say (no combat gear, worn already, no fight known, or gear that does not give the stats the game sent).
         function swap(hrid, level, now) {
             const a = against(now), slot = a && stats.slotOf(hrid);
@@ -1981,7 +1989,8 @@
             const worn = deps.worn() || a.s.worn, { worn: next, instead } = wear(worn, slot, { hrid, level });
             if (instead.some((i) => i.hrid === hrid && i.level === level)) return null;
             const [had, has] = damageWith(a.s, [worn, next]);
-            return had > 0 && isFinite(has) ? { change: has / had - 1, rate: has - had, instead, place: a.s.place, live: a.live } : null;
+            const [a0, a1] = [worn, next].map((w) => stats.gear(w).sums), heals = HEALS.some((k) => Math.abs((a1[k] || 0) - (a0[k] || 0)) > 1e-9);
+            return had > 0 && isFinite(has) ? { change: has / had - 1, rate: has - had, heals, instead, place: a.s.place, live: a.live } : null;
         }
         // ---- the share of a worn item ----
         const wornKey = (worn) => JSON.stringify([worn.items, worn.talismans]);
@@ -2546,7 +2555,8 @@
     const TYPE_RE = /"type"\s*:\s*"([a-z_]+)"/;
     const SOCKET_CHARACTER_RE = /[?&]characterId=(\d+)/; // the game's socket address names the character the page plays
     function loadRecToggles() {
-        try { return { recorder: true, selfOnly: false, damagePanel: true, itemLines: true, ...(JSON.parse(GM_getValue(RECORDER_KEY, '{}')) || {}) }; } catch { return { recorder: true, selfOnly: false, damagePanel: true, itemLines: true }; }
+        const first = { recorder: true, selfOnly: false, damagePanel: true, itemLines: true, autoReload: true };
+        try { return { ...first, ...(JSON.parse(GM_getValue(RECORDER_KEY, '{}')) || {}) }; } catch { return first; }
     }
     let recToggles = loadRecToggles();
     // The talismans last seen, a key per character: { t, list (the game's own entries), belt }.
@@ -2659,6 +2669,7 @@
         } catch { return null; }
     }
     // A save merges into the shared copy (several game tabs share it), so no tab overwrites another's rows. replace: the Clear menu entry, which empties it.
+    // Returns whether it was saved.
     function saveRecorded(replace) {
         try {
             const mine = recorder.persistable();
@@ -2672,7 +2683,8 @@
             GM_setValue(REC_WIN_KEY, JSON.stringify({ windows: d.windows, quests: d.quests, stats: d.stats }));
             recBase = { ...mine.stats };
             recorder.state.dirty = 0;
-        } catch (err) { console.error('[MWI Combat Tracker] could not save the recorded data', err); }
+            return true;
+        } catch (err) { console.error('[MWI Combat Tracker] could not save the recorded data', err); return false; }
     }
     function recordedSize() { try { return (GM_getValue(REC_ENC_KEY, '').length + GM_getValue(REC_WIN_KEY, '').length) / 1048576; } catch { return 0; } }
 
@@ -2785,6 +2797,7 @@
                     seen.add(this);
                     const m = TYPE_RE.exec(message.slice(0, 120));
                     const type = m ? m[1] : null;
+                    noteMessage(type || (message.includes('"close_session"') ? 'close_session' : null), socket.url, Date.now());
                     if (type === 'init_character_data' || message.includes('"init_character_data"')) {
                         const obj = JSON.parse(message);
                         if (obj.type === 'init_character_data') { latest = { characterObj: obj, receivedAt: new Date() }; liveActions = Array.isArray(obj.characterActions) ? obj.characterActions.slice() : null; actionsWhole = !!liveActions; noteParty(obj.partyInfo); publishSnapshot(); if (recToggles.recorder) { recorder.handle(obj, Date.now()); recordGroup(); sink.notify(); } }
@@ -2821,36 +2834,127 @@
         Object.defineProperty(proto, 'data', desc);
     }
 
+    // ---- The recording has stopped: a notice, and one reload of the page ----
+    // Two cases, each with a notice that stays until its case is over (clearStop): 'unread', the fights cannot be read; 'silent', none comes.
+    const STOP_TEXT = {
+        unread: 'MWI Combat Tracker: the last fights could not be read, so they are not recorded, or only in part. What was recorded before is kept. Reload the game page to start the recorder again.',
+        silent: 'MWI Combat Tracker: a fight is under way, but the game has sent nothing of it for 10 minutes, so nothing is recorded. The connection may be lost: reload the game page.',
+    };
+    const stopEl = { unread: null, silent: null };
+    function clearStop(kind) {
+        if (reload && reload.kind === kind) endCountdown();
+        if (stopEl[kind]) { stopEl[kind].remove(); stopEl[kind] = null; }
+    }
+    function showStop(kind) { if (!stopEl[kind] && document.body) stopEl[kind] = toast(STOP_TEXT[kind], 0); }
+    function raiseStop(kind, now) {
+        if (reload) return;
+        if (document.body && reloadDue(kind, now)) { clearStop(kind); startCountdown(kind, now); } else showStop(kind);
+    }
+
     // A read that failed (the hook's catch) costs its fight. READ_FAIL_FIGHTS fights in a row that each had one, with the next beginning, is no single bad
-    // message: the player is told, and the notice stays until a fight is read whole again. The page is not reloaded for them.
+    // message: the recording has stopped, until a fight is read whole again.
     const READ_FAIL_FIGHTS = 2;
-    let readFailed = false, failedFights = 0, failEl = null;
+    let readFailed = false, failedFights = 0;
     function noteFightRead() {
         failedFights = readFailed ? failedFights + 1 : 0;
         readFailed = false;
-        if (!failedFights && failEl) { failEl.remove(); failEl = null; }
-        if (failedFights >= READ_FAIL_FIGHTS && !failEl && document.body) failEl = toast('MWI Combat Tracker: the last fights could not be read, so they are not recorded, or only in part. What was recorded before is kept. Reload the game page to start the recorder again.', 0);
+        if (!failedFights) clearStop('unread');
+        else if (failedFights >= READ_FAIL_FIGHTS) raiseStop('unread', Date.now());
     }
 
-    // A connection can go silent with the game page none the wiser: a fight is under way for the page, and no battle message comes. The player is told, and
-    // the page is not reloaded for them. LIMIT_MS is authored: the longest wait for the next fight in the recordings to 2026-12-26 is 253 s (168,602 fights).
+    // A connection can go silent with the game page none the wiser: a fight is under way for the page, and no battle message comes. LIMIT_MS is authored:
+    // the longest wait for the next fight in the recordings to 2026-12-26 is 253 s (168,602 fights).
     // LATE_MS: a look that comes later than this after the one before found a tab the browser or the computer had put to sleep; its messages wait too, so
     // the silence is counted from that look on. A tab in the background is looked at once a minute at the least.
     const SILENCE = { LIMIT_MS: 10 * 60000, LOOK_MS: 30000, LATE_MS: 150000 };
-    let quietFrom = Date.now(), lastLook = quietFrom, silentEl = null;
-    function noteBattleMessage(now) { quietFrom = now; if (silentEl) { silentEl.remove(); silentEl = null; } }
+    let quietFrom = Date.now(), lastLook = quietFrom;
+    function noteBattleMessage(now) { quietFrom = now; clearStop('silent'); }
     // The Labyrinth is left out: it has rooms with no fight, and up to 599 s between two fights in the recordings. A party's action at the head of the queue
     // while the party is not battling waits for the party.
     function battlesDue(now) {
         const f = recToggles.recorder ? liveFight(now) : null;
         return !!f && (f.kind === 'combat' || f.kind === 'dungeon') && !(f.source === 'action' && liveActions[0].partyID);
     }
+    function woke(now) {
+        quietFrom = now;
+        if (reload && reload.kind === 'silent') clearStop('silent'); else if (reload) reload.left = RELOAD.WAIT_MS;
+    }
     function lookForSilence(now) {
         const late = now - lastLook > SILENCE.LATE_MS;
         lastLook = now;
         if (!battlesDue(now)) noteBattleMessage(now);
-        else if (late) quietFrom = now;
-        else if (now - quietFrom >= SILENCE.LIMIT_MS && !silentEl && document.body) silentEl = toast('MWI Combat Tracker: a fight is under way, but the game has sent nothing of it for ' + SILENCE.LIMIT_MS / 60000 + ' minutes, so nothing is recorded. The connection may be lost: reload the game page.', 0);
+        else if (late) woke(now);
+        else if (now - quietFrom >= SILENCE.LIMIT_MS) raiseStop('silent', now);
+    }
+
+    // The reload: after a countdown the player can refuse, at most once in EVERY_MS per server and character (the time is kept in the script's storage, so it
+    // outlives the reload; a refusal counts too). It must not take the game away from another window with the same character:
+    // - sessionClosed: the server ended this page's session (close_session: a server stop or, inferred, another window). No reload until the game sends
+    //   the character data again, which the page's own reconnect brings.
+    // - A silent connection is reloaded only when nothing at all came for LIMIT_MS: a chat line or an answer to the page's ping (every 10 minutes) shows
+    //   that the server still talks to this page, and that the missing fights have another cause.
+    // Inside Kongregate's frame the game does not reload its page either.
+    const RELOAD = { WAIT_MS: 30000, TICK_MS: 1000, EVERY_MS: 3600000 }, RELOAD_PREFIX = serverKey('mwicsReload', SERVER) + '.';
+    const RELOAD_WHY = {
+        unread: 'the last fights could not be read, so they are not recorded, or only in part.',
+        silent: 'a fight is under way, but the game has sent nothing for 10 minutes, so nothing is recorded.',
+    };
+    let lastMessage = Date.now(), sessionClosed = false, socketCharacter = null, reload = null; // reload: the countdown on the page { kind, left, last, el, line, timer }
+    function noteMessage(type, url, now) {
+        lastMessage = now;
+        const who = SOCKET_CHARACTER_RE.exec(String(url));
+        if (who) socketCharacter = who[1];
+        if (type === 'close_session') sessionClosed = true;
+        else if (type === 'init_character_data') sessionClosed = false;
+    }
+    function reloadKey() { const c = latest && latest.characterObj.character; return RELOAD_PREFIX + (socketCharacter || (c && c.id) || 0); }
+    function reloadDue(kind, now) {
+        return !!recToggles.recorder && !!recToggles.autoReload && !sessionClosed && !page.kongregate
+            && ![countedAt, Number(GM_getValue(reloadKey(), 0)) || 0].some((t) => Math.abs(now - t) < RELOAD.EVERY_MS) && (kind !== 'silent' || now - lastMessage >= SILENCE.LIMIT_MS);
+    }
+    // False when the storage does not keep it: with no count there is no reload, and countedAt keeps the countdown from starting over at each look.
+    let countedAt = 0;
+    function countReload(now) { countedAt = now; try { GM_setValue(reloadKey(), now); return Number(GM_getValue(reloadKey(), 0)) === now; } catch { return false; } }
+    // Text in the game's chat box that is not sent. After a whisper the game leaves "/w <name> " there for the next one: that is no text.
+    function chatDraft() {
+        const box = document.querySelector('input[name="chat_message"], input[class*="Chat_chatInput__"]'), text = box ? String(box.value).trim() : '';
+        return text !== '' && !/^\/w(\s+\S*)?$/.test(text);
+    }
+    function startCountdown(kind, now) {
+        const el = toast('', 0), line = document.createElement('div'), no = document.createElement('button');
+        el.style.cssText += ';display:flex;align-items:center;gap:16px;box-sizing:border-box;width:max-content;max-width:min(680px,calc(100vw - 24px))';
+        no.textContent = 'Not now';
+        no.style.cssText = 'flex:none;background:#2d2f36;color:#e6e6e6;border:1px solid #555;border-radius:4px;padding:6px 14px;font:inherit;cursor:pointer';
+        no.addEventListener('click', () => { countReload(Date.now()); standDown(); });
+        el.appendChild(line); el.appendChild(no);
+        reload = { kind, left: RELOAD.WAIT_MS, last: now, el, line, timer: setInterval(tickCountdown, RELOAD.TICK_MS) };
+        drawCountdown(null);
+    }
+    function drawCountdown(waits) {
+        reload.line.textContent = 'MWI Combat Tracker: ' + RELOAD_WHY[reload.kind] + ' What was recorded before is kept. The page reloads by itself ' + (waits || 'in ' + Math.ceil(reload.left / 1000) + ' s') + '.';
+    }
+    function endCountdown() { clearInterval(reload.timer); reload.el.remove(); reload = null; }
+    function standDown() { if (!reload) return; const kind = reload.kind; endCountdown(); showStop(kind); }
+    function tickCountdown() {
+        if (!reload) return;
+        const now = Date.now(), gone = now - reload.last;
+        reload.last = now;
+        if (gone > SILENCE.LATE_MS) { woke(now); return; }
+        if (!reloadDue(reload.kind, now)) { standDown(); return; }
+        const waits = chatDraft() ? 'once your chat message is sent or cleared' : page.navigator && page.navigator.onLine === false ? 'once this computer is online again' : null;
+        if (!waits) reload.left -= Math.max(0, gone);
+        if (reload.left <= 0) reloadPage(now); else drawCountdown(waits);
+    }
+    // What the memory holds is saved first, the fight under way too; a save that fails keeps the page. The page's end (pagehide) sends it to the helper, and
+    // the next load sends what did not get through.
+    function reloadPage(now) {
+        const kind = reload.kind;
+        if (!countReload(now)) { standDown(); return; }
+        try { recorder.stop(); if (damage) damage.watch.stop(); } catch (err) { console.error('[MWI Combat Tracker] ' + new Date(now).toISOString() + ' could not close the fight before the reload', err); }
+        if (!saveRecorded()) { standDown(); return; }
+        console.info('[MWI Combat Tracker] ' + new Date(now).toISOString() + ' the recording has stopped (' + kind + '): the page is reloaded');
+        endCountdown();
+        location.reload();
     }
 
     function clientData() {
@@ -3038,7 +3142,7 @@
         sep.textContent = 'Combat recorder (loot, damage, healing, buffs; kept in this browser, and appended to a file by the helper)';
         sep.style.cssText = 'font-weight:bold;margin:12px 0 4px';
         box.appendChild(sep);
-        for (const [key, label] of [['recorder', 'Combat recorder'], ['sendToHelper', 'Send to the helper (the script asks the helper for its token; the menu entry Set helper token overrides it)'], ['selfOnly', 'Only my own data (leave the other party members out of the recording and of what is sent to the helper)'], ['damagePanel', 'Damage panel over the game during fights (needs the combat recorder; it shows the whole party and sends nothing)'], ['itemLines', "On an item's tooltip, what it would do to your damage (needs the combat recorder)"]]) {
+        for (const [key, label] of [['recorder', 'Combat recorder'], ['sendToHelper', 'Send to the helper (the script asks the helper for its token; the menu entry Set helper token overrides it)'], ['selfOnly', 'Only my own data (leave the other party members out of the recording and of what is sent to the helper)'], ['damagePanel', 'Damage panel over the game during fights (needs the combat recorder; it shows the whole party and sends nothing)'], ['itemLines', "On an item's tooltip, what it would do to your damage (needs the combat recorder)"], ['autoReload', 'Reload the game page by itself when the recording has stopped (needs the combat recorder; at most once an hour, after a countdown you can refuse)']]) {
             const row = document.createElement('label');
             row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:4px 0;cursor:pointer';
             const cb = document.createElement('input');
@@ -3395,7 +3499,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             if (timer !== null || off) return;
             timer = setTimeout(guard(() => { timer = null; if (document.visibilityState !== 'hidden' && document.body) draw(); }), Math.max(0, lastDraw + PANEL.REDRAW_MS - Date.now()));
         }
-        const onResize = guard(() => { if (ui) layout(); }), onShow = guard(() => { if (document.visibilityState !== 'hidden') schedule(); });
+        const onResize = guard(() => { if (ui) { layout(); schedule(); } }), /* the chart is drawn for the box's width */ onShow = guard(() => { if (document.visibilityState !== 'hidden') schedule(); });
         page.addEventListener('resize', onResize); document.addEventListener('visibilitychange', onShow);
         return {
             schedule,
@@ -3409,9 +3513,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     // props on the element), else from the name on the tooltip.
     const LINE_MOVES = 5, ITEM_LINE = 'mwics-item-line', ITEM_TEXT = '[class*="ItemTooltipText_itemTooltipText"]', ITEM_PREFIX = serverKey('mwicsItemLines', SERVER) + '.';
     const ITEM_LABELS = {
-        en: { share: 'Share of my damage: ', waits: 'working it out', instead: 'In place of {item}: ', empty: 'In the empty slot: ', and: ' and ', now: 'vs {place}, this fight', last: 'vs {place} (last fight)', labyrinth: 'Labyrinth', combat: 'the last zone' },
-        pt: { share: 'Parte do meu dano: ', waits: 'calculando', instead: 'No lugar de {item}: ', empty: 'No espaço vazio: ', and: ' e ', now: 'contra {place}, esta luta', last: 'contra {place} (última luta)', labyrinth: 'Labirinto', combat: 'a última zona' },
-        zh: { share: '占我的伤害：', waits: '计算中', instead: '替换{item}：', empty: '放入空栏位：', and: '和', now: '对比 {place}，本场战斗', last: '对比 {place}（上一场战斗）', labyrinth: '迷宫', combat: '上一个区域' },
+        en: { share: 'Share of my damage: ', waits: 'working it out', instead: 'In place of {item}: ', empty: 'In the empty slot: ', and: ' and ', now: 'vs {place}, this fight', last: 'vs {place} (last fight)', alive: ', while alive', heals: 'Changes your healing: extra deaths are not counted', labyrinth: 'Labyrinth', combat: 'the last zone' },
+        pt: { share: 'Parte do meu dano: ', waits: 'calculando', instead: 'No lugar de {item}: ', empty: 'No espaço vazio: ', and: ' e ', now: 'contra {place}, esta luta', last: 'contra {place} (última luta)', alive: ', sem contar mortes', heals: 'Muda sua cura: mortes a mais não entram na conta', labyrinth: 'Labirinto', combat: 'a última zona' },
+        zh: { share: '占我的伤害：', waits: '计算中', instead: '替换{item}：', empty: '放入空栏位：', and: '和', now: '对比 {place}，本场战斗', last: '对比 {place}（上一场战斗）', alive: '，存活期间', heals: '会改变你的治疗：未计入额外死亡', labyrinth: '迷宫', combat: '上一个区域' },
     };
     // The item model of this page, one for the tooltip lines and the panel. ahead, ready: createItemModel's.
     function createPageItems(model, { ahead, ready }, onError) {
@@ -3467,7 +3571,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             if (r.waits) box.dataset.waits = '1';
             else part('b', '', sign(pct, Math.abs(pct).toFixed(1)) + '\u202f%', fig);
             if (!r.waits) fig.append(' (' + sign(rate, String(Math.abs(rate)).replace(/\B(?=(\d{3})+$)/g, '\u202f')) + '/s)');
-            part('div', 'font-size:12px;opacity:.7', (r.live ? L.now : L.last).replace('{place}', placeName(r.place, L)), box);
+            part('div', 'font-size:12px;opacity:.7', (r.live ? L.now : L.last).replace('{place}', placeName(r.place, L)) + (worn ? '' : L.alive), box);
+            if (r.heals) part('div', 'font-size:12px;color:#e0a63a', L.heals, box);
             text.appendChild(box);
         }
         function attach(popper) {

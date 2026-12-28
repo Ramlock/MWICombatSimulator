@@ -116,7 +116,7 @@ await test('a page reload mid-fight: waiting, the broken fight is not counted, t
     const b = rig({ store: a.store, t: a.s.t + 4000 });          // a new page: same storage
     b.r.handle({ type: 'battle_updated', battleId: 2, pMap: { 1: { atkCounter: 9, isAutoAtk: true } }, mMap: { 0: { cHP: 5, dmgCounter: 9 } } }, b.s.t);
     assert.equal(b.view('fight'), null); assert.equal(b.view('session'), null);
-    b.wait(3000); b.fight([1, 2]); b.wait(4000); b.hit(1, 400);
+    b.s.id = 2; b.wait(3000); b.fight([1, 2]); b.wait(4000); b.hit(1, 400); // the game counts on: battle 3
     assert.deepEqual(dealt(b.view('fight')), { P1: 0, P2: 400 });
     const v = b.view('session');
     assert.deepEqual(dealt(v), { P1: 800, P2: 400 }); assert.equal(v.ms, 14000); assert.equal(v.fights, 2);
@@ -327,6 +327,28 @@ await test('rows sort by damage first, and by each column title', () => {
     assert.deepEqual(plain(sortDamageRows(rows, 'name').map((r) => r.slot)), [2, 0, 1]);
     assert.deepEqual(plain(sortDamageRows(rows, 'rate').map((r) => r.slot)), [1, 0, 2]);
     assert.deepEqual(rows.map((r) => r.slot), [0, 1, 2], 'the list given is not changed');
+});
+
+await test('stop, before the page is reloaded: the fight under way is in the saved session as far as it came, once', () => {
+    const x = rig(); x.fight([1, 2]); x.wait(3000); x.hit(0, 500); x.wait(2000); x.hit(1, 200); x.wait(600000);
+    x.m.watch.stop(); x.m.watch.stop();
+    assert.deepEqual([x.store[1].dealt, x.store[1].fights, x.store[1].ms], [{ 1: 500, 2: 200 }, 1, 5000], 'up to its last message: the silence after it does not count');
+    const y = rig({ store: x.store }); y.fight([1, 2]); y.wait(1000); y.hit(0, 100);
+    assert.deepEqual(y.view('session').rows.map((r) => r.dealt), [600, 200], 'the loaded page goes on from it');
+    rig().m.watch.stop(); // nothing under way
+});
+
+await test("a fight cut by the script's own reload is one fight when the game sends it again: damage and time of both parts; any other battle is a new one", () => {
+    const x = rig(); x.fight([1, 2]); x.wait(4000); x.hit(0, 100); x.wait(3000); x.fight([1, 2]); x.wait(3000); x.hit(0, 500); x.wait(2000); x.hit(1, 200); x.wait(600000); x.m.watch.stop();
+    assert.deepEqual([x.store[1].fights, x.store[1].ms], [2, 12000]);
+    const load = (id) => { const y = rig({ store: plain(x.store), t: x.s.t + 20000 }); y.s.id = id - 1; return y; }; // the next battle of the loaded page has this number
+    const y = load(2); y.fight([1, 2]); y.wait(1000); y.hit(0, 50); let v = y.view('session');
+    assert.deepEqual([v.fights, v.ms, dealt(v)], [2, 13000, { P1: 650, P2: 200 }], 'the same battle');
+    y.wait(1000); y.again([1, 2]); assert.equal(y.view('session').fights, 2, 'and once more, after a reconnect');
+    y.wait(3000); y.fight([1, 2]); y.wait(1000); v = y.view('session'); assert.deepEqual([v.fights, v.ms], [3, 18000], 'the next battle is the third'); assert.deepEqual([y.store[1].fights, y.store[1].ms], [2, 17000], 'as saved');
+    const z = load(3); z.fight([1, 2]); z.wait(1000); assert.equal(z.view('session').fights, 3, 'another battle');
+    const w = load(2); w.fight([1, 2], 0, { combatStartTime: 'another run' }); w.wait(1000); assert.equal(w.view('session').fights, 3, 'the same number in another run');
+    const u = load(2); u.fight([1, 2]); u.wait(1000); u.hit(0, 50); u.m.newSession(); u.again([1, 2]); u.wait(1000); u.hit(0, 7); v = u.view('session'); assert.deepEqual([v.fights, dealt(v)], [1, { P1: 7, P2: 0 }], '"New session" in it starts at one');
 });
 
 await test('an error in the watcher drops the watcher and leaves the recording exactly as without it', () => {
