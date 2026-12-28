@@ -14,12 +14,13 @@ const SHOTS = process.argv.includes('--shots') ? process.argv[process.argv.index
 if (process.platform === 'win32' && !fs.existsSync('C:/Program Files/Google/Chrome/Application/chrome.exe')) { console.log('SKIPPED item-lines-page: no Chrome here'); process.exit(0); }
 
 const staff = (name, magicDamage) => ({ name, equipmentDetail: { type: '/equipment_types/two_hand', combatStats: { combatStyleHrids: ['/combat_styles/magic'], damageType: '/damage_types/water', primaryTraining: '/skills/magic', attackInterval: 4e9, magicDamage }, combatEnhancementBonuses: { magicDamage: 0.02 } } });
+const healing = (i) => { i.equipmentDetail.combatStats.healingAmplify = 0.3; return i; };
 const ALL = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'combatsimulator', 'data', 'abilityDetailMap.json'), 'utf8'));
 const CLIENT = {
     enhancementLevelTotalBonusMultiplierTable: [0, 1, 2, 3, 4, 5], abilityDetailMap: { '/abilities/mystic_aura': ALL['/abilities/mystic_aura'] }, combatMonsterDetailMap: {},
     houseRoomDetailMap: { a: { name: 'Mystical Study', actionBuffs: [{ uniqueHrid: '/buff_uniques/house_magic_level' }] }, b: { name: 'Dining Room', actionBuffs: [{ uniqueHrid: '/buff_uniques/house_hp_regen' }] }, c: { name: 'Dojo', actionBuffs: [{ uniqueHrid: '/buff_uniques/house_attack_speed' }] } },
     actionDetailMap: { '/actions/combat/reed_marsh': { hrid: '/actions/combat/reed_marsh', name: 'Reed Marsh', type: '/action_types/combat', combatZoneInfo: { isDungeon: false } } },
-    itemDetailMap: { '/items/reed_staff': staff('Reed Staff', 1), '/items/river_staff': staff('River Staff', 1.2), '/items/twig': staff('Twig', 0.5), '/items/milk': { name: 'Milk' }, '/items/magic_coffee': { name: 'Magic Coffee', consumableDetail: { buffs: [{ uniqueHrid: '/buff_uniques/magic_coffee' }] } }, '/items/reed_cake': { name: 'Reed Cake', consumableDetail: { hitpointRestore: 120, manapointRestore: 0, recoveryDuration: 30e9, cooldownDuration: 60e9, buffs: null } },
+    itemDetailMap: { '/items/reed_staff': staff('Reed Staff', 1), '/items/river_staff': staff('River Staff', 1.2), '/items/heron_staff': healing(staff('Heron Staff', 1.2)), '/items/twig': staff('Twig', 0.5), '/items/milk': { name: 'Milk' }, '/items/magic_coffee': { name: 'Magic Coffee', consumableDetail: { buffs: [{ uniqueHrid: '/buff_uniques/magic_coffee' }] } }, '/items/reed_cake': { name: 'Reed Cake', consumableDetail: { hitpointRestore: 120, manapointRestore: 0, recoveryDuration: 30e9, cooldownDuration: 60e9, buffs: null } },
         '/items/marsh_ring': { name: 'Marsh Ring', equipmentDetail: { type: '/equipment_types/ring', combatStats: { magicDamage: 0.1, hpRegenPer10: 0.01 }, combatEnhancementBonuses: { magicDamage: 0.01 } } }, '/items/marsh_hat': { name: 'Marsh Hat', equipmentDetail: { type: '/equipment_types/head', combatStats: { magicAccuracy: 0.2 }, combatEnhancementBonuses: { magicAccuracy: 0.02 } } }, '/items/plain_ring': { name: 'Plain Ring', equipmentDetail: { type: '/equipment_types/ring', combatStats: { armor: 5 } } } },
 };
 const PAGE = '<!doctype html><html lang="en"><meta charset="utf-8"><title>stand-in</title><style>body{margin:0;height:100vh;background:#131419;color:#e7e7e7;font:14px/1.4 Roboto,"Segoe UI",sans-serif}.MuiTooltip-popper{position:absolute;z-index:1500;left:24px;top:24px}.MuiTooltip-tooltip{background:#2b2f3c;border:1px solid #98a7e9;border-radius:4px;padding:8px 10px;width:290px}.ItemTooltipText_name__2JAHA{font-weight:600}</style><div id="game">Game screen (stand-in)</div></html>';
@@ -88,10 +89,10 @@ try {
     await page.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }); await page.send('Runtime.enable'); await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 420, deviceScaleFactor: 2, mobile: false });
     const run = async (expression) => { const r = await page.send('Runtime.evaluate', { expression: `(async () => { ${expression} })()`, awaitPromise: true, returnByValue: true }, 60000); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
     let loads = 0;
-    const open = async (store = {}, lang = 'en', init = 'T.init();') => {
+    const open = async (store = {}, lang = 'en', init = 'T.init();', src = SRC) => {
         await page.send('Page.navigate', { url: 'https://www.milkywayidle.com/game?' + ++loads });
         for (let i = 0; ; i++) { if (await run(`return document.readyState === 'complete' && location.search === '?${loads}'`)) break; if (i > 100) throw new Error('the stand-in page did not load'); await new Promise((r) => setTimeout(r, 50)); }
-        await run(`localStorage.clear(); localStorage.setItem('i18nextLng', '${lang}'); ${HARNESS.replace('STORE', () => JSON.stringify(store)).replace('CLIENTDATA', () => JSON.stringify(CLIENT))}; T.boot(${JSON.stringify(SRC)}); ${init}`);
+        await run(`localStorage.clear(); localStorage.setItem('i18nextLng', '${lang}'); ${HARNESS.replace('STORE', () => JSON.stringify(store)).replace('CLIENTDATA', () => JSON.stringify(CLIENT))}; T.boot(${JSON.stringify(src)}); ${init}`);
     };
     const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const s = await page.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, name), Buffer.from(s.data, 'base64')); };
     const test = async (name, fn) => { await fn(); n++; console.log('ok - ' + name); };
@@ -101,7 +102,7 @@ try {
     await test("nothing before any fight; then one line in place of the worn item, beside another script's line, the game's own text as it was", async () => {
         await open(); assert.equal(await run(`return T.hover('river_staff')`), 0);
         const r = await run(`T.fight(); const line = await T.hover('river_staff'), text = document.querySelector('[class*=itemTooltipText]').cloneNode(true); text.querySelectorAll('.mwics-item-line,.other-script').forEach((e) => e.remove()); return { line, same: text.innerHTML === T.was, errors: T.errors }`);
-        assert.deepEqual(r.errors, []); assert.equal(r.same, true); assert.deepEqual(r.line.text, ['In place of Reed Staff: ' + GOOD, 'vs Reed Marsh T1, this fight']); assert.equal(r.line.color, GREEN);
+        assert.deepEqual(r.errors, []); assert.equal(r.same, true); assert.deepEqual(r.line.text, ['In place of Reed Staff: ' + GOOD, 'vs Reed Marsh T1, this fight, while alive']); assert.equal(r.line.color, GREEN);
         assert.deepEqual(r.line.kids.slice(-2), ['other-script', 'mwics-item-line'], 'the last one, also after a line written later');
         await shot('item-line-better.png');
     });
@@ -142,9 +143,21 @@ try {
         const level = (t) => JSON.parse(t).group[1].player.magicLevel; assert.deepEqual([level(r.one), r.same, level(r.two)], [91, true, 92]); assert.deepEqual(r.errors, []);
     });
     await test('after a reload and before any fight: the last fight, said so; in Portuguese and Chinese too', async () => {
-        await open(store); const en = await run(`return T.hover('twig')`); assert.deepEqual(en.text[1], 'vs Reed Marsh T1 (last fight)');
-        await open(store, 'pt-BR'); assert.match((await run(`return T.hover('twig')`)).text.join('|'), /^No lugar de Reed Staff: -24\.9.*\|contra Reed Marsh T1 \(última luta\)$/);
-        await open(store, 'zh'); assert.match((await run(`return T.hover('twig')`)).text.join('|'), /^替换Reed Staff：-24\.9.*\|对比 Reed Marsh T1（上一场战斗）$/);
+        await open(store); const en = await run(`return T.hover('twig')`); assert.deepEqual(en.text[1], 'vs Reed Marsh T1 (last fight), while alive');
+        await open(store, 'pt-BR'); assert.match((await run(`return T.hover('twig')`)).text.join('|'), /^No lugar de Reed Staff: -24\.9.*\|contra Reed Marsh T1 \(última luta\), sem contar mortes$/);
+        await open(store, 'zh'); assert.match((await run(`return T.hover('twig')`)).text.join('|'), /^替换Reed Staff：-24\.9.*\|对比 Reed Marsh T1（上一场战斗），存活期间$/);
+    });
+    await test('a swap that changes the healing says so in one more line, amber, in each language; no other swap does, nor the worn item', async () => {
+        const look = `T.fight(); const other = await T.hover('river_staff'); T.send({ type: 'items_updated', endCharacterItems: [T.item('two_hand', 'reed_staff', 0), T.item('inventory', 'reed_staff'), T.item('two_hand', 'heron_staff')] }); T.fight('heron_staff'); await T.hover('heron_staff'); const worn = await T.settled(); return { other: other.text, worn: worn.text, off: await T.hover('reed_staff'), errors: T.errors }`;
+        const want = { en: ['this fight, while alive', 'Changes your healing: extra deaths are not counted'], 'pt-BR': ['esta luta, sem contar mortes', 'Muda sua cura: mortes a mais não entram na conta'], zh: ['本场战斗，存活期间', '会改变你的治疗：未计入额外死亡'] };
+        for (const [lang, [now, mark]] of Object.entries(want)) {
+            await open({}, lang); const on = await run(`T.fight(); const l = await T.hover('heron_staff'), e = document.querySelector('.mwics-item-line').lastElementChild, t = document.querySelector('.MuiTooltip-tooltip'); return { text: l.text, color: e.style.color, cut: t.scrollWidth > t.clientWidth }`);
+            assert.equal(on.text.length, 3, lang); assert.ok(on.text[1].endsWith(now), lang + ': ' + on.text[1]); assert.equal(on.text[2], mark); assert.equal(on.color, 'rgb(224, 166, 58)'); assert.equal(on.cut, false); await shot('item-line-healing-' + lang + '.png');
+        }
+        await open(); const r = await run(look);
+        assert.equal(r.other.length, 2, 'the same damage with no healing'); assert.deepEqual(r.worn.slice(1), ['vs Reed Marsh T1, this fight']); assert.match(r.worn[0], /^Share of my damage: \d/); assert.equal(r.off.text[2], want.en[1], 'taken off'); assert.deepEqual(r.errors, []);
+        // the check itself: a script that marks every line is found on both
+        const bad = SRC.replace("if (r.heals) part('div'", "part('div'"); assert.notEqual(bad, SRC); await open({}, 'en', 'T.init();', bad); const b = await run(look); assert.deepEqual([b.other.length, b.worn.length], [3, 3]);
     });
     // "3 456" as a number
     const num = (t) => Number(t.replace(/[^0-9.-]/g, ''));

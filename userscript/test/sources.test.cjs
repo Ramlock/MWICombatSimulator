@@ -88,7 +88,7 @@ test('a second: over the fight, and over all the fights of the session', () => {
     assert.deepEqual(x.gain('fight'), { regen: [2, 0] }); assert.deepEqual(x.gain('session'), { regen: [4, 40 / 30] });
 });
 test('a session saved by an older version: its time does not count for the gains, and it is kept', () => {
-    const x = modelRig(); x.fight(); x.pass(20); x.fight(); x.pass(20); const old = x.store[7]; delete old.gain; delete old.gainFrom;
+    const x = modelRig(); x.fight(); x.pass(20); x.fight(); x.pass(20); const old = x.store[7]; delete old.gain; delete old.gainFrom; delete old.closed;
     const y = modelRig({ 7: old }); y.fight(); y.m.watch.gain({ slot: 0, source: 'regen', hp: 50, mp: 0 }); y.pass(10); const v = y.m.view('session', y.t, '7');
     assert.equal(v.fights, 2); assert.equal(v.ms, 30000); assert.deepEqual(y.gain('session'), { regen: [5, 0] });
     y.fight(); assert.equal(y.store[7].gainFrom, 20000); const z = modelRig(y.store); z.t = y.t; z.fight(); z.pass(10); assert.deepEqual(z.gain('session'), { regen: [2.5, 0] });

@@ -1631,7 +1631,8 @@
     // - A battle the game sends again (a reconnect: the same battleId and combatStartTime) is the same fight, which goes on. The time away counts like
     //   the wait between two fights, for at most IDLE_MS.
     // - A session is the fights since the zone or the party changed, or since the button. It is saved per character at the end of each fight,
-    //   so it goes on after a page reload; the fight a reload breaks off is not in it.
+    //   so it goes on after a page reload; the fight a reload breaks off is not in it, except when the script itself reloads the page (stop). It keeps the
+    //   last battle closed into it (closed): when the game sends that one again after the reload, its damage and time go on and it stays one fight.
     const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, POINTS: 60, STEP: 3000, NAMES: 24, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
     // - The part of a player's damage that came from teammates' buffs (createBuffCredit) is kept per giver and ability as [exact, average]; giver -1
     //   (saved as '') is a buff whose caster is not known. Every player's own part is the rest, so a bar always adds up to the damage dealt.
@@ -1705,7 +1706,7 @@
         function close(t) {
             cur.ms = timeOf(cur, t);
             if (session) {
-                session.ms += cur.ms; session.fights++; session.other += cur.other;
+                session.ms += cur.ms; if (!cur.again) session.fights++; session.closed = cur.battle; session.other += cur.other;
                 cur.players.forEach((p, i) => { session.dealt[p.id] = (session.dealt[p.id] || 0) + cur.dealt[i]; });
                 merge(session, cur);
                 addFight(session.line, cur, cur.ms);
@@ -1730,7 +1731,8 @@
                 selfId = self;
                 if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, gain: {}, gainFrom: 0, line: { step: PANEL.STEP, pts: [] } };
                 if (!session.place) session.place = place;
-                cur = { battle, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), gain: each(), line: { step: PANEL.STEP, pts: [] }, other: 0 };
+                const again = battle !== null && battle === session.closed;
+                cur = { battle, again, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), gain: each(), line: { step: PANEL.STEP, pts: [] }, other: 0 };
                 if (!credit && players.length > 1) { const map = deps.abilities ? deps.abilities() : null; if (map) credit = createBuffCredit(map); }
                 cur.credit = !!credit && players.length > 1;
                 if (credit) credit.start(msg, t);
@@ -1768,7 +1770,7 @@
                 f = cur;
                 if (!f || !s) return null;
                 const live = timeOf(f, now), sum = Object.fromEntries(KEPT.map((k) => [k, mix({}, s[k])]));
-                ms = s.ms + live; gainMs = ms - s.gainFrom; fights = s.fights + 1; other = s.other + f.other;
+                ms = s.ms + live; gainMs = ms - s.gainFrom; fights = s.fights + (f.again ? 0 : 1); other = s.other + f.other;
                 dealt = f.players.map((p, i) => (s.dealt[p.id] || 0) + f.dealt[i]);
                 merge(sum, f);
                 all = Object.fromEntries(KEPT.map((k) => [k, f.players.map((p) => sum[k][p.id])]));
@@ -1858,6 +1860,8 @@
     const ITEMS = { WEIGH_FIGHTS: 20, SAVE_MS: 60000, FURY_MAX: 5, ECHO: 0.5, ORDERS: 480, UPTIME_STEP: 0.05, SLICE_MS: 3 };
     // Buffs with no part in the damage.
     const NO_DAMAGE = /^(hp_regen|mp_regen|wisdom|rare_find|combat_drop_rate|combat_drop_quantity|max_hitpoints|max_manapoints|stamina_level|intelligence_level|life_steal|healing_amplify|threat|tenacity)$/;
+    // The gear stats that heal, the player or the party: a swap that changes one of them also changes how often someone dies, which no figure here counts.
+    const HEALS = ['bloom', 'healingAmplify', 'lifeSteal'];
     // Buffs with a part in the regeneration.
     const BODY = /^(hp_regen|mp_regen|max_hitpoints|max_manapoints|stamina_level|intelligence_level)$/;
     // The Blaze weapon effect, which the game's ability data does not list (the simulator's ability.js).
@@ -1976,7 +1980,8 @@
             if (!s) return prev ? { s: prev, live: false } : null;
             return { s: { ...cur, ms: Math.max(1, cur.ms + Math.min(now, cur.last + PANEL.IDLE_MS) - cur.t0), sums: s }, live: deps.ticking(now) };
         }
-        // An item the player does not wear, put in the place of what is in its slot: { change (a fraction), rate (damage a second more), instead, place, live }.
+        // An item the player does not wear, put in the place of what is in its slot: { change (a fraction), rate (damage a second more), heals (it changes a stat of HEALS), instead, place, live }.
+        // The time a player is dead and the casts are the recorded ones: change is that of the damage while alive.
         // null: nothing to say (no combat gear, worn already, no fight known, or gear that does not give the stats the game sent).
         function swap(hrid, level, now) {
             const a = against(now), slot = a && stats.slotOf(hrid);
@@ -1984,7 +1989,8 @@
             const worn = deps.worn() || a.s.worn, { worn: next, instead } = wear(worn, slot, { hrid, level });
             if (instead.some((i) => i.hrid === hrid && i.level === level)) return null;
             const [had, has] = damageWith(a.s, [worn, next]);
-            return had > 0 && isFinite(has) ? { change: has / had - 1, rate: has - had, instead, place: a.s.place, live: a.live } : null;
+            const [a0, a1] = [worn, next].map((w) => stats.gear(w).sums), heals = HEALS.some((k) => Math.abs((a1[k] || 0) - (a0[k] || 0)) > 1e-9);
+            return had > 0 && isFinite(has) ? { change: has / had - 1, rate: has - had, heals, instead, place: a.s.place, live: a.live } : null;
         }
         // ---- the share of a worn item ----
         const wornKey = (worn) => JSON.stringify([worn.items, worn.talismans]);
@@ -3493,7 +3499,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             if (timer !== null || off) return;
             timer = setTimeout(guard(() => { timer = null; if (document.visibilityState !== 'hidden' && document.body) draw(); }), Math.max(0, lastDraw + PANEL.REDRAW_MS - Date.now()));
         }
-        const onResize = guard(() => { if (ui) layout(); }), onShow = guard(() => { if (document.visibilityState !== 'hidden') schedule(); });
+        const onResize = guard(() => { if (ui) { layout(); schedule(); } }), /* the chart is drawn for the box's width */ onShow = guard(() => { if (document.visibilityState !== 'hidden') schedule(); });
         page.addEventListener('resize', onResize); document.addEventListener('visibilitychange', onShow);
         return {
             schedule,
@@ -3507,9 +3513,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     // props on the element), else from the name on the tooltip.
     const LINE_MOVES = 5, ITEM_LINE = 'mwics-item-line', ITEM_TEXT = '[class*="ItemTooltipText_itemTooltipText"]', ITEM_PREFIX = serverKey('mwicsItemLines', SERVER) + '.';
     const ITEM_LABELS = {
-        en: { share: 'Share of my damage: ', waits: 'working it out', instead: 'In place of {item}: ', empty: 'In the empty slot: ', and: ' and ', now: 'vs {place}, this fight', last: 'vs {place} (last fight)', labyrinth: 'Labyrinth', combat: 'the last zone' },
-        pt: { share: 'Parte do meu dano: ', waits: 'calculando', instead: 'No lugar de {item}: ', empty: 'No espaço vazio: ', and: ' e ', now: 'contra {place}, esta luta', last: 'contra {place} (última luta)', labyrinth: 'Labirinto', combat: 'a última zona' },
-        zh: { share: '占我的伤害：', waits: '计算中', instead: '替换{item}：', empty: '放入空栏位：', and: '和', now: '对比 {place}，本场战斗', last: '对比 {place}（上一场战斗）', labyrinth: '迷宫', combat: '上一个区域' },
+        en: { share: 'Share of my damage: ', waits: 'working it out', instead: 'In place of {item}: ', empty: 'In the empty slot: ', and: ' and ', now: 'vs {place}, this fight', last: 'vs {place} (last fight)', alive: ', while alive', heals: 'Changes your healing: extra deaths are not counted', labyrinth: 'Labyrinth', combat: 'the last zone' },
+        pt: { share: 'Parte do meu dano: ', waits: 'calculando', instead: 'No lugar de {item}: ', empty: 'No espaço vazio: ', and: ' e ', now: 'contra {place}, esta luta', last: 'contra {place} (última luta)', alive: ', sem contar mortes', heals: 'Muda sua cura: mortes a mais não entram na conta', labyrinth: 'Labirinto', combat: 'a última zona' },
+        zh: { share: '占我的伤害：', waits: '计算中', instead: '替换{item}：', empty: '放入空栏位：', and: '和', now: '对比 {place}，本场战斗', last: '对比 {place}（上一场战斗）', alive: '，存活期间', heals: '会改变你的治疗：未计入额外死亡', labyrinth: '迷宫', combat: '上一个区域' },
     };
     // The item model of this page, one for the tooltip lines and the panel. ahead, ready: createItemModel's.
     function createPageItems(model, { ahead, ready }, onError) {
@@ -3565,7 +3571,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             if (r.waits) box.dataset.waits = '1';
             else part('b', '', sign(pct, Math.abs(pct).toFixed(1)) + '\u202f%', fig);
             if (!r.waits) fig.append(' (' + sign(rate, String(Math.abs(rate)).replace(/\B(?=(\d{3})+$)/g, '\u202f')) + '/s)');
-            part('div', 'font-size:12px;opacity:.7', (r.live ? L.now : L.last).replace('{place}', placeName(r.place, L)), box);
+            part('div', 'font-size:12px;opacity:.7', (r.live ? L.now : L.last).replace('{place}', placeName(r.place, L)) + (worn ? '' : L.alive), box);
+            if (r.heals) part('div', 'font-size:12px;color:#e0a63a', L.heals, box);
             text.appendChild(box);
         }
         function attach(popper) {
