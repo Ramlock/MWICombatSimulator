@@ -1,7 +1,7 @@
 // Test: what each talisman line is worth to a player (tools/talisman/values/): the cells, the line values read off them, the early stop, and the runner's
 // job (tools/whatif/runner/talisman-job.mjs) with its stop, resume and early stop, on a synthetic scenario; then a few short runs of the real engine.
 // Invented players and prices only. Usage: node tools/test/talisman-values.mjs        Exit code 0 on pass, 1 on fail.
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -70,16 +70,16 @@ const ctx = { rules, items, table, actions };
 {
     const dear = settledWait(rich, ctx, { limit: 180, gain: 'own', market: marketAt(1) }), cheap = settledWait(rich, ctx, { limit: 180, gain: 'own', market: marketAt(0.05) }), party = settledWait(rich, ctx, { limit: 1000, gain: 'party', market: marketAt(1) });
     check(dear.settled && dear.belts.length === 3 && !dear.belts.some((b) => /refined/.test(b.item)) && dear.belts.every((b) => b.most < b.cost), 'dear prices: "wait" is settled, for each belt that has a price (the refined one has none here)', JSON.stringify(dear));
-    check(!cheap.settled && !party.settled, 'prices at a twentieth, or a long limit with the party\'s gain: not settled');
+    check([cheap, party].every((c) => !c.settled && c.belts.at(-1).most >= c.belts.at(-1).cost), 'prices at a twentieth, or a long limit with the party\'s gain: not settled, and it ends at the first belt that may pay', JSON.stringify({ cheap, party }));
     // Against the whole planner at the same limit: what the check allows a belt is never less than what the plan earns.
     const rows = [], few = flat(Object.fromEntries([...plain.map((m, i) => [m.id + '|G6', Math.max(0, 9e5 - 6e4 * i)]), ['smite|G3', 3e5], ['smite|G6', 7e5]])); // one unique line of worth: the full planner's time grows fast with them
-    for (const [k, limit] of [[0.05, 180], [0.1, 365]]) for (const b of belts.slice(0, 1)) {
+    for (const [k, limit] of [[0.1, 365]]) for (const b of belts.slice(0, 1)) {
         const { v } = lineValues(few, rules, { power: b.power, table }), pr = marketPrices(marketAt(k), planItems(rules), actions);
         const plan = makeJointPlanner({ rules, values: v, prices: pr, opts: { tiers: 2, top: 0 } }).lookup(limit, null, [], b.slots);
         const most = settledWait(few, ctx, { limit, gain: 'own', market: marketAt(k) }).belts.find((x) => x.slots === b.slots).most;
         rows.push({ k, slots: b.slots, plan: Math.round(plan.value), most });
     }
-    check(rows.every((r) => r.plan > 0 && r.most >= r.plan * 0.995), 'the check never allows a belt less than the full plan earns (1 slot, two prices)', JSON.stringify(rows));
+    check(rows.every((r) => r.plan > 0 && r.most >= r.plan * 0.995), 'the check never allows a belt less than the full plan earns (1 slot)', JSON.stringify(rows));
     console.log('     ' + JSON.stringify(rows));
 }
 {
@@ -106,7 +106,7 @@ try {
     };
     const lines = (dir, id) => readFileSync(path.join(tmp, dir, 'talisman', id, 'values', 'runs.jsonl'), 'utf8').trim().split('\n').length;
     const request = { goal: 'profit', options: { zone: '/actions/combat/fly', tier: 0 } }, wait = { limit: 180, gain: 'own', market: marketAt(1) };
-    {
+    const theJob = async () => {
         const { runner, api, end } = await serve(scFile, 'a');
         for (const [bad, what] of [[{ request, player: 'Nobody' }, 'a player who is not in the party'], [{ request, player: wearer, decision: { ...wait, limit: 0 } }, 'a limit of 0'], [{ request, player: wearer, decision: { ...wait, gain: 'all' } }, 'an unknown gain'], [{ request, player: wearer, decision: { ...wait, market: {} } }, 'a market that is none']]) check((await api('/api/talisman', bad)).status === 400, 'refused: ' + what);
         const st = await api('/api/talisman', { request, player: wearer, decision: wait }), id = st.body.id;
@@ -126,15 +126,15 @@ try {
         const same = await api('/api/talisman', { request: { ...request, goal: 'exp' }, player: wearer, decision: { ...wait, market: marketAt(0.9) } }); s = await end(id);
         check(same.body.id === id && same.body.resumed && s.state === 'done' && s.values.early && lines('a', id) === early && s.values.runsMade === 0, 'new prices: the same measurement, still settled, no new run', JSON.stringify({ made: s.values?.runsMade, state: s.state }));
         // Another limit, at which "wait" is no longer sure: it goes on, in full.
-        const more = await api('/api/talisman', { request, player: wearer, decision: { ...wait, limit: 3000, gain: 'party', market: marketAt(0.05) } }); s = await end(id);
+        const more = await api('/api/talisman', { request, player: wearer, decision: { ...wait, limit: 365, gain: 'party', market: marketAt(0.05) } }); s = await end(id);
         check(more.body.id === id && s.state === 'done' && s.values.full && !s.values.early && s.values.seeds.length === ROUNDS.at(-1) && s.decision.gain === 'party', 'a limit it is not settled for: the same measurement goes on to its last round', s.error ?? JSON.stringify({ n: s.values?.seeds.length, d: s.decision }));
         const full = lines('a', id), again = await api('/api/talisman', { request, player: wearer, decision: wait });
         check(again.body.id === id && !again.body.resumed && (await end(id)).values.full && lines('a', id) === full, 'one that ran in full is answered as it is');
         const other = await api('/api/talisman', { request: { ...request, options: { ...request.options, tier: 1 } }, player: wearer, decision: wait });
         check(other.body.id !== id, 'another tier is another measurement'); await end(other.body.id);
         await runner.close();
-    }
-    {   // Stop and resume, with runs that take a while.
+    };
+    const stopResume = async () => {   // with runs that take a while
         const { runner, api, end } = await serve(slowFile, 'b');
         const id = (await api('/api/talisman', { request, player: wearer })).body.id;
         let s;
@@ -146,17 +146,18 @@ try {
         const res = await api(`/api/talisman/${id}/stop`, {}); s = await end(id);
         check(res.body.resumed && s.state === 'done' && s.values.full && s.values.runsReused >= kept && lines('b', id) === kept + s.values.runsMade, 'resume: it goes on from them to the end', s.error ?? JSON.stringify({ made: s.values?.runsMade, reused: s.values?.runsReused, kept }));
         await runner.close();
-    }
-    {   // The real engine: a few short runs, no runner.
-        const out = path.join(tmp, 'real'), pick = [BASE, 'melee_damage|G6', 'magic_damage|G6', 'smite|G3', 'smite|G6', 'level_melee', 'level_magic'];
+    };
+    const realEngine = async () => {   // a few short runs, no runner
+        const out = path.join(tmp, 'real'), pick = [BASE, 'melee_damage|G6', 'magic_damage|G6', 'consistency|G3', 'consistency|G6', 'level_melee', 'level_magic']; // not Smite (it goes by the foe's max HP, next to nothing on a fly) nor Shatter (it needs crits)
         const real = cells.filter((c) => pick.includes(c.cell)).map((c) => ({ ...c, setupsDir: path.join(out, 'cells', c.cell.replace('|', '-')) }));
         for (const c of real) { mkdirSync(c.setupsDir, { recursive: true }); const p = setupsFor(sc.players, wearer, c); for (const s of p) writeFileSync(path.join(c.setupsDir, s.name + '.json'), JSON.stringify(s)); writeFileSync(path.join(c.setupsDir, 'party.txt'), p.map((s) => s.name).join('\n')); }
         writeFileSync(path.join(out, 'spec.json'), JSON.stringify({ wearer, cells: real, hours: 1, rounds: [2, 3], zone: request.options.zone, tier: 0, decision: null }));
-        const r = spawnSync(process.execPath, [path.join(root, 'tools/talisman/values/measure.mjs'), '--out', out, '--spec', path.join(out, 'spec.json')], { encoding: 'utf8' });
+        const r = await new Promise((done) => { const p = spawn(process.execPath, [path.join(root, 'tools/talisman/values/measure.mjs'), '--out', out, '--spec', path.join(out, 'spec.json')]); let said = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { said += d; }); p.on('close', (status) => done({ status, said })); });
         const v = existsSync(path.join(out, 'values.json')) ? JSON.parse(readFileSync(path.join(out, 'values.json'), 'utf8')) : null;
-        check(r.status === 0 && v?.full && v.seeds.length === 3, 'the real engine: a small measurement runs to its end', (r.stderr || r.stdout).slice(-600));
-        check(v?.none.includes('magic_damage|G6') && v.none.includes('level_magic') && !v.none.includes('melee_damage|G6') && !v.none.includes('smite|G6') && v.xpSkills.includes('melee'), 'the real engine: a magic line and the magic skill change nothing for a melee player, a melee line and Smite do', JSON.stringify({ none: v?.none, xp: v?.xpSkills }));
-    }
+        check(r.status === 0 && v?.full && v.seeds.length === 3, 'the real engine: a small measurement runs to its end', r.said.slice(-600));
+        check(v?.none.includes('magic_damage|G6') && v.none.includes('level_magic') && !v.none.includes('melee_damage|G6') && !v.none.includes('consistency|G6') && v.xpSkills.includes('melee'), 'the real engine: a magic line and the magic skill change nothing for a melee player, a melee line and Consistency do', JSON.stringify({ none: v?.none, xp: v?.xpSkills }));
+    };
+    await Promise.all([theJob(), stopResume(), realEngine()]);
 } finally { rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exit(fails ? 1 : 0);

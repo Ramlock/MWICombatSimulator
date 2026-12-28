@@ -26,8 +26,17 @@ export function noEarlyStop(decision, setup, items) {
     return null;
 }
 
+// The state space is most of a check's time and does not depend on what a group is worth, only on the groups' sizes and draw weights: the last one is kept.
+let kept = null;
+function modelFor(rules, cls) {
+    const key = JSON.stringify([cls.classes.map((c) => [c.m, c.wPerType, c.unique]), cls.focusOptions]);
+    if (kept?.rules !== rules || kept.key !== key) kept = { rules, key, model: buildModel(rules, cls) };
+    return kept.model;
+}
+
 // { settled, belts: [{ item, slots, cost, most }] }: `most` is the most a belt's talismans could earn within the limit beyond what they cost, `cost` the belt's
-// own price (a belt with none is left out); settled when no `most` reaches its `cost`.
+// own price (a belt with none is left out); settled when no `most` reaches its `cost`. The belts go smallest first, and the first one that may pay ends the
+// check (it is the last of the list): the others cannot change the answer, and a solve takes seconds.
 export function settledWait(values, { rules, items, table, actions }, { limit, gain, market }) {
     const mp = movePrices(rules, marketPrices(market, planItems(rules), actions));
     // A belt nobody sells and nobody can craft at this market cannot be bought now, so it cannot end the wait.
@@ -36,13 +45,15 @@ export function settledWait(values, { rules, items, table, actions }, { limit, g
     if (!belts.length) throw new Error('no price for any talisman belt in the market snapshot');
     const at = belts.map((b) => lineValues(values, rules, { power: b.power, gain, count: 'most', table }).v);
     // One state space for every belt: the lines keep their groups, only what a group is worth moves with the belt's power.
-    const cls = makeClasses(rules, at[at.length - 1], null, { tiers: 2, uniques: 1 }), model = buildModel(rules, cls);
-    const out = belts.map((b, i) => {
+    const cls = makeClasses(rules, at[at.length - 1], null, { tiers: 2, uniques: 1 }), model = modelFor(rules, cls);
+    const out = [];
+    for (const [i, b] of belts.entries()) {
         // Every line at its group's mean, the unique ones past the best too (the second group), which the plan itself would tell apart.
         const worth = cls.classes.map((c, k) => (k < 1 || !c.m ? null : rules.mods[0].gradeValues.map((_, g) => c.members.reduce((a, id) => a + at[i][id][g], 0) / c.m)));
         const stop = Float64Array.from({ length: model.nS }, (_, s) => limit * model.kinds[s].reduce((a, kd) => a + (worth[model.classOfKind(kd)]?.[model.gradeOfKind(kd) - 1] ?? 0), 0));
         const best = Math.max(0, solveValues(model, mp, limit, { stop }).keyV[model.createKey]);
-        return { item: b.item, slots: b.slots, cost: b.cost, most: Math.round(b.slots * best) };
-    });
-    return { settled: out.every((b) => b.most < b.cost), belts: out };
+        out.push({ item: b.item, slots: b.slots, cost: b.cost, most: Math.round(b.slots * best) });
+        if (out.at(-1).most >= b.cost) return { settled: false, belts: out };
+    }
+    return { settled: true, belts: out };
 }
