@@ -1877,7 +1877,7 @@ export async function main(settings, seams) {
         : `${r.player} ${short(r.ability)}${r.from != null ? ` ${r.from}` : ''}${r.to > r.from ? ` -> ${r.to}` : ''}`);
     // A checked loadout's desc and its line in the log: the special and the other abilities in cast order, each with its level.
     const loadoutDesc = (r) => `${r.player} loadout ${[r.special, ...r.abilities].filter(Boolean).map((h) => `${short(h)} ${r.levels.find((l) => l.ability === h).to}`).join(', ')}`;
-    const loadoutRowText = (r) => (r.levels ? `${loadoutDesc(r)}: gain on the day bought ${fmt(r.gain)} ± ${fmt(r.gainSe)}, ${r.books} books, cost ${fmt(r.cost)}, ${backWords(r.payback)}, ${r.status}` : `${r.id}: ${r.status}`);
+    const loadoutRowText = (r) => (r.levels ? `${loadoutDesc(r)}: gain on the day bought ${fmt(r.gain)} ± ${fmt(r.gainSe)}, ${r.books} books, cost ${fmt(r.cost)}, ${backWords(r.payback)}, ${r.status}${r.quick ? ', quick check' : ''}` : `${r.id}: ${r.status}`);
     const backWords = (days) => (days === null ? 'does not pay back' : days === 0 ? 'better today' : `pays back in ${paybackWords(days)}`);
     const NOT_TAKEN_MD = { unsettled: 'not taken: no level settled in', noPayback: 'not taken: no level pays back in time', slotTaken: 'not taken: another change to this ability was bought', overBudget: 'not taken: over the budget left', stepLimit: 'not taken: the plan reached its step limit',
         small: 'not taken: too small a gain to matter', better: 'not taken: another loadout is better', aura: 'not taken: another member brings its aura', noSeller: 'not checked: nothing sells a book it needs', castsUnknown: 'not checked: casts a day unknown' };
@@ -1940,9 +1940,9 @@ export async function main(settings, seams) {
                 L.push(`## Ability loadouts of ${p}: the best ${l.final.length} of ${l.loadouts}, at the character's own levels`, '', '| Cast order | Levels to buy | Gain on the day bought | Books | Cost | Pays back in | In the plan |', '|---|---|---|---|---|---|---|');
                 for (const r of l.final) {
                     const up = (r.levels || []).filter((x) => x.to > x.known).map((x) => `${abilityName(x.ability)} ${x.known} -> ${x.to}`).join(', ');
-                    L.push(`| ${[r.special, ...r.abilities].filter(Boolean).map(abilityName).join(', ')} | ${r.levels ? up || 'none' : '-'} | ${r.levels ? `${fmt(r.gain)} ± ${fmt(r.gainSe)}` : '-'} | ${r.books ?? '-'} | ${r.levels ? `${r.costBound === 'upper' ? '≤ ' : ''}${fmt(r.cost)}` : '-'} | ${!r.levels || r.payback === null ? '-' : r.payback === 0 ? 'better today' : paybackWords(r.payback)} | ${r.step ? `step ${r.step}` : NOT_TAKEN_MD[r.notTaken] ?? '-'} |`);
+                    L.push(`| ${[r.special, ...r.abilities].filter(Boolean).map(abilityName).join(', ')}${r.quick ? ' (quick check)' : ''} | ${r.levels ? up || 'none' : '-'} | ${r.levels ? `${fmt(r.gain)} ± ${fmt(r.gainSe)}` : '-'} | ${r.books ?? '-'} | ${r.levels ? `${r.costBound === 'upper' ? '≤ ' : ''}${fmt(r.cost)}` : '-'} | ${!r.levels || r.payback === null ? '-' : r.payback === 0 ? 'better today' : paybackWords(r.payback)} | ${r.step ? `step ${r.step}` : NOT_TAKEN_MD[r.notTaken] ?? '-'} |`);
                 }
-                L.push('', 'Each is one change against the setup after foods and drinks: the books, the gain on the day bought (the levels bought in it), the levels casting brings later, and the growth of the abilities it gives up. It is bought when it pays back even at the low end of its range.', '');
+                L.push('', 'Each is one change against the setup after foods and drinks: the books, the gain on the day bought (the levels bought in it), the levels casting brings later, and the growth of the abilities it gives up. It is bought when it pays back even at the low end of its range. "Quick check": it could not become the best one, so it was measured on the short first runs only, and its books and gain are less sure.', '');
                 continue;
             }
             L.push(`## Ability loadouts of ${p}: the best ${l.best.length} of ${l.loadouts}`, '', `First look only: every ability at level ${l.level}, no book priced, best first.`, '');

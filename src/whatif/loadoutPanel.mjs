@@ -61,7 +61,7 @@ export function renderLoadouts(result, t, names = null, floor = null) {
     };
     const paysBack = (r) => (r.payback === 0 ? `<td class="num whatif-gain">${esc(t('loadout.betterToday'))}</td>` : `<td class="num">${r.payback === null ? '—' : paybackText(r.payback, t)}</td>`);
     const row = (r, i) => {
-        const first = `<tr data-loadout="${esc(r.id)}" data-status="${esc(r.status)}"><td>${i + 1}</td><td class="chg">${order(r)}${r.step ? ' ' + chip(esc(t('loadout.inPlan')), 'whatif-st-done') : ''}</td>`;
+        const first = `<tr data-loadout="${esc(r.id)}" data-status="${esc(r.status)}"><td>${i + 1}</td><td class="chg">${order(r)}${r.step ? ' ' + chip(esc(t('loadout.inPlan')), 'whatif-st-done') : ''}${r.quick ? ` <span class="small whatif-dim" data-quick>${esc(t('loadout.quick'))}</span>${help(esc(t('loadout.quickTip')))}` : ''}</td>`;
         // Not measured: the reason in place of its figures.
         if (!r.levels) return `${first}<td colspan="5" class="whatif-dim">${t('loadout.' + r.status, { ability: r.missing ? word(r.missing) : '' })}</td></tr>`;
         return `${first}${fresh(r)}${gainCell(r.gain, r.gainSe, t, floor)}<td class="num">${num(r.books)}</td><td class="num">${r.costBound === 'upper' ? '≤ ' : ''}${num(r.cost)}</td>${paysBack(r)}</tr>`;
