@@ -4522,7 +4522,7 @@ function whatIfNames() {
 // `loaded`: the report was put on show from "Earlier searches" (whatIfLoadResult), not by the search the window watches.
 // The "so far" rows of a running report (panel soFarSteps): from the latest round record and the stage the progress names; none for a report put on show
 // from "Earlier searches", a stopped one or a finished one. The key tells a poll whether they changed (the report is redrawn only then).
-function whatIfSoFarOf(result, running) { return running === true && !whatIf.resultLoaded ? whatIfSoFarSteps(whatIf.round, whatIf.status?.progress, result?.steps) : []; }
+function whatIfSoFarOf(result, running) { return running === true && !whatIf.resultLoaded ? whatIfSoFarSteps(whatIf.round, whatIf.status?.progress, result?.searchSteps ?? result?.steps) : []; }
 function whatIfSoFarKey(rows) { return JSON.stringify(rows.map((r) => [r.desc, r.gainPerUser, r.sePerUser, r.buyerNet, r.buyerNetSe])); }
 function whatIfShowResult(result, running = false, loaded = false) {
     const box = document.getElementById('whatIfResult');

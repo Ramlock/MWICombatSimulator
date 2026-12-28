@@ -74,7 +74,7 @@ export function makePricer(market) {
 // ---- One purchase per slot ----
 // The changes of one search are bought together, so a later change to a slot already changed replaces the earlier one: the earlier item is never
 // bought, never resold, and the slot is one purchase from the item the player owns to the last item picked.
-// A purchase: { from: { item, level } | null (the item owned; null = an empty slot), to: { item, level }, cost (buy `to`, sell `from`) }.
+// A purchase: { from: { item, level } | null (the item owned; null = an empty slot), to: { item, level }, cost (buy `to`, sell `from`), path, note (the price path) }.
 // The search keeps one per changed slot, by '<player>:<slot>' (bookPurchases).
 
 // The price of putting `to` in a slot that now shows `worn` (null = empty). `bought`: the slot's purchase so far, none when the worn item is one the
@@ -86,7 +86,7 @@ export function makePricer(market) {
 export function slotPrice(pricer, bought, worn, to) {
     const from = bought ? bought.from : worn, back = from && from.item === to.item && from.level === to.level;
     const whole = back ? { cost: 0, path: 'owned', to: to.level, known: true } : pricer.swap(from?.item ?? null, from?.level ?? 0, to.item, to.level);
-    const purchase = { from, to, cost: whole.cost };
+    const purchase = { from, to, cost: whole.cost, path: whole.path, note: whole.note ?? '' };
     if (!bought) return { ...whole, purchase };
     return { ...whole, cost: whole.cost - bought.cost, spend: Math.max(whole.cost, 0) - Math.max(bought.cost, 0), purchase, insteadOf: [{ ...bought.to, cost: bought.cost }] };
 }

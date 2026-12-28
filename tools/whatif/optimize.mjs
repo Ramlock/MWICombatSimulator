@@ -50,7 +50,7 @@
 //   --max-up <n>                 enhance levers +1..+n per slot; not given: every level above the worn one the market sells (+1..+3 with no ask listed apart)
 //   --swaps / --no-swaps         market swaps of each slot's item (same equipment type, level requirement met)
 //   --swap-levels <list>         levels a swapped-in item is bought at, e.g. 0,same ("same" = the current item's level); not given: every level the market sells
-//   --sell-down                  also keep swaps that free gold (dropped by default, design 4.3 item 2)
+//   --sell-down                  accepted and ignored: a swap to another item that frees gold is always tried, and the same item is never sold down a level
 //   --slots ring,neck            restrict the open slots
 //   --only-candidates a,b        restrict to these candidate ids (a pilot)
 //   --max-steps 20  --jobs <n>  --max-minutes <n> (stop issuing runs after n minutes; rerun resumes)

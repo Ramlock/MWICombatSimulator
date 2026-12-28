@@ -73,24 +73,26 @@ const flags = { levers: 'equip', 'max-up': 1, 'max-steps': 2 };
     // Body +4 to +5 (1.66M) gains, then +5 to +6 (1.96M) gains: +5 has no buyer, so the old price charged the second one 1.96M in full.
     const s = one([{ match: { op: 'enhance', player: 'Alice', slot: 'body', delta: 1 }, loot: 60_000 }, { match: { op: 'enhance', player: 'Alice', slot: 'body', delta: 2 }, loot: 120_000 }], M({})); // +5 then +6 is the +2 it amounts to
     const { result, markdown } = await runSynthetic(s, { ...flags, slots: 'body' });
-    const [a, b] = result.steps;
-    check('search: two steps on the body', result.steps.length === 2 && /\+4 -> \+5/.test(a.desc) && /\+5 -> \+6/.test(b.desc), result.steps.map((x) => x.desc).join(' | '));
+    const [a, b] = result.searchSteps ?? []; // the steps as taken; the result shows them as one row (whatif-one-row-per-slot.mjs)
+    check('search: two steps on the body, one row', result.searchSteps?.length === 2 && result.steps.length === 1 && /\+4 -> \+5/.test(a.desc) && /\+5 -> \+6/.test(b.desc), result.steps.map((x) => x.desc).join(' | '));
     check('search: the first is bought and the owned one sold; the second costs the difference', near(a.cost, 1_660_000 - sellOwned) && !a.insteadOf && near(b.cost, 300_000), `${a?.cost} ${b?.cost}`);
     check('search: its payback is on that cost', b?.fresh && near(b.payback, 300_000 / b.gain) && b.insteadOf[0].level === 5 && b.purchase.to.level === 6);
     check('search: the spending, the running cost and the total are the one purchase', near(b.runningSpend.Alice, 1_960_000 - sellOwned) && near(b.runningCost, 1_960_000 - sellOwned) && near(result.confirmation.cost, 1_960_000 - sellOwned));
-    check('report: the row names the item no longer bought', /instead of crimson_plate_body \+5, no longer bought/.test(markdown));
+    check('report: the one row goes from the owned item to the last', /crimson_plate_body \+4 -> \+6 \(one purchase: steps 1, 2 of the search\)/.test(markdown));
     // A budget of one purchase of +6: the second step fits only when it is charged the difference.
     const tight = await runSynthetic(one(s.effects, s.market, 1_000_000), { ...flags, slots: 'body' });
-    check('search: a budget of exactly the one purchase takes both steps', tight.result.steps.length === 2 && near(tight.result.confirmation.cost, 1_000_000));
+    check('search: a budget of exactly the one purchase takes both steps', tight.result.searchSteps?.length === 2 && near(tight.result.confirmation.cost, 1_000_000));
 }
 {
-    // Legs +4 to +5 (1.26M) gains; then another item for 0.9M gains more. Against the owned legs it frees Coin (0.9M less 0.96M), so it is not offered first.
-    const s = one([{ match: { op: 'enhance', player: 'Alice', slot: 'legs', delta: 1 }, loot: 60_000 }, { match: { op: 'equip', player: 'Alice', slot: 'legs', item: '/items/rainbow_plate_legs' }, loot: 80_000 }],
+    // Legs +4 to +5 (1.26M) gains; then the body; then another item for the legs for 0.9M, worth something only with the body: a cheaper item over a dearer pick.
+    const body = { op: 'enhance', player: 'Alice', slot: 'body', delta: 1 }, rainbow = { op: 'equip', player: 'Alice', slot: 'legs', item: '/items/rainbow_plate_legs' };
+    const s = one([{ match: { op: 'enhance', player: 'Alice', slot: 'legs', delta: 1 }, loot: 60_000 }, { match: rainbow, loot: 90_000, when: body }, { match: rainbow, loot: -20_000 }, { match: body, loot: 40_000 }],
         M({ '/items/rainbow_plate_legs': { 5: { a: 900_000, b: 0 } }, '/items/burble_plate_legs': {}, '/items/crimson_plate_legs': { 4: { a: 0, b: 1_000_000 }, 5: { a: 1_260_000, b: 0 } } }));
-    const { result } = await runSynthetic(s, { ...flags, slots: 'legs', swaps: true });
-    const [a, b] = result.steps;
-    check('search: a cheaper item over a dearer pick is still offered and taken', result.steps.length === 2 && /rainbow_plate_legs/.test(b.desc), result.steps.map((x) => x.desc).join(' | '));
-    check('search: it costs less than nothing, and nothing is spent in the end', near(a?.cost, 300_000) && near(b?.cost, 900_000 - 1_260_000) && b?.runningSpend.Alice === 0 && result.confirmation?.cost === 0, `${a?.cost} ${b?.cost} ${b?.runningSpend?.Alice}`);
+    const { result } = await runSynthetic(s, { ...flags, slots: 'legs,body', swaps: true, 'max-steps': 3 });
+    const [a, b, c] = result.searchSteps ?? [], bodyCost = 1_660_000 - sellOwned;
+    check('search: a cheaper item over a dearer pick is still offered and taken', result.searchSteps?.length === 3 && /body/.test(b.desc) && /rainbow_plate_legs/.test(c.desc), result.steps.map((x) => x.desc).join(' | '));
+    check('search: it costs less than nothing, and only the body is spent in the end', near(a?.cost, 300_000) && near(c?.cost, 900_000 - 1_260_000) && near(c?.runningSpend.Alice, bodyCost) && near(result.confirmation?.cost, bodyCost), `${a?.cost} ${c?.cost} ${c?.runningSpend?.Alice}`);
+    check('search: the legs are one row, from the owned ones to the cheaper item', result.steps.length === 2 && /legs crimson_plate_legs \+4 -> rainbow_plate_legs \+5$/.test(result.steps[0].desc) && near(result.steps[0].cost, 900_000 - sellOwned), result.steps.map((x) => `${x.desc} ${x.cost}`).join(' | '));
 }
 // ---- (3) Ability books ----
 // Alice holds scratch 10 (XP 800; level 11 at 964, 13 at 1377; a scratch book gives 50 XP and costs 10k) and has learned crippling slash. A cleave book costs
