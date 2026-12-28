@@ -273,7 +273,7 @@ export function roundsToSeparate(a, b, rounds, cap = 999) {
 export function nearestSeparation(pools, { goal, mult, rounds, cap = 999 }) {
     let best = null;
     for (const p of pools) {
-        if (p.changes.length < 2 || p.changes.length > 3) continue;
+        if (p.changes.length < 2 || p.changes.length > 3 || p.changes.some((c) => c.est?.look)) continue; // (short runs say nothing about how many rounds of long ones are needed)
         const [a, b] = [...p.changes].sort((x, y) => bounds(y, goal, mult).v - bounds(x, goal, mult).v), ra = rankedOf(a.est, goal), rb = rankedOf(b.est, goal);
         const n = ra && rb ? roundsToSeparate({ mean: ra.q, margin: halfOf(ra, mult) }, { mean: rb.q, margin: halfOf(rb, mult) }, rounds, cap) : null;
         if (best === null || (n !== null && (best.rounds === null || n < best.rounds))) best = { rounds: n };
@@ -288,7 +288,7 @@ const nearBar = (bars, player) => { const bar = bars.get(player); return Number.
 function stopNear(list, { goal, mult, bars, nearRuns }) {
     if (!(nearRuns > 0)) return;
     for (const c of list) {
-        if (c.out || !((c.est?.seeds?.length ?? 0) >= nearRuns)) continue;
+        if (c.out || c.est?.look || !((c.est?.seeds?.length ?? 0) >= nearRuns)) continue; // (a short run is no run of the race: shortlook.mjs)
         const bar = nearBar(bars, c.player);
         if (bar !== null && lowEnd(c, goal, mult) < bar && rawHi(c, goal, mult) >= bar) c.out = 'near';
     }
@@ -468,7 +468,7 @@ export function stampOut(cands, { round, stage, bars = new Map(), barPct, payLim
 }
 // The one saved entry of a change: its latest figure (the party gain per user `party` and, on the profit goal, the buyer's net `buyer`, each { v, pm } with pm
 // the 99 % half-width: Student's t at the estimate's own df times its error, df and netDf from diffStat (buyer.mjs; seeds - 1 when an estimate has none); null under 2 seeds), the payback (cost / buyer's net, { v, lo: the best case from the high end,
-// hi: from the low end, null when it never pays back }), its seeds, its state (refuted, near (about at the bar), out, leader (`leaders`), paused, contending) and, when out, `why`.
+// hi: from the low end, null when it never pays back }), its seeds (with `runHours`, the hours of one, when they are the short first look's: shortlook.mjs), its state (refuted, near (about at the bar), out, leader (`leaders`), paused, contending) and, when out, `why`.
 const idOf = (e) => (e === CURRENT ? 'current' : e.id);
 export function changeEntry(c, { goal, n, coverage = 0.99, leaders = null }) {
     const e = c.est, k = e?.seeds?.length ?? c.k ?? 0;
@@ -479,5 +479,5 @@ export function changeEntry(c, { goal, n, coverage = 0.99, leaders = null }) {
     const state = c.refuted ? 'refuted' : c.out === 'near' ? 'near' : c.out ? 'out' : leaders?.has(c) ? 'leader' : c.status === 'paused' ? 'paused' : 'contending';
     const by = c.out === 'beaten' ? c.beatenBy?.map(idOf) : c.out === 'tied' && c.tiedTo ? [idOf(c.tiedTo)] : null;
     const why = c.out ? { ...(c.outAt ?? { out: c.out }), ...(by ? { by } : {}) } : null;
-    return { id: c.id, desc: c.desc, player: c.player ?? null, kind: c.kind ?? null, cost, seeds: k, party, buyer, payback, state, why };
+    return { id: c.id, desc: c.desc, player: c.player ?? null, kind: c.kind ?? null, cost, seeds: k, ...(e?.look ? { runHours: e.look } : {}), party, buyer, payback, state, why };
 }
