@@ -27,6 +27,9 @@ export const TALISMAN_NAME_KEYS = {
 // not checked against fights, so it carries the mark too. Echo is checked against a recording: no mark.
 export const FROM_TEXT_MODIFIERS = ['smite', 'shatter', 'fortify', 'overkill', 'consistency'];
 
+// A line's name in the page's language. t: the page's translation (i18next.t).
+export const talismanLineName = (id, t) => t(TALISMAN_NAME_KEYS[id] ?? 'common:talismans.names.' + id);
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // The power as the game shows it: a fraction, 0.224 reads "+22.4%".
 export const powerText = (power) => '+' + String(Math.round((Number(power) || 0) * 1000) / 10) + '%';

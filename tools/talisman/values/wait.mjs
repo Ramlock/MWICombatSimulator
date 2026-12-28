@@ -18,11 +18,11 @@ export const beltsOf = (items) => Object.values(items)
 // The belt a setup wears, or null.
 export const beltWorn = (setup, items) => beltsOf(items).find((b) => setup.player.equipment?.some((e) => e.itemHrid === b.item)) ?? null;
 
-// Why this measurement can never stop early (it then runs in full), or null. decision: { limit (days), gain, market (marketplace.json), talismans? }.
+// Why this measurement can never stop early (it then runs in full), or null. decision: { limit (days), gain, market (marketplace.json), talismans? }; belt: beltWorn's.
 // A player who has a belt may own talismans that one more orb improves: settledDone (done.mjs) checks that, and needs to be told them.
-export function noEarlyStop(decision, setup, items) {
+export function noEarlyStop(decision, belt) {
     if (!decision) return 'no limit';
-    if (beltWorn(setup, items) && !decision.talismans) return 'belt';
+    if (belt && !decision.talismans) return 'belt';
     return null;
 }
 

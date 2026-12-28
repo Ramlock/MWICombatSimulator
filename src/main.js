@@ -55,7 +55,10 @@ import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as wha
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages, shownCharts as whatIfShownCharts } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
 import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress } from "./whatif/runnerLink.mjs";
-import { talismanViewHtml } from "./talismanView.mjs";
+import { talismanViewHtml, talismanLineName } from "./talismanView.mjs";
+import { createTalismanWindow } from "./talisman/window.mjs";
+import talismanModifierDetailMap from "./combatsimulator/data/talismanModifierDetailMap.json";
+import talismanInfo from "./combatsimulator/data/talismanInfo.json";
 import { importedTalismans } from "./combatsimulator/talismans";
 import { morphInto as whatIfMorphInto } from "./whatif/morph.mjs";
 import { attachTips as whatIfAttachTips } from "./whatif/tip.mjs";
@@ -4808,9 +4811,13 @@ function whatIfReadSettings(mark) {
     for (const slot of searched) { const kept = whatIfKeptExport(slot.name); if (kept) exports[slot.name] = kept; }
     const names = slots.map((s) => s.name);
     if (new Set(names).size !== names.length) return { message: whatIfSaid('sameNames') };
-    const { comDrop, comExp, mooPass, personalBuffs } = getSimExtra(); // the community buffs, MooPass and the seals the page's own simulation runs with
     return { params: { slots, players: searched.map((s) => s.name), goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct,
-        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules(), comDrop, comExp, mooPass, seals: sealsOf(slots, (player) => personalBuffHrids(personalBuffs, player)), cowbells: countCowbells() } };
+        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, ...whatIfSimOptions(slots) } };
+}
+// What a search takes from the page's own simulation: the rules, the community buffs, MooPass, the seals and the Cowbell setting.
+function whatIfSimOptions(slots) {
+    const { comDrop, comExp, mooPass, personalBuffs } = getSimExtra();
+    return { rules: currentRules(), comDrop, comExp, mooPass, seals: sealsOf(slots, (player) => personalBuffHrids(personalBuffs, player)), cowbells: countCowbells() };
 }
 
 // The search request with the market prices of now: the snapshot is fetched here and sent with the request; when the fetch fails nothing
@@ -5183,6 +5190,7 @@ function whatIfSetView(view) {
     document.getElementById('whatIfEngineNote').hidden = view !== 'search' || !runnerEngineDiffers(whatIf.version, runnerEngineOf([...document.scripts].map((s) => s.src)));
     whatIfDrawSearchButton();
     whatIfDrawPlacesButton();
+    talismanPlanner?.runnerChanged();
     if (!shown && !hidden(view)) whatIfDrawCharts(); // a chart is as wide as its box, which had no width until now
 }
 
@@ -5267,7 +5275,7 @@ function whatIfInitRunnerPanes() {
 // only once they are loaded, so an early open never shows raw keys (TODO row 105).
 function whatIfShowButton() {
     const ready = () => i18next.isInitialized && i18next.hasLoadedNamespace('common');
-    const show = () => { document.getElementById('buttonWhatIf').style.display = ''; };
+    const show = () => { for (const id of ['buttonWhatIf', 'buttonTalismanPlanner']) document.getElementById(id).style.display = ''; };
     if (ready()) return show();
     const on = () => { if (!ready()) return; i18next.off('initialized', on); i18next.off('loaded', on); show(); };
     i18next.on('initialized', on);
@@ -5350,6 +5358,28 @@ function initWhatIf() {
         if (whatIf.result) whatIfShowResult(whatIf.result, whatIf.resultRunning, whatIf.resultLoaded);
         whatIfDrawCharts();
         whatIfDrawPlacesSetup(); whatIfDrawPlacesList(); whatIfDrawPlacesRun();
+        talismanPlanner.languageChanged();
+    });
+}
+// #endregion
+
+// #region Talisman planner window (src/talisman/window.mjs, docs/codebase/talisman-planner.md). It asks the What-if runner through the What-if window's own check
+// (whatIfCheckRunner) and takes the party a search would take: the players the What-if window has ticked, or would tick.
+let talismanPlanner = null;
+function initTalismanPlanner() {
+    const page = () => {
+        const all = whatIfSearchSlots(false), ticked = whatIfOpenTicks(all.map((s) => whatIfSlotHasData(s.json)), whatIf.picks).ticked;
+        const slots = all.filter((s) => ticked.includes(s.id)), zone = document.getElementById('selectZone').value, tier = document.getElementById('selectDifficulty').value;
+        return { slots, current: currentPlayerTabId, body: (marketplace) => whatIfSearchBody({ slots, players: [], goal: 'profit', levers: [], zone, tier, marketplace, ...whatIfSimOptions(slots) }) };
+    };
+    talismanPlanner = createTalismanWindow({
+        t: (key, params) => i18next.t('common:talismanPlanner.' + key, params), link: (key) => whatIfT('link.' + key), item: (hrid) => i18next.t('itemNames.' + hrid), line: (id) => talismanLineName(id, (key) => i18next.t(key)),
+        items: itemDetailMap, abilities: abilityDetailMap, guildLevels: getImportedGuildBuffs, modifiers: talismanModifierDetailMap, info: talismanInfo, parseNumber, page, kept: whatIfKeptExport, liquidCoin: whatIfBudgetDefault,
+        fetchMarketplace: () => fetchMarketplace(), storage: browserStorage, rules: currentRules, sim: __SIM_VERSION__, downloadUrl: /Linux/.test(navigator.userAgent) ? RUNNER_ZIP_URL : RUNNER_DOWNLOAD_URL,
+        runner: {
+            open: () => { whatIf.open = true; whatIfCheckRunner(); }, close: () => { whatIf.open = false; whatIf.turn++; clearTimeout(whatIf.retry); }, check: () => whatIfCheckRunner(), connect: () => whatIfCheckRunner(true),
+            view: () => whatIf.view, request: (url, options) => whatIfRequest('runner', url, options),
+        },
     });
 }
 // #endregion
@@ -6580,6 +6610,7 @@ initEquipmentSetsModal();
 initErrorHandling();
 initImportExportModal();
 initWhatIf();
+initTalismanPlanner();
 initDamageDoneTaken();
 initPatchNotes();
 initExtraBuffSection();

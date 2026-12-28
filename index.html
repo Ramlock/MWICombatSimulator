@@ -34,6 +34,35 @@
             /* Add other relevant styles for form controls in dark mode */
         }
 
+        /* Talisman planner window (src/talisman/): dark only, one vertical scroll (the modal's body), every row wraps in a narrow window. */
+        #talismanModal .modal-body { display: flex; flex-direction: column; gap: 1rem; overflow-x: hidden; }
+        body.dark-mode #talismanModal .modal-content { background-color: #2b2e33; } #talismanModal .whatif-dim { color: #a0a6ad; }
+        .tp-settings { display: flex; flex-wrap: wrap; gap: .75rem; } .tp-settings > div { flex: 1 1 8.5rem; min-width: 0; max-width: 100%; } .tp-settings > div:has(select) { flex-basis: auto; } /* a select is as wide as its longest choice */
+        .tp-settings label { font-size: .85rem; color: #adb5bd; } .tp-settings .tp-hint { font-size: .78rem; color: #8b949e; min-height: 1.2em; }
+        body.dark-mode .tp-settings input.form-control, body.dark-mode .tp-settings .form-select, body.dark-mode .tp-card .form-select { background-color: #1e2125; color: #f0f0f0; border: 1px solid #6c757d; }
+        #talismanModal .form-select { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23ced4da' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e"); }
+        .tp-lock .form-check-input:not(:checked) { background-color: #1e2125; border-color: #6c757d; }
+        body.dark-mode .tp-settings input.is-invalid { border-color: #dc3545; }
+        #tpAnswer { display: flex; flex-direction: column; gap: 1rem; } #tpAnswer > :empty { display: none; }
+        .tp-band { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; border: 1px solid; border-radius: .5rem; padding: 1rem 1.25rem; }
+        .tp-big { font-size: 1.75rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; } .tp-say { flex: 1 1 20rem; min-width: 0; display: flex; flex-direction: column; gap: .35rem; }
+        .tp-band.tp-wait { background: #3d2f12; border-color: #b8860b; } .tp-wait .tp-big, .tp-start { color: #ffc107; font-weight: 700; }
+        .tp-band.tp-step { background: #12315f; border-color: #0d6efd; } .tp-step .tp-big { color: #8bb9fe; }
+        .tp-band.tp-done { background: #1a3a2a; border-color: #2e9e5e; } .tp-done .tp-big { color: #63d297; }
+        .tp-band.tp-busy { background: #2b3035; border-color: #6c757d; } .tp-busy .tp-big { color: #dee2e6; }
+        .tp-progress { height: .6rem; max-width: 40rem; }
+        .tp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1rem; align-items: start; }
+        .tp-card { background: #212529; border: 1px solid #495057; border-radius: .5rem; padding: .9rem 1rem; min-width: 0; display: flex; flex-direction: column; gap: .5rem; } .tp-card.tp-now { border: 2px solid #0d6efd; }
+        .tp-card-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; } .btn.tp-edit { margin-left: auto; padding: 0; color: #9ec5fe; }
+        .tp-h { font-weight: 600; font-size: 1.05rem; color: #f8f9fa; } .tp-sub { font-size: 1rem; margin-top: .25rem; }
+        .tp-roll { display: flex; flex-direction: column; gap: .4rem; } .tp-chips, .tp-buttons { display: flex; flex-wrap: wrap; gap: .4rem; } .tp-chip { border: 1px solid #6c757d; border-radius: 1rem; padding: .15rem .7rem; font-size: .88rem; color: #ced4da; } .tp-chip.tp-on { border-color: #2e9e5e; color: #f8f9fa; }
+        .tp-table { width: 100%; margin: 0; } .tp-table th { background: #1a1d20; color: #adb5bd; font-weight: 600; } .tp-table th, .tp-table td { padding: .45rem .6rem; border-bottom: 1px solid #495057; text-align: left; vertical-align: middle; }
+        .tp-table .num { text-align: right; font-variant-numeric: tabular-nums; } .tp-title { margin-bottom: -.5rem; } .tp-table + .whatif-dim { margin-top: -.5rem; }
+        .tp-after .num { white-space: nowrap; }
+        .tp-note { border-left: 3px solid #ffc107; background: #3a3324; color: #ffd766; padding: .5rem .75rem; }
+        .tp-edit-row { display: flex; gap: .5rem; align-items: center; } .tp-grade.form-select { width: 5rem; flex: none; } .tp-lock { white-space: nowrap; font-size: .85rem; }
+        @media (max-width: 600px) { .tp-table th, .tp-table td { padding: .35rem .3rem; font-size: .82rem; } .tp-band { padding: .75rem; } .tp-big { font-size: 1.4rem; } }
+
         .whatif-table td, .whatif-table th { padding: 2px 8px; white-space: nowrap; vertical-align: middle; }
         .whatif-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
         .whatif-table th.num { text-align: right; }
@@ -1011,6 +1040,12 @@
                                 <button id="buttonWhatIf" class="btn btn-primary" type="button" style="display: none;"
                                     data-bs-toggle="modal" data-bs-target="#whatIfModal" data-i18n="common:whatIf.button">
                                     What-if
+                                </button>
+                            </div>
+                            <div class="col-md-auto">
+                                <button id="buttonTalismanPlanner" class="btn btn-primary" type="button" style="display: none;"
+                                    data-bs-toggle="modal" data-bs-target="#talismanModal" data-i18n="common:talismanPlanner.title">
+                                    Talisman planner
                                 </button>
                             </div>
                         </div>
@@ -2021,6 +2056,31 @@
                 <div class="modal-footer">
                     <button type="button" class="btn btn-primary" id="buttonExportResults" data-bs-dismiss="modal" data-i18n="common:exportToCSV">Export To CSV</button>
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" data-i18n="common:controls.close">Close</button>
+                </div>
+            </div>
+        </div>
+        <!-- #endregion -->
+    </div>
+    <div class="modal" id="talismanModal" tabindex="-1">
+        <!-- #region Talisman planner Modal (src/talisman/window.mjs draws everything under the settings) -->
+        <div class="modal-dialog modal-dialog-scrollable" style="width: auto; max-width: none; margin-left: 0.5rem; margin-right: 0.5rem;">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" data-i18n="common:talismanPlanner.title">Talisman planner</h5>
+                    <span class="ms-3 me-auto whatif-dim" data-i18n="common:talismanPlanner.subtitle">What do I do next?</span>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="tp-settings">
+                        <div><label for="tpPlayer" data-i18n="common:talismanPlanner.set.player"></label><select id="tpPlayer" class="form-select"></select><div class="tp-hint" id="tpPlayerHint"></div></div>
+                        <div><label for="tpBelt" data-i18n="common:talismanPlanner.set.belt"></label><select id="tpBelt" class="form-select"></select><div class="tp-hint" id="tpBeltHint"></div></div>
+                        <div data-tp-buying hidden><label for="tpSavings" data-i18n="common:talismanPlanner.set.savings"></label><input id="tpSavings" type="text" inputmode="decimal" autocomplete="off" class="form-control"><div class="tp-hint" id="tpSavingsHint"></div></div>
+                        <div data-tp-buying hidden><label for="tpCoin" data-i18n="common:talismanPlanner.set.coin"></label><input id="tpCoin" type="text" inputmode="decimal" autocomplete="off" class="form-control"><div class="tp-hint" id="tpCoinHint"></div></div>
+                        <div><label for="tpLimit" data-i18n="common:talismanPlanner.set.limit"></label><input id="tpLimit" type="text" inputmode="decimal" autocomplete="off" class="form-control"><div class="tp-hint" id="tpLimitHint"></div></div>
+                        <div><label for="tpGain" data-i18n="common:talismanPlanner.set.gain"></label><select id="tpGain" class="form-select"></select><div class="tp-hint" id="tpGainHint"></div></div>
+                        <div data-tp-many hidden><label for="tpFirst" data-i18n="common:talismanPlanner.set.first"></label><select id="tpFirst" class="form-select"></select><div class="tp-hint" id="tpFirstHint"></div></div>
+                    </div>
+                    <div id="tpAnswer"></div>
                 </div>
             </div>
         </div>

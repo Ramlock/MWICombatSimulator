@@ -4,7 +4,7 @@
 // Code doc: docs/codebase/talisman-planner.md.
 //
 // Usage: node tools/talisman/values/measure.mjs --out <dir> --spec <spec.json> [--rules live|test] [--synthetic <scenario.json>]
-//   spec  { wearer, cells: [{ cell, line?, grade?, skill?, setupsDir }] (the base first), hours, rounds: [seeds after each round], prices (marketplace.json),
+//   spec  { wearer, belt (the talisman belt the wearer has on, or null), cells: [{ cell, line?, grade?, skill?, setupsDir }] (the base first), hours, rounds: [seeds after each round], prices (marketplace.json),
 //           zone, tier, comdrop, comexp, moopass, seals, cowbells, decision: null | { limit (days), gain: 'own' | 'party', market (marketplace.json), talismans? } }
 // Writes <out>/values.json after every round (lines.mjs has its shape) with { hours, full, early, noStop, runsMade, runsReused, seconds, threadSeconds } and <out>/progress.json:
 //   full    every round was run; early: the round the check stopped it at, with the check's figures (wait.mjs); noStop: why no check is made
@@ -24,7 +24,7 @@ import { DEFAULT_PRICES } from '../../whatif/engine.mjs';
 import { loadScenario, createSyntheticPool } from '../../whatif/synthetic.mjs';
 import { loadRules } from '../rollplan/game-data.mjs';
 import { BASE, GAINS, SKILLS, gainsOf } from './lines.mjs';
-import { beltWorn, noEarlyStop, settledWait } from './wait.mjs';
+import { noEarlyStop, settledWait } from './wait.mjs';
 import { settledDone } from './done.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -57,8 +57,8 @@ const pool = synthetic ? createSyntheticPool(loadScenario(synthetic)) : createNo
 let stopped = false, runsMade = 0, runsReused = 0;
 listenToRunner(() => { stopped = true; pool.kill(); }); // its 'stop', or the runner gone
 
-const none = new Set(), decision = spec.decision ?? null, belt = beltWorn(wearerSetup, items);
-let noStop = noEarlyStop(decision, wearerSetup, items), lastCheck = null, round = 0, secondsPerRun = null;
+const none = new Set(), decision = spec.decision ?? null, belt = spec.belt ?? null;
+let noStop = noEarlyStop(decision, belt), lastCheck = null, round = 0, secondsPerRun = null;
 const open = () => cells.filter((c) => !none.has(c.cell));
 const missing = (seeds) => open().reduce((a, c) => { for (let s = 1; s <= seeds; s++) if (!have(c, s)) a++; return a; }, 0);
 const lanes = Math.max(1, os.availableParallelism()); // every core: never a core limit
@@ -117,7 +117,7 @@ for (round = 0; round < rounds.length && !early; round++) {
     if (!last && !noStop) {
         try {
             const game = { rules, items, table, actions: gameMap('actionDetailMap') }, asked = { ...decision, market: JSON.parse(readFileSync(decision.market, 'utf8')) };
-            const c = belt ? settledDone(values, game, { ...asked, belt: belt.item }) : settledWait(values, game, asked);
+            const c = belt ? settledDone(values, game, { ...asked, belt }) : settledWait(values, game, asked);
             lastCheck = { round: round + 1, limit: decision.limit, gain: decision.gain, ...c };
             if (c.settled) { early = lastCheck; values = valuesAt(rounds[round], { full: false, early }); }
         } catch (e) { noStop = e.message; values.noStop = noStop; } // a price is missing: the measurement goes on in full

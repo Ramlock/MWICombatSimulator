@@ -1,6 +1,6 @@
 # Talisman planner
 
-What a player should do about talismans now: wait, or roll, and what. It needs what each talisman line is worth to that player in their own party ("The line values"), and turns it, the market and the payback limit into one answer ("The answer") with the roll planner's own model (`tools/talisman/rollplan/`, described in its own files' heads).
+What a player should do about talismans now: wait, or roll, and what. It needs what each talisman line is worth to that player in their own party ("The line values"), and turns it, the market and the payback limit into one answer ("The answer") with the roll planner's own model (`tools/talisman/rollplan/`, described in its own files' heads). The player sees it in the Talisman planner window ("The window").
 
 | File | What it does |
 |---|---|
@@ -12,8 +12,12 @@ What a player should do about talismans now: wait, or roll, and what. It needs w
 | `tools/talisman/rollplan/market.mjs` | Pure: what a core, an orb or a belt costs (`marketPrices`). `prices.mjs` is the same with the game data read from disk. |
 | `tools/talisman/values/measure.mjs` | The tool the runner forks: makes the runs in rounds, keeps them, writes the values after each round. |
 | `tools/whatif/runner/talisman-job.mjs` | The measurement as a plan of the runner's job driver, `chain-job.mjs` (`whatif-places.md`). |
+| `src/talisman/window.mjs` | The window (`#talismanModal`): reads the page, starts and follows the measurement, asks for the answer, draws. |
+| `src/talisman/model.mjs` | Pure: the player's talismans, the request, when a kept measurement is too old, what the browser keeps. |
+| `src/talisman/view.mjs` | Pure: every text and table of the window, as HTML. |
+| `src/talisman/answerWorker.mjs` | The Web Worker that works the answer out. |
 
-Tests: `tools/test/talisman-values.mjs` (synthetic scenario, then a few short runs of the real engine); `tools/test/talisman-answer.mjs` (the answer, its parts side by side).
+Tests: `tools/test/talisman-values.mjs` (synthetic scenario, then a few short runs of the real engine); `tools/test/talisman-answer.mjs` (the answer, its parts side by side); `tools/test/talisman-window.mjs` (the window's logic and text, in Node); `tools/test/talisman-window-page.mjs` (the window in the built page, with a real runner on a synthetic scenario). The last two share the invented party of `tools/test/synthetic/talisman-window.mjs`.
 
 ## The line values
 
@@ -54,6 +58,7 @@ A **cell** is the player's own party with one thing changed on the player who we
 | Call | What it gives | Time, one core |
 |---|---|---|
 | `answer()` | `wait`; `step` (buy a belt, create, add a line, an orb); `keep` (a roll waits: keep or refuse); `done` with `again`, the next things worth buying. With a belt, a card for each slot | 5 to 7 s the first time |
+| `biggerNow()` | For a player with a belt: the bigger belt that already pays back within the limit while a slot still has a step, or null | about 2 s |
 | `paybacks()` | For a player with no belt: each belt's shortest payback, its price included | about 25 s, 45 s when none pays back in ten years |
 | `watch(days)` | The prices to watch: the belt, the Basic core and the Reshaping Orb falling together, every other price as today, for each limit in `days` | about 5 s |
 
@@ -68,6 +73,31 @@ A **cell** is the player's own party with one thing changed on the player who we
 - **Paybacks past ten years** (`LONGEST`) are null.
 - **Not in it:** the plan for the exact Coin on hand (savings only say in how many days a step can be paid), and all owned talismans planned together.
 
+## The window
+
+The Talisman planner button stands beside the What-if button. `createTalismanWindow(deps)` (`window.mjs`) gets everything of the page from `initTalismanPlanner` in `src/main.js`, and draws under the settings (`#tpAnswer`) at every change.
+
+| What | Where it comes from |
+|---|---|
+| Party | The players the What-if window has ticked, or would tick at its first open; zone and tier of the page's own simulation |
+| Belt | The player's setup on the page, or chosen by hand |
+| Talismans | `talismanInventory` of the kept Tracker export, else the page's own lines by their slot, else typed ("Edit lines"). Lines with no slot on a belt of two or three are "not known": the window asks for the export |
+| Savings | `coin` of the kept export, or typed |
+| Coin per day | The measured party's own figure for the wearer (`ownPerDay`: the base cell plus what the belt's talismans add), or typed |
+| Payback limit, whose gain | Settings, 180 days and "My share" until changed |
+
+- **The runner:** found by the What-if window's own check (`whatIfCheckRunner`, `whatif-window.md`); `runnerLine` turns each of its views but `search` into one line that says what to do.
+- **The measurement:** started with the market of now, the limit, the gain and the talismans, so it can stop early. The time shown before it starts is `measureTime`'s, with the seconds a run took last time when known. A closed window leaves it running; the next open follows it.
+- **A roll that waits** is a question the early stop does not settle, so the talismans stay out of the request then and the measurement runs in full.
+- **What the browser keeps** (localStorage): `talismanPlanner` (limit, gain) and `talismanPlanner:<player>`: the line values, the measurement's key (`measureKey`) and simulation version, the open job, what was typed. Typed talismans last until an import brings others (`importMark`).
+- **The party sent and compared** is `settledSetup`'s: only what a run reads of a setup, in a fixed order. The page writes a player's setup anew when its tab is shown (another order, default triggers written out, rooms at 0), and that is no other party: no old note, and a stopped measurement goes on.
+- **Too old** (`isStale`): the party, the place, an option or the simulation changed since. The answer stays, with a note and a button to measure again.
+- **The answer** comes in parts from the worker (`answer`, then the tables, `bigger`), each drawn as it arrives; a new question drops the older one between two parts. `more`: the measurement stopped early and does not settle this question, so the window asks to go on with it.
+- **"If you bought today anyway"** holds each belt's quickest payback and stands under "Wait" only: a belt to buy now is the one worth most by the limit, which need not be the quickest.
+- **"Look again when"** shows the nearest five, and none that would have to fall under 5 % of today's price.
+- **Figures** follow the site's number format, a gain with its 99 % margin; days are whole.
+- **Not read:** a talisman with no combat line shows as an empty slot.
+
 ## The job
 
 The folder is `<results>/talisman/<id>/`: `talisman.json` (the record), `request.json`, `cells/<cell>/` (a setups folder per cell), `values/` (`runs.jsonl`, `values.json`, `progress.json`), `decision-market.json`.
@@ -79,6 +109,7 @@ The folder is `<results>/talisman/<id>/`: `talisman.json` (the record), `request
 | `GET /api/talisman/<id>` | The record: `state`, `values` (null until it ends), `decision`, `live: { progress }` while it runs |
 | `POST /api/talisman/<id>/stop` | Stops it, or goes on with a stopped or failed one |
 
+- **The wearer's talismans and talisman belt are no part of the id** either: every cell takes them off (`measuredParty`), so a new roll or a new belt needs no new measurement. The rest of the party and of the wearer's setup is.
 - **The decision is no part of the id** (`identity`): it only says when to stop early. Asked again with another limit, gain or market, the same measurement is checked again on the runs it has and goes on only if "wait" is no longer settled. One that ran in full is answered as it is.
 - **Prices:** its runs keep the loot prices of the day it started; the decision's market is always the one given.
 - **Runs** go through the search's own run processes and run key (`runkey.mjs`), so a change of the simulation starts a new measurement. Each cell has its own setups folder, since no change of `applyOps.mjs` puts a talisman on.

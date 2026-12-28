@@ -39,6 +39,14 @@ export function measureTime(rules, threads, threadSeconds = THREAD_SECONDS) {
     return { runs, seconds: Math.ceil((runs * threadSeconds) / Math.max(1, threads)) };
 }
 
+// The party as every cell sees it: the wearer without talismans and without the belt that holds them (belts: the items), which has no other stat. A new belt or
+// a new roll therefore leaves a measurement as it was. No setup given is changed.
+export const measuredParty = (setups, wearer, belts) => setups.map((s) => {
+    if (s.name !== wearer) return s;
+    const { talismans, ...rest } = s;
+    return { ...rest, player: { ...s.player, equipment: (s.player.equipment ?? []).filter((e) => !belts.includes(e.itemHrid)) } };
+});
+
 // The party's setups for a cell. No setup given is changed.
 export function setupsFor(setups, wearer, { line, grade, skill } = {}) {
     if (!setups.some((s) => s.name === wearer)) throw new Error('no player ' + wearer);

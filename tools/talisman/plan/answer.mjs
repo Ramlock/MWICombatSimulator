@@ -19,6 +19,8 @@ export function othersFor(talismans, i) {
     const mine = new Map((talismans[i]?.lines ?? []).map((l) => [l.id, l.grade]));
     return talismans.map((t, j) => (j === i || !t ? null : { lines: t.lines.filter((l) => !(mine.get(l.id) > l.grade || (mine.get(l.id) === l.grade && i < j))) })).filter(Boolean);
 }
+// When savings and Coin per day pay a price: 0 now, null never, undefined when the savings are not known.
+export const daysToPay = (price, savings, coinPerDay) => (savings === undefined || savings === null ? undefined : savings >= price ? 0 : coinPerDay > 0 ? Math.ceil((price - savings) / coinPerDay) : null);
 // What a belt's talismans earn, a line held twice counted once at its best grade: { profit, mix } (mix as marginOf reads it).
 export function beltNow(values, talismans) {
     const best = new Map();
@@ -124,8 +126,7 @@ export function createAnswerer({ rules, items, actions, table }) {
             return (slots[i] = plain);
         }
         const itemOf = (action, t) => (action === 'create' ? rules.create : action === 'upgrade' ? rules.upgrade[t.lines.length + 1] : action === 'bind' ? rules.bind : rules.orbs[action] ? { item: rules.orbs[action].item, count: 1 } : null);
-        // When the savings and Coin per day pay for it: inDays, 0 now, null never; absent when the savings are not known.
-        const inDays = (price) => (ask.savings === undefined ? {} : { inDays: ask.savings >= price ? 0 : ask.coinPerDay > 0 ? Math.ceil((price - ask.savings) / ask.coinPerDay) : null });
+        const inDays = (price) => { const d = daysToPay(price, ask.savings, ask.coinPerDay); return d === undefined ? {} : { inDays: d }; };
         const step = (action, price, item, more = {}) => ({ action, ...(item ?? {}), price, ...inDays(price), ...more });
         // One slot's card. t: the talisman to plan from (after a kept roll, the kept one).
         function card(i) {
@@ -137,11 +138,14 @@ export function createAnswerer({ rules, items, actions, table }) {
             return {
                 slot: i, talisman: t, now, action: n.action, ...(n.bind !== undefined ? { bind: n.bind } : {}), ...(n.focus ? { focus: n.focus } : {}), price: n.price, item: itemOf(n.action, t),
                 cost: e.cost, profit: e.profit, profitMargin: margin(worn.power, e.lines), after: s.after(t),
+                wanted: Object.keys(s.values).filter((id) => s.values[id].some((v) => v > 0)), // the lines worth something on this slot
                 ...(roll ? { roll: { keep: roll.keep, lines: held.pending, by: roll.kept.value - roll.refused.value } } : {}),
             };
         }
         // What a bigger belt adds within the limit, before its price: the lines held scale with its Talisman Power, and its extra slots can be filled.
-        function biggerBelts() {
+        let bigger = null;
+        const biggerBelts = () => (bigger ??= workOutBigger());
+        function workOutBigger() {
             const now = beltNow(at(worn.power), have).profit;
             return priced.filter((b) => b.item !== worn.item && b.slots >= worn.slots && b.power > worn.power).map((b) => {
                 const extra = b.slots - worn.slots, more = extra ? emptySlots(b.power, extra, { others: have.filter(Boolean) }).reduce((a, s) => a + s.createValue, 0) : 0;
@@ -172,10 +176,13 @@ export function createAnswerer({ rules, items, actions, table }) {
             if (rolled) return { kind: 'keep', keep: rolled.roll.keep, slot: rolled.slot, slots: cards, earns };
             const first = cards.find((c) => c.action === 'create') ?? cards.find(active); // every empty slot first, then one by one
             if (first) return { kind: 'step', step: step(first.action, first.price, first.item, { slot: first.slot }), slots: cards, earns };
-            const bigger = biggerBelts(), buy = bigger.filter((b) => b.start > b.price).sort((a, b) => b.start - b.price - (a.start - a.price))[0];
+            const buy = biggerNow();
             if (buy) return { kind: 'step', step: step('belt', buy.price, { item: buy.item, count: 1 }, { slots: buy.slots }), slots: cards, earns };
-            return { kind: have.some(Boolean) ? 'done' : 'wait', slots: cards, earns, again: lookAgain(bigger) };
+            return { kind: have.some(Boolean) ? 'done' : 'wait', slots: cards, earns, again: lookAgain(biggerBelts()) };
         }
+        // The bigger belt that already pays back within the limit though a slot still has a step, or null: { item, slots, price, start }. `answer` names a bigger belt only
+        // once the talismans on this one are done.
+        const biggerNow = () => (worn ? biggerBelts().filter((b) => b.start > b.price).sort((a, b) => b.start - b.price - (a.start - a.price))[0] ?? null : null);
         // For "wait" with no belt: every belt's shortest payback, smallest belt first.
         const paybacks = () => priced.reduce((out, b) => [...out, payback(b, { from: out.at(-1)?.days ? out.at(-1).days * 1.3 : undefined })], []);
         // For "wait" with no belt: the prices to watch, for the belt that pays back soonest (the smallest when none does in ten years). days: the limits to give
@@ -187,7 +194,7 @@ export function createAnswerer({ rules, items, actions, table }) {
             if (start.some((x) => !x)) return null;
             return { belt: b.item, days, share, relative: start.map((x) => x.relative), free: payback(b, { belt: 0, from: soonest?.days }).days, rows: watched(b).map((item) => ({ item, today: item === b.item ? b.cost : prices[item], start: share.map((x) => x * (item === b.item ? b.cost : prices[item])) })) };
         }
-        return { answer, paybacks, payback, watch, planFor, belts: priced, prices };
+        return { answer, biggerNow, paybacks, payback, watch, planFor, belts: priced, prices };
     }
     return { open };
 }

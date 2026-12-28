@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { loadRules, readData } from '../talisman/rollplan/game-data.mjs';
 import { marketPrices, planItems } from '../talisman/rollplan/prices.mjs';
 import { makeJointPlanner } from '../talisman/rollplan/joint.mjs';
-import { BASE, LEVEL_STEP, cellsFor, gainsOf, levelLead, lineValues, setupsFor, statOf, tQuantile } from '../talisman/values/lines.mjs';
+import { BASE, LEVEL_STEP, cellsFor, gainsOf, levelLead, lineValues, measuredParty, setupsFor, statOf, tQuantile } from '../talisman/values/lines.mjs';
 import { beltWorn, beltsOf, noEarlyStop, settledWait } from '../talisman/values/wait.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -85,7 +85,8 @@ const ctx = { rules, items, table, actions };
 {
     const belted = structuredClone(sc.players[0]); belted.player.equipment.push({ itemLocationHrid: '/item_locations/belt', itemHrid: '/items/dragon_belt', enhancementLevel: 0 });
     check(beltWorn(sc.players[0], items) === null && beltWorn(belted, items)?.slots === 2, 'the belt a setup wears');
-    check(noEarlyStop({ limit: 1 }, belted, items) === 'belt' && noEarlyStop(null, sc.players[0], items) === 'no limit' && noEarlyStop({ limit: 1 }, sc.players[0], items) === null && noEarlyStop({ limit: 1, talismans: [null, null] }, belted, items) === null, 'no early stop for a player who has a belt and did not say its talismans, or with no limit');
+    const on = beltWorn(belted, items).item;
+    check(noEarlyStop({ limit: 1 }, on) === 'belt' && noEarlyStop(null, null) === 'no limit' && noEarlyStop({ limit: 1 }, null) === null && noEarlyStop({ limit: 1, talismans: [null, null] }, on) === null, 'no early stop for a player who has a belt and did not say its talismans, or with no limit');
 }
 
 // ---- the runner's job, on the scenario ----
@@ -131,6 +132,9 @@ try {
         const full = lines('a', id), again = await api('/api/talisman', { request, player: wearer, decision: wait });
         check(again.body.id === id && !again.body.resumed && (await end(id)).values.full && lines('a', id) === full, 'one that ran in full is answered as it is');
         const other = await api('/api/talisman', { request: { ...request, options: { ...request.options, tier: 1 } }, player: wearer, decision: wait });
+        const bought = structuredClone(sc.players); bought[0].player.equipment.push({ itemLocationHrid: '/item_locations/belt', itemHrid: '/items/dragon_belt', enhancementLevel: 0 }); bought[0].talismans = { power: 0.15, lines: [{ modifier: 'armor', grade: 2 }] };
+        const party = measuredParty(bought, wearer, beltsOf(items).map((b) => b.item));
+        check(JSON.stringify(party[0]) === JSON.stringify(sc.players[0]) && party[1] === bought[1] && bought[0].talismans, 'the party every cell sees: the same before and after the wearer buys a belt and rolls a talisman');
         check(other.body.id !== id, 'another tier is another measurement'); await end(other.body.id);
         await runner.close();
     };
