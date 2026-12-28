@@ -58,10 +58,11 @@ export function bookSlotNow(row, abilities) {
 // back by themselves. unit: one book's price, not a finite number when nothing sells it (the gain per level is measured all the same, no level is bought).
 // measure(levels, k, h): a Promise of { samples, uses } for that many levels above `from`, against `from` itself, or null on a stop.
 // Returns null on a stop, else { r (measureLadder's), books(level), bookXp, xpAfter(level), changeAt(level): the books' change at the centre gain per level,
-// samples: the gain per level by seed at the last even step, last: that step's levels, knee: the level the gain stops at, or undefined }.
+// samples: the gain per level by seed at the last even step, last: that step's levels, knee: the level the gain stops at, or undefined, high: the most a level may
+// be worth (the high end of its range; after a knee, of every state measured), stopAt(perLevel): the level the books would stop at at that gain per level, no knee }.
 export async function abilityLadder({ ability, from, xp, unit, perDay, limit, schedule, measure }) {
     const bookXp = BOOK_OF[ability]?.abilityBookDetail.experienceGain ?? 1, books = (L) => (L > from ? booksNeeded(xp, L, bookXp) : 0), at = new Map();
-    const shape = { xpNow: xp, perDay, costAt: (L) => (books(L) ? unit * books(L) : 0), xpAfter: (L) => xp + books(L) * bookXp };
+    const seen = [], shape = { xpNow: xp, perDay, costAt: (L) => (books(L) ? unit * books(L) : 0), xpAfter: (L) => xp + books(L) * bookXp };
     const changeAt = (p, knee) => booksChangeAt({ ...shape, perLevel: p, knee: knee == null ? undefined : from + knee });
     const r = await measureLadder({
         room: MAX_LEVEL - from, schedule, stopAt: (p, knee) => stopOf({ from, changeAt: changeAt(p, knee), limit, table: XP }).level - from,
@@ -69,12 +70,14 @@ export async function abilityLadder({ ability, from, xp, unit, perDay, limit, sc
             const s = await measure(levels, k, h);
             if (s === null) return null;
             at.set(levels, s.samples);
-            return stateOf(levels, s);
+            seen.push(stateOf(levels, s));
+            return seen.at(-1);
         },
     });
     if (r === null) return null;
     const last = r.steps.at(-1)?.levels ?? 0;
-    return { r, books, bookXp, xpAfter: shape.xpAfter, changeAt: changeAt(r.perLevel, r.knee?.from), last, knee: r.knee ? from + r.knee.from : undefined, samples: last ? Object.fromEntries(Object.entries(at.get(last)).map(([s, g]) => [s, g / last])) : {} };
+    const high = Math.max(r.perLevelHigh ?? 0, ...(r.mark === 'notEven' ? seen.map((s) => (s.gain + 2 * s.se) / s.levels) : []));
+    return { high, stopAt: (p) => stopOf({ from, changeAt: changeAt(p, null), limit, table: XP }).level, r, books, bookXp, xpAfter: shape.xpAfter, changeAt: changeAt(r.perLevel, r.knee?.from), last, knee: r.knee ? from + r.knee.from : undefined, samples: last ? Object.fromEntries(Object.entries(at.get(last)).map(([s, g]) => [s, g / last])) : {} };
 }
 
 export async function booksForPlayer({ player, setup, learned, buy, limit, measure, firstHours, fullHours, switches = true, gainsOfAll = false }) {
@@ -113,7 +116,7 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
         const ladder = await abilityLadder({ ability, from: L0, xp: xpNow, unit, perDay, limit: lim, schedule, measure: (levels, k, h) => measure(ops(levels), k, h) });
         if (ladder === null) return null;
         const { r, books: nBooks, changeAt } = ladder;
-        held[i] = { slot: i, ability, xp: xpNow, perDay, perLevel: r.perLevel, knee: ladder.knee, samples: ladder.samples, last: ladder.last, bookXp: ladder.bookXp };
+        held[i] = { slot: i, ability, xp: xpNow, perDay, perLevel: r.perLevel, knee: ladder.knee, samples: ladder.samples, hours: r.hours, last: ladder.last, bookXp: ladder.bookXp };
         if (!sold) continue;
         // ops, gain: the change at the recommended level (what the plan buys when the row is taken) and its gain a day on the day bought.
         rows.push({ ...rowOf(base, r, L0, changeAt), books: nBooks(L0 + r.levels), ...(ex ? {} : { costBound: 'upper' }),

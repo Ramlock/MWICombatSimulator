@@ -661,7 +661,7 @@
             },
             "nothingNew": "nothing, you know them all",
             "betterToday": "better today",
-            "inPlan": "in the plan",
+            "inPlan": "in the plan", "quick": "quick check", "quickTip": "It could not become the best one, so it was measured on the short first runs only: its books and gain are less sure.",
             "noSeller": "not measured: nothing sells the book of {{ability}}",
             "castsUnknown": "not measured: casts a day unknown, start a new search",
             "stepTip": "Ability loadout: bought before the race's pick, which paid back in {{versus}}. Measured once against the setup after foods and drinks, not on top of the steps before it.",
