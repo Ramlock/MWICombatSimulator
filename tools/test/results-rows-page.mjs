@@ -43,11 +43,11 @@ try {
     const until = async (expression, ms = 180000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(expression)) return true; await wait(300); } return false; };
     const size = (width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     // A crop of the page around one element, a margin on each side; the page's fixed toggles are hidden for the picture.
-    const shot = async (name, selector, pad = 14) => {
+    const shot = async (name, selector, pad = 14, top = 38) => {
         if (!shots) return;
         await wait(400);
         const [x, y, width, height] = await js(`(() => { for (const e of document.querySelectorAll('body *')) if (getComputedStyle(e).position === 'fixed') e.style.visibility = 'hidden'; const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [b.x + scrollX, b.y + scrollY, b.width, b.height]; })()`);
-        const s = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: Math.max(0, x - pad), y: Math.max(0, y - pad), width: width + 2 * pad, height: height + 2 * pad, scale: 1 }, captureBeyondViewport: true });
+        const s = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: Math.max(0, x - pad), y: Math.max(0, y - top), width: width + 2 * pad, height: height + top + 4, scale: 1 }, captureBeyondViewport: true });
         fs.mkdirSync(shots, { recursive: true });
         fs.writeFileSync(path.join(shots, name), Buffer.from(s.data, 'base64'));
         await js(`(() => { for (const e of document.querySelectorAll('body *')) if (e.style.visibility === 'hidden') e.style.visibility = ''; return true; })()`);
@@ -93,7 +93,9 @@ try {
     const day = (a) => { const r = rows.find((x) => x.ability === A(a)), level = held.find(([n]) => n === a)[1]; return Math.abs(r.values[2] - (XP[level] - XP[level - 1] - 10) / (r.values[1] * 24)) < 1e-6 * r.values[2]; };
     check('the days come from the imported experience', ['mystic_aura', 'toxic_pollen', 'entangle'].every(day), rows);
     check('an ability learned at another level than simulated has an empty day', rows.find((r) => r.ability === A('natures_veil'))?.values[2] === null && rows.find((r) => r.ability === A('natures_veil'))?.shown[2] === '');
-    const fits = () => js(`(() => { const l = document.querySelector('${LIST}'), t = l.querySelector('.ability-exp'); return t.scrollWidth <= l.clientWidth + 1 && t.getBoundingClientRect().right <= l.getBoundingClientRect().right + 1; })()`);
+    const fits = () => js(`(() => { const l = document.querySelector('${LIST}'), t = l.querySelector('.ability-exp'); const text = (c) => { const r = document.createRange(); r.selectNodeContents(c); return r.getBoundingClientRect(); };
+        const out = [...t.querySelectorAll('th, td')].filter((c) => { const a = text(c), b = c.getBoundingClientRect(); return a.width > 0 && (a.left < b.left - 1 || a.right > b.right + 1); }).map((c) => c.textContent);
+        return out.length === 0 && t.scrollWidth <= l.clientWidth + 1 && t.getBoundingClientRect().right <= l.getBoundingClientRect().right + 1; })()`);
     check('the list stays inside its column', await fits());
     check('the page is dark', await js(`document.body.classList.contains('dark-mode')`));
     await shot('en.png', LIST);
@@ -116,9 +118,12 @@ try {
         check(`${l}: Echo and Overkill have the game's names in the damage table`, table.includes(names.echo) && table.includes(names.overkill), table);
         await shot(`damage-${l}.png`, TABLE);
     }
-    await language('en');
-    for (const width of [1366, 1200]) { await size(width, 900); await wait(300); check(`${width} px: the list stays inside its column`, await fits()); }
-    await shot('narrow-1200.png', LIST);
+    for (const l of ['pt', 'zh', 'en']) {
+        await language(l);
+        for (const width of [1800, 1680, 1366, 1200, 1000]) { await size(width, 900); await wait(300); check(`${l}, ${width} px: every cell of the list stays inside its place`, await fits()); }
+        await size(1200, 900);
+        await shot(`narrow-1200-${l}.png`, LIST);
+    }
     await size(1920, 1080);
     await js(`localStorage.removeItem('whatIfExport:Alpha'), true`);
     check('a second run, with no import kept', await run());

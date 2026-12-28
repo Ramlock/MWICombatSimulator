@@ -2443,7 +2443,7 @@ function showExperienceGained(simResult, playerToDisplay) {
         newChildren.push(experienceRow);
     });
 
-    newChildren.push(createElement("div", "", abilityExperienceHtml(simResult, playerToDisplay)));
+    newChildren.push(createElement("div", "ability-exp-box", abilityExperienceHtml(simResult, playerToDisplay)));
 
     resultDiv.replaceChildren(...newChildren);
 }

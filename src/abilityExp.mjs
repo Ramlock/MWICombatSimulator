@@ -31,7 +31,7 @@ export function abilityExpHtml(rows, nameOf) {
     if (!rows.length) return '';
     const own = (key, text) => `<span data-i18n="common:simulationResults.${key}">${text}</span>`;
     const head = COLUMNS.map(([key, text]) => `<th class="text-end">${own(key, text)}</th>`).join('');
-    const body = rows.map((r) => `<tr data-ability="${r.hrid}"><td><span data-i18n="abilityNames.${r.hrid}">${nameOf(r.hrid)}</span>${r.level === null ? '' : `, ${own('abilityExpLevel', 'level')} ${r.level}`}</td>`
+    const body = rows.map((r) => `<tr data-ability="${r.hrid}"><td><span data-i18n="abilityNames.${r.hrid}">${nameOf(r.hrid)}</span>${r.level === null ? '' : `, <span class="ability-exp-level">${own('abilityExpLevel', 'level')} ${r.level}</span>`}</td>`
         + `<td class="text-end">${numberHtml(r.castsPerHour)}</td><td class="text-end ability-exp-xp">${numberHtml(r.xpPerHour)}</td><td class="text-end">${r.days === null ? '' : numberHtml(r.days)}</td></tr>`).join('');
     return `<table class="ability-exp"><thead><tr><th><b data-i18n="abilitiesPanel.title">Abilities</b></th>${head}</tr></thead><tbody>${body}</tbody></table>`
         + NOTES.map(([key, text]) => `<div class="ability-exp-note">${own(key, text)}</div>`).join('');
