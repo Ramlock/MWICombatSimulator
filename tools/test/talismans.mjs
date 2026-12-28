@@ -500,14 +500,17 @@ check(await runOf(gen({ talismans: U })) !== eBase, 'engine: the four unique mod
     check(withStep === withoutStep, 'echo: without the line, a run is byte-equal with Echo\'s step taken out (no random call added)');
     // Pinned on commit 3634182, the engine before Echo; an engine change that moves this run re-pins it here. Re-pinned at the merge with loot at
     // each kill, which adds the result's killMultipliers: with that field taken out, this run still hashes to the 3634182 pin (380a7240...).
-    const sha = createHash('sha256').update(withStep.replace(/"finisher":0,/g, '')).digest('hex'); // finisher: a stat field added with fix-belt 00be8b7, 0 here
+    // The what-if payback's cast count adds the result's abilityUses (simResult.js): it is taken out here, and the run hashes to the pin below.
+    const sha = createHash('sha256').update((({ r, details }) => JSON.stringify({ r: { ...r, abilityUses: undefined, timeSpentAlive: undefined }, details }))(JSON.parse(withStep.replace(/"finisher":0,/g, '')))).digest('hex'); // finisher: a stat field added with fix-belt 00be8b7, 0 here
     // Re-pinned at the merge of upstream's Dragon Planet work (fix-belt 8f50d73), which adds four fields to combatDetails (totalOverallResistance,
     // combatStats.talismanSlots, talismanPower, overallResistance): with those four taken out, this run still hashes to the pin before it (ee5bf790...),
     // on the old game data and on the merged one.
     // Re-pinned when the live server took over the 2026-12-23 patch. One rule of it moves this run: a player tries its 0-cooldown abilities last (the
     // flag PLAYER_ZERO_COOLDOWN_LAST until then). Checked at the tag's engine with each flag alone and with the patch's game data alone: every other one
     // leaves the pin before it (ec04f767...).
-    check(sha === '39f2d7de4cc8678ff52cff764a66d251dda4e2a192fc08513f08bd60c7bcb3c3', 'echo: a 10 minute run with five abilities and no Echo is the same as before Echo was built', sha);
+    // Re-pinned when the time alive per monster kind was put right (simResult.js), which moves that table alone: it is taken out here, and the engine
+    // before that change gives this pin too.
+    check(sha === 'fcd9602df6048bd659cb689076c38642685897f4b8fc64b9d4d2cb0ed5488081', 'echo: a 10 minute run with five abilities and no Echo is the same as before Echo was built', sha);
 }
 // ---- Merge of upstream's talisman work (fix-belt 8f50d73): the table read from the game's map, belt slots and power, the special dedupe, upstream's import shape ----
 {

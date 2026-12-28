@@ -10,17 +10,21 @@
 // started) follows the steps and stays above the grey confirmation. Rows are added as steps start, so the count grows.
 // With plan.kinds (the ticked ones of the foods and drinks levers, in that order) a part comes first for each: 'foods' (Stage F) and 'drinks' (Stage D), each its
 // own three halvings run as one part; the runner reports stage 'foods' / 'drinks' and the part shows the current batch).
+// With plan.loadouts (how many characters have their ability loadout searched) each one has its rows after the foods and drinks: 'loadout-sets', then
+// 'loadout-specials' (a tank only, so it is there once it runs), 'loadout-orders' and, with plan.loadoutFinal (the profit goal), 'loadout-final' (its best
+// ones at the character's real levels, with books); index = the character's place among them, from 1.
 // A row whose winner is under its pick check carries checking, checkWhat ({ player, desc }), checkWho (foods and drinks: { index, of }), checkDone / checkPlanned;
 // a row whose winner a check left out carries failed ([{ stage, player, desc, seeds, gainPerUser, sePerUser, buyerNet?, buyerNetSe? }], in order); a race row carries
 // candidates (all of the stage's candidates, the bar's total), back (progress.stageBack: the changes a winner left out by its check brought back into the race) and, while a resumed round runs, kept ({ kept, total }: its runs the record held).
-// A part: { kind: 'foods'|'drinks'|'screen'|'halving'|'steps'|'step'|'moreSteps'|'confirmation', index, state: 'waiting'|'running'|
+// The 'base' row (stage 'base') is there only once it runs: a search whose first race picked nothing measures the setup as it is on longer runs.
+// A part: { kind: 'foods'|'drinks'|'screen'|'halving'|'steps'|'step'|'moreSteps'|'base'|'confirmation', index, state: 'waiting'|'running'|
 // 'done'|'skipped' (a finished search: the part never started and will not), runsPlanned, runsDone, runsUpTo (waiting halving), candidatesLeft, etaSeconds, maxSteps ('steps'),
 // stepsLeft ('moreSteps'), and on a part of a race stage: round, phase ('search', the one phase of a round), contending, paused, dropped, simHours
 // (the stage's counters: runs and simHours are cumulative over the stage, dropped never falls; contending and paused are the last finished
 // round's and may rise and fall, so the window shows them as numbers). A part with a round has no bar: a race stage has no known total. }. A stop leaves the running part running: the rows stay as they were.
 
 export function createParts(plan) {
-    const { stages, keep = [], maxSteps, kinds = [] } = plan;
+    const { stages, keep = [], maxSteps, kinds = [], loadouts = 0, loadoutPlayers = [], loadoutFinal = false } = plan;
     // Pool entering each stage: the screen gets every candidate, each halving at most the survivors of the one before. A cut keeps
     // "keep" free AND "keep" paid candidates, so up to twice "keep" enter the next stage. Unknown until setCandidates (the rest of the
     // search is built on the foods and drinks Stages F and D choose).
@@ -43,11 +47,13 @@ export function createParts(plan) {
     const parse = (stage) => {
         if (stage === 'screen') return { kind: 'screen', index: 0 };
         if (kinds.includes(stage)) return { kind: stage, index: 0 };
-        let m = /^halving (\d+)$/.exec(stage);
+        let m = /^loadout (sets|specials|orders|final) (\d+)$/.exec(stage);
+        if (m) return { kind: 'loadout-' + m[1], index: Number(m[2]) };
+        m = /^halving (\d+)$/.exec(stage);
         if (m) return { kind: 'halving', index: Number(m[1]) };
         m = /^greedy step (\d+)$/.exec(stage);
         if (m) return { kind: 'step', index: Number(m[1]) };
-        if (stage === 'confirmation') return { kind: 'confirmation', index: 0 };
+        if (stage === 'confirmation' || stage === 'base') return { kind: stage, index: 0 };
         return null;
     };
     const sameRow = (r, k) => r.kind === k.kind && r.index === k.index;
@@ -95,7 +101,7 @@ export function createParts(plan) {
                 if (rk && parse(rk.stage) && sameRow(row, parse(rk.stage)) && (rk.round ?? null) === (progress.round ?? null)) row.kept = { kept: rk.kept, total: rk.total };
                 else if (row.kept && (progress.round ?? null) !== row.keptRound) delete row.kept;
                 if (row.kept) row.keptRound = progress.round ?? null;
-                if (progress.round !== undefined) Object.assign(row, { round: progress.round, phase: progress.phase, candidates: progress.stageCandidates ?? null, contending: progress.stageContending, paused: progress.stagePaused, dropped: progress.stageDropped, back: progress.stageBack ?? 0, acceptable: progress.stageAcceptable ?? 0, separate: progress.stageSeparate ?? null, runs: progress.stageRuns, simHours: progress.stageSimHours });
+                if (progress.round !== undefined) Object.assign(row, { round: progress.round, phase: progress.phase, candidates: progress.stageCandidates ?? null, contending: progress.stageContending, paused: progress.stagePaused, dropped: progress.stageDropped, near: progress.stageNear ?? 0, back: progress.stageBack ?? 0, acceptable: progress.stageAcceptable ?? 0, separate: progress.stageSeparate ?? null, runs: progress.stageRuns, simHours: progress.stageSimHours });
             }
             // 'stopped', 'probe' and 'start' change no row.
             for (const r of rows) if (r.state === 'done') { r.runsDone = r.runsPlanned; r.etaSeconds = 0; }
@@ -104,17 +110,24 @@ export function createParts(plan) {
                 const r = rows.find((x) => x.kind === kind);
                 out.push(r ? { ...r } : { kind, index: 0, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
             }
+            for (let i = 1; i <= loadouts; i++) for (const kind of ['loadout-sets', 'loadout-specials', 'loadout-orders', ...(loadoutFinal ? ['loadout-final'] : [])]) {
+                const r = rows.find((x) => x.kind === kind && x.index === i);
+                // player: whose it is; goOn, of (progress.loadoutKept, by stage): how many of its loadouts went on to the next, of how many.
+                const kept = progress.loadoutKept?.[`${kind.replace('-', ' ')} ${i}`], who = { ...(loadoutPlayers[i - 1] ? { player: loadoutPlayers[i - 1] } : {}), ...(kept ? { goOn: kept.kept, of: kept.of } : {}) };
+                if (r || kind !== 'loadout-specials') out.push(r ? { ...r, ...who } : { ...who, kind, index: i, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
+            }
             for (let si = 0; si < stages.length; si++) {
                 const kind = si === 0 ? 'screen' : 'halving';
                 const r = rows.find((x) => x.kind === kind && x.index === si);
                 out.push(r ? { ...r } : waiting(kind, si, poolsOf()[si], stages[si].k));
             }
-            const steps = rows.filter((r) => r.kind === 'step'), conf = rows.find((r) => r.kind === 'confirmation');
+            const steps = rows.filter((r) => r.kind === 'step'), conf = rows.find((r) => r.kind === 'confirmation'), baseRow = rows.find((r) => r.kind === 'base');
             if (!steps.length) out.push({ kind: 'steps', index: 0, state: 'waiting', maxSteps });
             for (const r of steps) out.push({ ...r });
             // The row of greedy step k is named "Change k+1" (the screen is change 1), so after it maxSteps - (k+1) changes can still be chosen.
             const k = steps.length ? steps[steps.length - 1].index : 0, more = maxSteps - k - 1;
             if (steps.length && more > 0 && !conf) out.push({ kind: 'moreSteps', index: k, state: 'waiting', stepsLeft: more });
+            if (baseRow) out.push({ ...baseRow });
             out.push(conf ? { ...conf } : { kind: 'confirmation', index: 0, state: 'waiting' });
             // A finished search (progress.stage 'done'): a part that never started will not run any more, so it is 'skipped' (the window says so, with no bar), and
             // the 'moreSteps' row (the steps the search could still have taken) goes. A part that ran is as it was.

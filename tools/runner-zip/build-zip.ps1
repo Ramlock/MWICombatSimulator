@@ -17,7 +17,7 @@ $NodeUrl = "https://nodejs.org/dist/v$NodeVersion/win-x64/node.exe"
 
 $repo = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
 $sha = (git -C $repo rev-parse --verify "$Commit^{commit}").Trim()
-$short = (git -C $repo rev-parse --short $sha).Trim()
+$short = (git -C $repo rev-parse --short=7 $sha).Trim()
 
 # node.exe: cached by version, verified every run.
 New-Item -ItemType Directory -Force $Cache | Out-Null
@@ -32,7 +32,7 @@ New-Item -ItemType Directory -Force $root | Out-Null
 try {
     # The committed files only (never the working tree): the engine, the what-if code, the launcher. The page is not in it (the public one is used).
     $tar = Join-Path $stage 'tree.tar'
-    git -C $repo archive --format=tar -o $tar $sha src/combatsimulator src/whatif src/marketplace.mjs src/importGuildBuffs.js src/guildLevels.mjs src/simSetup.js src/typedDropPrices.mjs src/zones.mjs tools/whatif tools/calibration tools/runner-zip/start-runner.cmd package.json package-lock.json
+    git -C $repo archive --format=tar -o $tar $sha src/combatsimulator src/whatif src/marketplace.mjs src/importGuildBuffs.js src/guildLevels.mjs src/simSetup.js src/typedDropPrices.mjs src/unitPrice.mjs src/zones.mjs tools/whatif tools/calibration tools/runner-zip/start-runner.cmd package.json package-lock.json
     if ($LASTEXITCODE -ne 0) { throw "git archive failed ($LASTEXITCODE)" }
     tar.exe -x -f $tar -C $root
     if ($LASTEXITCODE -ne 0) { throw "tar extract failed ($LASTEXITCODE)" }
@@ -55,7 +55,7 @@ try {
     Copy-Item $node (Join-Path $root 'node.exe')
     # The engine the runner names (server.mjs, buildEngine): the bundle hash of the page built in the same commit.
     if (((git -C $repo show "${sha}:dist/index.html") -join "`n") -notmatch 'bundle\.([0-9a-f]+)\.js') { throw "commit ${short}: dist/index.html names no bundle" }
-    "node v$NodeVersion; engine $($Matches[1]); commit $short" | Set-Content (Join-Path $root 'VERSION.txt')
+    "node v$NodeVersion; engine $($Matches[1]); commit $short; built $(git -C $repo show -s --format=%ct $sha)" | Set-Content (Join-Path $root 'VERSION.txt')
 
     $outFull = [IO.Path]::GetFullPath($Out)
     if (Test-Path $outFull) { Remove-Item -LiteralPath $outFull -Force }

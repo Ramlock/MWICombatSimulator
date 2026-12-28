@@ -91,15 +91,50 @@ let serveTrigger = false;
 const pokeTrigger = [{ dependencyHrid: '/combat_trigger_dependencies/self', conditionHrid: '/combat_trigger_conditions/current_hp', comparatorHrid: '/combat_trigger_comparators/less_than_equal', value: 60 },
     { dependencyHrid: '/combat_trigger_dependencies/self', conditionHrid: '/combat_trigger_conditions/current_mp', comparatorHrid: '/combat_trigger_comparators/greater_than_equal', value: 10 }];
 const withTrigger = () => ({ ...result, setups: result.setups.map((x, i) => (i ? x : { ...x, triggerMap: { ...(x.triggerMap || {}), '/abilities/poke': pokeTrigger } })) });
+// serveBooks: a result with ability books: a books step with its total (levels, cost, payback) marked "not even" with its knee, a switch step marked
+// "evenness assumed" with the levels its gain's high end would reach, and the rows not bought, each with its reason (one past 5 years, one not measured).
+let serveBooks = false;
+// serveRows: a result with a row bought once over two steps, a set of two players, and a left-out change of each reason (invented players and figures).
+const rowsResult = (() => {
+    const step = (player, desc, gain, cost, days, more = {}) => ({ id: desc, player, kind: 'equip', desc: `${player} ${desc}`, gainPerUser: gain, sePerUser: gain * 0.06, buyerNet: gain, buyerNetSe: gain * 0.06, sharedGainPerUser: gain, cost, payback: days, paybackOwn: days, costPath: 'buy, sell old', note: '', accepted: true, ops: [{ op: 'level', player, skill: 'magic', delta: 1 }], ...more });
+    const member = (player, desc, cost, gain) => ({ id: desc, player, desc: `${player} ${desc}`, kind: 'equip', cost, costPath: 'buy, sell old', note: '', marginal: { gainPerUser: gain, sePerUser: gain * 0.1 } });
+    const mage = { style: 'magic', element: 'fire', kind: 'magic' }, none = { styles: [], elements: [] };
+    const out = (player, slot, change, bound, wants) => ({ id: `${player}:${slot}`, player, slot, desc: `${player} ${slot} ${change}`, bound, wants });
+    return { ...result, budgets: { Alice: 5e6, Bob: 5e6, Cara: 5e6 }, players: ['Alice', 'Bob', 'Cara'],
+        steps: [
+            step('Alice', 'feet cotton_boots +0 -> sorcerer_boots +3', 104000, 240000, 2.3, { mergedFrom: [1, 3] }),
+            step('Alice', 'legs royal_nature_robe_bottoms +0 -> royal_fire_robe_bottoms +0', 90000, -350000, null),
+            { ...step('Alice', 'set', 128000, 840000, 6.6), player: null, kind: 'set', payer: 'Alice', buyers: { Alice: { buyerNet: 74000, buyerNetSe: 5000, cost: 490000, payback: 6.6 }, Bob: { buyerNet: 60000, buyerNetSe: 5000, cost: 350000, payback: 5.8 } },
+                members: [member('Alice', 'head cotton_hat +2 -> +5', 290000, 40000), member('Alice', 'ring ring_of_rare_find +0 -> ring_of_critical_strike +0', 200000, 34000), member('Bob', 'body crimson_plate_body +3 -> +5', 230000, 38000), member('Bob', 'feet crimson_boots +0 -> +3', 120000, 22000)] },
+        ],
+        singles: [], notConfirmed: [], overBudget: [], overPayback: [], dominated: [], apart: [], changes: [], confirmation: null,
+        otherStyle: [out('Alice', 'body', 'silk_robe_top +2 -> crimson_plate_body +2', { ...none, penalty: ['magicAccuracy'] }, mage), out('Alice', 'main_hand', 'redwood_fire_staff +1 -> redwood_water_staff +1', { styles: ['magic'], elements: ['water'] }, mage),
+            out('Bob', 'head', 'crimson_helmet +0 -> umbral_hood +0', { styles: ['ranged'], elements: [] }, { style: 'melee', element: null, kind: 'slash' }), out('Cara', 'head', 'umbral_hood +3 -> crimson_helmet +3', { ...none, defenseOnly: true }, { style: 'ranged', element: null, kind: 'ranged' })] };
+})();
+let serveRows = false;
+const bookStep = (id, desc, cost, payback, book, versus, ops) => ({ id, player: 'Player 1', desc, gain: 2600, se: 300, gainPerUser: null, sePerUser: null, buyerNet: 2600, buyerNetSe: 300, cost, payback, costPath: 'books', note: '', accepted: true, ops, book, versus });
+const booksResult = {
+    ...result,
+    steps: [result.steps[0],
+        bookStep('Player 1:a1=fireball', 'Player 1 fireball 12 -> 18', 117000, 45, { mark: 'notEven', knee: { from: 18, to: 22 }, to: 18, upTo: 18 }, 92, [{ op: 'abilityLevel', player: 'Player 1', index: 1, delta: 6 }]),
+        bookStep('Player 1:a2=switch:ice_spear', 'Player 1 flame_blast 9 -> ice_spear 6', 640000, 300, { mark: 'assumed', to: 6, upTo: 9 }, null, [{ op: 'ability', player: 'Player 1', index: 2, ability: '/abilities/ice_spear', level: 6 }])],
+    books: [
+        { id: 'b1', player: 'Player 1', kind: 'level', desc: 'Player 1 water_strike 20 -> 31', cost: 2400000, payback: 2100, notTaken: 'noPayback' },
+        { id: 'b2', player: 'Player 1', kind: 'level', desc: 'Player 1 heal 14 -> 26', cost: 9000000, payback: 400, notTaken: 'overBudget', mark: 'notEven', knee: { from: 26, to: 30 }, to: 26 },
+        { id: 'b3', player: 'Player 1', kind: 'switch', desc: 'Player 1 flame_blast 9 -> entangle 4', cost: 300000, payback: 200, notTaken: 'slotTaken' },
+        { id: 'b4', player: 'Player 1', kind: 'level', desc: 'Player 1 fireball 18 -> 19', cost: 30000, payback: null, notTaken: 'unsettled', mark: 'assumed', to: 19 },
+    ],
+    booksApart: [{ id: 'b5', player: 'Player 1', kind: 'level', desc: 'Player 1 toxic_pollen 3', cost: 0 }],
+};
 // The live report: what the runner would serve as `partial` (with its version) while the search runs; `sinces` is what the window asked with.
 let live = null;
 const sinces = [];
 // The search rounds: what the runner would serve as `round` (with its version, on the same counter).
 let rounds = null;
-const roundRec = (n, contending, lo, hi) => ({ round: n, stage: 'main', simHours: 450 * n, coverage: 0.99, candidates: { total: 60, contending, paused: 60 - contending, refuted: 0, locked: 0 },
+const roundRec = (n, contending, lo, hi) => ({ round: n, stage: 'main', goal: 'profit', nearRuns: 8, limit: { pct: 0.12, by: { 'Player 1': 1200 } }, simHours: 450 * n, coverage: 0.99, candidates: { total: 70, contending, paused: 60 - contending, near: 3, refuted: 1, out: 6, locked: 0 },
     pools: [{ key: 'free', size: 30, contending: Math.ceil(contending / 2), paused: 30 - Math.ceil(contending / 2), leaders: [
         { id: 'a', player: 'Player 1', desc: 'Magic 1 -> 2', cost: 0, seeds: 4 * n, readingSeeds: 16, tooFew: false, status: 'contending', reading: 1000, low: lo, high: hi, buyerNet: 800, payback: null },
-        { id: 'b', player: 'Player 1', desc: 'Stamina 1 -> 2', cost: 500000, seeds: 4, readingSeeds: 2, tooFew: true, status: 'paused', reading: 700, low: null, high: null, buyerNet: null, payback: null }] }] });
+        { id: 'b', player: 'Player 1', desc: 'Stamina 1 -> 2', cost: 500000, seeds: 0, readingSeeds: 0, tooFew: true, status: 'waiting', reading: null, low: null, high: null, buyerNet: null, payback: null }] }] });
 const foodsOnly = { goal: 'profit', budgets: { 'Player 1': 1000000 }, setups: [], steps: [], singles: [], notConfirmed: [], apart: [], overBudget: [], dominated: [], options: { zone: '/actions/combat/fly', tier: 0 },
     best: { foods: { 'Player 1': { items: [{ item: '/items/donut', trigger: null }], gain: 120, se: 30, stage: '4x1', fresh: { seeds: 32, seedFrom: 20001, seedTo: 20032, gain: 110, se: 40, gainPerUser: 110, sePerUser: 40, buyerNet: 100, buyerNetSe: 30, accepted: true } } }, drinks: {} } };
 let search = null, received = null, polls = 0;
@@ -138,7 +173,7 @@ const server = http.createServer((req, res) => {
     if (/^\/api\/results\/[^/]+\/rounds$/.test(url.pathname)) { roundsFetches++; return send(res, 200, savedRounds); }
     if (url.pathname === '/api/results/search-stopped') return send(res, 200, stoppedReport());
     if (url.pathname === '/api/results/search-other') return send(res, 200, { ...result, request: otherRequest });
-    if (url.pathname.startsWith('/api/results/')) return send(res, 200, serveBig ? bigResult : serveOlder ? olderResult : serveTrigger ? withTrigger() : result);
+    if (url.pathname.startsWith('/api/results/')) return send(res, 200, serveRows ? rowsResult : serveBooks ? booksResult : serveBig ? bigResult : serveOlder ? olderResult : serveTrigger ? withTrigger() : result);
     if (url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     const file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
     if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
@@ -154,10 +189,11 @@ const stoppedReport = () => ({ ...result, confirmation: undefined, incomplete: t
 let holdRunning = true;
 let failNext = false;
 const stopDelay = 300; // the fake optimizer's exit after a stop
+let chartParts = null; // the progress' parts for the chart buttons' check (null: none)
 let raceProgress = false; // true: the progress message of a race stage in a late round (round 12, 10 ruled out), the long label and counters of the real run
 let raceAcceptable = 1; // the race part's acceptable count (0: no leader to accept, so no Accept button)
 let raceDone = false; // true: the finished Screen race row of the real run (round 1 finished, 473 in the running, the pick checks still going)
-const progress0 = () => ({ stage: progressStage, ...(progressEnded ? { stageEnded: progressEnded } : {}), candidatesLeft: 40, runsDone: 12, runsPlanned: 48, secondsPerRun: 2.5, etaSeconds: 90, ...(inFlightNow ? { inFlight: inFlightNow } : {}), ...(raceProgress ? { round: 12, phase: 'reading', stageContending: 40, stagePaused: 63, stageDropped: 10, stageRuns: 735, stageSimHours: 37000, parts: [{ kind: 'foods', index: 0, state: 'running', runsPlanned: 48, runsDone: 12, candidatesLeft: 40, etaSeconds: 90, round: 12, phase: 'reading', contending: 40, paused: 63, dropped: 10, acceptable: raceAcceptable, runs: 735, simHours: 37000 }, { kind: 'steps', index: 0, state: 'waiting', maxSteps: 20 }, { kind: 'confirmation', index: 0, state: 'waiting' }] } : {}) });
+const progress0 = () => ({ stage: progressStage, ...(progressEnded ? { stageEnded: progressEnded } : {}), candidatesLeft: 40, runsDone: 12, runsPlanned: 48, secondsPerRun: 2.5, etaSeconds: 90, ...(inFlightNow ? { inFlight: inFlightNow } : {}), ...(chartParts ? { parts: chartParts } : {}), ...(raceProgress ? { round: 12, phase: 'reading', stageContending: 40, stagePaused: 63, stageDropped: 10, stageRuns: 735, stageSimHours: 37000, parts: [{ kind: 'foods', index: 0, state: 'running', runsPlanned: 48, runsDone: 12, candidatesLeft: 40, etaSeconds: 90, round: 12, phase: 'reading', contending: 40, paused: 63, dropped: 10, acceptable: raceAcceptable, runs: 735, simHours: 37000 }, { kind: 'steps', index: 0, state: 'waiting', maxSteps: 20 }, { kind: 'confirmation', index: 0, state: 'waiting' }] } : {}) });
 const progress = () => { const p = progress0(); if (raceDone) p.parts = [{ kind: 'screen', index: 0, state: 'done', runsPlanned: 986, runsDone: 986, candidatesLeft: 473, etaSeconds: 0, round: 1, phase: 'search', contending: 473, paused: 0, dropped: 0, runs: 986, simHours: 49000 }, { kind: 'picks', index: 0, state: 'running', runsPlanned: 40, runsDone: 12, fill: 0.3, etaSeconds: 60 }, { kind: 'steps', index: 0, state: 'waiting', maxSteps: 20 }]; return p; };
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
@@ -272,9 +308,21 @@ try {
     await js(`(() => { const b = document.querySelector('#whatIfBudgets input[data-player="Player 2"]'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('whatIfPlayer_2').click(); document.getElementById('whatIfPlayer_1').click(); return true; })()`);
     await js(reopen);
     check('opening again after ticking back the player that holds data shows it ticked alone', await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-simulate')].map((b) => b.checked).join() === 'true,false,false,false,false' && document.getElementById('whatIfMessage').textContent === '' && !!document.querySelector('#whatIfBudgets input[data-player="Player 1"]')`));
+    // Every switch of the page and the window: off is dark with a light edge and knob, greyed out the same at half opacity, on is blue. Player 2 is off here, its Search greyed out.
+    const look = await js(`(() => { const of = (e) => { const s = getComputedStyle(e), c = s.backgroundColor.match(/[0-9.]+/g).map(Number); return { on: e.checked, grey: e.disabled, light: Math.max(...c.slice(0, 3)), blue: c[2] > 200 && c[0] < 60, opacity: Number(s.opacity), knob: s.backgroundImage.includes('adb5bd'), edge: s.borderTopColor }; }; const all = [...document.querySelectorAll('.form-switch .form-check-input')].map(of), off = all.filter((x) => !x.on); return { n: all.length, off: off.length, good: off.every((x) => x.light < 60 && x.knob && x.edge === 'rgb(173, 181, 189)' && x.opacity === (x.grey ? 0.5 : 1)) && all.filter((x) => x.on).every((x) => x.blue), all }; })()`);
+    check('switches: off is dark on the whole page, on is blue, greyed out is fainter than off', look.good && look.off >= 5 && look.all.some((x) => x.grey && !x.on) && look.all.some((x) => x.on), JSON.stringify(look));
+    await shot('whatIfModal', 'switches-window.png');
     // The window's own zone and tier for the request (a zone and tier other than the page's).
     const windowZone = await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = s.options[4].value; s.dispatchEvent(new Event('change', { bubbles: true })); const t = document.getElementById('selectWhatIfTier'); t.value = '1'; return s.value; })()`);
-    check('the window lists nine levers (foods and drinks apart, shrines last), all ticked but the two that need an export (disabled, unticked, with a reason); no pairs or skills box', await js(`document.querySelectorAll('#whatIfLevers input').length === 9 && document.getElementById('whatIfLever_shrines') && [...document.querySelectorAll('#whatIfShrineCaps input[data-shrine]')].every((i) => i.value === '') && document.getElementById('whatIfShrineCapsFrom').hidden && !document.getElementById('whatIfLever_pairs') && !document.getElementById('whatIfLever_skills') && [...document.querySelectorAll('#whatIfLevers input')].filter((i) => !i.checked).map((i) => i.value).sort().join() === 'abilities,owned' && ['owned', 'abilities'].every((id) => document.getElementById('whatIfLever_' + id).disabled && document.getElementById('whatIfLever_' + id).title !== '')`));
+    // That zone is a single monster, no planet: the three old ability boxes show there and the ability loadout does not. The first planet of the list is then picked for the next check, and the zone put back after it.
+    const shownLevers = () => js(`[...document.querySelectorAll('#whatIfLevers .form-check:not([hidden]) input')].map((i) => i.value).join()`);
+    const pickZone = (v) => js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('selectWhatIfTier').value = '1'; return s.value; })()`);
+    const singleShown = await shownLevers();
+    check('profit on a single monster: the window shows Abilities, Ability order and New abilities, and not the ability loadout', ['abilities', 'order', 'books'].every((id) => singleShown.split(',').includes(id)) && !singleShown.split(',').includes('loadout'), singleShown);
+    await pickZone(await js(`[...document.getElementById('selectWhatIfZone').options].find((o) => o.dataset.planet === '1').value`));
+    check('profit on a planet: the window shows nine levers (foods and drinks apart, the ability loadout in place of abilities, order and books, shrines last), all ticked but the ones that need an export (disabled, unticked, with a reason); no pairs or skills box', await js(`[...document.querySelectorAll('#whatIfLevers .form-check:not([hidden]) input')].map((i) => i.value).join() === 'equip,foods,drinks,owned,loadout,triggers,houses,abilitylevels,shrines' && document.getElementById('whatIfLever_shrines') && [...document.querySelectorAll('#whatIfShrineCaps input[data-shrine]')].every((i) => i.value === '') && document.getElementById('whatIfShrineCapsFrom').hidden && !document.getElementById('whatIfLever_pairs') && !document.getElementById('whatIfLever_skills') && [...document.querySelectorAll('#whatIfLevers input')].filter((i) => !i.checked).map((i) => i.value).sort().join() === 'abilities,books,owned' && ['owned', 'abilities', 'books'].every((id) => document.getElementById('whatIfLever_' + id).disabled && document.getElementById('whatIfLever_' + id).title !== '')`), await js(`JSON.stringify([...document.querySelectorAll('#whatIfLevers input')].map((i) => [i.value, i.closest('.form-check').hidden ? 'hidden' : 'shown', i.checked, i.disabled, i.title !== ''].join(' ')))`));
+    await pickZone(windowZone);
+    check('back on the single monster, the boxes are the ones it had', (await shownLevers()) === singleShown);
     check('the runner version is shown', await js(`document.getElementById('whatIfVersion').textContent.includes('test-runner')`));
     // The character export per player: no paste box; a mark under each ticked player's budget says where owned items and abilities come from (that player's kept export, from a Tracker import).
     const exportOf = (name, coin = 5) => ({ name, coin, inventory: [{ itemHrid: '/items/cheese_sword', enhancementLevel: 1, count: 1 }], learnedAbilities: [] });
@@ -428,7 +476,7 @@ try {
             ['zh', 'en'].every((l) => seen[l].want.every((k) => seen[l].keys.includes(k)) && seen[l].button === seen[l].wantButton) && seen.zh.want[0] !== seen.en.want[0], JSON.stringify(seen));
     }
     check('the request carries the party, budgets, levers, zone and tier', received && received.setups.length >= 1 && received.setups.some((s) => s.name === 'Player 1' && s.player) &&
-        received.budgets['Player 1'] === 1500000 && received.maxPayback === 365 && received.levers.join() === 'equip,foods,drinks,owned,abilities,order,triggers,houses,shrines' && !('shrineCap' in received) && received.goal === 'profit' && typeof received.options.tier === 'number' && !!received.options.zone, JSON.stringify(received)?.slice(0, 300));
+        received.budgets['Player 1'] === 1500000 && received.maxPayback === 365 && received.levers.join() === 'equip,foods,drinks,owned,abilities,order,triggers,houses,abilitylevels,books,shrines' && !('shrineCap' in received) && received.goal === 'profit' && typeof received.options.tier === 'number' && !!received.options.zone, JSON.stringify(received)?.slice(0, 300));
     check('the request follows the window\'s zone, tier and players, not the page\'s', received.options.zone === windowZone && windowZone !== pageChoices.zone && received.options.tier === 1 && received.players.join() === 'Player 1', JSON.stringify(received.options.zone) + ' ' + JSON.stringify(received.players));
     check('the request carries the export map for the ticked players that have one, nobody else', !!received.export && Object.keys(received.export).join() === 'Player 1' && received.export['Player 1'].coin === 5, JSON.stringify(received.export)?.slice(0, 200));
     check('the request carries the market snapshot the page fetched', received?.options?.marketplace?.timestamp === 1700000000 && !!received.options.marketplace.marketData['/items/apple']);
@@ -461,9 +509,11 @@ try {
     const roundsText = () => js(`document.getElementById('whatIfRounds').textContent`);
     check('rounds: no round yet, nothing drawn', (await roundsText()).trim() === '');
     rounds = { round: roundRec(3, 40, 900, 1100), version: 3 };
-    check('rounds: the section shows the round counter, the contention counts and the leaders with their range', await until(`document.querySelector('#whatIfRounds [data-rounds="round"]')?.textContent === '3'`) && await js(`(() => { const e = document.getElementById('whatIfRounds'); const t = e.textContent; return e.querySelector('[data-rounds="contending"]').textContent === '40' && e.querySelector('[data-rounds="paused"]').textContent === '20' && t.includes('Search rounds') && t.includes('Magic 1→2') &&t.includes('1,000 ± 100') && t.includes('still measuring'); })()`), (await roundsText()).slice(0, 500));
+    check('rounds: the section shows the round counter, the contention counts and the leaders with their range', await until(`document.querySelector('#whatIfRounds [data-rounds="round"]')?.textContent === '3'`) && await js(`(() => { const e = document.getElementById('whatIfRounds'); const t = e.textContent; return e.querySelector('[data-rounds="contending"]').textContent === '40' && e.querySelector('[data-rounds="paused"]').textContent === '20' && t.includes('Search rounds') && t.includes('Magic 1→2') &&t.includes('1,000 ± 100') && t.includes('leader') && t.includes('waiting'); })()`), (await roundsText()).slice(0, 500));
     check('rounds: the section sits under the live report', await js(`(() => { const r = document.getElementById('whatIfResult'), s = document.getElementById('whatIfRounds'); return !!(r.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
     check('rounds: the window asks for what is newer than the round it drew', await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 8000 && !sinces.includes(3)) await new Promise((r) => setTimeout(r, 200)); return sinces.includes(3); })());
+    const chipRow = () => js(`(() => { const e = document.getElementById('whatIfChips'), c = [...e.querySelectorAll('.whatif-chip')]; return { texts: c.map((x) => x.textContent.replace(/\\s+/g, ' ').trim()), above: !!(e.compareDocumentPosition(document.getElementById('whatIfCharts')) & Node.DOCUMENT_POSITION_FOLLOWING), wide: e.scrollWidth <= e.clientWidth }; })()`);
+    { const c = await chipRow(); check('chips: over the chart, the limit as a share and a day\'s Coin, then measuring, about at the limit and ruled out with their counts', c.above && c.wide && c.texts.join('|') === 'Smallest gain worth showing 0.12 % = 1,200 a day|Measuring 60|About at your limit 3|Ruled out 7', JSON.stringify(c)); }
     rounds = { round: roundRec(4, 25, 950, 1050), version: 4 };
     check('rounds: a newer round replaces the counter, the counts and the range', await until(`document.querySelector('#whatIfRounds [data-rounds="round"]')?.textContent === '4'`) && await js(`(() => { const e = document.getElementById('whatIfRounds'); return e.querySelector('[data-rounds="contending"]').textContent === '25' && e.textContent.includes('1,000 ± 50') && !e.textContent.includes('1,000 ± 100'); })()`), (await roundsText()).slice(0, 500));
     check('rounds: dark mode (no white table), no scroll axis of its own, one table per pool', await js(`(() => { const e = document.getElementById('whatIfRounds'); const lum = (c) => c.match(/[0-9]+/g).slice(0, 3).reduce((a, x) => a + Number(x), 0); const cs = getComputedStyle(e.querySelector('table')); const ov = [e, ...e.querySelectorAll('*')].every((x) => { const o = getComputedStyle(x); return !/(auto|scroll)/.test(o.overflowX + o.overflowY); }); return ov && lum(getComputedStyle(e.querySelector('table td')).color) > 300 && e.querySelectorAll('table').length === 1 && cs.backgroundColor !== 'rgb(255, 255, 255)'; })()`));
@@ -517,6 +567,27 @@ try {
         inFlightNow = { runs: 0, ids: [] };
         check('chart: no run in flight: no note and no pulse', await until(`!/in flight/.test(document.getElementById('whatIfProgress').textContent) && Chart.getChart(document.querySelector('#whatIfCharts .whatif-chart[data-stage="foods"] canvas')).$view.pulse.size === 0`, 4000));
         inFlightNow = null; raceProgress = false; progressStage = 'screen';
+        // With the progress rows on screen only the running stage's chart stands; an ended stage's opens and closes with the button of its row.
+        {
+            const blocks = `[...document.querySelectorAll('#whatIfCharts .whatif-chart')].map((c) => c.dataset.stage).sort().join()`, button = `document.querySelector('#whatIfProgress [data-whatif-chart="foods"]')`;
+            chartParts = [{ kind: 'foods', index: 0, state: 'done', runsPlanned: 48, runsDone: 48, round: 5, contending: 4, paused: 2, dropped: 2, runs: 48, simHours: 500 }, { kind: 'screen', index: 0, state: 'running', runsPlanned: 48, runsDone: 12, round: 1, contending: 6, paused: 2, dropped: 0, runs: 12, simHours: 100 }];
+            check('chart button: with the progress rows on screen only the running stage\'s chart stands, and the ended stage\'s row has a Show chart button', await until(`${blocks} === 'screen' && ${button}?.textContent === 'Show chart'`), await js(blocks));
+            await js(`${button}.click(), true`);
+            check('chart button: a press opens that stage\'s chart beside the running one, drawn, and the button reads Hide chart', await until(`${blocks} === 'foods,screen' && ${button}?.textContent === 'Hide chart' && ${button}.getAttribute('aria-pressed') === 'true'`) && (await canvasInk('foods', 'Player 1:free')) > 2000, await js(blocks));
+            await js(`${button}.click(), true`);
+            check('chart button: a second press closes it', await until(`${blocks} === 'screen' && ${button}?.textContent === 'Show chart'`), await js(blocks));
+            // The switch over a paid chart (a screen stage started again, whose changes cost Coin): by gain at first, the change under 0 drawn; by payback after a press, with the note.
+            const paidRec = rec('screen', 1, [row('p', 900, 100, 8, { cost: 5e6, payback: 5.5, paybackLow: 5, paybackHigh: 6.3 }), row('q', -300, 100, 8, { cost: 1e6 })], 'paid'); paidRec.goal = 'profit'; paidRec.limit = { pct: 0.12, by: { 'Player 1': 400 } }; paidRec.pools[0].sortedBy = 'payback';
+            pendingRounds = [paidRec];
+            const paidView = `(() => { const b = document.querySelector('#whatIfCharts .whatif-chart[data-pool="paid"]'); if (!b) return ''; const ch = Chart.getChart(b.querySelector('canvas')), n = b.querySelector('.whatif-chart-note'); return [[...b.querySelectorAll('.whatif-chart-switch button')].map((x) => x.textContent + (x.getAttribute('aria-pressed') === 'true' ? '*' : '')).join('/'), ch.options.scales.y.reverse, ch.data.datasets.length, n.hidden ? '' : n.textContent].join('|'); })()`;
+            check('paid chart: by gain at first, with the change under 0 and no note', await until(`${paidView} === "Buyer's gain*/Payback|false|2|"`), await js(paidView));
+            await js(`document.querySelector('#whatIfCharts [data-whatif-paid="payback"]').click(), true`);
+            check('paid chart: a press shows the payback days, and a note counts the change that has none', await until(`${paidView} === "Buyer's gain/Payback*|true|1|1 change is not drawn: with a gain of 0 or less it has no payback."`), await js(paidView));
+            await js(`document.querySelector('#whatIfCharts [data-whatif-paid="buyerNet"]').click(), true`);
+            pendingRounds = [...screenRecs];
+            chartParts = null;
+            await until(`${blocks} === 'foods,screen' && !document.querySelector('#whatIfCharts [data-pool="paid"]')`);
+        }
         // A stage the user ended before its first round finished (result.endedByUser 0) has a note where its chart would be, and no canvas.
         live = { partial: { ...foodsOnly, setups: result.setups, endedByUser: { 'greedy step 2': 0, foods: 5 } }, version: 4.05 }; // (above the version the window has seen, below the later ones: the later live reports and rounds still arrive)
         check('chart: a stage ended before its first round finished shows the note and no canvas; a stage ended after round 5 still draws its chart', await until(`[...document.querySelectorAll('#whatIfCharts .whatif-chart-stagehead')].some((e) => /ended before its first round finished/.test(e.textContent))`) && await js(`!document.querySelector('#whatIfCharts [data-stage="greedy step 2"] canvas') && !!document.querySelector('#whatIfCharts .whatif-chart[data-stage="foods"] canvas')`));
@@ -714,7 +785,7 @@ try {
     // the pick note shows under Best foods only while the pick is not the first row; the current food shows greyed in a slot that stays.
     const cur5 = ['/items/donut', null, '/items/spaceberry_cake', '/items/star_fruit_gummy', '/items/donut'];
     const statusLeader = (id, status, o = {}) => ({ id, player: 'Player 1', desc: 'Player 1 food', change: { kind: 'foods', current: cur5, slots: [{ index: 1, item: '/items/star_fruit_gummy', trigger: null }] }, cost: 100000, seeds: 4, readingSeeds: 16, searchHours: 200, readHours: 400, hours: 600, tooFew: false, status, reading: 1000, low: 900, high: 1100, buyerNet: 800, netLow: 700, netHigh: 900, payback: 12, ...o });
-    const statusRec = () => ({ ...roundRec(5, 40, 900, 1100), pools: [{ key: 'Player 1:foods', size: 30, contending: 20, paused: 10, sortedBy: 'payback', leaders: [statusLeader('s1', 'zero'), statusLeader('s2', 'first', { seeds: 108, readingSeeds: 0 }), statusLeader('s3', 'confirmed'), statusLeader('s4', 'contending'), statusLeader('s5', 'paused')] }] });
+    const statusRec = () => ({ ...roundRec(5, 40, 900, 1100), pools: [{ key: 'Player 1:foods', size: 30, contending: 20, paused: 10, sortedBy: 'payback', leaders: [statusLeader('s3', 'confirmed'), statusLeader('s1', 'zero'), statusLeader('s2', 'first', { seeds: 108, readingSeeds: 0 }), statusLeader('s5', 'paused'), statusLeader('s4', 'contending', { own: true, readingSeeds: 2 }), statusLeader('s6', 'near', { seeds: 8, readingSeeds: 0 }), statusLeader('s7', 'waiting', { seeds: 0, readingSeeds: 0, tooFew: true, reading: null, low: null, high: null, buyerNet: null, netLow: null, netHigh: null, payback: null })] }] });
     const pickEntry = (o) => ({ soFar: true, slots: 3, empty: [2], items: [{ item: '/items/donut', slot: 0, trigger: null, same: true }, { item: '/items/spaceberry_cake', slot: 1, trigger: null }], readingSeeds: 8, gainPerUser: 12, low: 9, high: 15, buyerNet: 40, netLow: 30, netHigh: 50, ...o });
     const liveWith = (entry, version) => ({ partial: { ...foodsOnly, setups: result.setups, steps: [result.steps[0]], singles: result.singles, basePerUser: result.basePerUser, best: { foods: { 'Player 1': entry }, drinks: result.best.drinks } }, version });
     rounds = { round: statusRec(), version: 5 };
@@ -726,7 +797,7 @@ try {
         await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
         await new Promise((r) => setTimeout(r, 500));
         const st = await js(`(() => { const e = document.getElementById('whatIfRounds'), trs = [...e.querySelectorAll('tbody tr')], body = document.querySelector('#whatIfModal .modal-body'); const cells = trs.map((tr) => tr.lastElementChild); const lines = cells.map((c) => { const r = document.createRange(); r.selectNodeContents(c.querySelector('.whatif-chip') || c); return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size; }); return { texts: cells.map((c) => c.textContent), lines, heights: trs.map((tr) => Math.round(tr.getBoundingClientRect().height)), noOverflow: body.scrollWidth <= body.clientWidth }; })()`);
-        check(`at ${w}x${h} the Status column shows only the five words (no clear change yet, still measuring, clear gain, set aside) each on one line, and the window does not scroll sideways`, JSON.stringify([...st.texts].sort()) === JSON.stringify(['clear gain', 'no clear change yet', 'set aside', 'still measuring', 'still measuring']) && st.lines.every((n) => n === 1) && st.noOverflow, JSON.stringify(st));
+        check(`at ${w}x${h} the State column shows its words (leader, measuring, set aside, measuring (2 of 4), about at your limit, waiting) each on one line, and the window does not scroll sideways`, JSON.stringify(st.texts) === JSON.stringify(['leader', 'measuring', 'measuring', 'set aside', 'measuring (2 of 4)', 'about at your limit', 'waiting']) && st.lines.every((n) => n === 1) && st.noOverflow, JSON.stringify(st));
     }
     // No header text is cut or runs into its neighbour (Search rounds, Best foods, Best drinks, Chosen changes), at 1920, 1600 and 1366 wide.
     for (const [w, h] of [[1920, 1080], [1600, 900], [1366, 768]]) {
@@ -805,7 +876,7 @@ try {
         await new Promise((r) => setTimeout(r, 400));
         check('chart: Show on an earlier search reads its rounds from the file and draws the same two blocks with ink', await until(`document.querySelectorAll('#whatIfCharts .whatif-chart canvas').length === 2`) && roundsFetches === before + 1 && await keys() === 'foods|Player 1:free,screen|free' && await js(`(() => { const c = document.querySelector('#whatIfCharts .whatif-chart[data-stage="foods"] canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n > 2000; })()`), `fetches ${roundsFetches} (before ${before}), keys ${await keys()}, canvases ${await js(`document.querySelectorAll('#whatIfCharts canvas').length`)}, message ${await js(`document.getElementById('whatIfMessage').textContent`)}`);
     }
-    check('the chosen-changes table reads party gain, error, buyer gain, error, cost, payback, How it is bought, and a row shows its fresh reading and the payback on it (a loss as a minus)', await js(`(() => { const T = [...document.querySelectorAll('#whatIfResult table')].find((x) => x.textContent.includes('How it is bought')); const th = [...T.querySelector('thead tr').children].map((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')); const td = [...T.querySelector('tbody tr').children].map((e) => e.textContent); const i = th.indexOf('Shared loot gain per user'); return i === 3 && th.slice(i, i + 5).join('|') === "Shared loot gain per user|Buyer's gain|Cost|Payback days|How it is bought" && !th.some((x) => /Spent|Stage|Shared gain|Own supplies|error/.test(x)) && td[i].startsWith('266') && td[i].endsWith('± 40') && td[i + 1].startsWith('3,300') && td[i + 1].endsWith('± 150') && td[i + 3] === '≤ 76' && td[i + 4] === 'ability books' && T.querySelector('tbody tr').children[i + 4].querySelector('.whatif-chip')?.title === '25 x berserk'; })()`));
+    check('the chosen-changes table reads party gain, error, buyer gain, error, cost, payback, How it is bought, and a row shows its fresh reading and the payback on it (a loss as a minus)', await js(`(() => { const T = [...document.querySelectorAll('#whatIfResult table')].find((x) => x.textContent.includes('How it is bought')); const th = [...T.querySelector('thead tr').children].map((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')); const td = [...T.querySelector('tbody tr').children].map((e) => e.textContent); const i = th.indexOf('Shared loot gain per user'); return i === 3 && th.slice(i, i + 5).join('|') === "Shared loot gain per user|Buyer's gain|Cost|Payback|How it is bought" && !th.some((x) => /Spent|Stage|Shared gain|Own supplies|error/.test(x)) && td[i].startsWith('266') && td[i].endsWith('± 40') && td[i + 1].startsWith('3,300') && td[i + 1].endsWith('± 150') && td[i + 3] === '≤ 3 months' && td[i + 4] === 'ability books' && T.querySelector('tbody tr').children[i + 4].querySelector('.whatif-chip')?.title === '25 x berserk'; })()`));
     check('the buyer payback of a net of 0 or below is a dash (a loss shows as a minus), and the confirmation shows the party gain and a line per player', await js(`(() => { const r = [...document.querySelectorAll('#whatIfResult table')].find((x) => x.textContent.includes('How it is bought')).querySelectorAll('tbody tr')[1]; const t = document.getElementById('whatIfResult').textContent; const own = [...document.querySelectorAll('#whatIfResult table[data-confirm="players"], #whatIfResult table:not(.whatif-list):not(.whatif-each):not([data-best])')].map((x) => x.textContent).join(' '); return r.children[6].textContent === '—' && r.children[4].textContent.startsWith('-200') && t.includes('Player 13,300 ± 150≤ 34') && t.includes('Party (the shared loot, per user)417 ± 47') && !t.includes('Spent') && !own.includes('Stage'); })()`));
     // The same in the result's tables: a table header, the rightmost header (by the window's right edge), and at the bottom of the screen.
     for (const [name, pick, scroll] of [['a table header', `document.querySelector('#whatIfResult th .whatif-help')`, 'nearest'],
@@ -873,7 +944,7 @@ try {
     await js(`document.querySelector('[data-whatif-more="whatIfOverBudget"]').click(), true`);
     check('a second click closes it again', await js(`document.getElementById('whatIfOverBudget').hidden && document.querySelector('[data-whatif-more="whatIfOverBudget"]').textContent === 'Show'`));
     check('the report has no second fresh line and no seed count anywhere', await js(`(() => { const r = document.getElementById('whatIfResult'); return !r.querySelector('.whatif-fresh') && !/\\bseeds\\b/.test(r.textContent); })()`), await resultText());
-    check('the pays-back-too-slowly list is closed behind one toggle with its count and the limit, after the over-budget list, with game names, cost and days', await js(`(() => { const ul = document.getElementById('whatIfOverPayback'); const b = document.querySelector('[data-whatif-more="whatIfOverPayback"]'); const t = document.getElementById('whatIfResult').textContent, line = b.parentElement, rows = ul.querySelectorAll('tbody tr'); return ul.hidden && getComputedStyle(ul).display === 'none' && b.textContent === 'Show' && t.includes('Pays back too slowly') && line.querySelector('.whatif-chip-n').textContent === '2' && line.querySelector('.whatif-help').dataset.tip === '(2, not chosen: each pays back in more than 365 days)' && t.indexOf('Priced, over budget') < t.indexOf('Pays back too slowly') && rows[0].children[0].textContent === 'Player 1' && rows[0].children[1].textContent.startsWith('Feet Pathseeker Boots ★ +12→Cotton Boots +0') && rows[0].children[3].textContent === '612' && ul.querySelector('thead th:last-child').textContent === 'Payback days' && rows[1].textContent.includes('no gain to pay it back'); })()`));
+    check('the pays-back-too-slowly list is closed behind one toggle with its count and the limit, after the over-budget list, with game names, cost and days', await js(`(() => { const ul = document.getElementById('whatIfOverPayback'); const b = document.querySelector('[data-whatif-more="whatIfOverPayback"]'); const t = document.getElementById('whatIfResult').textContent, line = b.parentElement, rows = ul.querySelectorAll('tbody tr'); return ul.hidden && getComputedStyle(ul).display === 'none' && b.textContent === 'Show' && t.includes('Pays back too slowly') && line.querySelector('.whatif-chip-n').textContent === '2' && line.querySelector('.whatif-help').dataset.tip === '(2, not chosen: each pays back in more than 365 days)' && t.indexOf('Priced, over budget') < t.indexOf('Pays back too slowly') && rows[0].children[0].textContent === 'Player 1' && rows[0].children[1].textContent.startsWith('Feet Pathseeker Boots ★ +12→Cotton Boots +0') && rows[0].children[3].textContent === '20 months' && ul.querySelector('thead th:last-child').textContent === 'Payback' && rows[1].textContent.includes('no gain to pay it back'); })()`), await js(`(() => { const ul = document.getElementById('whatIfOverPayback'), b = document.querySelector('[data-whatif-more="whatIfOverPayback"]'), line = b?.parentElement, rows = ul?.querySelectorAll('tbody tr') || []; return JSON.stringify([b?.textContent, line?.querySelector('.whatif-help')?.dataset.tip, rows[0]?.children[1]?.textContent, rows[0]?.children[3]?.textContent, ul?.querySelector('thead th:last-child')?.textContent, rows[1]?.textContent]); })()`));
     await js(`document.querySelector('[data-whatif-more="whatIfOverPayback"]').click(), true`);
     check('the toggle opens the pays-back-too-slowly list and a second click closes it', await js(`(() => { const ul = document.getElementById('whatIfOverPayback'); const b = document.querySelector('[data-whatif-more="whatIfOverPayback"]'); const open = !ul.hidden && b.textContent === 'Hide'; b.click(); return open && ul.hidden && b.textContent === 'Show'; })()`));
     check('an amber left-out chip opens its list and its own toggle then reads Hide; a second click on the chip closes it and the toggle reads Show', await js(`(() => { const chip = document.querySelector('[data-whatif-more~="whatIfOverPayback"]:not([data-show])'); const b = document.querySelector('[data-whatif-more="whatIfOverPayback"][data-show]'); const ul = document.getElementById('whatIfOverPayback'); if (!chip || !b || !ul.hidden) return false; chip.click(); const open = !ul.hidden && b.textContent === 'Hide'; chip.click(); return open && ul.hidden && b.textContent === 'Show'; })()`), await js(`JSON.stringify({ chip: !!document.querySelector('[data-whatif-more~="whatIfOverPayback"]:not([data-show])'), toggle: !!document.querySelector('[data-whatif-more="whatIfOverPayback"][data-show]'), hidden: document.getElementById('whatIfOverPayback')?.hidden, chips: [...document.querySelectorAll('#whatIfResult [data-left-out]')].map((c) => c.dataset.whatifMore) })`));
@@ -987,6 +1058,54 @@ try {
     await shot('whatIfModal', 'trigger-change-zh.png');
     await js(`i18next.changeLanguage('en').then(() => true)`);
     serveBig = false;
+    // Ability books: the steps carry their marks and payback, and the rows not bought are their own list, each with its reason; in en, pt and zh.
+    serveBooks = true;
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 900, deviceScaleFactor: 1, mobile: false });
+    await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
+    check('books: the books step shows its levels, its payback and its knee', await until(`(() => { const tr = [...document.querySelectorAll('#whatIfResult tbody tr')].find((x) => x.textContent.includes('gain stops between 18 and 22')); return !!tr && tr.textContent.includes('45 days') && tr.textContent.includes('18'); })()`), await js(`JSON.stringify([...document.querySelectorAll('#whatIfResult tbody tr')].filter((x) => x.textContent.includes('Fireball')).map((x) => x.textContent))`));
+    check('books: the switch step shows "evenness assumed" and "up to 9"', await js(`[...document.querySelectorAll('#whatIfResult tbody tr')].some((x) => x.textContent.includes('evenness assumed') && x.textContent.includes('up to 9') && x.textContent.includes('10 months'))`));
+    check('books: a chip under the answer counts the 5 rows not bought', await js(`document.querySelector('#whatIfResult [data-left-out="booksNotTaken"]')?.textContent === '5 ability-book rows not bought'`));
+    await openFolds('whatIfDetails', 'whatIfBooksNotTaken');
+    const notTaken = () => js(`[...document.querySelectorAll('#whatIfBooksNotTaken tbody tr')].map((tr) => tr.textContent)`);
+    const nt = await notTaken();
+    check('books: the not-bought list has its 5 rows, each with its reason, one past 5 years', nt.length === 5 && nt.some((x) => x.includes('pays back too slowly') && x.includes('over 5 years')) && nt.some((x) => x.includes('over budget') && x.includes('gain stops between 26 and 30')) && nt.some((x) => x.includes('slot taken')) && nt.some((x) => x.includes('unsure') && x.includes('evenness assumed')) && nt.some((x) => x.includes('not measured')), JSON.stringify(nt));
+    await js(`(() => { [...document.querySelectorAll('#whatIfResult tbody tr')].find((x) => x.textContent.includes('gain stops between 18'))?.scrollIntoView({ block: 'center' }); return true; })()`);
+    await shot('whatIfModal', 'books-steps.png');
+    const showList = () => js(`(() => { document.getElementById('whatIfBooksNotTaken')?.scrollIntoView({ block: 'center' }); return true; })()`);
+    await showList();
+    await shot('whatIfModal', 'books-not-taken.png');
+    for (const [lang, word] of [['pt', 'o ganho para entre 26 e 30'], ['zh', '收益在 26 到 30']]) {
+        await js(`i18next.changeLanguage('${lang}').then(() => true)`);
+        check(`books: in ${lang} the not-bought list reads in its language`, await until(`document.getElementById('whatIfBooksNotTaken')?.textContent.includes(${JSON.stringify(word)})`), JSON.stringify(await notTaken()));
+        await openFolds('whatIfDetails', 'whatIfBooksNotTaken');
+        await showList();
+        await shot('whatIfModal', `books-not-taken-${lang}.png`);
+    }
+    await js(`i18next.changeLanguage('en').then(() => true)`);
+    serveBooks = false;
+    // One row per slot, one line per player in a set, and why each change was left out (rowsResult), at the usual sizes; pictures with --shots.
+    serveRows = true;
+    for (const [w, h] of [[1600, 1000], [1366, 768], [1920, 1080]]) {
+        await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+        await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
+        const lines = `[...document.querySelectorAll('#whatIfResult tr')].filter((r) => r.querySelector('[data-set]') || r.matches('[data-set-line]'))`;
+        // Waited for: the charts under the table are drawn again a moment after the window gets narrower.
+        check(`at ${w}x${h} a set is one line per change, the lines of a player beside their name, on one background, with no horizontal scroll`, await until(`${lines}.length === 4 && (() => { const R = ${lines}, body = document.querySelector('#whatIfModal .modal-body'), who = [...document.querySelectorAll('#whatIfResult [data-set-player]')]; const box = (e) => e.getBoundingClientRect(); return who.map((x) => x.textContent).join() === 'Alice,Bob' && who.every((x) => x.rowSpan === 2) && body.scrollWidth <= body.clientWidth && R.every((r) => r.querySelector('td.chg').textContent.includes('→')) && box(who[1]).top >= box(R[1].querySelector('td.chg')).bottom - 1 && new Set(R.map((r) => box(r.querySelector('td.wrap .whatif-chip')).left)).size === 1 && new Set(R.flatMap((r) => [...r.children].map((c) => getComputedStyle(c).backgroundColor))).size === 1; })()`), await js(`JSON.stringify((() => { const R = ${lines}, b = document.querySelector('#whatIfModal .modal-body'); return { lines: R.length, scroll: [b.scrollWidth, b.clientWidth], chips: R.map((r) => r.querySelector('td.wrap .whatif-chip')?.getBoundingClientRect().left), backs: R.map((r) => [...r.children].map((c) => getComputedStyle(c).backgroundColor)) }; })())`));
+        await js(`(() => { document.querySelector('#whatIfResult [data-set]').scrollIntoView({ block: 'center' }); return true; })()`);
+        if (shots) { await new Promise((r) => setTimeout(r, 300)); await shot('whatIfModal', `rows-steps-${w}.png`); }
+        await openFolds('whatIfDetails', 'whatIfOtherStyle');
+        check(`at ${w}x${h} each left-out change says why, on one line`, await js(`(() => { const R = [...document.querySelectorAll('#whatIfOtherStyle tbody tr')]; return R.map((r) => r.children[2].textContent).join('|') === "lowers magic accuracy|water only; Alice deals fire|ranged only; Bob's style is slash|made for Defense, no ranged stat" && R.every((r) => r.getBoundingClientRect().height < 40); })()`), await js(`document.getElementById('whatIfOtherStyle').textContent`));
+        await js(`(() => { document.getElementById('whatIfOtherStyle').scrollIntoView({ block: 'center' }); return true; })()`);
+        if (shots) { await new Promise((r) => setTimeout(r, 300)); await shot('whatIfModal', `rows-left-out-${w}.png`); }
+    }
+    for (const [lang, why, sum] of [['pt', 'só água; Alice causa dano de fogo', 'Custo do passo inteiro'], ['zh', '仅限水系；Alice 造成火系伤害', '整个步骤的花费']]) {
+        await js(`i18next.changeLanguage('${lang}').then(() => true)`);
+        check(`rows: in ${lang} the reasons and the cost of the whole step read in its language`, await until(`document.getElementById('whatIfOtherStyle')?.textContent.includes(${JSON.stringify(why)}) && [...document.querySelectorAll('#whatIfResult td.num[title]')].some((x) => x.title.includes(${JSON.stringify(sum)}))`), await resultText());
+        await openFolds('whatIfDetails', 'whatIfOtherStyle');
+        if (shots) { await js(`(() => { document.getElementById('whatIfOtherStyle').scrollIntoView({ block: 'center' }); return true; })()`); await new Promise((r) => setTimeout(r, 300)); await shot('whatIfModal', `rows-left-out-${lang}.png`); await js(`(() => { document.querySelector('#whatIfResult [data-set]').scrollIntoView({ block: 'center' }); return true; })()`); await new Promise((r) => setTimeout(r, 300)); await shot('whatIfModal', `rows-steps-${lang}.png`); }
+    }
+    await js(`i18next.changeLanguage('en').then(() => true)`);
+    serveRows = false;
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
     await new Promise((r) => setTimeout(r, 400));
     check('at 1100 wide each player still has one line, and no name is cut', await js(playerLines));
@@ -1037,6 +1156,17 @@ try {
     await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
     check('a failed search: the state chip reads Error, no element of the progress area reads Running or Searching', await until(`document.getElementById('whatIfState').textContent === 'Error'`) && await js(`(() => { const p = document.getElementById('whatIfProgress'); return ![p, ...p.querySelectorAll('*')].some((e) => /Running|Searching/.test(e.textContent)); })()`), await js(`document.getElementById('whatIfState').textContent + ' | ' + document.getElementById('whatIfProgress').textContent.slice(0, 120)`));
     failNext = false;
+    // It goes on as a stopped one does: Resume while nothing changed, the same search, no new one posted (a new one would take the market of now and none of the runs).
+    check('a failed search: the button reads Resume', (await js(readButton)) === 'Resume primary', await js(readButton));
+    await setPayback(300);
+    const changedText = await js(readButton);
+    await setPayback(365);
+    check('a failed search: Start once a setting differs, Resume again when it is changed back', changedText === 'Start primary' && (await js(readButton)) === 'Resume primary', changedText);
+    const failedSearch = search, receivedFailed = received;
+    holdRunning = true;
+    await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
+    check('a failed search: Resume goes on with the same search, no new one posted, and reads Stop', await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Stop'`) && search === failedSearch && search.state === 'running' && received === receivedFailed, await js(readButton));
+    holdRunning = false;
     search.state = 'done';
     // Kept across page loads: a reload, the page's player ticked again, the window opened.
     await page.send('Page.navigate', { url: base });
@@ -1104,8 +1234,8 @@ try {
         const keys = planets.flatMap((z) => [0, 1, 2, 3, 4, 5].map((t) => z + '#' + t));
         const rows = Object.fromEntries(keys.map((x) => { const i = x.lastIndexOf('#'); return [x, { zone: x.slice(0, i), tier: Number(x.slice(i + 1)), status: 'waiting', first: fig(1e6, 1e5, 0), second: fig(9e5, 1e5, 0) }]; }));
         const home = k(0, 3), hop = [{ op: 'level', player: 'Player 1', skill: 'magic', delta: 1 }];
-        Object.assign(rows[home], { status: 'searched', home: true, search: { id: 'place-home', cost: 95e6 }, total: fig(2.6e6, 1e5, 0), ops: hop, cost: 95e6 });
-        Object.assign(rows[k(0, 4)], { status: 'searched', search: { id: 'place-4', cost: 25e6 }, total: fig(3.0e6, 2e5, 0.1), ops: [...hop, { op: 'level', player: 'Player 1', skill: 'stamina', delta: 1 }], cost: 120e6, second: fig(2e6, 1e5, 0.1, 0.2) }); // deaths not measurable (the range takes in 0): no survival search
+        Object.assign(rows[home], { status: 'searched', home: true, search: { id: 'place-home', cost: 95e6 }, total: fig(2.6e6, 1e5, 0), ops: hop, changes: 1, cost: 95e6 });
+        Object.assign(rows[k(0, 4)], { status: 'searched', search: { id: 'place-4', cost: 25e6 }, total: fig(3.0e6, 2e5, 0.1), ops: [...hop, { op: 'level', player: 'Player 1', skill: 'stamina', delta: 1 }], changes: 2, cost: 120e6, second: fig(2e6, 1e5, 0.1, 0.2) }); // deaths not measurable (the range takes in 0): no survival search
         Object.assign(rows[k(1, 5)], { status: phase === 'done' ? 'dies' : 'waiting', second: fig(1e6, 1e5, 3.8), ...(phase === 'done' ? { survival: { id: 's-surv', close: fig(8e5, 1e5, 3.8) }, reason: { deathsPerPlayerHour: 3.8, limit: 0.5 } } : {}) });
         Object.assign(rows[k(2, 2)], { status: 'dropped', second: fig(5e5, 1e5, 0), reason: { hi: 6e5, allowance: 1.2e6, bestLo: 2.4e6 } });
         const order = [k(0, 4), k(1, 5), k(2, 2), ...keys.filter((x) => ![home, k(0, 4), k(1, 5), k(2, 2)].includes(x))];
@@ -1227,6 +1357,12 @@ try {
         check('places: the run stopped by the user: the title bar\'s state chip reads Stopped by you', (await js(headChip)).startsWith('stopped:'), await js(headChip));
         await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
         check('places: Resume continues the same run (the stop endpoint again, no new run posted) and reads Stop', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 2);
+        // A run that failed: its error shows, and the button resumes it as a stopped one.
+        rec = { ...buildRec('running'), state: 'error', error: 'look first exited 1: boom', step: null, live: null };
+        check('places: a run that failed shows its error and reads Resume', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Resume'`) && await js(`document.getElementById('whatIfPlacesRun').textContent.includes('look first exited 1: boom')`), await js(`document.getElementById('buttonWhatIfPlaces').textContent`));
+        placesPosted = null;
+        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
+        check('places: Resume on it goes on with the same run, no new one posted', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 3 && placesPosted === null, String(stopsPosted));
         // Done: Apply sets the changes and the window's and page's Zone and Tier; Open shows the place's search; Search anyway goes through.
         rec = buildRec('done');
         check('places: the done run reads Done and offers Search places again', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done' && document.getElementById('buttonWhatIfPlaces').textContent === 'Search places'`));

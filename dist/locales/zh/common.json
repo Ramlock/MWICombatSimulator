@@ -3,7 +3,9 @@
     "priceSettings": {
         "title": "价格设置",
         "consumablePrices": "消耗品价格",
-        "dropPrices": "掉落物价格"
+        "dropPrices": "掉落物价格",
+        "countCowbells": "将散装牛铃按牛铃袋 (10个) 价格的十分之一计算（扣除 18% 市场税）",
+        "countCowbellsHint": "关闭时按 0 计算：散装牛铃既不能出售，也不能装袋。宝箱中的牛铃和假设分析也遵循此设置。"
     },
     "talismans": {
         "title": "符石",
@@ -136,6 +138,7 @@
     "or": "或",
     "import": "导入",
     "exportGroupSolo": "导出",
+    "noZoneTicked": "请至少勾选一个区域进行模拟。",
     "noWipeEvents": "无团灭事件",
     "noWipeEventsDetected": "未检测到团灭事件",
     "WipeEvents": "团灭日志",
@@ -226,7 +229,7 @@
         "budgetPlaceholder": "不限",
         "maxPayback": "回本期限（天，0 = 不限）",
         "minGainPct": "值得显示的最小收益（买家自身每日利润的 %）",
-        "minGainPctTip": "改动会在新的运行上核对，直到其范围明确。若整个范围都低于买家自身每日利润的这一比例，则作为“太小，无关紧要”被排除。留空 = 默认值。",
+        "minGainPctTip": "排除改动的界限：最好情况低于买家自身每日利润这一比例的改动，会作为“太小，无关紧要”退出搜索。无论此处填多少，相差不到该利润 1 % 的两个改动仍视为并列。留空 = 默认值。",
         "intro": "尝试修改配置，并把每项收益与市场成本相比较。",
         "editSetup": "编辑配置",
         "hideSetup": "收起配置",
@@ -273,6 +276,10 @@
                 "name": "已拥有的物品",
                 "desc": "换上背包中的物品（需要导出器的背包数据）"
             },
+            "loadout": {
+                "name": "技能组合",
+                "desc": "尝试该职业可用的所有完整技能组合，再尝试施放顺序，最后按你自己的等级和能回本的技能书检验最佳组合；取代“技能”、“技能顺序”和“新技能”"
+            },
             "abilities": {
                 "name": "技能",
                 "desc": "换上已学会的技能（需要导出器的已学技能数据）"
@@ -291,11 +298,11 @@
             },
             "abilitylevels": {
                 "name": "技能等级",
-                "desc": "用技能书提升已装备技能的等级；成本可能是上限（≤）"
+                "desc": "用技能书提升已装备技能的等级，只升到能回本的等级；成本可能是上限（≤）"
             },
             "books": {
                 "name": "新技能",
-                "desc": "在空栏位学习尚未拥有的技能（需要导出器的已学技能数据）"
+                "desc": "学习尚未拥有的技能，替换已装备的技能或放入空栏位，只升到能回本的等级（需要导出器的已学技能数据）"
             },
             "shrines": {
                 "name": "公会神龛",
@@ -336,8 +343,10 @@
             "title": "搜索进度",
             "stageAccepting": "正在采纳…",
             "stageSkipping": "正在跳过…",
-            "col": { "stage": "阶段", "state": "状态", "round": "轮次", "runs": "运行次数", "hours": "模拟小时", "contending": "仍在竞争", "paused": "暂时搁置", "dropped": "已排除", "part": "阶段", "progress": "进度", "progressTip": "已排除的改动占本阶段全部改动的比例。按改动计数，不是时间。", "detail": "详情" },
+            "col": { "stage": "阶段", "state": "状态", "round": "轮次", "runs": "运行次数", "hours": "模拟小时", "contending": "仍在竞争", "paused": "暂时搁置", "dropped": "已排除", "part": "阶段", "progress": "进度", "progressTip": "不再测量的改动（已排除，或接近你的界限）占本阶段全部改动的比例。按改动计数，不是时间。", "detail": "详情" },
             "st": { "done": "已完成", "running": "运行中", "waiting": "等待中", "halted": "已停止", "skipped": "未运行", "ended": "由你结束", "searching": "搜索中", "checkingWinner": "核对胜出者" },
+            "near": "{{n}} 个接近你的界限",
+            "nearOne": "{{n}} 个接近你的界限",
             "stage": "阶段",
             "candidatesLeft": "剩余候选",
             "runs": "运行次数",
@@ -356,6 +365,10 @@
             "partHalving": "逐步筛选，第 {{n}} 轮",
             "partStep": "改动 {{n}}",
             "partConfirmation": "整套改动的最终检验",
+            "chartShow": "显示图表",
+            "chartHide": "隐藏图表",
+            "partBase": "你当前的配置，最后一次测量",
+            "partBaseTip": "没有选中任何改动。对你当前的配置做更长的运行，以得到精确的利润数字；不再尝试任何改动。",
             "optionsLeft": "剩余 {{n}} 个选项",
             "optionsLeftOne": "剩余 {{n}} 个选项",
             "endedByYou": "由你结束",
@@ -395,13 +408,19 @@
         "chart": {
             "round": "轮次",
             "toBeat": "需超越",
+            "limit": "你的界限",
+            "limits": "各玩家的界限",
             "paybackUp": "{{col}}（越短越靠上）",
             "rounds": "{{n}} 轮",
             "roundsOne": "{{n}} 轮",
             "running": "运行中",
             "firstLook": "初步结果：来自最初几次运行的数值，尚无折线。",
-            "noFigures": "目前没有任何更改具备数值所需的 {{n}} 次新运行。",
-            "noFiguresEnded": "没有任何更改具备过数值所需的 {{n}} 次新运行。",
+            "noFigures": "正在等待第一次运行。",
+            "noFiguresEnded": "没有剩余的改动可绘制。",
+            "legendRough": "空心标记：粗略数值（运行少于 {{n}} 次，或新运行次数还不够）。",
+            "legendNear": "带外框的标记：接近你的界限，不再测量。",
+            "noPayback": "{{n}} 个改动未画出：收益为 0 或更低，没有回本天数。",
+            "noPaybackOne": "{{n}} 个改动未画出：收益为 0 或更低，没有回本天数。",
             "noRounds": "{{stage}}：在第一轮完成前已结束，因此没有图表。",
             "tipFigure": "{{value}} [{{low}}, {{high}}] · 第 {{round}} 轮",
             "tipFigureOne": "{{value}} · 第 {{round}} 轮",
@@ -415,10 +434,15 @@
             "roundFinished": "第 {{n}} 轮已完成",
             "roundSkipped": "第 {{n}} 轮 · 由你结束",
             "slotEmpty": "空",
+            "limitK": "值得显示的最小收益",
+            "limitDay": "每天 {{v}}",
+            "limitHour": "每小时 {{v}} 经验",
+            "limitTip": "你的界限：即使在最好情况下也低于它的改动会被排除；运行 {{n}} 次后仍与它太接近而无法分辨的改动不再测量。百分比按买家自身每日利润计算。",
             "simHours": "模拟小时",
             "contending": "仍在竞争",
             "paused": "暂时搁置",
             "pausedTip": "暂时搁置；若领先者的范围变宽，会自动恢复",
+            "near": "接近你的界限",
             "refuted": "已排除",
             "outLoss": "亏损",
             "outSmall": "太小，无关紧要",
@@ -433,9 +457,10 @@
             "poolSizeOne": "{{n}} 个候选",
             "sortedBy": "按「{{col}}」排序，最优在前",
             "sortedByLater": "有数值后按「{{col}}」排序",
-            "col": { "candidate": "改动", "cost": "成本", "hours": "模拟小时", "payback": "回本天数", "status": "状态" },
+            "col": { "candidate": "改动", "cost": "成本", "hours": "模拟小时", "payback": "回本时间", "status": "状态" },
             "hoursTitle": "搜索运行 {{search}} 小时 + 新运行 {{fresh}} 小时",
-            "status": { "contending": "仍在测量", "contendingTip": "仍在竞争；新运行次数还不够", "paused": "已搁置", "pausedTip": "若领先者的区间变宽，会自动回来", "confirmed": "明确收益", "confirmedTip": "区间完全高于 0，已用新运行核对", "few": "仍在测量", "fewTip": "目前新运行 {{n}} 次；区间定稿前还需 {{more}} 次", "first": "仍在测量", "firstTip": "初步结果，目前运行次数：{{n}}", "tooFew": "仍在测量", "tooFewTip": "还没有新运行", "refuted": "已排除", "refutedTip": "已排除", "zero": "暂无明显变化", "zeroTip": "与不改动尚无明显差别", "loses": "队伍损失战利品", "losesTip": "每位用户的共享战利品下降，即使买家自己的收益与 0 没有明显差别", "bestTip": "目前最佳候选：{{items}}（{{figures}}；新运行：{{n}} 次）" },
+            "state": { "waiting": "等待中", "waitingTip": "它的第一次运行还没有完成", "measuring": "测量中", "measuringOf": "测量中（{{n}} / {{of}}）", "roughTip": "粗略数值：运行 {{of}} 次后才稳定", "ownTip": "粗略数值：来自搜索自身的 {{n}} 次运行，直到有 {{of}} 次新运行（目前 {{fresh}} 次）", "leader": "领先", "paused": "已搁置", "near": "接近你的界限" },
+            "status": { "contending": "仍在测量", "contendingTip": "仍在竞争；新运行次数还不够", "paused": "已搁置", "pausedTip": "若领先者的区间变宽，会自动回来", "confirmed": "明确收益", "confirmedTip": "区间完全高于 0，已用新运行核对", "few": "仍在测量", "fewTip": "目前新运行 {{n}} 次；区间定稿前还需 {{more}} 次", "first": "仍在测量", "firstTip": "初步结果，目前运行次数：{{n}}", "tooFew": "仍在测量", "tooFewTip": "还没有新运行", "refuted": "已排除", "refutedTip": "已排除", "near": "接近你的界限", "nearTip": "运行 {{n}} 次后，其范围仍横跨你设定的“值得显示的最小收益”，因此不再测量：未被选中，也未被排除", "zero": "暂无明显变化", "zeroTip": "与不改动尚无明显差别", "loses": "队伍损失战利品", "losesTip": "每位用户的共享战利品下降，即使买家自己的收益与 0 没有明显差别", "books": "技能书", "booksTip": "由技能书阶段测量一次，不参与竞争；回本更快时先于竞争的选择购买", "bestTip": "目前最佳候选：{{items}}（{{figures}}；新运行：{{n}} 次）" },
             "tooFew": "还没有新运行",
             "needsMoreRuns": "需要更多运行次数才能显示数值",
             "rangeWidth": "范围宽度 {{now}}",
@@ -468,6 +493,7 @@
                     "leader": "领先",
                     "paused": "暂时搁置",
                     "refuted": "被选取检查排除",
+                    "near": "接近你的界限",
                     "out": "出局",
                     "overBudget": "超出预算",
                     "overPayback": "回本太慢",
@@ -476,9 +502,11 @@
                     "otherStyle": "仅有其他风格的加成"
                 },
                 "why": {
-                    "bar": "最好情况低于买家自身每日利润的 1 %（{{bar}}）",
-                    "barExp": "最好情况低于队伍每小时经验的 1 %（{{bar}}）",
-                    "payback": "即使最好情况也无法在 {{days}} 天内回本",
+                    "bar": "最好情况低于买家自身每日利润的 {{pct}} %（{{bar}}）",
+                    "barExp": "最好情况低于队伍每小时经验的 {{pct}} %（{{bar}}）",
+                    "barField": "，即你设定的值得显示的最小收益",
+                    "near": "接近你设定的值得显示的最小收益（{{bar}}）：运行 {{n}} 次后仍无法分辨，因此不再测量",
+                    "payback": "即使最好情况也无法在 {{days}}内回本",
                     "beaten": "被 {{by}} 超过",
                     "tied": "与 {{by}} 打平",
                     "apart": "成本未知：{{note}}",
@@ -506,9 +534,9 @@
             "endedByUserDuring": "由你在第 {{n}} 轮中结束，已完成的运行已保留",
             "acceptedAsIs": "按原样采纳",
             "setMarginals": "一起采纳。每项改动自身的增益（整组对比去掉该项后的整组），每人每天：",
-            "setBuyer": "{{who}}：买家收益每天 {{net}}，{{days}} 天回本",
+            "setBuyer": "{{who}}：买家收益每天 {{net}}，{{days}}回本",
             "gainPerDay": "每日收益",
-            "paysBackIn": "回本天数",
+            "paysBackIn": "回本时间",
             "singlesNotShown": "另有 {{n}} 个已搜索但未确认，不显示",
             "confirmedPartyRow": "队伍（共享战利品，每位用户）",
             "stoppedMark": "已停止：搜索进行到了这里。",
@@ -552,7 +580,7 @@
             "detailsShow": "查看详情",
             "detailsHide": "隐藏详情",
             "overPayback": "回本太慢",
-            "overPaybackNote": "（{{n}} 项，未选用：每项回本都超过 {{days}} 天）",
+            "overPaybackNote": "（{{n}} 项，未选用：每项回本都超过 {{days}}）",
             "answer": "所有已选改动合计，经新一轮模拟复核",
             "leftOutPayback": "{{n}} 项超过回本期限",
             "leftOutPaybackOne": "1 项超过回本期限",
@@ -562,6 +590,10 @@
             "leftOutNotBestOne": "1 项不是该栏位最佳",
             "notBestInSlot": "不是该栏位最佳",
             "notBestInSlotNote": "（{{n}} 项，不提供：每项都是强化一件不是该栏位最佳的已穿戴装备）",
+            "leftOutBooks": "{{n}} 项技能书未购买",
+            "leftOutBooksOne": "1 项技能书未购买",
+            "booksNotTaken": "未购买的技能书",
+            "booksNotTakenNote": "（{{n}} 项已测量但未购买：原因见每一行）",
             "upperChip": "上限",
             "pricesChip": "价格：旧快照",
             "overPaybackShow": "显示这 {{n}} 项回本太慢的改动",
@@ -590,7 +622,7 @@
             "leftOutItemTip": "竞争中的读数",
             "notConfirmedItemTip": "新的运行",
             "endingCol": "原因",
-            "ending": { "loss": "亏损：{{low}} 至 {{high}}", "small": "太小，无关紧要：确定低于每天 {{floor}}（{{low}} 至 {{high}}）", "smallExp": "太小，无关紧要：确定低于 {{floor}}（{{low}} 至 {{high}}）", "unsure": "太小，无法判断：{{low}} 至 {{high}}", "slow": "回本超过期限", "lossTip": "整个范围都低于 0：数值加减 {{z}} 个误差。", "smallTip": "整个范围都低于值得显示的最小收益（买家自身每日利润的 {{pct}} %）。", "unsureTip": "每侧 {{seeds}} 次运行后，范围仍高于值得显示的最小收益，且改动未被确认：运行无法判断。它并未被否定。", "slowTip": "已确认，但回本天数超过回本期限。" },
+            "ending": { "loss": "亏损：{{low}} 至 {{high}}", "small": "太小，无关紧要：确定低于每天 {{floor}}（{{low}} 至 {{high}}）", "smallExp": "太小，无关紧要：确定低于 {{floor}}（{{low}} 至 {{high}}）", "unsure": "太小，无法判断：{{low}} 至 {{high}}", "slow": "回本超过期限", "lossTip": "整个范围都低于 0：数值加减 {{z}} 个误差。", "smallTip": "整个范围都低于值得显示的最小收益（买家自身每日利润的 {{pct}} %）。", "unsureTip": "每侧 {{seeds}} 次运行后，范围仍高于值得显示的最小收益，且改动未被确认：运行无法判断。它并未被否定。", "slowTip": "已确认，但回本时间超过回本期限。" },
             "unsure": "太小，无法判断",
             "unsureNote": "（{{n}} 项被排除：在核对的最多运行次数后，其范围仍无法区分值得显示的收益与无收益；它们并未被否定）",
             "dominatedShow": "显示",
@@ -599,8 +631,42 @@
             "skippedNoExportOne": "{{n}} 名玩家被 {{levers}} 跳过",
             "pricesSnapshot": "价格：{{when}} 的市场快照（显示时已过 {{elapsed}}）。",
             "pricesCommitted": "价格：模拟器自带的 {{when}} 保存快照（已过 {{elapsed}}），不是当前市场。",
+            "cowbells": "已计入牛铃",
+            "cowbellsTip": "此处每个散装牛铃按牛铃袋 (10个) 价格的十分之一计算（扣除 18% 市场税）：开始时“价格设置”中的该开关为开启状态。",
             "upperNote": "≤：成本仅为上限（技能书未计入当前等级内已有的经验）。"
         },
+        "payback": { "under": "< {{n}} 天", "days": "{{n}} 天", "daysOne": "{{n}} 天", "months": "{{n}} 个月", "years": "{{n}} 年", "over": "超过 {{n}} 年", "overTip": "超过 5 年后，仅市场价格的波动就会让这个数字失去意义。" },
+        "loadout": {
+            "noList": "缺少 {{players}} 的已学技能列表：未装备的技能均从 0 级计算，因此成本显示为“≤”。",
+            "part": {
+                "sets": "{{player}}：所有组合，同一等级",
+                "specials": "{{player}}：所有特殊技能，最佳组合",
+                "orders": "{{player}}：其他施放顺序",
+                "final": "{{player}}：按你的实际等级，含技能书"
+            },
+            "goOn": "{{of}} 个中最佳的 {{n}} 个进入下一阶段",
+            "twoPasses": "坦克分两轮搜索，因此可能漏掉罕见的组合。",
+            "acceptTip": "立即结束此阶段；正在进行的模拟将停止，其结果丢失。目前最佳的组合进入下一阶段。",
+            "skipTip": "立即结束此阶段；正在进行的模拟将停止，其结果丢失。上一阶段的组合继续；若没有上一阶段，则该玩家的组合搜索结束。",
+            "noFigure": "此处不显示收益：所有组合均在同一等级下尝试，仅用于排序。收益在按你的实际等级检验时给出。",
+            "title": "最佳技能组合，{{player}}",
+            "titleNote": "按你的实际等级，每个均以新的模拟检验",
+            "col": {
+                "order": "施放顺序",
+                "fresh": "需要新增",
+                "gain": "今日每日收益",
+                "gainTip": "购买该组合当天（含技能书），该玩家相对于食物和饮料之后的配置每天多赚多少。之后施放带来的等级计入回本时间，不计入此处。",
+                "books": "技能书"
+            },
+            "nothingNew": "无，你已全部学会",
+            "betterToday": "今天就更好",
+            "inPlan": "已在方案中",
+            "noSeller": "未测量：没有人出售 {{ability}} 的技能书",
+            "castsUnknown": "未测量：每日施放次数未知，请开始新的搜索",
+            "stepTip": "技能组合：先于竞争的选择购买（该选择的回本时间为 {{versus}}）。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。",
+            "stepTipAlone": "技能组合：竞争中没有回本更快的改动，因此购买。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。"
+        },
+        "books": { "notEven": "收益在 {{from}} 到 {{to}} 级之间停止", "notEvenTip": "不均匀：到 {{from}} 级为止每级带来的收益大致相同，收益在 {{from}} 到 {{to}} 级之间某处停止；不会购买超过 {{from}} 级的部分。", "assumed": "假定均匀", "assumedTip": "收益与其误差大小相当，因此“每级收益相同”的检验不可能失败：只能假定。", "upTo": "最多 {{n}}", "upToTip": "购买的等级是按测得收益的下限也能回本的等级；按其上限可达到 {{n}} 级。", "stepTip": "技能书：先于竞争的选择购买（该选择的回本时间为 {{versus}}）。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。", "stepTipAlone": "技能书：竞争中没有回本更快的改动，因此购买。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。", "reason": { "unsettled": "不确定", "unsettledTip": "没有任何一级确定能回本：测得收益的区间仍未定。", "noPayback": "回本太慢", "noPaybackTip": "没有任何一级能在 {{days}}内回本。", "slotTaken": "栏位已占用", "slotTakenTip": "这个技能或其栏位已购买了另一项改动。", "overBudget": "超出预算", "overBudgetTip": "成本高于该玩家剩余的预算。", "stepLimit": "步数上限", "stepLimitTip": "计划已先达到最多步数。", "castsUnknown": "未测量", "castsUnknownTip": "每天施放次数未知（在开始计数之前记录的运行），因此未测量其等级。" } },
         "col": {
             "player": "玩家",
             "change": "改动",
@@ -610,7 +676,7 @@
             "buyerGainTip": "买家分得的战利品减去买家自己食物和饮品的花费",
             "se": "± 误差",
             "cost": "成本",
-            "payback": "回本天数",
+            "payback": "回本时间",
             "costPath": "购买方式"
         },
         "price": {
@@ -647,12 +713,10 @@
         "unverifiedTitle": "未经验证的规则",
         "unverifiedHint": "没有来源能确定这些规则；每项默认采用原版模拟器的理解。",
         "toggles": {
-            "CHARGE_USES_CAST_SPEED": "施法速度缩短蓄力（龙息）",
             "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "蓄力期间被眩晕或沉默会消耗冷却",
             "SPECIAL_ONCE_AT_BEST_GRADE": "每个特殊护符词条只计一次，取最高等级"
         },
         "notes": {
-            "dragonbreathHit": "龙息命中：常规命中公式，10 + 攻击等级 对 10 + 防御等级。",
             "thornsCritSource": "荆棘和反击使用其拥有者的暴击率和暴击伤害。",
             "smiteCurve": "惩戒随目标最大生命值线性增长，10,000 时达到满额。"
         }

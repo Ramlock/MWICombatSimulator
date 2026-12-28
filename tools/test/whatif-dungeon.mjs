@@ -44,6 +44,11 @@ for (const d of DUNGEONS) {
     const k = d.hrid.split('/').pop().split('_')[0], keysAt = (t) => Object.entries(E.dungeonRun(d.hrid, t, NOVEMBER).perRun.keys).map(([h, n]) => `${h.slice(7)} ${n.toFixed(2)}`).sort().join();
     check(`${k}: its own keys, chest keys 1, 1.3 and 1.9 at T0 to T2`, [1, 1.3, 1.9].every((n, t) => keysAt(t) === `${k}_chest_key ${n.toFixed(2)},${k}_entry_key 1.00`), keysAt(2));
 }
+{
+    // By hand: 0.3 x 3 large treasure chests a run, 0.1 x 7.5 + 0.01 x 60 cowbells in each, a tenth of a bag of 1,325,000 less its 18 % tax for one: 1.215 x 108,650.
+    const at = (cowbells) => E.dungeonRun('/actions/combat/chimerical_den', 0, E.loadPrices(E.DEFAULT_PRICES, { cowbells })).perRun.reward;
+    check('cowbells: worth nothing in a run unless the Cowbell setting is on, then their share of a bag', close(at(false), E.dungeonRun('/actions/combat/chimerical_den', 0, NOVEMBER).perRun.reward) && close(at(true) - at(false), 132009.75, 1e-6), String(at(true) - at(false)));
+}
 // The design's table (2026-12-21), worked out by another program from the game's own files at the same price snapshot: net per run, M Coin, T0 / T1 / T2.
 for (const [z, nets, token] of [['chimerical_den', [0.17, 0.25, 0.39], 2670], ['sinister_circus', [0.45, 0.56, 0.79], 3150], ['enchanted_fortress', [0.53, 0.67, 0.96], 2780], ['pirate_cove', [0.39, 0.45, 0.58], 2710]]) {
     const runs = nets.map((_, t) => E.dungeonRun('/actions/combat/' + z, t, NOVEMBER).perRun);
@@ -131,6 +136,9 @@ const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ..
     check('the search\'s own token setting decides: keys of 1.2 M are measured with the tokens valued, refused with no run at 0', valued.runs === 16 && valued.result.refused.reason === 'failed-runs' && zero.runs === 0 && zero.result.refused.reason === 'keys-over-chests' && /worth 1\.10M per player, tokens counted as 0\./.test(zero.markdown), zero.markdown);
     const gem = await runSynthetic(sc(1.6e6, { unknown: ['/items/chaos_rune'], unpriced: ['/items/chaos_rune'] }), DEN);
     check('a reward with no known price: not refused for its keys, and result.md names it', gem.runs === 16 && gem.result.refused.reason === 'failed-runs' && /The keys cost 1\.60M, more than the 1\.50M the chests are worth without chaos_rune, with no known price: searched/.test(gem.markdown), gem.markdown);
+    const bags = sc(1.6e6); bags.model.dungeon.perRunCowbells = { reward: 1.7e6 };
+    const [off, on] = [await runSynthetic(bags, DEN), await runSynthetic(bags, { ...DEN, cowbells: true })];
+    check('the search\'s own Cowbell setting decides: refused with no run while they count as 0, measured when they lift the chests over the keys', off.runs === 0 && off.result.refused.reason === 'keys-over-chests' && on.runs === 16 && on.result.refused.reason === 'failed-runs', `${off.runs} ${on.runs}`);
     const lean = sc(1.2e6, {}, { failedShare: 0 }), poor = await runSynthetic({ ...lean, budgets: { Alice: scenario.budgets.Alice }, model: { ...lean.model, lootPerDay: 0 } }, { ...DEN, players: ['Alice'], 'max-up': 1 });
     check('a party that loses Coin to its food is searched when the chests are worth more than the keys', poor.result.basePerUser < 0 && !poor.result.refused && poor.runs > 16, `${poor.result.basePerUser} ${JSON.stringify(poor.result.refused)} ${poor.runs}`);
 }

@@ -18,10 +18,13 @@ const { default: CombatSimulator } = await import(src('combatsimulator/combatSim
 const { default: CombatStartEvent } = await import(src('combatsimulator/events/combatStartEvent.js'));
 const { default: Player } = await import(src('combatsimulator/player.js'));
 const { default: Zone } = await import(src('combatsimulator/zone.js'));
-const { applyTalismans } = await import(src('simSetup.js'));
+const { default: Monster } = await import(src('combatsimulator/monster.js'));
+const { applyTalismans, buildExtraBuffs } = await import(src('simSetup.js'));
+const { sealHrids } = await import(src('whatif/seals.mjs'));
 const { importedTalismans } = await import(src('combatsimulator/talismans.js'));
 const { default: itemDetailMap } = await import(src('combatsimulator/data/itemDetailMap.json'));
 const { expectedDrops } = await import(src('combatsimulator/lootPricing.js')); // expected ("No RNG") drops, as the page
+const { addDerivedPrices } = await import(src('unitPrice.mjs'));
 const { priceDrops } = await import(src('typedDropPrices.mjs')); // typed prices for drops with no market price, as the page
 const { default: openableLootDropMap } = await import(src('combatsimulator/data/openableLootDropMap.json'));
 const { default: combatMonsterDetailMap } = await import(src('combatsimulator/data/combatMonsterDetailMap.json'));
@@ -30,7 +33,7 @@ const { default: dungeonShop } = await import(src('combatsimulator/data/dungeonS
 const { dungeonOf, runRewards, tokenTrade, isToken } = await import(src('whatif/dungeon.mjs')); // what a dungeon run is worth
 
 export const ONE_HOUR = 3600 * 1e9;
-import { MARKET_TAX } from './prices.mjs';
+import { MARKET_TAX, dropValueOf } from './prices.mjs';
 export { MARKET_TAX };
 export const DEFAULT_PRICES = path.join(root, 'tools', 'calibration', 'marketplace-2026-11-03.json');
 
@@ -80,7 +83,7 @@ function cyrb128(str) {
     h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213); h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
     return [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
 }
-function installStreams(sim, zone, seed) {
+export function installStreams(sim, zone, seed) {
     let encounter = 0;
     let streams = new Map();
     const stream = (key) => {
@@ -101,7 +104,7 @@ function installStreams(sim, zone, seed) {
     }
     const keyOf = (u) => {
         if (!u) return 'world';
-        if (/^playerd$/.test(u.hrid)) return u.hrid;
+        if (/^player\d$/.test(u.hrid)) return u.hrid;
         const i = sim.enemies ? sim.enemies.indexOf(u) : -1;
         return i >= 0 ? 'enemy' + i : 'world';
     };
@@ -112,10 +115,11 @@ function installStreams(sim, zone, seed) {
     };
 }
 
-// Prices as tools/calibration/run.mjs:94-109 (window.prices, src/main.js:4638-4733).
+// Prices as the page's window.prices (src/main.js fetchPrices). cowbells: whether a loose Cowbell counts (src/unitPrice.mjs addDerivedPrices).
 const priceCache = new Map();
-export function loadPrices(file = DEFAULT_PRICES) {
-    if (priceCache.has(file)) return priceCache.get(file);
+export function loadPrices(file = DEFAULT_PRICES, { cowbells = false } = {}) {
+    const cached = file + (cowbells ? '#cowbells' : '');
+    if (priceCache.has(cached)) return priceCache.get(cached);
     const market = JSON.parse(readFileSync(file, 'utf8')).marketData;
     const prices = {};
     for (const item of Object.values(itemDetailMap)) {
@@ -124,35 +128,15 @@ export function loadPrices(file = DEFAULT_PRICES) {
             if (market[item.hrid]['0']) { prices[item.hrid].ask = market[item.hrid]['0'].a; prices[item.hrid].bid = market[item.hrid]['0'].b; }
         }
     }
-    prices['/items/coin'] = { ask: 1, bid: 1, vendor: 1 };
-    for (const chest of ['/items/small_treasure_chest', '/items/medium_treasure_chest', '/items/large_treasure_chest']) {
-        const sum = (side) => openableLootDropMap[chest].map((it) => (it.itemHrid in prices ? prices[it.itemHrid][side] * it.dropRate * (it.maxCount + it.minCount) / 2 : 0)).reduce((x, y) => x + y, 0);
-        prices[chest] = { ask: sum('ask'), bid: sum('bid'), vendor: 0 };
-    }
-    priceCache.set(file, prices);
+    addDerivedPrices(prices, openableLootDropMap, { cowbells }); // Coin, Cowbells and the treasure chests, as the page
+    priceCache.set(cached, prices);
     return prices;
 }
 
-// Value of one dropped unit. Pre-tax: Toolasha's panel "hybrid" valuation (tools/calibration/run.mjs:120-136),
-// whose openables already carry 4% tax on their taxable contents. After tax: the same, with 4% off every other
-// market sale; coin is not taxed (design 2.3, 4.1 answer 3). Exported for the recorded side of
-// tools/calibration/profit.mjs, so a recorded drop is priced by this same code.
+// Value of one dropped unit, { pre, post } market tax (prices.mjs dropValueOf). Exported for the recorded side of tools/calibration/profit.mjs, so a
+// recorded drop is priced by this same code.
 export function dropValue(prices, hrid) {
-    if (hrid === '/items/coin') return { pre: 1, post: 1 };
-    if (openableLootDropMap[hrid]) {
-        let ev = 0;
-        for (const d of openableLootDropMap[hrid]) {
-            if (!(d.dropRate > 0)) continue;
-            const v = d.itemHrid === '/items/coin' ? 1 : (prices[d.itemHrid]?.ask ?? -1);
-            if (!(v > 0)) continue;
-            const amt = (d.minCount + d.maxCount) / 2 * d.dropRate * v;
-            ev += d.itemHrid === '/items/coin' ? amt : amt * (1 - MARKET_TAX);
-        }
-        return { pre: ev, post: ev };
-    }
-    const a = prices[hrid]?.ask;
-    const v = a > 0 ? a : 0;
-    return { pre: v, post: v * (1 - MARKET_TAX) };
+    return dropValueOf(prices, hrid, openableLootDropMap);
 }
 
 // Cost of one used food or drink: its ask, 500 when it has none, as the panel.
@@ -242,6 +226,8 @@ export function metrics(snap, names, prices, typed = {}) {
             expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
             deathsPerHour: (snap.deaths[ph] || 0) / simHours,
             ...(run ? { keysPerDay: perDay(keys), tokenValuePerDay: perDay(tokenPost) } : {}),
+            // Casts per day of each ability (hrid -> casts / day), the level clock's uses per day (src/whatif/payback.mjs).
+            abilityUsesPerDay: Object.fromEntries(Object.entries(snap.abilityUses?.[ph] || {}).map(([k, v]) => [k, perDay(v)])),
         };
         players[name] = p;
         for (const k of Object.keys(party)) party[k] += p[k]; // expPerHourBySkill and unpricedDropsPerHour stay per player
@@ -288,8 +274,9 @@ function watchRuns(sim, zone) {
 
 function snapshot(sim, dungeon = null) {
     const r = sim.simResult;
-    for (const p of sim.players) r.setDropRateMultipliers(p);
+    for (const p of sim.players) { r.setDropRateMultipliers(p); r.setManaUsed(p); }
     return structuredClone({
+        abilityUses: r.abilityUses,
         simulatedTime: sim.simulationTime,
         lastEncounterFinishTime: r.lastEncounterFinishTime,
         encounters: r.encounters,
@@ -307,21 +294,21 @@ function snapshot(sim, dungeon = null) {
     });
 }
 
-// opts: { setups: [setup JSON], names, seed, streams (bool, the RNG-stream prototype above), checkpoints: [hours ascending], tier, zone, comdrop, comexp, moopass, prices, dropPrices ({ itemHrid: price } for drops with no market price), legacyImport, onPlayers(players, names, sim) }
+// opts: { setups: [setup JSON], names, seed, streams (bool, the RNG-stream prototype above), checkpoints: [hours ascending], tier, zone, comdrop, comexp, moopass, prices, cowbells (true: a loose Cowbell counts, loadPrices), dropPrices ({ itemHrid: price } for drops with no market price), legacyImport, onPlayers(players, names, sim) }
 // Returns { wallSeconds, checkpoints: [metrics at each checkpoint] }.
 export async function runParty(opts) {
     const { setups, seed, checkpoints, tier = 4, zone: zoneHrid = '/actions/combat/infernal_abyss' } = opts;
     const names = opts.names || setups.map((s) => s.name);
-    const prices = loadPrices(opts.prices || DEFAULT_PRICES);
+    const prices = loadPrices(opts.prices || DEFAULT_PRICES, { cowbells: opts.cowbells === true });
     const typed = opts.dropPrices || {};
     seedRandom(seed);
     const dtos = buildDtos(setups, opts);
     const zone = new Zone(zoneHrid, tier);
     const extraBuffs = extraBuffsFor(opts);
-    const players = dtos.map((d) => {
+    const players = dtos.map((d, i) => {
         const pl = Player.createFromDTO(structuredClone(d));
         pl.zoneBuffs = zone.buffs || [];
-        pl.extraBuffs = extraBuffs;
+        pl.extraBuffs = [...extraBuffs, ...buildExtraBuffs({ personalBuffs: sealHrids(opts.seals, setups[i].name) })]; // the player's seals, built as the page's own simulation builds them
         applyTalismans(pl, d.talismans); // the same step as src/simSetup.js createSimPlayer; absent = no change
         return pl;
     });
@@ -368,4 +355,80 @@ export async function measureNeed(opts) {
     }
     const mean = Object.fromEntries(names.map((n) => [n, { hp: perSeed.reduce((a, r) => a + r[n].hp, 0) / perSeed.length, mp: perSeed.reduce((a, r) => a + r[n].mp, 0) / perSeed.length }]));
     return { hours, seeds, perSeed, mean, sources: { hp: [...seen.hp], mp: [...seen.mp] } };
+}
+
+// How many of each spawn entry a normal fight brings on average, exact: the engine (zone.js getRandomEncounter) draws up to maxSpawnCount times by rate and
+// stops at the first draw that would pass maxTotalStrength, so a strong monster comes less often than its rate says.
+function spawnsPerFight({ spawns, maxSpawnCount, maxTotalStrength }) {
+    const total = spawns.reduce((a, s) => a + s.rate, 0), mean = spawns.map(() => 0);
+    const draw = (left, strength, chance) => {
+        if (left <= 0) return;
+        spawns.forEach((s, i) => {
+            if (strength + s.strength > maxTotalStrength) return;
+            const c = chance * s.rate / total;
+            mean[i] += c;
+            draw(left - 1, strength + s.strength, c);
+        });
+    };
+    draw(maxSpawnCount, 0, 1);
+    return mean;
+}
+
+// The monster types of a zone at a tier, as the engine builds them: [{ hrid, boss, perFight, maxHp, armor, water, nature, fire }], one row a type.
+// perFight: how many a normal fight brings on average (0 for one that only comes in the boss fight); boss: it comes in the boss fight only.
+// maxHp, armor and the resistances are the totals a hit meets, before any buff. A dungeon has no such list (null).
+export function zoneMonsters(zoneHrid, tier = 0) {
+    const zone = new Zone(zoneHrid, tier);
+    if (zone.isDungeon) return null;
+    const rows = new Map();
+    const add = (spawn, boss, perFight) => {
+        const old = rows.get(spawn.combatMonsterHrid);
+        if (old) { old.perFight += perFight; return; }
+        const m = new Monster(spawn.combatMonsterHrid, (spawn.difficultyTier ?? 0) + tier);
+        m.updateCombatDetails();
+        const d = m.combatDetails;
+        rows.set(m.hrid, { hrid: m.hrid, boss, perFight, maxHp: d.maxHitpoints, armor: d.totalArmor, water: d.totalWaterResistance, nature: d.totalNatureResistance, fire: d.totalFireResistance });
+    };
+    const { randomSpawnInfo, bossSpawns } = zone.monsterSpawnInfo, mean = spawnsPerFight(randomSpawnInfo);
+    randomSpawnInfo.spawns.forEach((s, i) => add(s, false, mean[i]));
+    for (const s of bossSpawns || []) add(s, true, 0);
+    return [...rows.values()];
+}
+
+// The mean damage of an ability's landed hits in one run's record of attacks ({ target: { ability: { damage or 'miss': count } } }): { mean, n }.
+// A hit's damage is what it took from the target, so one that kills counts for the health that was left. n 0: no hit landed.
+export function landedHits(attacks, ability) {
+    let n = 0, sum = 0;
+    for (const by of Object.values(attacks || {})) for (const [damage, count] of Object.entries(by[ability] || {})) if (damage !== 'miss') { n += count; sum += Number(damage) * count; }
+    return { mean: n ? sum / n : 0, n };
+}
+
+// Counts the heal rolls of one player's ability in a run, each before the cut at the target's maximum health, one per unit healed. It only observes: it
+// changes no decision and draws no random number. Returns { n, sum }, filled as the run goes.
+export function installHealCounter(sim, playerHrid, ability) {
+    const rec = { n: 0, sum: 0 }, heal = sim.processAbilityHealEffect;
+    sim.processAbilityHealEffect = function (source, cast, ...rest) {
+        if (source.hrid !== playerHrid || cast.hrid !== ability) return heal.call(this, source, cast, ...rest);
+        const add = (unit) => { unit.addHitpoints = function (hp) { rec.n++; rec.sum += hp; return Object.getPrototypeOf(this).addHitpoints.call(this, hp); }; };
+        this.players.forEach(add);
+        try { return heal.call(this, source, cast, ...rest); } finally { for (const unit of this.players) delete unit.addHitpoints; }
+    };
+    return rec;
+}
+
+// One ability's inputs for its trigger value (triggers.mjs loadoutTriggers): the mean landed hit and the mean heal roll per unit healed, over runs of the
+// party with that ability in the player's loadout. opts: runParty's options (setups, tier, zone, ...) plus { name, ability, seeds, hours }.
+// Returns { ability, hit: { mean, n }, heal: { mean, n } }.
+export async function measureAbility(opts) {
+    const { name, ability, seeds, hours } = opts, names = opts.names || opts.setups.map((s) => s.name), hrid = 'player' + (names.indexOf(name) + 1);
+    const hit = { n: 0, sum: 0 }, heal = { n: 0, sum: 0 };
+    for (const seed of seeds) {
+        let sim, rolls;
+        await runParty({ ...opts, seed, checkpoints: [hours], onPlayers: (pls, nm, s) => { sim = s; rolls = installHealCounter(s, hrid, ability); } });
+        const h = landedHits(sim.simResult.attacks[hrid], ability);
+        hit.n += h.n; hit.sum += h.mean * h.n;
+        heal.n += rolls.n; heal.sum += rolls.sum;
+    }
+    const out = (r) => ({ mean: r.n ? r.sum / r.n : 0, n: r.n });
+    return { ability, hit: out(hit), heal: out(heal) };
 }

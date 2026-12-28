@@ -43,7 +43,7 @@ export function pointsFor(rows, { xKey = XP_KEYS[0], player = PARTY } = {}) {
         y: mean(list, PROFIT_KEY),
         deaths: mean(list, 'Deaths'),
         players: list.map((r) => r.Player),
-    }));
+    })).filter((p) => !Number.isNaN(p.y)); // no price list, no profit: no dot
 }
 
 // The frontier: a dot is on it when no other dot has X at least as high and Y at least as high with one of them strictly higher.

@@ -77,6 +77,16 @@ if (rc.status === 0 && rs.status === 0) {
     ok(a.targets.length === 1 && a.encounters === 2 && a.targets[0].units.length > 0 && a.targets[0].recorded > 0, 'the run is a real attribution: one target, 2 encounters, units, recorded damage');
     ok(same(clean(a), clean(b)), 'the two outputs are equal (all but the timing)');
 }
+if (rc.status === 0) {
+    // The same recording stopped after its second fight and started again 10 hours later, as Tracker versions up to 0.17.0 stored it: that fight and the window ran on.
+    const later = t2 + 36e6, stopped = structuredClone(saved);
+    stopped.windows[0].endedAt = later;
+    Object.assign(stopped.encounters[1], { endedAt: later, diffSkipped: true, monsters: [{ hrid: '/monsters/fly', killMs: 20_000 }] });
+    const ro = run('--saved', put('stopped.json', JSON.stringify(stopped)), '--out', path.join(tmp, 'outO'));
+    ok(ro.status === 0, 'the stopped run exits 0: ' + ro.stderr.slice(-300));
+    const a = JSON.parse(fs.readFileSync(outFile(path.join(tmp, 'outC')), 'utf8')), o = JSON.parse(fs.readFileSync(outFile(path.join(tmp, 'outO')), 'utf8'));
+    ok(same(clean(o), clean(a)), 'a pause after the last fight changes nothing: ' + o.minutes + ' min against ' + a.minutes);
+}
 {
     const other = put('other.json', JSON.stringify({ format: 'mwics-loot-capture', version: 1 }));
     const r = run('--saved', other, '--out', path.join(tmp, 'outX'));

@@ -57,10 +57,11 @@ const HARNESS = `(() => {
   T.play = (n, per, other = 0) => { for (let f = 0; f < n; f++) { T.fight(); for (let s = 0; s < 15; s++) { T.off += 1000; per.forEach((d, i) => T.hit(i, Math.round(d * 18 / 15))); } if (other) T.hit(-1, other); T.off += 3000; } };
   T.root = () => document.getElementById('mwics-damage-panel')?.shadowRoot || null;
   T.q = (s) => T.root()?.querySelector(s); T.qa = (s) => [...(T.root()?.querySelectorAll(s) || [])];
+  T.lists = () => T.qa('.info > div:not(.view, .src)'); // by ability, by enemy, teammates; not the switch above them, nor "Where it comes from"
   T.box = (s) => { const r = T.q(s).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom, cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; };
   T.rows = () => T.qa('.row:not(.h)').map((r) => ({ name: r.children[0].textContent, w: [...r.querySelectorAll('.bar i')].reduce((a, i) => a + parseFloat(i.style.width), 0), parts: [...r.querySelectorAll('.bar i')].map((i) => ({ w: parseFloat(i.style.width), color: i.style.backgroundColor, avg: getComputedStyle(i).backgroundImage !== 'none' })), gave: r.children[4].textContent, color: r.querySelector('i').style.backgroundColor, rate: r.children[2].textContent, share: r.children[3].textContent, tip: r.title }));
   T.shown = (s) => { const e = T.q(s); return !!e && e.getClientRects().length > 0; };
-  T.cut = () => T.qa('.hd,.row,.ft,.row>*:not(.nm),.ft>*,.dr>.r').filter((e) => e.scrollWidth > e.clientWidth + 1 && e.getClientRects().length).map((e) => e.className + ':' + e.textContent);
+  T.cut = () => T.qa('.hd,.hd>*,.row,.ft,.row>*:not(.nm),.ft>*,.dr>.r').filter((e) => e.scrollWidth > e.clientWidth + 1 && e.getClientRects().length).map((e) => e.className + ':' + e.textContent);
   T.wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
 })()`;
 
@@ -75,10 +76,10 @@ try {
     const run = async (expression) => { const r = await page.send('Runtime.evaluate', { expression: `(async () => { ${expression} })()`, awaitPromise: true, returnByValue: true }, 120000); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
     const size = (width, height, deviceScaleFactor = 1) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
     let loads = 0;
-    const open = async (store = {}, lang) => {
+    const open = async (store = {}, lang, src = SRC) => {
         await page.send('Page.navigate', { url: 'https://www.milkywayidle.com/game?' + ++loads });
         for (let i = 0; ; i++) { if (await run(`return document.readyState === 'complete' && location.search === '?${loads}'`)) break; if (i > 100) throw new Error('the stand-in page did not load'); await new Promise((r) => setTimeout(r, 50)); }
-        await run(`localStorage.clear(); ${lang ? `localStorage.setItem('i18nextLng', '${lang}');` : ''} ${HARNESS.replace('STORE', JSON.stringify(store)).replace('abilityDetailMap: ABILITIES', 'abilityDetailMap: ' + JSON.stringify(ABILITIES))}; T.boot(${JSON.stringify(SRC)}); T.init();`);
+        await run(`localStorage.clear(); ${lang ? `localStorage.setItem('i18nextLng', '${lang}');` : ''} ${HARNESS.replace('STORE', JSON.stringify(store)).replace('abilityDetailMap: ABILITIES', 'abilityDetailMap: ' + JSON.stringify(ABILITIES))}; T.boot(${JSON.stringify(src)}); T.init();`);
     };
     const mouse = (type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
     const clickAt = async (x, y) => { await mouse('mousePressed', x, y); await mouse('mouseReleased', x, y); };
@@ -129,6 +130,19 @@ try {
         await size(1600, 900);
     });
 
+    await test('the first minutes of a session: a point each 3 s, also where the first blows are three times the usual ones', async () => {
+        const store = await run('return T.store'); await size(1600, 900, 1.5);
+        for (const [burst, name] of [[1, 'session-first-minutes.png'], [3, 'session-first-minutes-burst.png']]) {
+            await open({});
+            await run(`T.fight(); for (let s = 0; s < 15; s++) { T.off += 1000; ${PER}.forEach((d, i) => T.hit(i, Math.round(d * (s < 3 ? ${burst} : 1) * (1 + 0.1 * Math.sin(s * 1.7 + i))), s % 4)); } T.off += 3000; T.show(5, ${PER}); T.fight(); T.off += 1000; T.hit(0, 9000); await T.wait(650);`);
+            await click(SESSION); await run('await T.wait(50)');
+            const r = await run(`return { points: T.qa('polyline').map((p) => p.getAttribute('points').split(' ').length - 2), tip: T.q('.sh').title, ft: T.q('.ft span').textContent, cut: T.cut(), errors: T.errors }`);
+            assert.deepEqual(r.points, Array(5).fill(36), '6 fights of 18 s, 6 points each; the second of the one under way is in the last point'); assert.match(r.tip, /at least 3\u202fs$/); assert.match(r.ft, /7 fights/); assert.deepEqual([r.cut, r.errors], [[], []]);
+            await shot(name);
+        }
+        await size(1600, 900); await open(store);
+    });
+
     await test('the lines: one per player in its colour, their names at the ends without touching, marks on both scales; a click puts the details in their place', async () => {
         const store = await run('return T.store'); await open({}); await size(1600, 900, 1.5);
         await run(`T.show(140, ${PER}); T.fight(); for (let s = 0; s < 14; s++) { T.off += 1000; ${PER}.forEach((d, i) => T.hit(i, d + s * 90 * (i - 2), s % 4)); } await T.wait(650);`);
@@ -151,10 +165,10 @@ try {
         assert.notDeepEqual(cr.rows.map((x) => x.rate), dealtRows.map((x) => x.rate), 'the rates follow the view');
         await shot('credited.png');
         const giver = cr.rows.findIndex((x) => x.name === 'Brisa'); await click(row(giver)); await run('await T.wait(50)');
-        const cd = await run(`return { heads: T.qa('.info > div').filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), cut: T.cut() }`);
+        const cd = await run(`return { heads: T.lists().filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.lists().map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), cut: T.cut() }`);
         assert.deepEqual(cd.heads, ['Brisa: by ability, damage a second', 'By enemy', 'Added to teammates']); assert.deepEqual(cd.cut, []);
         // Only the estimated part of an ability is striped and marked ≈; its exact part is solid and plain.
-        const marks = await run(`const on = (i) => !i.hidden && parseFloat(i.style.width) > 0; return [...T.qa('.info > div')[0].querySelectorAll('.dr')].map((d) => { const [a, b] = d.querySelectorAll('.bar i'); return [d.children[0].textContent, d.children[2].textContent, on(a) && getComputedStyle(a).backgroundImage === 'none', on(b) && getComputedStyle(b).backgroundImage !== 'none'] })`);
+        const marks = await run(`const on = (i) => !i.hidden && parseFloat(i.style.width) > 0; return [...T.lists()[0].querySelectorAll('.dr')].map((d) => { const [a, b] = d.querySelectorAll('.bar i'); return [d.children[0].textContent, d.children[2].textContent, on(a) && getComputedStyle(a).backgroundImage === 'none', on(b) && getComputedStyle(b).backgroundImage !== 'none'] })`);
         for (const [name, text, solid, striped] of marks) assert.deepEqual([text.includes('≈'), / \+ ≈/.test(text)], [striped, solid && striped], 'the figure says what the bar shows: ' + JSON.stringify([name, text, solid, striped]));
         assert.ok(marks.some((x) => x[0] === 'Mystic Aura' && !x[1].includes('≈') && x[2] && !x[3]), 'an aura with only what it added, exact, stays plain: ' + JSON.stringify(marks));
         // An ability's own hits are the hit less the teammates' parts, solid and plain like the own part of a player's bar, also where a teammate's part was an average
@@ -163,7 +177,7 @@ try {
         assert.deepEqual(await run(`return T.qa('.dr > .r').filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.offsetHeight > 24)).map((e) => e.textContent)`), [], 'no figure wraps or is cut');
         // By enemy is folded until opened, and stays as it was left
         let fo;
-        const foes = () => run(`const s = T.qa('.info > div')[1]; return { open: s.querySelector('.tg').getAttribute('aria-expanded'), shown: [...s.querySelectorAll('.dr')].filter((d) => d.offsetParent).length, pref: JSON.parse(T.store.mwicsDamagePanel).foes }`);
+        const foes = () => run(`const s = T.lists()[1]; return { open: s.querySelector('.tg').getAttribute('aria-expanded'), shown: [...s.querySelectorAll('.dr')].filter((d) => d.offsetParent).length, pref: JSON.parse(T.store.mwicsDamagePanel).foes }`);
         fo = await foes(); assert.deepEqual([fo.open, fo.shown, fo.pref], ['false', 0, undefined], 'By enemy starts folded');
         await click('.tg'); fo = await foes(); assert.equal(fo.open, 'true'); assert.ok(fo.shown > 0); assert.equal(fo.pref, true);
         await click('.tg'); fo = await foes(); assert.deepEqual([fo.open, fo.shown, fo.pref], ['false', 0, false]);
@@ -171,13 +185,13 @@ try {
         await shot('credited-details.png');
         await size(620, 900, 1.5); await run('await T.wait(50)'); assert.deepEqual(await run('return T.cut()'), [], 'narrow: no figure cut'); await shot('credited-details-narrow.png'); await size(1600, 900); await run('await T.wait(50)'); await click(row(giver)); await run('await T.wait(50)');
         const ks = cr.rows.findIndex((x) => x.name === 'Kestrel'); await click(row(ks)); await run('await T.wait(50)');
-        const kd = await run(`return T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent)))`);
+        const kd = await run(`return T.lists().map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent)))`);
         assert.ok(kd[0].some((x) => x[0] === 'Critical Aura' && / \+ ≈\u202f/.test(x[2])) && kd[2].some((x) => x[1] === 'Critical Aura' && / \+ ≈\u202f/.test(x[2])), 'an exact and an average part show both: ' + JSON.stringify(kd));
         for (const [w, name] of [[1600, 'credited-details-both.png'], [620, 'credited-details-both-narrow.png']]) { await size(w, 900, 1.5); await run('await T.wait(50)'); assert.deepEqual(await run('return T.cut()'), [], w + ': `exact + ≈ avg` fits on one line'); await shot(name); }
         await size(1600, 900); await run('await T.wait(50)');
         await click(row(ks)); await click(DEALT); await run('await T.wait(50)');
         assert.deepEqual((await run('return T.rows()')).map((x) => x.rate), dealtRows.map((x) => x.rate), 'Dealt: as before');
-        const info = () => run(`return { lines: T.shown('.chart'), on: T.shown('.info'), heads: T.qa('.info > div').filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.qa('.info > div').map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), hits: T.q('.info .sh').textContent, tips: T.qa('.dr').map((d) => d.title), sel: T.qa('.sel').map((e) => e.children[0].textContent), rate: T.rows()[0].rate, cut: T.cut(), wide: T.q('.bd').scrollWidth > T.q('.bd').clientWidth }`);
+        const info = () => run(`return { lines: T.shown('.chart'), on: T.shown('.info'), heads: T.lists().filter((s) => !s.hidden).map((s) => s.querySelector('b').textContent), lists: T.lists().map((s) => [...s.querySelectorAll('.dr')].map((d) => [...d.children].map((c) => c.textContent))), hits: T.q('.info .sh').textContent, tips: T.qa('.dr').map((d) => d.title), sel: T.qa('.sel').map((e) => e.children[0].textContent), rate: T.rows()[0].rate, cut: T.cut(), wide: T.q('.bd').scrollWidth > T.q('.bd').clientWidth }`);
         await click(row(0)); let d = await info();
         assert.equal(d.lines, false); assert.equal(d.on, true); assert.deepEqual(d.sel, ['Kestrel']); assert.deepEqual(d.cut, []); assert.equal(d.wide, false);
         assert.deepEqual(d.heads, ['Kestrel: by ability, damage a second', 'By enemy', 'Added by teammates']);
@@ -261,6 +275,30 @@ try {
         assert.deepEqual(await run(`return T.box('.panel')`), r.p);
         await shot('part2-narrow.png');
         await size(360, 640); await run('await T.wait(100)'); assert.deepEqual(await run('return T.cut()'), [], 'nor on a phone');
+    });
+
+    await test('a window up to 500 px wide: the switches on a second line, whole in each language; folded, one line', async () => {
+        const heads = `const y = (q) => Math.round(T.box(q).cy); return { lines: [y('.hd .seg') > y('.hd b'), y('.hd .seg') === y('.hd .mode'), y('.fold') === y('.hd b')], cut: T.cut(), page: document.documentElement.scrollWidth }`;
+        for (const lang of ['en', 'pt', 'zh']) {
+            await size(420, 800, 2); await open({}, lang); await run(`T.play(1, ${PER}, 900); T.fight(); for (let s = 0; s < 6; s++) { T.off += 1000; ${PER}.forEach((d, i) => T.hit(i, d)); } await T.wait(650)`);
+            for (const w of [360, 420, 500]) { await size(w, 800, 2); await run('await T.wait(50)'); assert.deepEqual(await run(heads), { lines: [true, true, true], cut: [], page: w }, lang + ' ' + w); }
+            await size(501, 800, 2); await run('await T.wait(50)'); assert.deepEqual(await run(heads), { lines: [false, true, true], cut: [], page: 501 }, lang + ' 501');
+            await size(420, 800, 2); await run('await T.wait(50)'); await shot('header-420-' + lang + '.png');
+            // the check itself: with the switches on the title's line, as before 0.17.2, they are found cut
+            assert.ok((await run(`const s = document.createElement('style'); s.textContent = '.panel:not(.folded) .hd{flex-wrap:nowrap}.panel:not(.folded) .hd::after{content:none}.hd .seg{flex:0 1 auto}'; T.q('.hd').getRootNode().append(s); const c = T.cut(); s.remove(); return c`)).some((c) => c.startsWith('seg')), lang + ': the check finds a cut switch');
+        }
+        await click('.fold'); await run('await T.wait(50)'); assert.deepEqual(await run(`return [Math.round(T.box('.hd').h), T.shown('.hd .seg'), T.cut()]`), [40, false, []]);
+    });
+
+    await test('after the fights have ended, a change of the width draws the chart again for it', async () => {
+        const widths = async (src) => {
+            await size(860, 800); await open({}, 'en', src); await run(`T.play(1, ${PER}, 900); T.fight(); for (let s = 0; s < 6; s++) { T.off += 1000; ${PER}.forEach((d, i) => T.hit(i, d)); } T.off += 60000; await T.wait(1200)`);
+            await size(420, 800); return run(`await T.wait(1200); const s = T.q('svg[viewBox]'); return [Number(s.getAttribute('viewBox').split(' ')[2]), Math.max(220, s.parentNode.clientWidth)]`);
+        };
+        const [drawn, wide] = await widths(); assert.equal(drawn, wide); await shot('resized-420.png');
+        // the check itself: a script that only moves the box, as before 0.17.2, leaves the chart of the wide window
+        const bad = SRC.replace('layout(); schedule(); }', 'layout(); }'); assert.notEqual(bad, SRC); const [old, now] = await widths(bad); assert.ok(old > now + 20, old + " for " + now);
+        await size(1600, 900);
     });
 
     await test('one scroll axis: a low window scrolls the panel up and down only', async () => {

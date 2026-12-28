@@ -3,7 +3,9 @@
     "priceSettings": {
         "title": "Price Settings",
         "consumablePrices": "Consumable Prices",
-        "dropPrices": "Drop Prices"
+        "dropPrices": "Drop Prices",
+        "countCowbells": "Count a loose Cowbell as a tenth of a Bag of 10 Cowbells, less its 18% market tax",
+        "countCowbellsHint": "Off, it counts 0: a loose Cowbell can be neither sold nor put in a bag. The Cowbells in treasure chests and the What-if follow this too."
     },
     "talismans": {
         "title": "Talismans",
@@ -46,6 +48,7 @@
         "specialAbilityResults": "Special Ability Results",
         "equipmentSets": "Equipment Sets",
         "importExport": "Import/Export",
+        "imported": "✓ Imported: {{names}}",
         "darkMode": "Dark Mode",
         "isoNumbers": "ISO numbers",
         "installTracker": "Install the combat tracker",
@@ -86,6 +89,12 @@
         "timeSpentOnBoss": "Time Spent On Boss",
         "deathPerHour": "Deaths Per Hour",
         "xpPerHour": "XP Per Hour",
+        "abilityExpCasts": "casts",
+        "abilityExpXp": "EXP",
+        "abilityExpDays": "days to next level",
+        "abilityExpLevel": "level",
+        "abilityExpRule": "0.1 EXP a cast. Wisdom does not raise it. Auto attacks give none.",
+        "abilityExpNeedsExport": "Days to next level needs your own Tracker export; without it the column stays empty.",
         "hpSpentPerHour": "HP Spent Per Hour",
         "consumablesUsedPerHour": "Consumables Used Per Hour",
         "manaUsedPerHour": "Mana Used Per Hour",
@@ -137,6 +146,7 @@
     "or": "OR",
     "import": "Import",
     "exportGroupSolo": "Export Group/Solo",
+    "noZoneTicked": "Tick at least one zone to simulate.",
     "noWipeEvents": "No Wipe Events",
     "noWipeEventsDetected": "No Wipe Events Detected",
     "WipeEvents": "Wipe Events",
@@ -227,7 +237,7 @@
         "budgetPlaceholder": "no limit",
         "maxPayback": "Payback limit (days, 0 = no limit)",
         "minGainPct": "Smallest gain worth showing (% of the buyer's own profit per day)",
-        "minGainPctTip": "A change is checked on fresh runs until its range is clear. One whose whole range is under this share of the buyer's own profit per day is left out as too small to matter. Empty = the default.",
+        "minGainPctTip": "The limit that rules a change out: one whose best case is under this share of the buyer's own profit per day leaves the search as too small to matter. Two changes less than 1 % of that profit apart are still treated as tied, whatever is set here. Empty = the default.",
         "intro": "Tries setup changes; weighs each gain against its market cost.",
         "editSetup": "Edit setup",
         "hideSetup": "Hide setup",
@@ -274,6 +284,10 @@
                 "name": "Items you own",
                 "desc": "swap in items from your inventory (needs the exporter's inventory)"
             },
+            "loadout": {
+                "name": "Ability loadout",
+                "desc": "try every full set of abilities your class can use, then its cast orders, then the best ones at your own levels with the books that pay back; replaces Abilities, Ability order and New abilities"
+            },
             "abilities": {
                 "name": "Abilities",
                 "desc": "swap in abilities you have learned (needs the exporter's learned abilities)"
@@ -292,11 +306,11 @@
             },
             "abilitylevels": {
                 "name": "Ability levels",
-                "desc": "raise an equipped ability with books; the cost can be an upper bound (≤)"
+                "desc": "raise an equipped ability with books, as far as its levels pay back; the cost can be an upper bound (≤)"
             },
             "books": {
                 "name": "New abilities",
-                "desc": "learn an ability you do not have into an open slot (needs the exporter's learned abilities)"
+                "desc": "learn an ability you do not have, in place of one you hold or into an open slot, as far as its levels pay back (needs the exporter's learned abilities)"
             },
             "shrines": {
                 "name": "Guild shrines",
@@ -337,8 +351,10 @@
             "title": "Search progress",
             "stageAccepting": "Accepting…",
             "stageSkipping": "Skipping…",
-            "col": { "stage": "Stage", "state": "State", "round": "Round", "runs": "Runs", "hours": "Sim. hours", "contending": "Contenders", "paused": "Set aside", "dropped": "Ruled out", "part": "Stage", "progress": "Progress", "progressTip": "Changes ruled out, of all this stage's changes. It counts changes, not time.", "detail": "Details" },
+            "col": { "stage": "Stage", "state": "State", "round": "Round", "runs": "Runs", "hours": "Sim. hours", "contending": "Contenders", "paused": "Set aside", "dropped": "Ruled out", "part": "Stage", "progress": "Progress", "progressTip": "Changes no longer measured (ruled out, or about at your limit), of all this stage's changes. It counts changes, not time.", "detail": "Details" },
             "st": { "done": "Done", "running": "Running", "waiting": "Waiting", "halted": "Stopped", "skipped": "Not run", "ended": "Ended by you", "searching": "Searching", "checkingWinner": "Checking the winner" },
+            "near": "{{n}} about at your limit",
+            "nearOne": "{{n}} about at your limit",
             "stage": "stage",
             "candidatesLeft": "candidates left",
             "runs": "runs",
@@ -357,6 +373,10 @@
             "partHalving": "Narrowing down, round {{n}}",
             "partStep": "Change {{n}}",
             "partConfirmation": "Final check of the whole set",
+            "chartShow": "Show chart",
+            "chartHide": "Hide chart",
+            "partBase": "Your setup as it is, last measurement",
+            "partBaseTip": "No change was picked. Longer runs of your setup as it is now give a precise profit figure; no change is tried any more.",
             "optionsLeft": "{{n}} options left",
             "optionsLeftOne": "{{n}} option left",
             "endedByYou": "ended by you",
@@ -396,13 +416,19 @@
         "chart": {
             "round": "Round",
             "toBeat": "to beat",
+            "limit": "your limit",
+            "limits": "the players' limits",
             "paybackUp": "{{col}} (shorter is up)",
             "rounds": "{{n}} rounds",
             "roundsOne": "{{n}} round",
             "running": "running",
             "firstLook": "First look: figures from the first runs, no lines yet.",
-            "noFigures": "No change has the {{n}} fresh runs a figure needs yet.",
-            "noFiguresEnded": "No change reached the {{n}} fresh runs a figure needs.",
+            "noFigures": "Waiting for the first run.",
+            "noFiguresEnded": "No change left to draw.",
+            "legendRough": "Hollow mark: a rough figure (under {{n}} runs, or too few fresh runs yet).",
+            "legendNear": "Outlined mark: about at your limit, no longer measured.",
+            "noPayback": "{{n}} changes are not drawn: with a gain of 0 or less they have no payback.",
+            "noPaybackOne": "{{n}} change is not drawn: with a gain of 0 or less it has no payback.",
             "noRounds": "{{stage}}: ended before its first round finished, so there is no chart.",
             "tipFigure": "{{value}} [{{low}}, {{high}}] · round {{round}}",
             "tipFigureOne": "{{value}} · round {{round}}",
@@ -416,10 +442,15 @@
             "roundFinished": "round {{n}} finished",
             "roundSkipped": "round {{n}} · ended by you",
             "slotEmpty": "empty",
+            "limitK": "Smallest gain worth showing",
+            "limitDay": "{{v}} a day",
+            "limitHour": "{{v}} exp an hour",
+            "limitTip": "Your limit: a change that stays under it even at its best is ruled out, and one still too near it to tell after {{n}} runs is no longer measured. The share is of the buyer's own profit per day.",
             "simHours": "simulated hours",
             "contending": "still in the running",
             "paused": "set aside for now",
             "pausedTip": "set aside for now; comes back by itself if the leaders' ranges widen",
+            "near": "about at your limit",
             "refuted": "ruled out",
             "outLoss": "a loss",
             "outSmall": "too small to matter",
@@ -434,9 +465,10 @@
             "poolSizeOne": "{{n}} candidate",
             "sortedBy": "sorted by {{col}}, best first",
             "sortedByLater": "sorted by {{col}} once figures exist",
-            "col": { "candidate": "Change", "cost": "Cost", "hours": "Hours simulated", "payback": "Payback days", "status": "Status" },
+            "col": { "candidate": "Change", "cost": "Cost", "hours": "Hours simulated", "payback": "Payback", "status": "Status" },
             "hoursTitle": "{{search}} h of search runs + {{fresh}} h of fresh runs",
-            "status": { "contending": "still measuring", "contendingTip": "in the running; not yet checked on enough fresh runs", "paused": "set aside", "pausedTip": "comes back by itself if the leaders' ranges widen", "confirmed": "clear gain", "confirmedTip": "the range lies entirely above 0, checked on fresh runs", "few": "still measuring", "fewTip": "{{n}} fresh runs so far; {{more}} more before the range is final", "first": "still measuring", "firstTip": "first look, runs so far: {{n}}", "tooFew": "still measuring", "tooFewTip": "no fresh runs yet", "refuted": "ruled out", "refutedTip": "ruled out", "zero": "no clear change yet", "zeroTip": "not yet different from no change", "loses": "party loses loot", "losesTip": "the shared loot per user falls, even though the buyer's own gain is not clearly different from 0", "bestTip": "Best candidate so far: {{items}} ({{figures}}; fresh runs: {{n}})" },
+            "state": { "waiting": "waiting", "waitingTip": "its first run has not finished yet", "measuring": "measuring", "measuringOf": "measuring ({{n}} of {{of}})", "roughTip": "a rough figure: it firms up from {{of}} runs on", "ownTip": "a rough figure: from the search's own {{n}} runs, until {{of}} fresh runs are in ({{fresh}} so far)", "leader": "leader", "paused": "set aside", "near": "about at your limit" },
+            "status": { "contending": "still measuring", "contendingTip": "in the running; not yet checked on enough fresh runs", "paused": "set aside", "pausedTip": "comes back by itself if the leaders' ranges widen", "confirmed": "clear gain", "confirmedTip": "the range lies entirely above 0, checked on fresh runs", "few": "still measuring", "fewTip": "{{n}} fresh runs so far; {{more}} more before the range is final", "first": "still measuring", "firstTip": "first look, runs so far: {{n}}", "tooFew": "still measuring", "tooFewTip": "no fresh runs yet", "refuted": "ruled out", "refutedTip": "ruled out", "near": "about at your limit", "nearTip": "after {{n}} runs its range still reaches both sides of your Smallest gain worth showing, so it is not measured further: not picked, and not ruled out", "zero": "no clear change yet", "zeroTip": "not yet different from no change", "loses": "party loses loot", "losesTip": "the shared loot per user falls, even though the buyer's own gain is not clearly different from 0", "books": "ability books", "booksTip": "measured once by the ability-books stage, not raced; bought before the race's pick when it pays back sooner", "bestTip": "Best candidate so far: {{items}} ({{figures}}; fresh runs: {{n}})" },
             "tooFew": "no fresh runs yet",
             "needsMoreRuns": "Needs more runs before a figure can be shown",
             "rangeWidth": "range width {{now}}",
@@ -469,6 +501,7 @@
                     "leader": "leading",
                     "paused": "set aside",
                     "refuted": "left out by its pick check",
+                    "near": "about at your limit",
                     "out": "out",
                     "overBudget": "over budget",
                     "overPayback": "pays back too slowly",
@@ -477,9 +510,11 @@
                     "otherStyle": "another style's bonuses only"
                 },
                 "why": {
-                    "bar": "best case under 1 % of the buyer's own profit per day ({{bar}})",
-                    "barExp": "best case under 1 % of the party's EXP per hour ({{bar}})",
-                    "payback": "cannot pay back within {{days}} days, even at its best",
+                    "bar": "best case under {{pct}} % of the buyer's own profit per day ({{bar}})",
+                    "barExp": "best case under {{pct}} % of the party's EXP per hour ({{bar}})",
+                    "barField": ", your Smallest gain worth showing",
+                    "near": "about at your Smallest gain worth showing ({{bar}}): still too near to tell after {{n}} runs, so not measured further",
+                    "payback": "cannot pay back within {{days}}, even at its best",
                     "beaten": "beaten by {{by}}",
                     "tied": "tied with {{by}}",
                     "apart": "unknown cost: {{note}}",
@@ -507,9 +542,13 @@
             "endedByUserDuring": "ended by you during round {{n}}, its finished runs kept",
             "acceptedAsIs": "accepted as is",
             "setMarginals": "Accepted together. Each one's own gain (the set against the set without it), per user per day:",
-            "setBuyer": "{{who}}: buyer's gain {{net}} a day, repaid in {{days}} days",
+            "mergedTip": "Bought once: the search changed this slot in its steps {{steps}}, and only the last item is bought.",
+            "pendingTip": "Its gain is the sum of those steps until it is measured again, before the final confirmation.",
+            "setCost": "Cost of the whole step: {{cost}}",
+            "leftOutWhy": {"sep": ", ", "col": "Why it was left out", "style": "{{only}} only; {{who}}'s style is {{own}}", "element": "{{only}} only; {{who}} deals {{own}}", "penalty": "lowers {{stats}}", "defense": "made for {{skill}}, no {{own}} stat", "buffs": "raises only {{stats}}, which {{who}} does not use", "heal": "heals; only mages are offered heals", "tank": "a tank buff ({{stats}}); {{who}} uses none"},
+            "setBuyer": "{{who}}: buyer's gain {{net}} a day, repaid in {{days}}",
             "gainPerDay": "Gain per day",
-            "paysBackIn": "Pays back in (days)",
+            "paysBackIn": "Pays back in",
             "singlesNotShown": "{{n}} more searched, not confirmed, not shown",
             "confirmedPartyRow": "Party (the shared loot, per user)",
             "stoppedMark": "Stopped: this is where the search got to.",
@@ -553,7 +592,7 @@
             "detailsShow": "See details",
             "detailsHide": "Hide details",
             "overPayback": "Pays back too slowly",
-            "overPaybackNote": "({{n}}, not chosen: each pays back in more than {{days}} days)",
+            "overPaybackNote": "({{n}}, not chosen: each pays back in more than {{days}})",
             "answer": "All chosen changes together, checked on fresh runs",
             "leftOutPayback": "{{n}} over the payback limit",
             "leftOutPaybackOne": "1 over the payback limit",
@@ -563,6 +602,10 @@
             "leftOutNotBestOne": "1 not best in slot",
             "notBestInSlot": "Not best in slot",
             "notBestInSlotNote": "({{n}}, not offered: each enhances a worn item that is not best in slot)",
+            "leftOutBooks": "{{n}} ability-book rows not bought",
+            "leftOutBooksOne": "1 ability-book row not bought",
+            "booksNotTaken": "Ability books not bought",
+            "booksNotTakenNote": "({{n}} measured and not bought: the reason is on each row)",
             "upperChip": "upper bound",
             "pricesChip": "Prices: old snapshot",
             "overPaybackShow": "Show the {{n}} that pay back too slowly",
@@ -600,8 +643,42 @@
             "skippedNoExportOne": "{{n}} player skipped by {{levers}}",
             "pricesSnapshot": "Prices: market snapshot of {{when}} ({{elapsed}} old when shown).",
             "pricesCommitted": "Prices: the simulator's own saved snapshot of {{when}} ({{elapsed}} old), not the market of now.",
+            "cowbells": "Cowbells counted",
+            "cowbellsTip": "Each loose Cowbell counts here as a tenth of a Bag of 10 Cowbells, less its 18% market tax: the switch in Price Settings was on when this was started.",
             "upperNote": "≤: the cost is only an upper bound (ability books without the experience already inside the level)."
         },
+        "payback": { "under": "< {{n}} day", "days": "{{n}} days", "daysOne": "{{n}} day", "months": "{{n}} months", "years": "{{n}} years", "over": "over {{n}} years", "overTip": "Past 5 years, market prices alone will have moved too far for this figure to mean anything." },
+        "loadout": {
+            "noList": "No list of learned abilities for {{players}}: every ability not equipped is counted from level 0, so their costs show \"≤\".",
+            "part": {
+                "sets": "{{player}}: every loadout, same level",
+                "specials": "{{player}}: every special, best sets",
+                "orders": "{{player}}: other cast orders",
+                "final": "{{player}}: at your real levels, with books"
+            },
+            "goOn": "{{n}} best of {{of}} go on",
+            "twoPasses": "A tank is searched in two passes, so a rare set can be missed.",
+            "acceptTip": "Ends this stage now; the runs already going are stopped and their work is lost. The best loadouts so far go on to the next stage.",
+            "skipTip": "Ends this stage now; the runs already going are stopped and their work is lost. The loadouts of the stage before go on; with no stage before, the loadout search of this player ends.",
+            "noFigure": "No gain is shown here: every loadout is tried at one common level, only to rank them. The gains come with the check at your real levels.",
+            "title": "Best ability loadouts, {{player}}",
+            "titleNote": "at your real levels, each checked on fresh runs",
+            "col": {
+                "order": "Cast order",
+                "fresh": "New to you",
+                "gain": "Gain per day today",
+                "gainTip": "What this player gains per day on the day the loadout is bought, with its books, against the setup after foods and drinks. The levels casting brings later count in the payback, not here.",
+                "books": "Books"
+            },
+            "nothingNew": "nothing, you know them all",
+            "betterToday": "better today",
+            "inPlan": "in the plan",
+            "noSeller": "not measured: nothing sells the book of {{ability}}",
+            "castsUnknown": "not measured: casts a day unknown, start a new search",
+            "stepTip": "Ability loadout: bought before the race's pick, which paid back in {{versus}}. Measured once against the setup after foods and drinks, not on top of the steps before it.",
+            "stepTipAlone": "Ability loadout: bought because no change in the race paid back sooner. Measured once against the setup after foods and drinks, not on top of the steps before it."
+        },
+        "books": { "notEven": "gain stops between {{from}} and {{to}}", "notEvenTip": "Not even: each level up to {{from}} adds about the same gain, and the gain stops somewhere between levels {{from}} and {{to}}; nothing past {{from}} is bought.", "assumed": "evenness assumed", "assumedTip": "The gain is about the size of its error, so the check that each level adds the same gain could not have failed: it is assumed.", "upTo": "up to {{n}}", "upToTip": "The levels bought are those that pay back even at the low end of the measured gain; at its high end they would reach level {{n}}.", "stepTip": "Ability books: bought before the race's pick, which paid back in {{versus}}. Measured once against the setup after foods and drinks, not on top of the steps before it.", "stepTipAlone": "Ability books: bought because no change in the race paid back sooner. Measured once against the setup after foods and drinks, not on top of the steps before it.", "reason": { "unsettled": "unsure", "unsettledTip": "Not one level is sure to pay back: the measured gain's range still leaves it open.", "noPayback": "pays back too slowly", "noPaybackTip": "Not one level pays back within {{days}}.", "slotTaken": "slot taken", "slotTakenTip": "Another change to this ability or its slot was bought.", "overBudget": "over budget", "overBudgetTip": "Its cost is above what the player's budget had left.", "stepLimit": "step limit", "stepLimitTip": "The plan reached its most steps first.", "castsUnknown": "not measured", "castsUnknownTip": "Its casts a day are unknown (runs recorded before they were counted), so its levels were not measured." } },
         "col": {
             "player": "Player",
             "change": "Change",
@@ -611,7 +688,7 @@
             "buyerGainTip": "the buyer's loot share minus what the buyer spends on their own food and drink",
             "se": "± error",
             "cost": "Cost",
-            "payback": "Payback days",
+            "payback": "Payback",
             "costPath": "How it is bought"
         },
         "price": {
@@ -648,12 +725,10 @@
         "unverifiedTitle": "Rules not verified",
         "unverifiedHint": "No source settles these; each starts at upstream's reading.",
         "toggles": {
-            "CHARGE_USES_CAST_SPEED": "Cast speed shortens a charge (Dragonbreath)",
             "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "A stun or silence during a charge spends its cooldown",
             "SPECIAL_ONCE_AT_BEST_GRADE": "Each special talisman modifier counts once, at its best grade"
         },
         "notes": {
-            "dragonbreathHit": "Dragonbreath's hit: the usual hit chance with 10 + Attack level against 10 + Defense level.",
             "thornsCritSource": "Thorns and retaliation crit with their owner's critical rate and damage.",
             "smiteCurve": "Smite grows in a straight line with the target's max HP, full at 10,000."
         }

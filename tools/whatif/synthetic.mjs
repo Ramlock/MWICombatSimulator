@@ -2,20 +2,25 @@
 // generic party, a generic price snapshot and, for the changes the core will build from them, each one's known true gain, cost and noise. The core gets
 // the real seams everywhere (data, store, sink, hash, buildDtos, Trigger) except two, which this file fakes:
 //   pool  createSyntheticPool(scenario): run(task) answers { variant, seed, wallSeconds, checkpoints } computed from the scenario instead of an engine run
-//   sim   syntheticSim(realSim, scenario): measureNeed answers the scenario's food need; runParty throws (only the trigger probe calls it, and the trigger lever is off)
+//   sim   syntheticSim(realSim, scenario): measureNeed answers the scenario's food need, measureAbility one made-up mean hit and heal; runParty throws (only the trigger probe calls it, and the trigger lever is off)
 // The core does not know it is fake. Nothing here imports the core, the engine or any file API but readFileSync (loadScenario).
 //
 // Scenario:
 //   name, players (the setups, each with its name), market ({ marketData, timestamp }), budgets { <player>: coin },
+//   exports   optional { <player>: the exporter's JSON ({ inventory, learnedAbilities }) }: what the levers that read an export get (owned, abilities, books)
 //   request   the search's own flags/levers the runner puts over the window's request (applyScenarioToRequest)
 //   places    optional { '<zone>#<tier>': { lootPerDay, deathsPerHour, ... } }: model fields that differ at that place (the places search's tests)
 //   model     { lootPerDay (party loot after tax per day), lootSd50 (its sd at 50 sim hours; falls as 1/sqrt(hours/50)), supplies { <player>: per day },
-//               dungeon (optional, for a dungeon zone: { completedPerHour, runsSd50, failedShare, tokenValuePerDay (party), tokensUnpriced, perRun (fields of one run's value: engine.mjs dungeonRun) }; an effect's `runs` moves the completed runs an hour),
+//               dungeon (optional, for a dungeon zone: { completedPerHour, runsSd50, failedShare, tokenValuePerDay (party), tokensUnpriced, perRun (fields of one run's value: engine.mjs dungeonRun), perRunCowbells (the fields that differ with --cowbells) }; an effect's `runs` moves the completed runs an hour),
 //               suppliesSd50, need { <player>: { hp, mp } per hour }, deathsPerHour, encountersPerHour, expPerHour, msPerRun (pause per run, for a page run) }
 //   effects   [{ match: { op, player, slot|index, delta|item ... }, loot, supplies, searchBonus, noiseSd, note }]: what one op of a task changes, the first match wins, an op
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
 //             searchBonus = extra loot per day on the search seeds only (1..confirmOffset): a change that looks better in the search than on fresh seeds;
-//             noiseSd = extra sd (50 h) in quadrature. A task's ops add up (the chain stacks).
+//             noiseSd = extra sd (50 h) in quadrature; lootPerLevel = loot per day per level of the op's `delta` (an abilityLevel op of any size), up to
+//             kneeDelta levels when given; on an `ability` op, per level above `fromLevel` (1 when not given), below it a loss. A task's ops add up (the chain stacks), the level steps of one place first joined into one (joinSteps). `when` (optional, beside `match`, the same fields): the
+//             effect counts only in a task that also holds an op it describes (a change worth something only together with another).
+//   model.abilityUses (optional) { <player>: { <ability hrid>: casts per day } }: each player's abilityUsesPerDay in every checkpoint; without it the
+//             checkpoints carry none (a run recorded before the casts were counted).
 import { RULES_VERSION } from '../../src/combatsimulator/rulesSetting.mjs';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -23,9 +28,33 @@ import { createHash } from 'node:crypto';
 export const loadScenario = (file) => JSON.parse(readFileSync(file, 'utf8'));
 export const scenarioHash = (scenario) => createHash('sha1').update(JSON.stringify(scenario)).digest('hex').slice(0, 12);
 
-// The ops of a task that `match` describes: every field of the match equals the op's.
-export const opMatches = (op, match) => Object.entries(match).every(([k, v]) => op[k] === v);
-export const effectOf = (scenario, op) => scenario.effects.find((e) => opMatches(op, e.match)) ?? null;
+// The ops of a task that `match` describes: every field of the match equals the op's (a list, an ability order's, by its entries).
+export const opMatches = (op, match) => Object.entries(match).every(([k, v]) => op[k] === v || (Array.isArray(v) && Array.isArray(op[k]) && v.join() === op[k].join()));
+export const effectOf = (scenario, op, ops = [op]) => scenario.effects.find((e) => opMatches(op, e.match) && (!e.when || ops.some((o) => opMatches(o, e.when)))) ?? null;
+
+// The ops with the level steps of one place joined: +1 then +1 on a slot (or an ability, a room, a shrine) is the +2 it amounts to, as long as nothing else was put there in
+// between. The two are one setup under one run key, so they must have one figure whichever way the search went there (the engine runs the setup, not the way).
+// A player's ability orders are joined the same way, into the one order they amount to; exchanging two abilities and exchanging them back is no change at all.
+export function joinSteps(ops) {
+    const out = [], at = new Map(); // player and place -> the index in `out` of the level step a later one there joins
+    for (const op of ops) {
+        // Where the op works: an equipment slot, a house room, a guild shrine buff or an ability slot; any other op on the abilities (a new order) ends every join on them.
+        const kind = op.slot !== undefined ? 'slot ' + op.slot : op.room !== undefined ? 'room ' + op.room : op.buff !== undefined ? 'buff ' + op.buff : /^ability/.test(op.op) && op.index !== undefined ? 'ability ' + op.index : null;
+        if (kind === null && /^(abilit|order)/i.test(op.op)) for (const k of [...at.keys()]) if (k.startsWith(`${op.player}|ability `)) at.delete(k);
+        const place = `${op.player}|${kind}`, step = kind !== null && ['enhance', 'abilityLevel', 'house', 'shrine'].includes(op.op), i = at.get(place);
+        if (step && i !== undefined && out[i].op === op.op) { out[i] = { ...out[i], delta: out[i].delta + op.delta }; continue; }
+        if (step) at.set(place, out.length); else at.delete(place);
+        out.push(op);
+    }
+    const orders = new Map(); // player -> the order all of the player's orders amount to, new slot i holding old slot order[i]
+    for (const op of out) if (op.op === 'abilityOrder') { const was = orders.get(op.player); orders.set(op.player, was ? op.order.map((j) => was[j]) : op.order); }
+    return out.flatMap((op) => {
+        if (op.op !== 'abilityOrder') return [op];
+        const order = orders.get(op.player);
+        orders.delete(op.player); // one op stands for them all
+        return order?.some((j, i) => j !== i) ? [{ ...op, order }] : [];
+    });
+}
 
 // Deterministic gaussian from a text (Box-Muller on two 32-bit halves of its sha1).
 export function gauss(text) {
@@ -43,14 +72,14 @@ export const walk = (text, h) => Math.sqrt(50 / h) * gauss(text);
 export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     // `places` (optional, the places search's tests): { '<zone>#<tier>': { model fields } } over the model for a run at that place.
     const m = { ...scenario.model, ...(scenario.places?.[`${task.options?.zone}#${task.options?.tier}`] ?? {}) }, names = scenario.players.map((p) => p.name);
-    const eff = task.ops.map((op) => effectOf(scenario, op));
+    const ops = joinSteps(task.ops), eff = ops.map((op) => effectOf(scenario, op, ops));
     const search = task.seed <= confirmOffset;
     const sdLoot50 = Math.sqrt(m.lootSd50 ** 2 + eff.reduce((a, e) => a + (e?.noiseSd ?? 0) ** 2, 0));
-    const loot = m.lootPerDay + eff.reduce((a, e) => a + (e?.loot ?? 0) + (search ? (e?.searchBonus ?? 0) : 0), 0) + sdLoot50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h);
+    const loot = m.lootPerDay + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + (e?.lootPerLevel ?? 0) * Math.min(ops[i].delta ?? (ops[i].level === undefined ? 0 : ops[i].level - (e?.fromLevel ?? 1)), e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0), 0) + sdLoot50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h);
     const players = {};
     for (const n of names) {
-        const delta = task.ops.reduce((a, op, i) => a + (op.player === n ? (eff[i]?.supplies ?? 0) : 0), 0);
-        players[n] = { consumablesPerDay: Math.max(0, m.supplies[n] + delta + m.suppliesSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|sup|${n}`, h)) };
+        const delta = ops.reduce((a, op, i) => a + (op.player === n ? (eff[i]?.supplies ?? 0) : 0), 0);
+        players[n] = { consumablesPerDay: Math.max(0, m.supplies[n] + delta + m.suppliesSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|sup|${n}`, h)), ...(m.abilityUses?.[n] ? { abilityUsesPerDay: { ...m.abilityUses[n] } } : {}) };
     }
     const consumables = Object.values(players).reduce((a, p) => a + p.consumablesPerDay, 0);
     const cp = { simHours: h, players, party: { profitAfterTaxPerDay: loot - consumables, consumablesPerDay: consumables, expPerHour: m.expPerHour, deathsPerHour: m.deathsPerHour }, encountersPerHour: m.encountersPerHour };
@@ -66,9 +95,9 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
 }
 
 // One run's value as the scenario has it: the model's dungeon.perRun over a run that gives nothing and costs nothing.
-function perRunOf(model) {
-    const { tokensUnpriced = [], perRun = {} } = model.dungeon;
-    return { net: 0, reward: 0, tokenValue: 0, keysCost: 0, keys: {}, shut: [], tokens: {}, tokensUnpriced, unknown: tokensUnpriced, unpriced: tokensUnpriced, ...perRun };
+function perRunOf(model, cowbells = false) {
+    const { tokensUnpriced = [], perRun = {}, perRunCowbells = {} } = model.dungeon;
+    return { net: 0, reward: 0, tokenValue: 0, keysCost: 0, keys: {}, shut: [], tokens: {}, tokensUnpriced, unknown: tokensUnpriced, unpriced: tokensUnpriced, ...perRun, ...(cowbells ? perRunCowbells : {}) };
 }
 
 // The pool seam: run(task) resolves with the run's result (after msPerRun, so a page can watch the search); null when drop(test) was called while it
@@ -96,11 +125,12 @@ export function createSyntheticPool(scenario, { confirmOffset = 10000, msOf = nu
 export function syntheticSim(realSim, scenario) {
     return {
         ...realSim,
-        ...(scenario.model.dungeon ? { runValue: () => perRunOf(scenario.model) } : {}),
+        ...(scenario.model.dungeon ? { runValue: (zone, tier, { cowbells }) => perRunOf(scenario.model, cowbells) } : {}),
         ...(scenario.enhanceAny ? { enhanceBar: () => null } : {}), // low gear whose enhancement steps have known answers: the best-in-slot rule is off
         async measureNeed({ seeds, hours = 20 }) {
             return { hours, seeds, perSeed: [], mean: structuredClone(scenario.model.need), sources: { hp: [], mp: [] } };
         },
+        async measureAbility({ ability }) { return { ability, hit: { mean: 400, n: 1000 }, heal: { mean: 200, n: 1000 } }; },
         async runParty() { throw new Error('synthetic scenario: runParty is not available (the trigger lever must be off)'); },
     };
 }
@@ -142,7 +172,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
     const pool = createSyntheticPool({ ...scenario, model: { ...scenario.model, msPerRun: 0 } }, { confirmOffset: Number(flags['confirm-seed-offset'] ?? 10000), msOf });
     const counted = poolWrap({ run: async (t) => { runs++; return pool.run(t); }, drop: pool.drop, kill: pool.kill });
     const seams = {
-        data: { setups: structuredClone(scenario.players), market: scenario.market.marketData, pricesTimestamp: scenario.market.timestamp, exportData: null, userTrig: {} },
+        data: { setups: structuredClone(scenario.players), market: scenario.market.marketData, pricesTimestamp: scenario.market.timestamp, exportData: scenario.exports ?? null, userTrig: {} },
         store: { *load() { yield* records; }, put(r) { records.push(r); }, readAux: (n) => aux.get(n) ?? null, writeAux: (n, v) => { aux.set(n, JSON.parse(JSON.stringify(v))); } },
         // The run key without the rules version (runkey.mjs keyOptionsOf): a run's noise is seeded by its key, and its figures come from the scenario,
         // not from the engine, so a new version of the game's rules leaves every draw as it was.
@@ -161,9 +191,9 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
             stopped(s) { result = s; },
             final(s, md) { result = s; markdown = md; return 'memory'; },
         },
-        sim: syntheticSim({ runParty: E.runParty, measureNeed: E.measureNeed, buildDtos: E.buildDtos, runValue: (hrid, tier) => E.dungeonRun(hrid, tier, E.loadPrices()).perRun, Trigger }, scenario),
+        sim: syntheticSim({ runParty: E.runParty, measureNeed: E.measureNeed, zoneMonsters: E.zoneMonsters, buildDtos: E.buildDtos, runValue: (hrid, tier, { cowbells }) => E.dungeonRun(hrid, tier, E.loadPrices(undefined, { cowbells })).perRun, Trigger }, scenario),
     };
-    const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic' };
+    const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic', simVersion: null };
     const outcome = await main(settings, seams);
     return { outcome, result, markdown, rounds, partials, lastProgress, runs, records, aux, stop, seen };
 }

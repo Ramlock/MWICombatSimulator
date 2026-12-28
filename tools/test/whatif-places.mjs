@@ -248,6 +248,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const early = P.newRecord({ id: 'e', goal: 'profit', players: 1, places: ['A', 'B', 'C'].map((zone) => ({ zone, tier: 0 })), levers: [] });
     const homed = P.foldStep(early, P.nextStep(early), { 'A#0': fig(1), 'B#0': fig(3), 'C#0': fig(2) });
     check(split(early) === ' | A,B,C' && split(homed) === 'B | C,A', 'fold: before the 5 are known only the home place shows, once picked', split(early) + ' ; ' + split(homed));
+    {   // The Changes column counts changes, not ops: a two-hand swap (three ops) is one, each member of a set one, a player's new foods one; one left alone none.
+        const op = (o) => ({ op: o, player: 'p' }), base = P.newRecord({ id: 'c', goal: 'profit', players: 1, places: ['A', 'B'].map((zone) => ({ zone, tier: 0 })), levers: [] });
+        const home = P.searchOutcome('h', { steps: [{ ops: [op('equip'), op('equip'), op('equip')] }], best: { foods: { p: { items: [] }, q: { items: [], unchanged: true } }, drinks: {} }, confirmation: { ops: Array(7).fill(op('x')), gain: 5, cost: 1 } });
+        const own = P.searchOutcome('b', { steps: [{ ops: Array(4).fill(op('x')), members: [{}, {}] }], best: { foods: {}, drinks: { p: { items: [], unchanged: true } } }, confirmation: { ops: Array(4).fill(op('x')), gain: 5, cost: 2 } });
+        const run = (h) => { let r = P.foldStep(base, P.nextStep(base), { 'A#0': fig(3), 'B#0': fig(1) }); for (const out of [h, fig(9), { 'B#0': fig(8) }, own, fig(12)]) r = P.foldStep(r, P.nextStep(r), out); return r; };
+        const cells = (r, z) => [...renderPlacesRun({ ...r, state: 'done' }, (key) => key, (x) => x).split('<tr ').find((x) => x.includes(`data-place-row="${z}#0"`)).matchAll(/<td[^>]*>([^]*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
+        const r = run(home), { changes, ...before } = home;
+        check(cells(r, 'A')[4] === '2' && cells(r, 'B')[4] === '4' && r.rows['B#0'].cost === 3, 'changes: a place counts its changes, not the ops they are made of (the home search 2; the other place these 2 and its own 2)', JSON.stringify([cells(r, 'A'), cells(r, 'B')]));
+        check(cells(run(before), 'B')[4] === '—' && P.searchOutcome('n', { steps: [], best: {} }).changes === 0, 'changes: a record made before searches kept their count shows none; a search that took no step has 0');
+    }
     const o2 = atPlaces(looks8, { version: 2 });
     check(split(o2) === 'H,P1,P2,P3,P4,P5 | P6,P7,P8' && split(finish(o2).r) === 'H,P1,P2,P3,P4,P5,P6,P7,P8 | ', 'fold: an old record shows its home, its 5 best by the second look and any other place it searched', split(o2));
     check(!renderPlacesRun({ ...finish(o2).r, state: 'done' }, (key) => key, (z) => z).includes('whatIfPlacesRest'), 'fold: no fold when nothing is behind it');
@@ -258,13 +268,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const hash = (t) => createHash('sha1').update(t).digest('hex');
     const setups = [{ name: 'a', player: { equipment: [{ itemLocationHrid: '/item_locations/head', itemHrid: '/items/x', enhancementLevel: 1 }] } }];
     const o = K.runOptions({ zone: 'z', tier: 2, comexp: 20, comdrop: 20 }, 'f.json');
-    check(Object.keys(o).join() === 'comdrop,comexp,tier,zone,prices', 'run options: in the key\'s own order whatever order they come in');
-    const ko = K.keyOptionsOf(o, 'rel/f.json', 'live'), op = [{ op: 'enhance', player: 'a', slot: 'head', delta: 1 }];
+    check(Object.keys(o).join() === 'comdrop,comexp,tier,zone,prices', 'run options: in the key\'s own order whatever order they come in, and no Cowbells when they are off');
+    const ko = K.keyOptionsOf(o, 'rel/f.json', 'live', 'abc'), op = [{ op: 'enhance', player: 'a', slot: 'head', delta: 1 }];
     check(K.runKey(hash, setups, op, ko) === K.runKey(hash, applyOps(setups, op), [], ko), 'run key: a party with a change applied keys as the change on the party (the closing look finds the search\'s runs)');
-    check(K.runKey(hash, setups, [], ko) !== K.runKey(hash, setups, [], K.keyOptionsOf(o, 'rel/f.json', 'test')), 'run key: a test-rules run never matches a live one');
+    check(K.runKey(hash, setups, [], ko) !== K.runKey(hash, setups, [], K.keyOptionsOf(o, 'rel/f.json', 'test', 'abc')), 'run key: a test-rules run never matches a live one');
     const keyOf = (o) => hash(JSON.stringify({ s: setups, o })).slice(0, 16), text = { comdrop: 20, comexp: 20, tier: 2, zone: 'z', prices: 'rel/f.json' };
-    check(/^\d{4}-\d\d-\d\d$/.test(RULES_VERSION) && K.runKey(hash, setups, [], ko) === keyOf({ ...text, rulesVersion: RULES_VERSION }), 'run key: the setups, the options and the version of the combat rules');
-    const old = [keyOf(text), keyOf({ ...text, rules: 'test' }), keyOf({ ...text, rulesVersion: '2026-01-01' })], now = ['live', 'test'].map((r) => K.runKey(hash, setups, [], K.keyOptionsOf(o, 'rel/f.json', r)));
+    check(/^\d{4}-\d\d-\d\d$/.test(RULES_VERSION) && K.runKey(hash, setups, [], ko) === keyOf({ ...text, rulesVersion: RULES_VERSION, simVersion: 'abc' }), 'run key: the setups, the options, the version of the combat rules and that of the simulation');
+    const old = [keyOf(text), keyOf({ ...text, rules: 'test' }), keyOf({ ...text, rulesVersion: '2026-01-01' })], now = ['live', 'test'].map((r) => K.runKey(hash, setups, [], K.keyOptionsOf(o, 'rel/f.json', r, 'abc')));
     check(now.every((k) => !old.includes(k)), 'run key: no run from before the patch (a key with no rules version, live or test, or an older version) is ever reused');
 }
 
@@ -286,7 +296,9 @@ try {
     const runner = R.createRunner({ resultsDir: path.join(tmp, 'results'), synthetic: scFile, lowPriority: false });
     const url = await runner.listen(0);
     const api = async (p, body) => { const r = await fetch(url + p.slice(1), body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0 } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
+    // The first run counts Cowbells (the page's setting on), the later ones do not.
+    const SEALS = { [sc.players[0].name]: 'seal_of_damage' };
+    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0, comdrop: 0, moopass: true, seals: SEALS, cowbells: true } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
     const bad = await api('/api/places', { ...body, deathsLimit: -1 });
     check(bad.status === 400 && /deaths limit/i.test(bad.body.error), 'places: a deaths limit that is not a positive number is refused', JSON.stringify(bad));
     const t0 = Date.now();
@@ -299,6 +311,7 @@ try {
     for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id)).body; if (s.state !== 'running') break; await sleep(200); }
     console.log(`     (run of places: ${((Date.now() - t0) / 1000).toFixed(1)} s, state ${s.state}${s.error ? ': ' + s.error : ''})`);
     check(s.state === 'done', 'places: the run finished by itself', s.error ?? s.state);
+    check(JSON.stringify(s.setups?.map((x) => x.name)) === JSON.stringify(sc.players.map((x) => x.name)), 'places: the status carries the setups the run started from (Apply writes the result measured on them)', JSON.stringify(s.setups)?.slice(0, 200));
     check(s.home === k(pB) && s.rows[k(pB)].status === 'searched' && s.rows[k(pB)].home, 'places: the home place is the best first look (B), searched');
     check(s.rows[k(pA)].status === 'searched' && s.rows[k(pA)].total && s.rows[k(pA)].search?.id, 'places: A, close behind, can still win: searched, with its total');
     check(s.rows[k(pC)].status === 'dropped' && s.rows[k(pC)].reason?.bestLo != null, 'places: C, far below, dropped by the cut', JSON.stringify(s.rows[k(pC)].reason));
@@ -306,6 +319,13 @@ try {
     check(s.order.join() === [k(pA), k(pD), k(pC)].join(), 'places: the second look orders the other places best first', s.order.join());
     const home = s.rows[k(pB)];
     check(home.search.ops.length > 0 && home.total.runsReused === 16 && home.total.runsMade === 0, 'closing look: the confirmation\'s 16 runs of the result are reused, none run again', JSON.stringify({ reused: home.total.runsReused, made: home.total.runsMade }));
+    {   // The Cowbell setting on: the record, each search and each look carry it, and the closing look above found the search's runs under the same key.
+        const { renderPlacesRun } = await mod('src/whatif/placesPanel.mjs');
+        const saved = (...f) => JSON.parse(readFileSync(path.join(tmp, 'results', ...f), 'utf8'));
+        check(JSON.stringify(saved('places', id, 'look-first', 'spec.json').seals) === JSON.stringify(SEALS) && JSON.stringify(saved(home.search.id, 'result.json').options.seals) === JSON.stringify(SEALS), 'a seal of the page: the first look and the home search both run with it');
+        check(s.cowbells === true && saved(home.search.id, 'result.json').options.cowbells === true && saved('places', id, 'look-first', 'spec.json').cowbells === true, 'Cowbells on: the record, the home search and the first look all count them');
+        check(renderPlacesRun(s, (key) => key, (z) => z).includes('data-cowbells') && !renderPlacesRun({ ...s, cowbells: undefined }, (key) => key, (z) => z).includes('data-cowbells'), 'Cowbells on: the run of places says so, and not without it');
+    }
     check(s.looks.first.runsMade === 16 && s.looks.second.runsMade === 12, 'looks: 4 seeds per place, 4 places then the 3 others', JSON.stringify(s.looks));
     check(JSON.stringify(s.rows[k(pA)].ops.slice(0, home.ops.length)) === JSON.stringify(home.ops), 'places: a place\'s changes start with the home result');
     const again = await api('/api/places', body);
@@ -317,7 +337,7 @@ try {
     for (let i = 0; i < 900; i++) { s = (await api('/api/places/' + id)).body; if (s.state !== 'running') break; await sleep(200); }
     check(s.state === 'done' && s.rows[k(pC)].status === 'searched' && s.rows[k(pC)].forced, 'Search anyway: C searched', s.error ?? s.rows[k(pC)].status);
     // Stop and resume: a new run (other survival levers, no deaths limit: another id), stopped in its first steps, then resumed from its record.
-    const { deathsLimit: _limit, ...body2 } = { ...body, survivalLevers: ['order', 'equip'] };
+    const { deathsLimit: _limit, ...body2 } = { ...body, request: { goal: 'profit', options: { zone: pA.zone, tier: 0 } }, survivalLevers: ['order', 'equip'] };
     const id2 = (await api('/api/places', body2)).body.id;
     for (let i = 0; i < 300; i++) { s = (await api('/api/places/' + id2)).body; if (s.step?.kind === 'search') break; await sleep(50); }
     const stp = await api(`/api/places/${id2}/stop`, {});
@@ -327,6 +347,7 @@ try {
     check(res.body.resumed, 'stop on a stopped run: resumes it');
     for (let i = 0; i < 1800; i++) { s = (await api('/api/places/' + id2)).body; if (s.state !== 'running') break; await sleep(200); }
     check(s.state === 'done' && s.home === k(pB), 'resume: the run goes on from its record and finishes', s.error ?? s.state);
+    check(!('cowbells' in s), 'Cowbells off: the record has no word of them');
     check(s.deathsLimit === null && s.rows[k(pD)].survival?.id && s.rows[k(pD)].status !== 'dies', 'no deaths limit (the default): D got its survival search and is not dropped for its deaths', JSON.stringify({ limit: s.deathsLimit, status: s.rows[k(pD)].status }));
     // An old record (written before the deaths rule: version 1, threshold 0.5, thresholdPlaceholder, looks without a deaths range), stopped mid-run,
     // resumes by its own rule: D still dies after its survival search, and the record keeps its rule.

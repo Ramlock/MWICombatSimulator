@@ -22,7 +22,10 @@
 //                                --shrine-cap, the guild's level of each shrine ("tempo=5,force=0"; a shrine left out, or
 //                                empty = the game's maximum; one plain number = every shrine); per player also all
 //                                five +1 and all five up to the cap; cost in Coin from the price snapshot, the split in
-//                                shrineSplit; tools/whatif/levers/shrines.mjs); all
+//                                shrineSplit; tools/whatif/levers/shrines.mjs); all (every lever but loadout);
+//                                loadout (whole ability sets, planets only; tools/whatif/loadoutsearch.mjs)
+//   --loadout-keep 10  --loadout-runs 4  --loadout-tank-sets 20   the loadout search: loadouts that go on from a stage, the most runs each gets in the
+//                                search, and the sets a tank in a party takes to its second pass
 //   --skill-up 2  --skill-left P1:stamina=300.5K,magic=1.2M;P2:...   experience left to the next level (levers/skills.mjs)
 //   --charms                     keep charm candidates on a profit goal (left out by default: they change only EXP)
 //   --goal profit|exp            party profit per day after tax, or party EXP per hour (1.8); in a dungeon also runs (completed runs per hour) and
@@ -50,11 +53,12 @@
 //   --max-up <n>                 enhance levers +1..+n per slot; not given: every level above the worn one the market sells (+1..+3 with no ask listed apart)
 //   --swaps / --no-swaps         market swaps of each slot's item (same equipment type, level requirement met)
 //   --swap-levels <list>         levels a swapped-in item is bought at, e.g. 0,same ("same" = the current item's level); not given: every level the market sells
-//   --sell-down                  also keep swaps that free gold (dropped by default, design 4.3 item 2)
+//   --sell-down                  accepted and ignored: a swap to another item that frees gold is always tried, and the same item is never sold down a level
 //   --slots ring,neck            restrict the open slots
 //   --only-candidates a,b        restrict to these candidate ids (a pilot)
 //   --max-steps 20  --jobs <n>  --max-minutes <n> (stop issuing runs after n minutes; rerun resumes)
 //   --ahead 4                    rounds a race runs ahead of the round it decides, on threads that round leaves free (queue.mjs; 0 = none); decisions are the same at any value
+//   --look-runs 5 --look-hours 2 the coffee stage's short first look: that many runs of that many sim hours per set before round 1 (shortlook.mjs; 0 runs = none)
 //   --confirm-seed-offset 10000  --setups <dir>  --prices <marketplace.json>
 //   --synthetic <scenario.json>  test tooling: runs come from the scenario (tools/whatif/synthetic.mjs), not the engine; give it the scenario's setups and prices
 //   --cache-from <runs.jsonl,...> earlier searches' run caches, read only (runs are keyed by setup, so any match counts)
@@ -63,7 +67,8 @@
 //                                the last part avoids Git Bash rewriting a leading /)   --trigger-fixed <owners>  skip these
 //   --trigger-cands <json>       the user's own candidates, { "<player>": { "<owner hrid>": [[terms], ...] } };
 //                                they replace the generated ones for that owner
-//   --comdrop 20 --comexp 20 --tier 4 --zone /actions/combat/infernal_abyss
+//   --comdrop 20 --comexp 20 --moopass --seals "<player>=seal_of_damage+seal_of_wisdom,..." --tier 4 --zone /actions/combat/infernal_abyss
+//   --cowbells                   a loose Cowbell counts as a tenth of a Bag of 10 Cowbells less its 18 % market tax (default: 0)
 // Pick check (tools/whatif/sure.mjs): each greedy pick, and each player's chosen food and drink filling, is re-measured on fresh seeds
 // (20001.., 16 per arm, up to 64) against the chain (the baseline so far) before it joins; one that is not confirmed is left out
 // (result.notConfirmed, or result.overPayback when it only pays back too late) and the next best is tried. A trigger pick is refined first (tools/whatif/refine.mjs), so its row is final.
@@ -83,12 +88,13 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { readParty } from './variants.mjs';
-import { DEFAULT_PRICES, root, measureNeed, runParty, buildDtos, dungeonRun, loadPrices } from './engine.mjs'; // registers the loader hooks: the core is imported after it
+import { DEFAULT_PRICES, root, measureNeed, measureAbility, zoneMonsters, runParty, buildDtos, dungeonRun, loadPrices } from './engine.mjs'; // registers the loader hooks: the core is imported after it
 import { parseFlags, makeArg } from './options.mjs';
-import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, createBreather, sha1 } from './node-shell.mjs';
+import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, createBreather, listenToRunner, sha1 } from './node-shell.mjs';
 const { default: Trigger } = await import(new URL('../../src/combatsimulator/trigger.js', import.meta.url));
 const { main } = await import('./core.mjs');
 import { loadScenario, createSyntheticPool, syntheticSim } from './synthetic.mjs';
+import { simVersion } from './simversion.cjs';
 
 const argv = process.argv.slice(2);
 const flags = parseFlags(argv), arg = makeArg(flags);
@@ -105,19 +111,21 @@ const scenario = arg('synthetic', null) ? loadScenario(arg('synthetic')) : null;
 const pool = createCountingPool(scenario ? createSyntheticPool(scenario, { confirmOffset: Number(arg('confirm-seed-offset', 10000)) }) : createNodePool());
 // 'stop' ends the search; { done: 'accept' | 'skip' } (the window's two stage buttons) only asks the race stage running now to end, at once:
 // stop.press (the core's, core.mjs main) ends that stage's runs in flight (pool.drop), and the stage ends with what is stored.
-process.on('message', (m) => { if (m === 'stop') { stop.requested = true; pool.kill(); } else if (m?.done === 'accept' || m?.done === 'skip') stop.press?.(m.done); });
+// The runner gone (closed, or crashed) ends it as 'stop' does (listenToRunner).
+listenToRunner(() => { stop.requested = true; pool.kill(); }, (m) => { if (m?.done === 'accept' || m?.done === 'skip') stop.press?.(m.done); });
 const settings = {
     flags, argsText: argv.join(' '), jobs: Number(arg('jobs', os.availableParallelism())), setupsDir, pricesFile,
     // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
     pricesKey: path.relative(root, path.resolve(pricesFile)).split(path.sep).join('/'),
+    simVersion: scenario ? null : simVersion(),
 };
-const runValue = (hrid, tier) => dungeonRun(hrid, tier, loadPrices(pricesFile)).perRun; // one finished dungeon run at the search's prices: no simulation
+const runValue = (hrid, tier, { cowbells }) => dungeonRun(hrid, tier, loadPrices(pricesFile, { cowbells })).perRun; // one finished dungeon run at the search's prices: no simulation
 const seams = {
     data: loadNodeData(arg, { setupsDir, pricesFile, readParty }),
     store: createNodeStore(OUT, arg('cache-from', null)),
     pool, stop, hash: sha1,
     sink: createNodeSink(OUT),
-    sim: scenario ? syntheticSim({ runParty, measureNeed, buildDtos, runValue, Trigger }, scenario) : { runParty, measureNeed, buildDtos, runValue, Trigger },
+    sim: scenario ? syntheticSim({ runParty, measureNeed, zoneMonsters, buildDtos, runValue, Trigger }, scenario) : { runParty, measureNeed, measureAbility, zoneMonsters, buildDtos, runValue, Trigger },
 };
 const outcome = await main(settings, seams);
 console.log(pool.summary());

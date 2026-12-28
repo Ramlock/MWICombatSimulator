@@ -39,6 +39,12 @@ export function barGeometry({ x, y, low, high }, scaleY, area, cap = 4) {
     return { visible: true, x, yTop: c.yTop, yBottom: c.yBottom, cutTop: c.cutTop, cutBottom: c.cutBottom, yMid: mid !== null && mid >= area.top && mid <= area.bottom ? mid : null, capLeft: x - cap, capRight: x + cap };
 }
 
+// The arrow heads of a bar's cut ends (barGeometry's result): each three points [{x, y}], the middle one the tip at the area's edge. An end inside the area has none.
+export function arrowTips(g, cap = 4) {
+    const head = (y, dir) => [{ x: g.x - cap, y: y + dir * cap }, { x: g.x, y }, { x: g.x + cap, y: y + dir * cap }];
+    return [...(g.cutTop ? [head(g.yTop + 1, 1)] : []), ...(g.cutBottom ? [head(g.yBottom - 1, -1)] : [])];
+}
+
 // The band between a line's low and high ends along its points: runs of consecutive points that have a range (a point with none, or a gap, splits the run).
 // Each run is { upper: [{x, y}], lower: [{x, y}] } in pixels, cut to the area (a band's cut is a flat edge at the area's edge). `points`: [{ x, low, high }|null].
 export function bandRuns(points, scaleY, area) {
@@ -57,9 +63,10 @@ export function bandRuns(points, scaleY, area) {
 
 // The Chart.js plugin. A dataset may carry (all optional):
 //   errorBars: [ null | { low, high } ] parallel to its data: a ± bar at that point (the figure is the point's y);
-//   errorBarStyle: { color, width, cap }: the bars' look (defaults: the dataset's border colour, 2 px, 4 px caps);
+//   errorBarStyle: { color, width, cap, hollow, arrows }: the bars' look (defaults: the dataset's border colour, 2 px, 4 px caps). `hollow`: a colour; the figure's mark is a ring filled
+//     with it instead of a dot. `arrows`: an end that runs off the chart is drawn as an arrow at the edge instead of fading out;
 //   errorBand: [ null | { low, high } ] parallel to its data: the shaded band along the line, drawn under the line with `errorBandColor`.
-// A bar or band end that runs off the chart area is drawn fading out at the edge. Hidden datasets draw neither.
+// A bar or band end that runs off the chart area is drawn fading out at the edge (a bar with `arrows`: an arrow). Hidden datasets draw neither.
 export const errorBarsPlugin = {
     id: 'errorBars',
     beforeDatasetsDraw(chart) {
@@ -103,14 +110,16 @@ export const errorBarsPlugin = {
                 // A cut end fades out over its last 14 px: the bar runs off the chart.
                 const grad = ctx.createLinearGradient(0, g.yTop, 0, g.yBottom);
                 const fade = Math.min(14 / Math.max(g.yBottom - g.yTop, 1), 0.5);
-                grad.addColorStop(0, withAlpha(color, g.cutTop ? 0.1 : 1)); grad.addColorStop(g.cutTop ? fade : 0, withAlpha(color, 1));
-                grad.addColorStop(g.cutBottom ? 1 - fade : 1, withAlpha(color, 1)); grad.addColorStop(1, withAlpha(color, g.cutBottom ? 0.1 : 1));
-                ctx.strokeStyle = grad;
+                const fadeTop = g.cutTop && !st.arrows, fadeBottom = g.cutBottom && !st.arrows;
+                if (fadeTop) { grad.addColorStop(0, withAlpha(color, 0.1)); grad.addColorStop(fade, withAlpha(color, 1)); }
+                if (fadeBottom) { grad.addColorStop(1 - fade, withAlpha(color, 1)); grad.addColorStop(1, withAlpha(color, 0.1)); }
+                ctx.strokeStyle = fadeTop || fadeBottom ? grad : color;
                 ctx.beginPath(); ctx.moveTo(g.x, g.yTop); ctx.lineTo(g.x, g.yBottom); ctx.stroke();
                 ctx.strokeStyle = color;
                 if (!g.cutTop) { ctx.beginPath(); ctx.moveTo(g.capLeft, g.yTop); ctx.lineTo(g.capRight, g.yTop); ctx.stroke(); }
                 if (!g.cutBottom) { ctx.beginPath(); ctx.moveTo(g.capLeft, g.yBottom); ctx.lineTo(g.capRight, g.yBottom); ctx.stroke(); }
-                if (g.yMid !== null) { ctx.beginPath(); ctx.arc(g.x, g.yMid, st.width + 1, 0, Math.PI * 2); ctx.fill(); }
+                if (st.arrows) for (const tip of arrowTips(g, st.cap)) { ctx.beginPath(); tip.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke(); }
+                if (g.yMid !== null) { ctx.beginPath(); ctx.arc(g.x, g.yMid, st.hollow ? st.width + 2 : st.width + 1, 0, Math.PI * 2); if (st.hollow) { ctx.fillStyle = st.hollow; ctx.fill(); ctx.stroke(); ctx.fillStyle = color; } else ctx.fill(); }
             });
             ctx.restore();
         });

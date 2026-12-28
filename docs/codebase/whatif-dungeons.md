@@ -31,4 +31,4 @@ The stored runs always hold tokens at their shop trade. `--tokens zero` is appli
 
 The fight, tiers, party size, rewards and keys come from the game data with no code change. The shop file does not: it is `shopItemDetailMap` of the game's `init_client_data`, the entries of `/shop_categories/dungeon`, as they are (v1.20261223.0: 35 trades, five dungeons; the 27 of the older four are those of v1.20260220.0). Source of the last update: the `init_client_data` that the public repositories `Metzlii/metz-combat-simulator` and `Polokikiki/Milkonomy` each hold, which agree on every trade. A trade missing here makes its token worth less or nothing.
 
-A large treasure chest's cowbells count as 0, as everywhere in the what-if: about 0.26 M Coin a run at the prices of 2026-12-27.
+A large treasure chest's cowbells count as 0 (about 0.26 M Coin a run at the prices of 2026-12-27) unless the Cowbell setting is on (`--cowbells`, `whatif-runner.md`); the refusal before any run follows the setting. The short first look of the coffee race leaves dungeons out (`shortlook.mjs`), and the loadout search is for planets only.

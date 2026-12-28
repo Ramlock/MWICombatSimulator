@@ -251,7 +251,7 @@ class CombatUtilities {
         }
 
         let damageDone = 0;
-        let hitDamageDone = 0; // damageDone without Overkill's true damage: what life steal, HP drain and mana leech take
+        let hitDamageDone = 0; // damageDone without Overkill's true damage: what HP drain and mana leech take (life steal and damage over time take damageDone)
         let thornDamageDone = 0;
 
         let didHit = false;
@@ -434,11 +434,6 @@ class CombatUtilities {
         // A revive restores its maximum, no roll.
         let heal = healingAmplify * (baseHealRatio * magicMaxDamage + baseHealFlat);
         let amountHealed = target.addHitpoints(heal);
-        target.combatDetails.currentManapoints = target.combatDetails.maxManapoints;
-        target.clearCCs();
-
-        // target.clearBuffs();
-
         return amountHealed;
     }
 

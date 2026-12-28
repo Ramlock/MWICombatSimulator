@@ -50,7 +50,7 @@ const reopen = (list, f, o = O()) => { f.refuted = true; return typeof R.reopen 
     check('another standing change still beats it: it stays out', back.length === 0 && r.out === 'beaten' && !s.out, outs(list));
 }
 {
-    // A cut by the bar (upper end under 1% of the player's profit) or by the payback limit is never lifted.
+    // A cut by the bar (upper end under the smallest gain worth showing) or by the payback limit is never lifted.
     const bars = new Map([['A', 10]]), w = cand('w', 100, 1), b = cand('b', 5, 1), p = cand('p', 50, 1, { cost: { cost: 100000 } }), list = [w, b, p];
     R.eliminate(list, O({ bars, payLimit: 365 }));
     const back = reopen(list, w, O({ bars, payLimit: 365 }));
@@ -59,9 +59,9 @@ const reopen = (list, f, o = O()) => { f.refuted = true; return typeof R.reopen 
 {
     // A tied change comes back with the rest; another player's pool is not reopened (byPlayer).
     const bars = new Map([['A', 10], ['B', 10]]), w = cand('w', 100, 1), t = cand('t', 98, 1), r = cand('r', 80, 1), bw = cand('bw', 100, 1, { player: 'B' }), br = cand('br', 80, 1, { player: 'B' }), list = [w, t, r, bw, br];
-    R.eliminate(list, O({ bars, byPlayer: true, order: ['A', 'B'] }));
+    R.eliminate(list, O({ bars, ties: bars, byPlayer: true, order: ['A', 'B'] }));
     check('setup: t tied with w, r and br beaten', t.out === 'tied' && r.out === 'beaten' && br.out === 'beaten', outs(list));
-    const back = reopen(list, w, O({ bars, byPlayer: true, order: ['A', 'B'] }));
+    const back = reopen(list, w, O({ bars, ties: bars, byPlayer: true, order: ['A', 'B'] }));
     check('a tied change comes back; one the tied change itself beats stays out', back.map((c) => c.id).join() === 't' && r.out === 'beaten', outs(list));
     check('another player\'s pool is not reopened', br.out === 'beaten' && !bw.refuted, outs(list));
 }
@@ -84,6 +84,10 @@ const nc = runF.result.notConfirmed.filter((x) => x.player === 'Alice' && x.kind
 check('foods: the cake fillings fail their check and are listed as not confirmed, each with what came back after it (back)', nc.length > 0 && nc.every((x) => Array.isArray(x.back)) && nc.some((x) => x.back.length > 0), JSON.stringify(nc.map((x) => [x.desc, x.back])));
 check('foods: a gummy filling the cake had put out comes back and passes: Alice gets it', !alice(runF).unchanged && items(alice(runF)).includes('/items/orange_gummy') && !items(alice(runF)).includes('/items/strawberry_cake'), JSON.stringify(alice(runF)));
 check('foods: the log names what came back and after which failed check', /foods: Alice food: .*strawberry_cake.* left out by its pick check; back in the race: Alice food: /.test(logF), logF.split('\n').filter((l) => /pick check/.test(l)).slice(0, 4).join(' | '));
+// Every round record names its race, which the chart needs to tell a stage's second race from a resumed one (src/whatif/history.mjs lastRuns).
+const raceOf = new Map();
+for (const r of runF.rounds) raceOf.set(r.race, [...(raceOf.get(r.race) ?? []), r.round]);
+check('every round record names its race: numbers from 1 up, the rounds of each from 1 up', [...raceOf.keys()].every((n, i) => n === i + 1) && [...raceOf.values()].every((l) => l.every((x, i) => x === i + 1)), JSON.stringify([...raceOf]).slice(0, 300));
 // A stop in the middle (the first round after a failed check, with candidates back in the race; the stopped result holds only the race's live best, soFar),
 // then a resume from the recorded runs: the same result.
 let stopped = false;
@@ -91,8 +95,11 @@ const { res: part } = await quiet(() => runSynthetic(foods, { 'max-steps': 0 }, 
 const { res: resumed } = await quiet(() => runSynthetic(foods, { 'max-steps': 0 }, { records: part.records }));
 const sig = (res) => JSON.stringify({ best: res.result.best.foods, nc: res.result.notConfirmed.map((x) => [x.id, x.back]) });
 check('stop and resume across a failed check: the stop came after one, and the resumed search walks to the same result as the uninterrupted one', stopped && (!part.result.best.foods.Alice || part.result.best.foods.Alice.soFar) && sig(resumed) === sig(runF), (() => { const a = sig(resumed), b = sig(runF); let i = 0; while (i < a.length && a[i] === b[i]) i++; return `${stopped} at ${i}: ${a.slice(i - 150, i + 150)} || ${b.slice(i - 150, i + 150)}`; })());
-// A Change stage (the default scenario: Bob's body +2 reads far better on the search seeds than it is): a step winner that fails brings back what it had put out.
-const { res: runC } = await quiet(() => runSynthetic(base, {}));
+// A Change stage (Bob's body +6 reads so much better on the search seeds than it is that it puts out every other change): a step winner that fails brings back what it had put out.
+const equip = structuredClone(base);
+equip.request.levers = ['equip'];
+equip.effects = equip.effects.map((e) => (e.note === 'Bob:body+2' ? { ...e, searchBonus: 400000 } : e));
+const { res: runC } = await quiet(() => runSynthetic(equip, {}));
 const ncC = runC.result.notConfirmed.filter((x) => x.step !== null && x.step !== undefined);
 const backIds = new Set(ncC.flatMap((x) => (x.back || []).map((b) => b.id)));
 check('Change stage: a failed winner lists what came back (back), and one that came back is later confirmed as a step, alone or as a member of a set taken together', ncC.some((x) => x.back?.length > 0) && runC.result.steps.some((s) => backIds.has(s.id) || (s.members || []).some((m) => backIds.has(m.id))), JSON.stringify({ back: [...backIds], steps: runC.result.steps.map((s) => s.id) }));

@@ -22,7 +22,8 @@ const cut = (from, to) => {
     return mainSrc.slice(a, b);
 };
 const emptyDecl = cut('const EMPTY_PLAYER_DATA', '\n') + '\n';
-const importSrc = cut('function mergePlayerImport', 'function doSoloImport()');
+const roomsSrc = cut('function applyHouseRoomsToState', '\nfunction applyGuildBuffsToState');
+const importSrc = cut('function keptTriggers', 'function doSoloImport()') + roomsSrc;
 const updateSrc = cut('function updateNextPlayer', '\nfunction showErrorModal');
 const renamedSrc = fs.readFileSync(path.join(ROOT, 'src', 'renamedItems.mjs'), 'utf8').replace(/^export /gm, '');
 const EMPTY = JSON.parse(vm.runInNewContext(emptyDecl + 'EMPTY_PLAYER_DATA'));
@@ -89,7 +90,7 @@ function makePage(map, { screenSave } = {}) {
     const ctx = {
         document: { getElementById: (id) => el(id), querySelector: (sel) => el(sel), querySelectorAll: () => [] }, // emptySlots renames the page's tabs: the stub page has none
         player: { houseRooms: {}, achievements: {} },
-        houseRoomDetailMap: { a: { hrid: '/house_rooms/dojo' }, b: { hrid: '/house_rooms/gym' } },
+        itemDetailMap: {}, houseRoomDetailMap: { a: { hrid: '/house_rooms/dojo' }, b: { hrid: '/house_rooms/gym' } },
         achievementDetailMap: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, { hrid: '/achievements/a' + n }])),
         // Where an import keeps its talismans is covered by tools/test/talismans.mjs and talismans-page.mjs.
         importedTalismans: (s) => ('talismans' in s ? s.talismans : undefined),
