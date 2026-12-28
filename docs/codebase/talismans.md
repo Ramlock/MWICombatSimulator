@@ -34,7 +34,7 @@ The names shown: a modifier the game's bundle in `js/i18n.js` has (`TALISMAN_NAM
 Call sites (nothing else computes a talisman stat):
 
 1. `src/simSetup.js` `createSimPlayer`: the page's worker (`src/worker.js`) and every caller of `createSimPlayer`.
-2. `tools/whatif/engine.mjs` `runParty`: the what-if search and batch runs; `buildDtos` puts the setup's talismans onto the DTO, in this fork's shape or upstream's (`importedTalismans`); the worn belt comes with the rest of the gear (`tools/calibration/setupDto.mjs` `buildDto`). Test: `tools/test/setup-dto.mjs`.
+2. `tools/whatif/engine-pure.mjs` `runParty` (called through `tools/whatif/engine.mjs` in Node): the what-if search and batch runs; `buildDtos` puts the setup's talismans onto the DTO, in this fork's shape or upstream's (`importedTalismans`); the worn belt comes with the rest of the gear (`tools/calibration/setupDto-pure.mjs` `buildDto`). Test: `tools/test/setup-dto.mjs`.
 
 The calibration and attribution tools build players from setups that carry no talisman field, so they do not call it.
 
@@ -48,7 +48,7 @@ The calibration and attribution tools build players from setups that carry no ta
 - Overkill: "On a killing blow, stores 22.5% of the excess damage and adds it as true damage to the first target of your next successful direct attack." (G2)
 - Echo: "On ability cast, 3% chance to repeat the ability's damage or healing at half strength." (G1)
 
-A line's value is its grade value x (1 + Talisman Power), as for every other modifier. The engine reads it with `uniqueValue(unit, id)` (0 for a monster). The helpers live in `src/combatsimulator/talismans.js`; the engine calls them from one place each, so the page's simulation and the what-if search (`tools/whatif/engine.mjs`, which runs the same `CombatSimulator`) get them by the same path.
+A line's value is its grade value x (1 + Talisman Power), as for every other modifier. The engine reads it with `uniqueValue(unit, id)` (0 for a monster). The helpers live in `src/combatsimulator/talismans.js`; the engine calls them from one place each, so the page's simulation and the what-if search (`tools/whatif/engine-pure.mjs`, which runs the same `CombatSimulator`) get them by the same path.
 
 - **Smite:** `CombatUtilities.processAttack` multiplies the damage roll by 1 + value x min(1, the target's max HP / 10,000), on any foe, next to the task damage and damage-taken factors; the player's thorns and retaliation take it too. Damage over time is a share of the hit's damage, so it carries Smite with no extra code.
 - **Shatter:** in `processAttack`, after the crit roll, `shatterPenetration` adds the value to that hit's penetration of its damage type (armor penetration for physical, that element's penetration otherwise), for that hit only.
@@ -117,7 +117,7 @@ Of 503 crits whose store was known from a crit kill, 96.0 % +- 2.2 carry exactly
 
 ## Packing
 
-`tools/whatif/engine.mjs` loads `src/simSetup.js`, so `tools/runner-zip/build-zip.ps1` archives it; `tools/test/runner-zip-files.mjs` follows the engine's `src('...')` loads and fails when one is missing.
+`tools/whatif/engine-pure.mjs` imports `src/simSetup.js`, so `tools/runner-zip/build-zip.ps1` archives it; `tools/test/runner-zip-files.mjs` follows the runner's imports and fails when one is missing.
 
 ## Tests
 

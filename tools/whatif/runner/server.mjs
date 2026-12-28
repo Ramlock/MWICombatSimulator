@@ -42,6 +42,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMarketplace } from '../../../src/marketplace.mjs';
+import { searchIdWith, checkRequest, checkSetups, budgetArgs, flagArgs, requestShown } from '../../../src/whatif/request.mjs';
 import { PAGE_ORIGIN, PAGE_URL, RUNNER_API, RUNNER_PORT } from '../../../src/whatif/runnerLink.mjs';
 import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
 import { forkJob } from './fork-job.mjs';
@@ -58,26 +59,10 @@ export const RUNNER_VERSION = '0.1.0';
 export const MARKETPLACE_FILE = 'marketplace.json';
 export const DEFAULT_RESULTS = path.join(os.homedir(), 'MWI-WhatIf', 'results');
 
-// The optimizer's flags a request may set (camelCase or dashed). --out, --setups, --export and --prices are set by
-// the runner itself; --cache-from is not offered (it reads arbitrary files).
-// The rounds options (unit-hours ... confirm-seeds, confirm-hours) are the search's named options; `stages` and `keep` are still accepted and ignored by the search.
-const PASS = ['unit-hours', 'first-seeds', 'round-seeds', 'leaders', 'pause-mult', 'coverage', 'reading-step', 'reading-min', 'near-runs', 'lock-rule', 'max-rounds', 'confirm-seeds', 'confirm-hours', 'players', 'levers', 'goal', 'stages', 'keep', 'error', 'base-mult', 'z', 'max-up', 'swaps', 'swap-levels', 'sell-down', 'slots', 'only-candidates', 'max-steps', 'max-payback', 'min-gain-pct', 'jobs', 'max-minutes', 'confirm-seed-offset', 'skill-up', 'skill-left', 'charms', 'house-rooms', 'house-up', 'ability-steps', 'book-levels', 'shrine-cap', 'shrine-steps', 'probe', 'trigger-owners', 'trigger-fixed', 'budget', 'comdrop', 'comexp', 'moopass', 'seals', 'cowbells', 'tier', 'zone', 'rules'];
-const dashed = (k) => k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
-const RESERVED = new Set(['synthetic', 'setups', 'options', 'budgets', 'export', 'prices', 'marketplace', 'triggerCands', 'trigger-cands']);
-const SAFE_NAME = /^[^\\/:*?"<>|\r\n]+$/;
+// The request read as flags, its checks and its id: src/whatif/request.mjs (the page's own search reads it the same way).
+export const searchId = (body, version = null) => searchIdWith((t) => createHash('sha1').update(t).digest('hex'), body, version);
 
-const canonical = (v) => (Array.isArray(v) ? v.map(canonical) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])])) : v);
-// A search's folder (its runs and result) is named by this id. The foods and drinks levers used to be one lever, `consumables`: a request that
-// ticks both hashes in that old form, so a rerun with both ticked finds the old search's folder, runs and result. Foods alone or drinks alone is its own search.
-const oldLevers = (levers) => { const i = levers.indexOf('foods'); return i < 0 || !levers.includes('drinks') ? levers : levers.flatMap((l, j) => (j === i ? ['consumables'] : l === 'drinks' ? [] : [l])); };
-// `version`: the simulation's (simversion.cjs), so a search made with another version is never resumed or answered as this one's; null (a synthetic scenario) adds nothing.
-export const searchId = (body, version = null) => createHash('sha1').update(JSON.stringify(canonical(Array.isArray(body?.levers) ? { ...body, levers: oldLevers(body.levers) } : body)) + (version ?? '')).digest('hex').slice(0, 12);
-
-// The settings of a request the window's summary bar shows (goal, zone and tier, budgets, payback limit, levers): its own fields, never the setups,
-// prices or exports. The status of a search and a saved report served by /api/results/<id> carry it as `request` (from the search's request.json).
-// simulatedOnly: the party's players the search was told not to search, only when there are any.
-const simulatedOnlyOf = (body) => (Array.isArray(body?.players) && Array.isArray(body?.setups) ? body.setups.map((s) => s?.name).filter((n) => !body.players.includes(n)) : []);
-export const requestShown = (body) => ({ goal: body?.goal ?? null, zone: body?.options?.zone ?? null, tier: body?.options?.tier ?? null, budgets: body?.budgets ?? {}, players: body?.players ?? Object.keys(body?.budgets ?? {}), levers: body?.levers ?? [], maxPayback: body?.maxPayback ?? null, ...(simulatedOnlyOf(body).length ? { simulatedOnly: simulatedOnlyOf(body) } : {}) });
+export { requestShown };
 
 // A price snapshot by file name, from tools/calibration only (default: the optimizer's own default).
 export function pricesPath(name) {
@@ -96,7 +81,7 @@ export function pricesPath(name) {
 // when that path is the one they were made with).
 // The party's setups as files in `setupsDir` (one <name>.json each, and party.txt in their order): a search's own folder, and a run of places' base.
 export function writeSetups(setups, setupsDir) {
-    if (!Array.isArray(setups) || !setups.length || setups.some((s) => !s || typeof s.name !== 'string' || !SAFE_NAME.test(s.name) || !s.player)) throw new Error('setups: a list of setups, each with a name and a player');
+    checkSetups(setups);
     mkdirSync(setupsDir, { recursive: true });
     for (const s of setups) writeWhole(path.join(setupsDir, s.name + '.json'), JSON.stringify(s));
     writeWhole(path.join(setupsDir, 'party.txt'), setups.map((s) => s.name).join('\n') + '\n');
@@ -119,36 +104,19 @@ export function searchPrices(body, outDir, demo = {}) {
 }
 
 export function buildArgs(body, outDir, demo = {}) {
-    if (!body || typeof body !== 'object') throw new Error('body must be a JSON object');
-    const setups = body.setups, setupsDir = path.join(outDir, 'setups');
-    writeSetups(setups, setupsDir);
+    checkRequest(body);
+    const setupsDir = path.join(outDir, 'setups');
+    writeSetups(body.setups, setupsDir);
     const args = ['--out', outDir, '--setups', setupsDir, '--low-priority'];
-    const flags = { ...(body.options || {}), ...body };
     if (demo.runs) args.push('--cache-from', demo.runs);
     const prices = searchPrices(body, outDir, demo);
     if (prices) args.push('--prices', prices);
-    if (body.budgets != null) {
-        if (typeof body.budgets !== 'object') throw new Error('budgets: { "<player>": <coin> }');
-        const list = Object.entries(body.budgets).map(([p, v]) => { if (!SAFE_NAME.test(p) || p.includes(',') || p.includes('=') || !(Number(v) >= 0)) throw new Error(`budgets: bad entry ${p}`); return `${p}=${Number(v)}`; });
-        if (list.length) args.push('--budgets', list.join(','));
-    }
-    // export: the old single character export (an object with its `name`) or a map { "<player name>": that player's export }; written as it comes.
-    if (body.export != null && (typeof body.export !== 'object' || Array.isArray(body.export))) throw new Error('export: a character export object, or { "<player name>": <export> }');
+    args.push(...budgetArgs(body));
+    // export: written as it comes.
     if (body.export != null) { const f = path.join(outDir, 'export.json'); writeWhole(f, JSON.stringify(body.export)); args.push('--export', f); }
     const tc = body.triggerCands ?? body['trigger-cands'];
     if (tc != null) { const f = path.join(outDir, 'trigger-cands.json'); writeWhole(f, JSON.stringify(tc)); args.push('--trigger-cands', f); }
-    if (body.players == null) args.push('--players', setups.map((s) => s.name).join(','));
-    for (const [k, v] of Object.entries(flags)) {
-        if (RESERVED.has(k) || v == null) continue;
-        const name = dashed(k);
-        if (!PASS.includes(name)) throw new Error(`unknown option ${k}`);
-        if (v === false) { args.push('--no-' + name); continue; }
-        if (v === true) { args.push('--' + name); continue; }
-        // An object (shrineCap's per-shrine levels, { tempo: 5 }) goes as key=value pairs.
-        const text = Array.isArray(v) ? v.join(',') : typeof v === 'object' ? Object.entries(v).map(([a, b]) => `${a}=${b}`).join(',') : String(v);
-        if (text.startsWith('--') || /[\r\n]/.test(text)) throw new Error(`option ${k}: bad value`);
-        args.push('--' + name, text);
-    }
+    args.push(...flagArgs(body));
     return args;
 }
 

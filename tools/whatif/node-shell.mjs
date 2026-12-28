@@ -6,7 +6,7 @@
 //   sink   progress.json, partial.json, rounds.jsonl, result.json, result.md, and the IPC messages to the runner (createNodeSink)
 //   stop   { requested, breathe }, requested set by the runner's 'stop' message (read during long work because the core awaits breathe, createBreather); its { done } message goes to stop.press, the core's (optimize.mjs)
 //   hash   sha1 of a text (run keys)
-//   sim    the engine's own functions (engine.mjs) and the Trigger class
+//   sim    the engine's own functions (engine.mjs)
 import { fork } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
