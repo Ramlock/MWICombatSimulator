@@ -19,7 +19,8 @@ const { default: CombatStartEvent } = await import(src('combatsimulator/events/c
 const { default: Player } = await import(src('combatsimulator/player.js'));
 const { default: Zone } = await import(src('combatsimulator/zone.js'));
 const { default: Monster } = await import(src('combatsimulator/monster.js'));
-const { applyTalismans } = await import(src('simSetup.js'));
+const { applyTalismans, buildExtraBuffs } = await import(src('simSetup.js'));
+const { sealHrids } = await import(src('whatif/seals.mjs'));
 const { importedTalismans } = await import(src('combatsimulator/talismans.js'));
 const { default: itemDetailMap } = await import(src('combatsimulator/data/itemDetailMap.json'));
 const { expectedDrops } = await import(src('combatsimulator/lootPricing.js')); // expected ("No RNG") drops, as the page
@@ -242,10 +243,10 @@ export async function runParty(opts) {
     const dtos = buildDtos(setups, opts);
     const zone = new Zone(zoneHrid, tier);
     const extraBuffs = extraBuffsFor(opts);
-    const players = dtos.map((d) => {
+    const players = dtos.map((d, i) => {
         const pl = Player.createFromDTO(structuredClone(d));
         pl.zoneBuffs = zone.buffs || [];
-        pl.extraBuffs = extraBuffs;
+        pl.extraBuffs = [...extraBuffs, ...buildExtraBuffs({ personalBuffs: sealHrids(opts.seals, setups[i].name) })]; // the player's seals, built as the page's own simulation builds them
         applyTalismans(pl, d.talismans); // the same step as src/simSetup.js createSimPlayer; absent = no change
         return pl;
     });

@@ -183,8 +183,9 @@ export function noAbilityList(searched, tick) {
 // The search refuses a budget of a player it does not search, so budgets and exports are those of the searched ones only.
 // comDrop, comExp (levels, 0 = off) and mooPass: the page's community buffs and MooPass, as its own simulation uses them (getSimExtra). Sent only where they
 // differ from what a search runs with when it is told nothing (COMMUNITY_LEVEL, no MooPass), so a request at those values is the one it always was: same id, same runs.
+// seals: the seals ticked on the page (seals.mjs sealsOf), sent only when at least one is.
 export const COMMUNITY_LEVEL = 20;
-export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass, cowbells }) {
+export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass, seals, cowbells }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
@@ -196,6 +197,7 @@ export function searchBody({ slots, players, goal, budgets, levers, zone, tier, 
     if (Number.isFinite(comDrop) && comDrop !== COMMUNITY_LEVEL) options.comdrop = comDrop;
     if (Number.isFinite(comExp) && comExp !== COMMUNITY_LEVEL) options.comexp = comExp;
     if (mooPass) options.moopass = true;
+    if (seals) options.seals = seals;
     // The page's Cowbell setting (Price Settings): sent only when on, so a request with it off, and its search id, is the one it was before the setting.
     if (cowbells === true) options.cowbells = true;
     const searched = setups.map((s) => s.name).filter((n) => !players || players.includes(n));

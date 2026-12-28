@@ -37,6 +37,7 @@ import { defaultPlayer } from '../calibration/party.mjs';
 import { isAura, playerFit, misfit, abilityMisfit } from './stylefit.mjs';
 import { createParts } from './progress.mjs';
 import { MIN_GAIN_PCT } from '../../src/whatif/minGain.mjs';
+import { parseSeals } from '../../src/whatif/seals.mjs';
 import { SURE_BLOCK, SURE_MAX, verdict, rangeOf, checkPick, firstConfirmed, confirmFillings, checkSet } from './sure.mjs';
 import { paybackDays, overPaybackLimit, paybackUnit, HORIZON_DAYS } from '../../src/whatif/payback.mjs';
 import { FIGURE_MIN_SEEDS, hasFigure, isRough, showsFigure } from '../../src/whatif/figure.mjs';
@@ -122,7 +123,7 @@ export async function main(settings, seams) {
     // The pick check (confirmPick): seeds above the final confirmation's block (10001..20000), blocks of SURE_BLOCK per arm, at most SURE_MAX.
     const sureOffset = confirmOffset + 10000;
     const setupsDir = settings.setupsDir, pricesFile = settings.pricesFile;
-    const options = runOptions({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), moopass: arg('moopass', false) === true, tier: Number(arg('tier', 4)), zone: zoneOf(arg('zone', '/actions/combat/infernal_abyss')), cowbells: arg('cowbells', false) === true }, pricesFile);
+    const options = runOptions({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), moopass: arg('moopass', false) === true, seals: parseSeals(arg('seals', null), data.setups.map((s) => s.name)), tier: Number(arg('tier', 4)), zone: zoneOf(arg('zone', '/actions/combat/infernal_abyss')), cowbells: arg('cowbells', false) === true }, pricesFile);
     const LEVERS = ['equip', 'foods', 'drinks', 'owned', 'abilities', 'order', 'triggers', 'skills', ...UPGRADE_LEVERS, 'shrines', 'loadout'];
     const ALL_LEVERS = LEVERS.filter((l) => l !== 'loadout'); // `all`: every lever but the loadout search, while 'abilities' and 'order' still are levers of their own
     const shrineOpts = { cap: parseShrineCap(arg('shrine-cap', null)), steps: parseShrineSteps(arg('shrine-steps', null)) }; // the guild's shrine levels (null = the game's maximum; a number = every shrine; else { <slug>: level }) and the jumps

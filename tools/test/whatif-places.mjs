@@ -297,7 +297,8 @@ try {
     const url = await runner.listen(0);
     const api = async (p, body) => { const r = await fetch(url + p.slice(1), body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
     // The first run counts Cowbells (the page's setting on), the later ones do not.
-    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0, comdrop: 0, moopass: true, cowbells: true } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
+    const SEALS = { [sc.players[0].name]: 'seal_of_damage' };
+    const body = { request: { goal: 'profit', options: { zone: pA.zone, tier: 0, comdrop: 0, moopass: true, seals: SEALS, cowbells: true } }, places: [pA, pB, pC, pD], survivalLevers: ['order'], deathsLimit: 0.5 };
     const bad = await api('/api/places', { ...body, deathsLimit: -1 });
     check(bad.status === 400 && /deaths limit/i.test(bad.body.error), 'places: a deaths limit that is not a positive number is refused', JSON.stringify(bad));
     const t0 = Date.now();
@@ -321,6 +322,7 @@ try {
     {   // The Cowbell setting on: the record, each search and each look carry it, and the closing look above found the search's runs under the same key.
         const { renderPlacesRun } = await mod('src/whatif/placesPanel.mjs');
         const saved = (...f) => JSON.parse(readFileSync(path.join(tmp, 'results', ...f), 'utf8'));
+        check(JSON.stringify(saved('places', id, 'look-first', 'spec.json').seals) === JSON.stringify(SEALS) && JSON.stringify(saved(home.search.id, 'result.json').options.seals) === JSON.stringify(SEALS), 'a seal of the page: the first look and the home search both run with it');
         check(s.cowbells === true && saved(home.search.id, 'result.json').options.cowbells === true && saved('places', id, 'look-first', 'spec.json').cowbells === true, 'Cowbells on: the record, the home search and the first look all count them');
         check(renderPlacesRun(s, (key) => key, (z) => z).includes('data-cowbells') && !renderPlacesRun({ ...s, cowbells: undefined }, (key) => key, (z) => z).includes('data-cowbells'), 'Cowbells on: the run of places says so, and not without it');
     }

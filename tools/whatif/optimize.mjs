@@ -63,7 +63,7 @@
 //                                the last part avoids Git Bash rewriting a leading /)   --trigger-fixed <owners>  skip these
 //   --trigger-cands <json>       the user's own candidates, { "<player>": { "<owner hrid>": [[terms], ...] } };
 //                                they replace the generated ones for that owner
-//   --comdrop 20 --comexp 20 --moopass --tier 4 --zone /actions/combat/infernal_abyss
+//   --comdrop 20 --comexp 20 --moopass --seals "<player>=seal_of_damage+seal_of_wisdom,..." --tier 4 --zone /actions/combat/infernal_abyss
 //   --cowbells                   a loose Cowbell counts as a tenth of a Bag of 10 Cowbells less its 18 % market tax (default: 0)
 // Pick check (tools/whatif/sure.mjs): each greedy pick, and each player's chosen food and drink filling, is re-measured on fresh seeds
 // (20001.., 16 per arm, up to 64) against the chain (the baseline so far) before it joins; one that is not confirmed is left out

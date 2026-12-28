@@ -73,7 +73,7 @@ export function createChainJob(runner, plan, opts) {
     async function drive(id, L) {
         const req = readJson(path.join(dirOf(id), 'request.json')).request;
         const seqDir = dirOf(id), setupsDir = path.join(seqDir, 'setups'), prices = runner.searchPrices(req, seqDir) ?? opts.defaultPrices;
-        const base = { goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), moopass: req.options?.moopass === true, cowbells: req.options?.cowbells === true, rules: req.rules ?? req.options?.rules ?? null };
+        const base = { goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), moopass: req.options?.moopass === true, ...(req.options?.seals ? { seals: req.options.seals } : {}), cowbells: req.options?.cowbells === true, rules: req.rules ?? req.options?.rules ?? null };
         let rec = load(id);
         delete rec.error; // a run that failed goes on: its error is over
         for (;;) {
