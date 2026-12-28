@@ -68,6 +68,8 @@ const mostUsed = (en) => {
 // Where the game's word does not fit the simulator's sense, with the reason.
 const notTheGameWord = {
     'whatIf.rounds.state.leader': 'the game writes Líder; the state words of the rounds table are lower case (medindo, líder)',
+    'simulationResults.abilityExpLevel': 'the game writes Nível; here it stands inside a row, after the name (Fireball, nível 60)',
+    'simulationResults.abilityExpRule:attacks': 'Ataca is the verb; here it is the noun (Ataques automáticos)',
     'whatIf.apply': 'the game maps Apply to Candidatar-se (apply for a guild); here it writes a change into the setup (Aplicar)',
     'whatIf.apply:apply': 'the same, word by word',
     'whatIf.applyTo:apply': 'the game maps Apply to Candidatar-se (apply for a guild); here it writes changes into the setup (Aplicar)',

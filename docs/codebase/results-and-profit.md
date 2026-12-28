@@ -23,6 +23,15 @@ Commit documented: `95db2f6`. `SimResult` (`src/combatsimulator/simResult.js`) i
 
 **Drops are not rolled in the engine.** `SimResult` has no drop fields other than the kill record and multipliers above. The `Drops` class (src/combatsimulator/drops.js:1-10) is a plain record; `Monster` fills `dropTable`/`rareDropTable` with it (src/combatsimulator/monster.js:38-47) but no code reads `monster.dropTable` or `monster.rareDropTable` (only `combatMonsterDetailMap[...].dropTable` is read directly at `src/main.js:1998-2011`). UNCLEAR: whether `Drops` instances are used anywhere not caught by `grep dropTable` over `src/` (none found).
 
+## The abilities in the experience list
+
+Under the skills' XP per hour the results list every ability the player cast: casts per hour, experience per hour and the days to its next level (`src/abilityExp.mjs`, called by `showExperienceGained` in `src/main.js`; test: `tools/test/ability-exp.mjs`, `ability-exp-page.mjs`).
+
+- **The rule:** 0.1 experience a cast, for every ability, with no wisdom bonus; auto attacks give none (measured on live fights since the 2026-12-23 patch). It is `abilityXp` in `src/whatif/payback.mjs`, the same function the payback's level clock and the ability loadout search go through.
+- **Casts** are the engine's own count, `abilityUses[player][ability]` (`setManaUsed`), not worked out from the mana.
+- **The level** shown is the one the run was made with: `src/worker.js` puts `abilityLevels` (per player, per ability) beside its result, so a setup changed afterwards does not change the list.
+- **Days to the next level** read the ability's `experience` from the player's kept Tracker export (`whatIfExport:<name>`, `learnedAbilities`) against the game's experience table (`tools/whatif/levelExperienceTable.json`, bundled into the page). The cell is empty with no export, for an ability the export does not list, when the exported experience belongs to another level than the simulated one, and at level 200.
+
 ## How drops are computed (`src/combatsimulator/lootPricing.js`)
 
 One module holds the drop arithmetic; the page (`calcDropMaps` in src/main.js: `rolledDrops` and `expectedDrops`), `tools/calibration/run.mjs` and the what-if engine (`metrics` in tools/whatif/engine.mjs: `expectedDrops`) all call it. Run per displayed player after the simulation. **Each kill is priced with the multipliers the player had at that kill**: `killGroups` gives the player's kills grouped by multipliers (`simResult.killMultipliers`; a result without it, from before the change, gives one group: its end-of-run multipliers over `simResult.deaths`). Monsters in sorted order (`killedMonsters`, names `playerN` filtered out), and within a monster each group of kills in turn; with one group the figures are the old ones exactly (`tools/test/loot-at-kill.mjs`).

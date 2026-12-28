@@ -56,6 +56,8 @@ import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
 import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress } from "./whatif/runnerLink.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
+import { abilityExpRows, abilityExpHtml } from "./abilityExp.mjs";
+import levelExperienceTable from "../tools/whatif/levelExperienceTable.json";
 import { importedTalismans } from "./combatsimulator/talismans";
 import { morphInto as whatIfMorphInto } from "./whatif/morph.mjs";
 import { attachTips as whatIfAttachTips } from "./whatif/tip.mjs";
@@ -2440,7 +2442,18 @@ function showExperienceGained(simResult, playerToDisplay) {
         newChildren.push(experienceRow);
     });
 
+    newChildren.push(createElement("div", "", abilityExperienceHtml(simResult, playerToDisplay)));
+
     resultDiv.replaceChildren(...newChildren);
+}
+
+// The abilities' part of the list (src/abilityExp.mjs). The days read the player's own kept Tracker export, under the name the player's tab shows.
+function abilityExperienceHtml(simResult, playerToDisplay) {
+    const name = whatIfPlayerNames()[Number(playerToDisplay.replace("player", "")) - 1];
+    return abilityExpHtml(abilityExpRows({
+        uses: simResult.abilityUses?.[playerToDisplay], levels: simResult.abilityLevels?.[playerToDisplay], learned: whatIfKeptExport(name)?.learnedAbilities,
+        hours: simResult.simulatedTime / ONE_HOUR, table: levelExperienceTable.table,
+    }), (hrid) => abilityDetailMap[hrid]?.name ?? hrid);
 }
 
 function showHpSpent(simResult, playerToDisplay) {
