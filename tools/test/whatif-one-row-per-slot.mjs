@@ -72,12 +72,13 @@ const up = (slot, delta) => ({ op: 'enhance', player: 'Alice', slot, delta }), s
 const sold = 1_000_000 * 0.96, flags = { levers: 'equip', 'max-up': 1 }, say = (r) => JSON.stringify(r.result.steps.map((x) => [x.desc, x.cost, Math.round(x.gain)]));
 const alike = (a, b) => JSON.stringify([a.result.steps, a.result.searchSteps, a.result.changes.map((c) => [c.id, c.state])]) === JSON.stringify([b.result.steps, b.result.searchSteps, b.result.changes.map((c) => [c.id, c.state])]);
 {
-    // The body one level up (700k, 60k a day), then the legs (300k, 24k), then the body one level more (300k more, 15k more).
-    const s = one([{ match: up('body', 1), loot: 60_000 }, { match: up('body', 2), loot: 75_000 }, { match: up('legs', 1), loot: 24_000 }], M({ [LEGS]: { 4: { a: 0, b: 1_000_000 }, 5: { a: 1_260_000, b: 0 } } }));
+    // The body one level up (700k, 60k a day), then the legs (300k, 24k, nothing without the body), then the body one level more (300k more, 15k more, nothing without the legs).
+    const market = M({ [LEGS]: { 4: { a: 0, b: 1_000_000 }, 5: { a: 1_260_000, b: 0 } } }), on = (slot) => ({ op: 'enhance', player: 'Alice', slot });
+    const s = one([{ match: up('body', 1), loot: 60_000 }, { match: up('body', 2), when: on('legs'), loot: 75_000 }, { match: up('body', 2), loot: 60_000 }, { match: up('legs', 1), when: on('body'), loot: 24_000 }, { match: up('legs', 1), loot: 0 }], market);
     const opts = { ...flags, slots: 'body,legs', 'max-steps': 3 }, run = await runSynthetic(s, opts), { steps, searchSteps, confirmation } = run.result, [a, b] = steps;
     check('merged row: the search takes body, legs, body; the result shows two rows', searchSteps?.length === 3 && [/body .*\+4 -> \+5$/, /legs .*\+4 -> \+5$/, /body .*\+5 -> \+6$/].every((re, i) => re.test(searchSteps[i].desc)) && steps.length === 2, say(run) + JSON.stringify(searchSteps?.map((x) => x.desc)));
     check('merged row: from the item owned to the last one, in the first row\'s place, priced once', /body .*\+4 -> \+6$/.test(a.desc) && near(a.cost, 1_960_000 - sold) && a.mergedFrom?.join() === '1,3' && near(b.cost, 300_000), say(run));
-    check('merged row: it and the row under it are measured again, each on the rows above it', !a.pending && !b.pending && a.fresh?.seeds >= 16 && b.fresh?.seeds >= 16 && near(a.gain, 75_000, 2500) && near(b.gain, 24_000, 2500), say(run));
+    check('merged row: it and the row under it are measured again, each on the rows above it', !a.pending && !b.pending && a.fresh?.seeds >= 16 && b.fresh?.seeds >= 16 && near(a.gain, 60_000, 2500) && near(b.gain, 39_000, 2500), say(run)); // the body's second level gains only with the legs, now under them: its 15k is in their row
     check('merged row: the payback is its cost over its new gain, the running cost ends at the total', near(a.payback, a.cost / a.buyerNet) && near(b.runningCost, confirmation.cost) && near(confirmation.cost, 1_960_000 - sold + 300_000));
     check('merged row: until it is measured, a report so far shows it with its steps\' gains added up', run.partials.some((p) => p.steps.some((x) => x.pending && x.mergedFrom?.length === 2 && near(x.gain, 75_000, 4000))));
     check('merged row: the report file names it', /one purchase: steps 1, 3 of the search/.test(run.markdown));
@@ -86,6 +87,9 @@ const alike = (a, b) => JSON.stringify([a.result.steps, a.result.searchSteps, a.
     const part = await runSynthetic(s, opts, { onStart: (stop) => { ask = stop; }, onProgress: (p) => { if (p.stage === 'confirmation' && p.runsDone > 5) ask.requested = true; } });
     check('merged row: stopped before it is measured, the report says so', part.outcome.stopped && part.result.steps.length === 2 && part.result.steps[0].pending === true, say(part));
     check('merged row: resumed, the search ends the same', alike(await runSynthetic(s, opts, { records: part.records }), run));
+    // The body and the legs accepted together, then the body one level more: one row, a set, the body in it bought once.
+    const both = await runSynthetic(one([{ match: up('body', 1), loot: 60_000 }, { match: up('body', 2), loot: 75_000 }, { match: up('legs', 1), loot: 24_000 }], market), opts), [set] = both.result.steps;
+    check('merged row: a later pick on a slot of a set joins the set, priced once, each of its changes measured again', both.result.steps.length === 1 && set.mergedFrom?.join() === '1,2' && set.members.length === 2 && near(set.cost, 1_960_000 - sold + 300_000) && near(set.gain, 99_000, 3000) && near(set.members[0].marginal.gainPerUser * both.result.partySize, 75_000, 3000) && near(set.members[1].marginal.gainPerUser * both.result.partySize, 24_000, 3000), say(both) + JSON.stringify(set.members));
 }
 {
     // Another item for the legs, cheaper than the owned ones sell for: one gains, one loses. The owned item one level down is never offered.
