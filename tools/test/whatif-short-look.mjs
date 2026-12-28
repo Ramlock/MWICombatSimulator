@@ -46,8 +46,9 @@ const twice = await lookOn('t', { fields: { best: { k: 2 }, rival: { lookBase: '
 check('a set already measured on this base takes no part', twice.got.tried === 2 && !twice.asked.some((r) => ['best', 'rival', 'bad'].includes(r.c?.id)), JSON.stringify(twice.got));
 const cut = await lookOn('c', { at: { ask: async (list) => (list[0].c ? false : true) } });
 check('a look that is stopped cuts nothing', cut.got.ended === false && Object.values(cut.out).every((o) => o === undefined));
-const opt = (f) => { try { return JSON.stringify(lookOptions((n, d) => f[n] ?? d, { unitH: 50 })); } catch (e) { return 'refused'; } };
+const opt = (f, unitH = 50) => { try { return JSON.stringify(lookOptions((n, d) => f[n] ?? d, { unitH })); } catch (e) { return 'refused'; } };
 check('the options: 5 runs of 2 h; 0 runs is no look; 2 runs, or runs as long as the race\'s, are refused', opt({}) === '{"runs":5,"hours":2}' && opt({ 'look-runs': 0 }) === '{"runs":0,"hours":2}' && opt({ 'look-runs': 2 }) === 'refused' && opt({ 'look-hours': 50 }) === 'refused');
+check('a search whose own runs are 1 h or 2 h starts, with no look; a length named by hand is still checked', opt({}, 1) === '{"runs":0,"hours":2}' && opt({}, 2) === '{"runs":0,"hours":2}' && opt({}, 3) === '{"runs":5,"hours":2}' && opt({ 'look-hours': 2 }, 2) === 'refused');
 
 // ---- Whole searches, drinks only ----
 const scenario = structuredClone(loadScenario(path.join(root, 'tools/test/synthetic/scenario.json')));

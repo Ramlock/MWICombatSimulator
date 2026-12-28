@@ -18,10 +18,12 @@ export const LOOK_HOURS = 2, LOOK_RUNS = 5;
 // one in a dungeon, whose loot comes only at the end of a whole run through it.
 export const LOOK_FIGHTS = 100;
 
-// The options --look-runs and --look-hours, checked. `runs` 0: no look.
+// The options --look-runs and --look-hours, checked. `runs` 0: no look. A search whose own runs are no longer than a short one has none, unless
+// --look-hours names a length, which is then checked.
 export function lookOptions(arg, { unitH }) {
     const runs = Number(arg('look-runs', LOOK_RUNS)), hours = Number(arg('look-hours', LOOK_HOURS));
     if (!(Number.isInteger(runs) && (runs === 0 || runs >= 3))) throw new Error('--look-runs: 0 (no short first look), or a whole number of 3 or more');
+    if (arg('look-hours', null) == null && hours >= unitH) return { runs: 0, hours };
     if (runs && !(hours > 0 && hours < unitH)) throw new Error('--look-hours: above 0 and under --unit-hours');
     return { runs, hours };
 }
