@@ -94,7 +94,7 @@ const { check, end } = createCheck();
 // ---- What the search refuses, and what `all` means ----
 {
     const refused = async (extra) => { try { await search(scenarioOf(PARTY, TEN), extra); return ''; } catch (e) { return e.message; } };
-    check(/planets only/.test(await refused({ zone: '/actions/combat/chimerical_den' })), 'a dungeon is refused before anything runs');
+    check(/planets only/.test(await refused({ zone: '/actions/combat/chimerical_den', tier: 0 })), 'a dungeon is refused before anything runs');
     check(/--loadout-runs/.test(await refused({ loadoutRuns: 1 })), 'fewer runs than a first round has is refused');
     const partsOf = async (levers) => { let stop = null, parts = null; await search(scenarioOf({ Sword: ['slash'] }, {}), { levers }, { onStart: (s) => { stop = s; }, onProgress: (p) => { if (p.parts?.length) { parts = p.parts; stop.requested = true; } } }).catch(() => {}); return (parts ?? []).map((p) => p.kind); };
     const all = await partsOf('all'), alone = await partsOf('loadout');

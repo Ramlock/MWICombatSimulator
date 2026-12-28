@@ -148,8 +148,8 @@ const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ..
     const sc = withDungeon({ failedShare: 0.02, runsSd50: 0.05 }, { effects, budgets: { Alice: scenario.budgets.Alice } }), only = { ...DEN, 'max-payback': 0, 'max-up': 2, players: ['Alice'] };
     const [runs, profit] = [await runSynthetic(sc, { ...only, goal: 'runs' }), await runSynthetic(sc, only)];
     const first = (r) => r.result.steps[0];
-    check('goal runs: the change that adds completed runs is chosen, its gain per player in runs an hour', first(runs)?.id === 'Alice:body+2' && Math.abs(first(runs).gainPerUser - 0.6) < 0.1 && !runs.result.refused, JSON.stringify(first(runs) && [first(runs).id, first(runs).gainPerUser]));
-    check('goal profit: the change that adds Coin is chosen', first(profit)?.id === 'Alice:legs+1', JSON.stringify(first(profit)?.id));
+    check('goal runs: the change that adds completed runs is chosen, its gain per player in runs an hour', first(runs)?.id === 'Alice:body=crimson_plate_body+6' && Math.abs(first(runs).gainPerUser - 0.6) < 0.1 && !runs.result.refused, JSON.stringify(first(runs) && [first(runs).id, first(runs).gainPerUser]));
+    check('goal profit: the change that adds Coin is chosen', first(profit)?.id === 'Alice:legs=crimson_plate_legs+5', JSON.stringify(first(profit)?.id));
     check('the result says how tokens were counted and what the dungeon gives as the party stands', profit.result.options.tokens === 'shop' && close(profit.result.dungeon.tokenValuePerDay.v, 900000) && profit.result.dungeon.failedShare.v < 0.05);
     const zero = await runSynthetic(sc, { ...only, tokens: 'zero', records: undefined }, { records: profit.records });
     check('tokens at 0 needs no new run of the party as it stands, and its base profit is lower by the tokens\' share', zero.result.options.tokens === 'zero' && close(profit.result.basePerUser - zero.result.basePerUser, 300000, 1e-6), `${profit.result.basePerUser} ${zero.result.basePerUser}`);
