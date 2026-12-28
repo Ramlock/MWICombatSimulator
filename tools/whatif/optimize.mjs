@@ -83,7 +83,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { readParty } from './variants.mjs';
-import { DEFAULT_PRICES, root, measureNeed, runParty, buildDtos } from './engine.mjs'; // registers the loader hooks: the core is imported after it
+import { DEFAULT_PRICES, root, measureNeed, runParty, buildDtos, dungeonRun, loadPrices } from './engine.mjs'; // registers the loader hooks: the core is imported after it
 import { parseFlags, makeArg } from './options.mjs';
 import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, createBreather, sha1 } from './node-shell.mjs';
 const { default: Trigger } = await import(new URL('../../src/combatsimulator/trigger.js', import.meta.url));
@@ -111,12 +111,13 @@ const settings = {
     // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
     pricesKey: path.relative(root, path.resolve(pricesFile)).split(path.sep).join('/'),
 };
+const runValue = (hrid, tier) => dungeonRun(hrid, tier, loadPrices(pricesFile)).perRun; // one finished dungeon run at the search's prices: no simulation
 const seams = {
     data: loadNodeData(arg, { setupsDir, pricesFile, readParty }),
     store: createNodeStore(OUT, arg('cache-from', null)),
     pool, stop, hash: sha1,
     sink: createNodeSink(OUT),
-    sim: scenario ? syntheticSim({ runParty, measureNeed, buildDtos, Trigger }, scenario) : { runParty, measureNeed, buildDtos, Trigger },
+    sim: scenario ? syntheticSim({ runParty, measureNeed, buildDtos, runValue, Trigger }, scenario) : { runParty, measureNeed, buildDtos, runValue, Trigger },
 };
 const outcome = await main(settings, seams);
 console.log(pool.summary());

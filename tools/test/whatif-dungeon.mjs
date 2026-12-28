@@ -51,15 +51,35 @@ for (const [z, nets, token] of [['chimerical_den', [0.17, 0.25, 0.39], 2670], ['
 }
 {
     const r = E.dungeonRun('/actions/combat/constellation_temple', 0, NOVEMBER).perRun;
-    check('a token with no shop trade in the data is said to have none, never guessed', r.tokensUnpriced.join() === '/items/constellation_token' && r.tokenValue === 0 && r.unpriced.includes('/items/constellation_token') && r.tokens['/items/constellation_token'].trade === null);
+    check('a token whose trades have no market price is said to have none, never guessed', r.tokensUnpriced.join() === '/items/constellation_token' && r.tokenValue === 0 && r.unpriced.includes('/items/constellation_token') && r.tokens['/items/constellation_token'].trade === null);
     const typed = E.dungeonRun('/actions/combat/chimerical_den', 0, NOVEMBER, { '/items/chimerical_token': 100 }).perRun;
     check('a typed token price wins over the shop trade', close(typed.tokenValue, 487.5 * 100 * 0.96), String(typed.tokenValue)); // 1 x 375 + 0.05 x 2250 tokens
+}
+{
+    // The market's asks of 2026-12-27 23:06 (UTC-3) for all a Constellation Temple run gives and takes. The expected nets come from another program (Python, over the
+    // game's own init_client_data v1.20261223.0): ask, 4 % tax, cowbells 0, a token at Orion's Star over 2,000. M Coin per player, T0 / T1 / T2.
+    const asks = { constellation_entry_key: 3228000, constellation_chest_key: 6650000, purity_rune: 4144000, constellation_essence: 2490, moonstone: 38080, sunstone: 403200, fracturing_impact: 53200, penetrating_shot: 171600, smoke_burst: 219200, mana_spring: 133000, chaos_rune: 7770000, balance_rune: 8460000, infinity_rune: 4288000, gemini_sigil: 17940000, orions_light: 14850000, orions_star: 22640000, dracos_eye: 26900000, taurus_horn: 13600000, gemini_gloves: 196000000, orions_shield: 169200000, taurus_slasher: 392000000, constellation_refinement_shard: 15780000, pearl: 12050, amber: 19280, garnet: 26600, jade: 26600, amethyst: 26700 };
+    const DECEMBER = Object.fromEntries(Object.entries(asks).map(([h, ask]) => ['/items/' + h, { ask }])), runs = [0, 1, 2].map((t) => E.dungeonRun('/actions/combat/constellation_temple', t, DECEMBER).perRun);
+    check('constellation_temple: net per run at the prices of 27 December, its token traded for the Star', [3.195, 9.841, 23.052].every((n, t) => Math.abs(runs[t].net / 1e6 - n) < 0.0006) && Object.values(runs[0].tokens)[0].trade.itemHrid === '/items/orions_star' && runs[0].unknown.length === 0, JSON.stringify(runs.map((r) => r.net)));
+    check('its keys against its chests: searched with the tokens valued; with the tokens at 0, T0 is refused and T1 is not', D.keysRefusal(runs[0], 'profit') === null && D.keysRefusal(runs[0], 'profit', 'zero')?.reason === 'keys-over-chests' && D.keysRefusal(runs[1], 'profit', 'zero') === null);
+    const den = E.dungeonRun('/actions/combat/chimerical_den', 0, NOVEMBER).perRun;
+    check('an item nobody can sell (the quiver) has no price but is no unknown value, so it holds no refusal back', den.unpriced.includes('/items/chimerical_quiver') && den.unknown.length === 0 && D.keysRefusal(den, 'profit', 'zero')?.reason === 'keys-over-chests');
+}
+{
+    // Chests 100 of which tokens 30; the keys are the case.
+    const run = (keysCost, more = {}) => ({ reward: 100, tokenValue: 30, keysCost, tokens: { tok: {} }, unknown: [], ...more }), why = (...a) => D.keysRefusal(...a);
+    check('keys over chests: refused with both figures; keys that cost as much as the chests or less are searched', JSON.stringify(why(run(101), 'profit')) === JSON.stringify({ reason: 'keys-over-chests', chests: 100, keys: 101, tokens: 'shop' }) && why(run(100), 'profit') === null && why(run(99), 'profit') === null);
+    check('tokens counted as 0: the chests are worth that much less', why(run(71), 'profit') === null && JSON.stringify(why(run(71), 'profit', 'zero')) === JSON.stringify({ reason: 'keys-over-chests', chests: 70, keys: 71, tokens: 'zero' }) && why(run(70), 'profit', 'zero') === null);
+    check('the other goals are never refused for their keys', ['exp', 'runs', 'tokens'].every((g) => why(run(1000), g) === null));
+    check('a reward with no known price holds the refusal back; an unpriced token does not once tokens count as 0', why(run(1000, { unknown: ['gem'] }), 'profit') === null && why(run(1000, { unknown: ['tok'] }), 'profit') === null && why(run(1000, { unknown: ['tok'] }), 'profit', 'zero')?.keys === 1000 && why(run(1000, { unknown: ['tok', 'gem'] }), 'profit', 'zero') === null);
 }
 {
     const S = { a: { itemHrid: 'x', costs: [{ itemHrid: 'tok', count: 10 }] }, b: { itemHrid: 'y', costs: [{ itemHrid: 'tok', count: 3 }] }, cape: { itemHrid: 'cape', costs: [{ itemHrid: 'tok', count: 1 }] }, other: { itemHrid: 'x', costs: [{ itemHrid: 'tok2', count: 1 }] } };
     const t = D.tokenTrade('tok', S, (h) => ({ x: 1000, y: 330 }[h] ?? 0));
     check('tokenTrade: the best price per token of its own trades; an item with no price is never the trade', t.itemHrid === 'y' && close(t.price, 110) && t.count === 3 && D.tokenTrade('tok2', S, () => 0) === null);
-    check('every trade of the shop file is one dungeon token for one item the game has', Object.values(shop).length === 27 && Object.values(shop).every((s) => items[s.itemHrid] && s.costs.length === 1 && D.isToken(items, s.costs[0].itemHrid)));
+    check('every trade of the shop file is one dungeon token for one item the game has', Object.values(shop).length === 35 && Object.values(shop).every((s) => items[s.itemHrid] && s.costs.length === 1 && D.isToken(items, s.costs[0].itemHrid)));
+    const temple = Object.values(shop).filter((s) => s.costs[0].itemHrid === '/items/constellation_token').map((s) => `${s.itemHrid.slice(7)} ${s.costs[0].count}`).sort().join(', ');
+    check('the Constellation Temple\'s eight trades (game data v1.20261223.0)', temple === 'balance_rune 1000, constellation_essence 1, dracos_eye 3000, gemini_sigil 2000, infinity_rune 2000, orions_light 2000, orions_star 2000, taurus_horn 3000', temple);
     check('coin and materials are no tokens', !D.isToken(items, '/items/coin') && !D.isToken(items, '/items/chimerical_essence'));
 }
 
@@ -99,6 +119,20 @@ const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ..
     const r = await runSynthetic(withDungeon({ failedShare: 0.2 }), DEN);
     check('a tier with 20 % failed runs is measured and not searched: only the base\'s 16 runs, the reason in the result', !r.outcome.stopped && r.runs === 16 && r.result.refused?.reason === 'failed-runs' && close(r.result.refused.failedShare.v, 0.2, 0.01) && r.result.refused.limit === 0.05 && r.result.steps.length === 0 && r.result.singles.length === 0, `runs ${r.runs} ${JSON.stringify(r.result?.refused)}`);
     check('its figures are still there, in the result and in result.md, with the reason', close(r.result.dungeon.completedPerHour.v, 6) && r.result.dungeon.seeds === 16 && r.result.dungeon.simHours === 800 && /Not searched:\*\* 20\.0 % of the runs fail, over the limit of 5\.0 %/.test(r.markdown) && r.lastProgress.stage === 'done', r.markdown);
+}
+{
+    // One finished run: chests 1.5 M, of it tokens 0.4 M. With 20 % failed runs a search that is let through stops right after its 16 measuring runs.
+    const sc = (keysCost, more = {}, model = {}) => withDungeon({ failedShare: 0.2, ...model, perRun: { reward: 1.5e6, tokenValue: 0.4e6, keysCost, net: 1.5e6 - keysCost, ...more } });
+    const r = await runSynthetic(sc(1.6e6), DEN);
+    check('keys over chests: refused before any run, the reason and both figures in the result', !r.outcome.stopped && r.runs === 0 && r.result.refused?.reason === 'keys-over-chests' && r.result.refused.keys === 1.6e6 && r.result.refused.chests === 1.5e6 && r.result.steps.length === 0 && r.result.singles.length === 0 && r.lastProgress.stage === 'done', `runs ${r.runs} ${JSON.stringify(r.result?.refused)}`);
+    check('result.md says so: nothing simulated, the keys, the chests', /Nothing was simulated/.test(r.markdown) && /Not searched:\*\* one finished run's keys cost 1\.60M and its chests are worth 1\.50M per player\./.test(r.markdown) && !/NaN|undefined/.test(r.markdown), r.markdown);
+    const [exp, runs, valued, zero] = [await runSynthetic(sc(1.6e6), { ...DEN, goal: 'exp' }), await runSynthetic(sc(1.6e6), { ...DEN, goal: 'runs' }), await runSynthetic(sc(1.2e6), DEN), await runSynthetic(sc(1.2e6), { ...DEN, tokens: 'zero' })];
+    check('the same keys with another goal: measured as before', [exp, runs].every((x) => x.runs === 16 && x.result.refused.reason === 'failed-runs'));
+    check('the search\'s own token setting decides: keys of 1.2 M are measured with the tokens valued, refused with no run at 0', valued.runs === 16 && valued.result.refused.reason === 'failed-runs' && zero.runs === 0 && zero.result.refused.reason === 'keys-over-chests' && /worth 1\.10M per player, tokens counted as 0\./.test(zero.markdown), zero.markdown);
+    const gem = await runSynthetic(sc(1.6e6, { unknown: ['/items/chaos_rune'], unpriced: ['/items/chaos_rune'] }), DEN);
+    check('a reward with no known price: not refused for its keys, and result.md names it', gem.runs === 16 && gem.result.refused.reason === 'failed-runs' && /The keys cost 1\.60M, more than the 1\.50M the chests are worth without chaos_rune, with no known price: searched/.test(gem.markdown), gem.markdown);
+    const lean = sc(1.2e6, {}, { failedShare: 0 }), poor = await runSynthetic({ ...lean, budgets: { Alice: scenario.budgets.Alice }, model: { ...lean.model, lootPerDay: 0 } }, { ...DEN, players: ['Alice'], 'max-up': 1 });
+    check('a party that loses Coin to its food is searched when the chests are worth more than the keys', poor.result.basePerUser < 0 && !poor.result.refused && poor.runs > 16, `${poor.result.basePerUser} ${JSON.stringify(poor.result.refused)} ${poor.runs}`);
 }
 {
     // Alice's body +2 is worth nothing in Coin here and 0.6 runs an hour; her legs +1 is worth Coin and no run: each goal must take its own.

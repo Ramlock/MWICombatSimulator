@@ -11,7 +11,7 @@
 //     sink   progress(p), partial(snapshot), round(r), stopped(snapshot, { replay }) (replay: this call made no run of its own, so a report already there says more and stays), final(snapshot, markdown) -> where the markdown went
 //     stop   { requested, done }: requested is true once the user asked to stop; done is 'accept' or 'skip' once he pressed one of the two stage buttons (the race stage running now ends at once, its runs in flight ended: Accept with its pick taken as it is; Skip with a pool that has no lock left unchanged); press(mode) is the core's (set by main()): the shell calls it on a press, never sets done itself; breathe(), optional, lets the shell's messages in (a 'stop' is only read between two pieces of work): the core awaits it inside its long work
 //     hash   sha1 hex of a text (the run keys)
-//     sim    { runParty, measureNeed, buildDtos, Trigger }: the engine's own functions and Trigger class; enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
+//     sim    { runParty, measureNeed, buildDtos, runValue, Trigger }: the engine's own functions and Trigger class; runValue(zone, tier): one finished dungeon run's value at the search's prices (engine.mjs dungeonRun's perRun; asked for a dungeon only); enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
 // Resolves with { stopped } (stopped: the search ended early, every finished run is in the store, the same call resumes).
 import { applyOps } from '../../src/whatif/applyOps.mjs';
 import { makePricer, MARKET_TAX, TAX_LABEL, upgradeLevels, swapLevelsOf } from './prices.mjs';
@@ -42,7 +42,7 @@ import { createRunQueue } from './queue.mjs';
 import { lootOf, suppliesOf, barsFrom, diffStat as diffStatBy, buyerNet, acceptBoth, scoreOf, rankEst, rankAcceptedFirst } from './buyer.mjs';
 import { makeArg, list } from './options.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs'; // the run key, shared with the places look (look.mjs)
-import { dungeonOf, dungeonFigures, refusalOf, tokensAtZero, goalFigure, TOKEN_VALUES, DUNGEON_GOALS, FAILED_RUNS_LIMIT } from '../../src/whatif/dungeon.mjs'; // a dungeon run's value, its goals and the failed-runs rule
+import { dungeonOf, dungeonFigures, refusalOf, keysRefusal, keysAgainstChests, tokensAtZero, goalFigure, TOKEN_VALUES, DUNGEON_GOALS, FAILED_RUNS_LIMIT } from '../../src/whatif/dungeon.mjs'; // a dungeon run's value, its goals and the failed-runs rule
 import { zoneOf } from './zone-arg.mjs'; // --zone checked against the game's combat zones (Git Bash path conversion undone)
 import { gameMap, RULES } from './gameData.mjs'; // the game maps of the set the rules setting picks
 import abilitySlotsLevelRequirementList from '../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
@@ -1228,8 +1228,11 @@ export async function main(settings, seams) {
         searchResult = result;
         result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
         let baseOps = [], spent = zeroSpend(budgets);
-        // A dungeon is measured first: result.dungeon has its figures as the party stands, and a tier that often fails is not searched (refuse).
+        // A search for profit where one finished run's keys cost more than its chests are worth is refused before any run (keysRefusal). Else a dungeon is
+        // measured first: result.dungeon has its figures as the party stands, and a tier that often fails is not searched (refuse).
         if (dungeon) {
+            const perRun = sim.runValue(options.zone, options.tier), pointless = keysRefusal(perRun, goal, tokens);
+            if (pointless) { result.dungeon = { perRun }; return refuse(result, pointless); }
             report({ stage: 'dungeon' });
             if (!await ensure(req([], unitH, finK, 'base'))) return stop(result);
             result.dungeon = { ...dungeonFigures(pick([], unitH, finK).map((s) => cpOf([], s, unitH)), (df) => tMult(coverage, df)), coverage, failedLimit: FAILED_RUNS_LIMIT };
@@ -1559,23 +1562,26 @@ export async function main(settings, seams) {
         if (!d) return [];
         const num = (x) => (Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : Math.abs(x) >= 1e3 ? (x / 1e3).toFixed(1) + 'K' : x.toFixed(2)), pct = (x) => (100 * x).toFixed(1) + ' %', short = (h) => h.split('/').pop();
         const m = (f, show = num) => (f ? `${show(f.v)}${f.pm === null ? '' : ` ± ${show(f.pm)}`}` : '-');
-        const r = d.perRun, L = ['## The dungeon, with the party as it stands', '', `${dungeonName} T${options.tier}, ${setups0.length} players, ${d.seeds} seeds, ${Math.round(d.simHours)} simulated hours; ranges at ${(d.coverage * 100).toFixed(0)}% coverage. Party totals.`, '',
+        const r = d.perRun, L = !d.seeds ? ['## The dungeon', '', `${dungeonName} T${options.tier}, ${setups0.length} players. Nothing was simulated.`, ''] : ['## The dungeon, with the party as it stands', '', `${dungeonName} T${options.tier}, ${setups0.length} players, ${d.seeds} seeds, ${Math.round(d.simHours)} simulated hours; ranges at ${(d.coverage * 100).toFixed(0)}% coverage. Party totals.`, '',
             '| Completed runs per hour | Failed runs | Profit per day | Profit per day, tokens at 0 | Token value per day | EXP per hour |', '|---|---|---|---|---|---|',
-            `| ${m(d.completedPerHour)} | ${m(d.failedShare, pct)} | ${m(d.profitPerDay)} | ${m(d.profitTokensZeroPerDay)} | ${m(d.tokenValuePerDay)} | ${m(d.expPerHour)} |`, '',
-            `One completed run, per player, ${TAX_LABEL}: rewards ${num(r.reward)} (of it tokens ${num(r.tokenValue)}), keys ${num(r.keysCost)}, net ${num(r.net)}. A failed run costs no key.`];
+            `| ${m(d.completedPerHour)} | ${m(d.failedShare, pct)} | ${m(d.profitPerDay)} | ${m(d.profitTokensZeroPerDay)} | ${m(d.tokenValuePerDay)} | ${m(d.expPerHour)} |`, ''];
+        L.push(`One completed run, per player, ${TAX_LABEL}: rewards ${num(r.reward)} (of it tokens ${num(r.tokenValue)}), keys ${num(r.keysCost)}, net ${num(r.net)}. A failed run costs no key.`);
         for (const [h, t] of Object.entries(r.tokens)) L.push('', t.trade ? `${short(h)}: traded for ${short(t.trade.itemHrid)}, ${t.trade.count} each.` : `${short(h)}: no shop trade known.`);
         if (r.shut.length) L.push('', `Left shut, the key costs more than the contents: ${r.shut.map(short).join(', ')}.`);
         if (r.unpriced.length) L.push('', `No price known, counted as 0: ${r.unpriced.map(short).join(', ')}.`);
-        if (result.refused) L.push('', `**Not searched:** ${refusedMd(result.refused, pct, short)}`);
+        const k = keysAgainstChests(r, tokens);
+        if (goal === 'profit' && k.keys > k.chests && k.unknown.length) L.push('', `The keys cost ${num(k.keys)}, more than the ${num(k.chests)} the chests are worth without ${k.unknown.map(short).join(', ')}, with no known price: searched, since the chests may be worth more.`);
+        if (result.refused) L.push('', `**Not searched:** ${refusedMd(result.refused, pct, short, num)}`);
         return [...L, ''];
     }
-    const refusedMd = (why, pct, short) => ({
+    const refusedMd = (why, pct, short, num) => ({
+        'keys-over-chests': () => `one finished run's keys cost ${num(why.keys)} and its chests are worth ${num(why.chests)} per player${why.tokens === 'zero' ? ', tokens counted as 0' : ''}. A faster party pays the same for its keys, so no change can make this dungeon pay.`,
         'failed-runs': () => `${pct(why.failedShare.v)} of the runs fail, over the limit of ${pct(why.limit)}. So many failed runs hide what a change does.`,
         'no-run': () => 'no run ended in the simulated hours.',
         'no-token-price': () => `the goal is the tokens' value, and ${why.tokens.map(short).join(', ')} has no known shop trade.`,
     }[why.reason]());
-    // A dungeon measured and not searched (a tier the party often fails is shown, its search refused with the reason): a finished result with
-    // result.dungeon and result.refused, no steps and no single changes.
+    // A dungeon not searched, with the reason: before any run (result.dungeon then holds perRun alone, no seeds), or once measured (a tier the party often
+    // fails is shown, its search refused). A finished result with result.dungeon and result.refused, no steps and no single changes.
     function refuse(result, refused) {
         result.refused = refused;
         timing(result);

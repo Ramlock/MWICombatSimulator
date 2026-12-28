@@ -25,7 +25,7 @@ Commit documented: `95db2f6`. Directory `src/combatsimulator/data/`, all importe
 | src/combatsimulator/data/labyrinthCrateDetailMap.json (30482) | 9 crates → arrays of buffs | src/combatsimulator/labyrinth.js:2, :12 | buff types for non-combat skills, `efficiency`, `labyrinth_double_progress`, `success_rate` |
 | src/combatsimulator/data/labyrinthUpgradeDetailMap.json (2138) | 5 labyrinth upgrades (each is one buff + `maxLevel`) | src/combatsimulator/labyrinthUpgrade.js:2, :9-14; `src/main.js:6`, `:200` | none |
 | src/combatsimulator/data/openableLootDropMap.json (38282) | loot tables of 22 openable items | `src/main.js:21`, `:4695-4725` (small/medium/large treasure chest prices only); `tools/whatif/engine.mjs` (the dungeon chests, `whatif-dungeons.md`) | the openable items that are neither of these |
-| src/combatsimulator/data/dungeonShopItemDetailMap.json (9393) | the 27 trades of the game's Dungeon Shop (one dungeon token for one item each), the `/shop_categories/dungeon` entries of the game's `shopItemDetailMap` (v1.20260220.0) | `tools/whatif/engine.mjs` (what a token is worth, `whatif-dungeons.md`) | all but `itemHrid` and `costs` |
+| src/combatsimulator/data/dungeonShopItemDetailMap.json (12176) | the 35 trades of the game's Dungeon Shop (one dungeon token for one item each), the `/shop_categories/dungeon` entries of the game's `shopItemDetailMap` (v1.20261223.0) | `tools/whatif/engine.mjs` (what a token is worth, `whatif-dungeons.md`) | all but `itemHrid` and `costs` |
 | src/combatsimulator/data/personalBuffTypeDetailMap.json (9390) | 12 personal buff types | **no importer** | all (values re-typed in `src/worker.js:50-121`) |
 
 ## Whole files or field groups loaded but unused by the engine

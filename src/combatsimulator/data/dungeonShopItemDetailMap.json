@@ -11,6 +11,18 @@
         ],
         "sortIndex": 44
     },
+    "/shop_items/balance_rune": {
+        "hrid": "/shop_items/balance_rune",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/balance_rune",
+        "costs": [
+            {
+                "itemHrid": "/items/constellation_token",
+                "count": 1000
+            }
+        ],
+        "sortIndex": 64
+    },
     "/shop_items/bishops_scroll": {
         "hrid": "/shop_items/bishops_scroll",
         "category": "/shop_categories/dungeon",
@@ -58,6 +70,18 @@
             }
         ],
         "sortIndex": 42
+    },
+    "/shop_items/constellation_essence": {
+        "hrid": "/shop_items/constellation_essence",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/constellation_essence",
+        "costs": [
+            {
+                "itemHrid": "/items/constellation_token",
+                "count": 1
+            }
+        ],
+        "sortIndex": 63
     },
     "/shop_items/corsair_crest": {
         "hrid": "/shop_items/corsair_crest",
@@ -107,6 +131,18 @@
         ],
         "sortIndex": 40
     },
+    "/shop_items/dracos_eye": {
+        "hrid": "/shop_items/dracos_eye",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/dracos_eye",
+        "costs": [
+            {
+                "itemHrid": "/items/constellation_token",
+                "count": 3000
+            }
+        ],
+        "sortIndex": 69
+    },
     "/shop_items/enchanted_cloak": {
         "hrid": "/shop_items/enchanted_cloak",
         "category": "/shop_categories/dungeon",
@@ -131,6 +167,18 @@
         ],
         "sortIndex": 49
     },
+    "/shop_items/gemini_sigil": {
+        "hrid": "/shop_items/gemini_sigil",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/gemini_sigil",
+        "costs": [
+            {
+                "itemHrid": "/items/constellation_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 66
+    },
     "/shop_items/griffin_leather": {
         "hrid": "/shop_items/griffin_leather",
         "category": "/shop_categories/dungeon",
@@ -154,6 +202,18 @@
             }
         ],
         "sortIndex": 41
+    },
+    "/shop_items/infinity_rune": {
+        "hrid": "/shop_items/infinity_rune",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/infinity_rune",
+        "costs": [
+            {
+                "itemHrid": "/items/constellation_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 65
     },
     "/shop_items/jackalope_antler": {
         "hrid": "/shop_items/jackalope_antler",
@@ -251,6 +311,30 @@
         ],
         "sortIndex": 57
     },
+    "/shop_items/orions_light": {
+        "hrid": "/shop_items/orions_light",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/orions_light",
+        "costs": [
+            {
+                "itemHrid": "/items/constellation_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 67
+    },
+    "/shop_items/orions_star": {
+        "hrid": "/shop_items/orions_star",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/orions_star",
+        "costs": [
+            {
+                "itemHrid": "/items/constellation_token",
+                "count": 2000
+            }
+        ],
+        "sortIndex": 68
+    },
     "/shop_items/pirate_essence": {
         "hrid": "/shop_items/pirate_essence",
         "category": "/shop_categories/dungeon",
@@ -322,5 +406,17 @@
             }
         ],
         "sortIndex": 54
+    },
+    "/shop_items/taurus_horn": {
+        "hrid": "/shop_items/taurus_horn",
+        "category": "/shop_categories/dungeon",
+        "itemHrid": "/items/taurus_horn",
+        "costs": [
+            {
+                "itemHrid": "/items/constellation_token",
+                "count": 3000
+            }
+        ],
+        "sortIndex": 70
     }
 }

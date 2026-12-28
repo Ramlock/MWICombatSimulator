@@ -10,7 +10,7 @@
 //   request   the search's own flags/levers the runner puts over the window's request (applyScenarioToRequest)
 //   places    optional { '<zone>#<tier>': { lootPerDay, deathsPerHour, ... } }: model fields that differ at that place (the places search's tests)
 //   model     { lootPerDay (party loot after tax per day), lootSd50 (its sd at 50 sim hours; falls as 1/sqrt(hours/50)), supplies { <player>: per day },
-//               dungeon (optional, for a dungeon zone: { completedPerHour, runsSd50, failedShare, tokenValuePerDay (party), tokensUnpriced }; an effect's `runs` moves the completed runs an hour),
+//               dungeon (optional, for a dungeon zone: { completedPerHour, runsSd50, failedShare, tokenValuePerDay (party), tokensUnpriced, perRun (fields of one run's value: engine.mjs dungeonRun) }; an effect's `runs` moves the completed runs an hour),
 //               suppliesSd50, need { <player>: { hp, mp } per hour }, deathsPerHour, encountersPerHour, expPerHour, msPerRun (pause per run, for a page run) }
 //   effects   [{ match: { op, player, slot|index, delta|item ... }, loot, supplies, searchBonus, noiseSd, note }]: what one op of a task changes, the first match wins, an op
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
@@ -56,13 +56,19 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     const cp = { simHours: h, players, party: { profitAfterTaxPerDay: loot - consumables, consumablesPerDay: consumables, expPerHour: m.expPerHour, deathsPerHour: m.deathsPerHour }, encountersPerHour: m.encountersPerHour };
     if (!m.dungeon) return cp;
     // A dungeon's checkpoint, with the fields engine.mjs metrics gives it.
-    const { completedPerHour, failedShare, runsSd50 = 0, tokenValuePerDay = 0, tokensUnpriced = [] } = m.dungeon;
+    const { completedPerHour, failedShare, runsSd50 = 0, tokenValuePerDay = 0 } = m.dungeon;
     const perHour = Math.max(0, completedPerHour + eff.reduce((a, e) => a + (e?.runs ?? 0), 0) + runsSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|runs`, h));
     const completed = Math.round(perHour * h), failed = failedShare < 1 ? Math.round(completed * failedShare / (1 - failedShare)) : Math.round(h), ended = completed + failed;
     cp.party.tokenValuePerDay = tokenValuePerDay;
     for (const p of Object.values(players)) p.tokenValuePerDay = tokenValuePerDay / names.length;
-    cp.dungeon = { completed, failed, failedShare: ended ? failed / ended : null, completedPerHour: perHour, perRun: { net: 0, reward: 0, tokenValue: 0, keysCost: 0, keys: {}, shut: [], tokens: {}, tokensUnpriced, unpriced: tokensUnpriced } };
+    cp.dungeon = { completed, failed, failedShare: ended ? failed / ended : null, completedPerHour: perHour, perRun: perRunOf(m) };
     return cp;
+}
+
+// One run's value as the scenario has it: the model's dungeon.perRun over a run that gives nothing and costs nothing.
+function perRunOf(model) {
+    const { tokensUnpriced = [], perRun = {} } = model.dungeon;
+    return { net: 0, reward: 0, tokenValue: 0, keysCost: 0, keys: {}, shut: [], tokens: {}, tokensUnpriced, unknown: tokensUnpriced, unpriced: tokensUnpriced, ...perRun };
 }
 
 // The pool seam: run(task) resolves with the run's result (after msPerRun, so a page can watch the search); null when drop(test) was called while it
@@ -90,6 +96,7 @@ export function createSyntheticPool(scenario, { confirmOffset = 10000, msOf = nu
 export function syntheticSim(realSim, scenario) {
     return {
         ...realSim,
+        ...(scenario.model.dungeon ? { runValue: () => perRunOf(scenario.model) } : {}),
         ...(scenario.enhanceAny ? { enhanceBar: () => null } : {}), // low gear whose enhancement steps have known answers: the best-in-slot rule is off
         async measureNeed({ seeds, hours = 20 }) {
             return { hours, seeds, perSeed: [], mean: structuredClone(scenario.model.need), sources: { hp: [], mp: [] } };
@@ -154,7 +161,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
             stopped(s) { result = s; },
             final(s, md) { result = s; markdown = md; return 'memory'; },
         },
-        sim: syntheticSim({ runParty: E.runParty, measureNeed: E.measureNeed, buildDtos: E.buildDtos, Trigger }, scenario),
+        sim: syntheticSim({ runParty: E.runParty, measureNeed: E.measureNeed, buildDtos: E.buildDtos, runValue: (hrid, tier) => E.dungeonRun(hrid, tier, E.loadPrices()).perRun, Trigger }, scenario),
     };
     const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic' };
     const outcome = await main(settings, seams);

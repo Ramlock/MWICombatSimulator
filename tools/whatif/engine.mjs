@@ -192,6 +192,7 @@ export function dungeonRun(hrid, tier, prices, typed = {}) {
             net: reward - keysCost, reward, tokenValue, keysCost, keys: Object.fromEntries(keys), shut,
             tokens: Object.fromEntries(tokens.map(([h, n]) => [h, { count: n, trade: trades[h] ?? null }])),
             tokensUnpriced: tokens.filter(([h]) => valueOf(h) === null).map(([h]) => h),
+            unknown: [...drops.keys()].filter((h) => valueOf(h) === null && (itemDetailMap[h].isTradable || isToken(itemDetailMap, h))), // could be worth Coin, and nobody knows how much; an item the game does not let anyone sell (a cape) is worth 0 for sure
             unpriced: [...[...drops.keys()].filter((h) => valueOf(h) === null), ...[...keys.keys()].filter((h) => keyCost(h) === null)], // counted as 0: no price known
         },
     };

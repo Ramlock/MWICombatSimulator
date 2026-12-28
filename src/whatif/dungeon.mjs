@@ -93,6 +93,24 @@ export function dungeonFigures(cps, tOf) {
     };
 }
 
+// Why a search for profit is not started at all, before any run, or null. One finished run's keys against its chests, per player, at the search's own
+// prices and token setting (perRun: engine.mjs dungeonRun). A faster party spends less food and drink a run, but the keys' price does not move: with
+// keys that cost more than the chests are worth, no change can make the dungeon pay. Food and drink are left out on purpose: a party that loses Coin
+// to them today is searched. A reward that could be sold and has no known price (perRun.unknown) may be worth anything, so it is never refused then.
+// { reason: 'keys-over-chests', chests, keys, tokens }.
+export function keysRefusal(perRun, goal, tokens = 'shop') {
+    if (goal !== 'profit') return null;
+    const { chests, keys, unknown } = keysAgainstChests(perRun, tokens);
+    return keys > chests && !unknown.length ? { reason: 'keys-over-chests', chests, keys, tokens } : null;
+}
+
+// One finished run's chests and keys, in Coin per player, and the rewards with no known price that could still change the answer: with the tokens
+// counted as 0, a token's price is no longer one of them.
+export function keysAgainstChests(perRun, tokens = 'shop') {
+    const zero = tokens === 'zero';
+    return { chests: perRun.reward - (zero ? perRun.tokenValue : 0), keys: perRun.keysCost, unknown: (perRun.unknown ?? []).filter((h) => !(zero && h in perRun.tokens)) };
+}
+
 // Why a measured dungeon is not searched, or null: { reason: 'no-run' } (no run ended in the measured hours), { reason: 'failed-runs', failedShare, limit },
 // or { reason: 'no-token-price', tokens } (the token goal with no shop trade known for the dungeon's token).
 export function refusalOf(figures, goal, limit = FAILED_RUNS_LIMIT) {
