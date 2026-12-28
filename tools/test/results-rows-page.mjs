@@ -66,18 +66,25 @@ try {
         return until(`!!document.querySelector('${LIST} .ability-exp')`);
     };
     const importSolo = async (what) => {
+        await js(`document.getElementById('buttonImportExport').click(), true`);
+        await until(`document.getElementById('importExportModal').classList.contains('show')`, 10000);
+        await js(`document.getElementById('solo-tab').click(), true`);
+        await wait(300);
         await js(`(() => { document.getElementById('inputSetSolo').value = ${JSON.stringify(JSON.stringify(what))}; document.getElementById('buttonImportSet').click(); return true; })()`);
-        await wait(800);
+        await until(`!document.querySelector('.modal.show, .modal-backdrop')`, 10000);
+        await wait(500);
     };
 
     await size(1920, 1080);
     await page.send('Page.navigate', { url: base });
     check('the page loads with its zones', await until(`document.getElementById('selectZone')?.options.length > 3`, 30000));
-    await js(`window.alert = () => {}, true`);
+    await js(`window.__alerts = [], window.alert = (text) => { window.__alerts.push(String(text)); }, true`);
     await importSolo(setup);
     await js(`localStorage.setItem('whatIfExport:Alpha', ${JSON.stringify(JSON.stringify({ name: 'Alpha', inventory: [], learnedAbilities }))}), true`);
-    await js(`(() => { const z = document.getElementById('selectZone'); z.value = '/actions/combat/swamp_planet'; z.dispatchEvent(new Event('change', { bubbles: true })); const d = document.getElementById('inputSimulationTime'); d.value = '24'; d.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    check('a run fills the list', await run());
+    await js(`(() => { const z = document.getElementById('selectZone'); z.value = '/actions/combat/swamp_planet'; z.dispatchEvent(new Event('change', { bubbles: true })); const d = document.getElementById('inputSimulationTime'); d.value = '24'; d.dispatchEvent(new Event('input', { bubbles: true })); for (let i = 1; i <= 5; i++) { const c = document.getElementById('player' + i); if (c.checked !== (i === 1)) c.click(); } return true; })()`);
+    const filled = await run();
+    check('a run fills the list', filled, await js(`({ alerts: window.__alerts, error: document.querySelector('#errorModal.show')?.innerText.slice(0, 600) ?? null, names: [...document.querySelectorAll('.player-checkbox')].map((c) => c.checked) })`));
+    if (!filled) throw new Error('no result to read: the checks after this one need it');
     const rows = await rowsNow();
     console.log('     ' + JSON.stringify(rows));
     check('a row for each of the four abilities, most casts first', rows.length === 4 && rows.every((r, i) => !i || rows[i - 1].values[0] >= r.values[0]) && held.every(([a]) => rows.some((r) => r.ability === A(a))), rows);
