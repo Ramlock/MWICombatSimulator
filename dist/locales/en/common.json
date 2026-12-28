@@ -3,7 +3,9 @@
     "priceSettings": {
         "title": "Price Settings",
         "consumablePrices": "Consumable Prices",
-        "dropPrices": "Drop Prices"
+        "dropPrices": "Drop Prices",
+        "countCowbells": "Count a loose Cowbell as a tenth of a Bag of 10 Cowbells, less its 18% market tax",
+        "countCowbellsHint": "Off, it counts 0: a loose Cowbell can be neither sold nor put in a bag. The Cowbells in treasure chests and the What-if follow this too."
     },
     "talismans": {
         "title": "Talismans",
@@ -137,6 +139,7 @@
     "or": "OR",
     "import": "Import",
     "exportGroupSolo": "Export Group/Solo",
+    "noZoneTicked": "Tick at least one zone to simulate.",
     "noWipeEvents": "No Wipe Events",
     "noWipeEventsDetected": "No Wipe Events Detected",
     "WipeEvents": "Wipe Events",
@@ -363,6 +366,8 @@
             "partHalving": "Narrowing down, round {{n}}",
             "partStep": "Change {{n}}",
             "partConfirmation": "Final check of the whole set",
+            "chartShow": "Show chart",
+            "chartHide": "Hide chart",
             "partBase": "Your setup as it is, last measurement",
             "partBaseTip": "No change was picked. Longer runs of your setup as it is now give a precise profit figure; no change is tried any more.",
             "optionsLeft": "{{n}} options left",
@@ -404,13 +409,19 @@
         "chart": {
             "round": "Round",
             "toBeat": "to beat",
+            "limit": "your limit",
+            "limits": "the players' limits",
             "paybackUp": "{{col}} (shorter is up)",
             "rounds": "{{n}} rounds",
             "roundsOne": "{{n}} round",
             "running": "running",
             "firstLook": "First look: figures from the first runs, no lines yet.",
-            "noFigures": "No change has the {{n}} fresh runs a figure needs yet.",
-            "noFiguresEnded": "No change reached the {{n}} fresh runs a figure needs.",
+            "noFigures": "Waiting for the first run.",
+            "noFiguresEnded": "No change left to draw.",
+            "legendRough": "Hollow mark: a rough figure (under {{n}} runs, or too few fresh runs yet).",
+            "legendNear": "Outlined mark: about at your limit, no longer measured.",
+            "noPayback": "{{n}} changes are not drawn: with a gain of 0 or less they have no payback.",
+            "noPaybackOne": "{{n}} change is not drawn: with a gain of 0 or less it has no payback.",
             "noRounds": "{{stage}}: ended before its first round finished, so there is no chart.",
             "tipFigure": "{{value}} [{{low}}, {{high}}] · round {{round}}",
             "tipFigureOne": "{{value}} · round {{round}}",
@@ -424,6 +435,10 @@
             "roundFinished": "round {{n}} finished",
             "roundSkipped": "round {{n}} · ended by you",
             "slotEmpty": "empty",
+            "limitK": "Smallest gain worth showing",
+            "limitDay": "{{v}} a day",
+            "limitHour": "{{v}} exp an hour",
+            "limitTip": "Your limit: a change that stays under it even at its best is ruled out, and one still too near it to tell after {{n}} runs is no longer measured. The share is of the buyer's own profit per day.",
             "simHours": "simulated hours",
             "contending": "still in the running",
             "paused": "set aside for now",
@@ -445,6 +460,7 @@
             "sortedByLater": "sorted by {{col}} once figures exist",
             "col": { "candidate": "Change", "cost": "Cost", "hours": "Hours simulated", "payback": "Payback", "status": "Status" },
             "hoursTitle": "{{search}} h of search runs + {{fresh}} h of fresh runs",
+            "state": { "waiting": "waiting", "waitingTip": "its first run has not finished yet", "measuring": "measuring", "measuringOf": "measuring ({{n}} of {{of}})", "roughTip": "a rough figure: it firms up from {{of}} runs on", "ownTip": "a rough figure: from the search's own {{n}} runs, until {{of}} fresh runs are in ({{fresh}} so far)", "leader": "leader", "paused": "set aside", "near": "about at your limit" },
             "status": { "contending": "still measuring", "contendingTip": "in the running; not yet checked on enough fresh runs", "paused": "set aside", "pausedTip": "comes back by itself if the leaders' ranges widen", "confirmed": "clear gain", "confirmedTip": "the range lies entirely above 0, checked on fresh runs", "few": "still measuring", "fewTip": "{{n}} fresh runs so far; {{more}} more before the range is final", "first": "still measuring", "firstTip": "first look, runs so far: {{n}}", "tooFew": "still measuring", "tooFewTip": "no fresh runs yet", "refuted": "ruled out", "refutedTip": "ruled out", "near": "about at your limit", "nearTip": "after {{n}} runs its range still reaches both sides of your Smallest gain worth showing, so it is not measured further: not picked, and not ruled out", "zero": "no clear change yet", "zeroTip": "not yet different from no change", "loses": "party loses loot", "losesTip": "the shared loot per user falls, even though the buyer's own gain is not clearly different from 0", "books": "ability books", "booksTip": "measured once by the ability-books stage, not raced; bought before the race's pick when it pays back sooner", "bestTip": "Best candidate so far: {{items}} ({{figures}}; fresh runs: {{n}})" },
             "tooFew": "no fresh runs yet",
             "needsMoreRuns": "Needs more runs before a figure can be shown",
@@ -491,7 +507,7 @@
                     "barExp": "best case under {{pct}} % of the party's EXP per hour ({{bar}})",
                     "barField": ", your Smallest gain worth showing",
                     "near": "about at your Smallest gain worth showing ({{bar}}): still too near to tell after {{n}} runs, so not measured further",
-                    "payback": "cannot pay back within {{days}} days, even at its best",
+                    "payback": "cannot pay back within {{days}}, even at its best",
                     "beaten": "beaten by {{by}}",
                     "tied": "tied with {{by}}",
                     "apart": "unknown cost: {{note}}",
@@ -616,6 +632,8 @@
             "skippedNoExportOne": "{{n}} player skipped by {{levers}}",
             "pricesSnapshot": "Prices: market snapshot of {{when}} ({{elapsed}} old when shown).",
             "pricesCommitted": "Prices: the simulator's own saved snapshot of {{when}} ({{elapsed}} old), not the market of now.",
+            "cowbells": "Cowbells counted",
+            "cowbellsTip": "Each loose Cowbell counts here as a tenth of a Bag of 10 Cowbells, less its 18% market tax: the switch in Price Settings was on when this was started.",
             "upperNote": "≤: the cost is only an upper bound (ability books without the experience already inside the level)."
         },
         "payback": { "under": "< {{n}} day", "days": "{{n}} days", "daysOne": "{{n}} day", "months": "{{n}} months", "years": "{{n}} years", "over": "over {{n}} years", "overTip": "Past 5 years, market prices alone will have moved too far for this figure to mean anything." },
@@ -696,12 +714,10 @@
         "unverifiedTitle": "Rules not verified",
         "unverifiedHint": "No source settles these; each starts at upstream's reading.",
         "toggles": {
-            "CHARGE_USES_CAST_SPEED": "Cast speed shortens a charge (Dragonbreath)",
             "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "A stun or silence during a charge spends its cooldown",
             "SPECIAL_ONCE_AT_BEST_GRADE": "Each special talisman modifier counts once, at its best grade"
         },
         "notes": {
-            "dragonbreathHit": "Dragonbreath's hit: the usual hit chance with 10 + Attack level against 10 + Defense level.",
             "thornsCritSource": "Thorns and retaliation crit with their owner's critical rate and damage.",
             "smiteCurve": "Smite grows in a straight line with the target's max HP, full at 10,000."
         }
