@@ -40,6 +40,7 @@ export const skillLevelOn = (xp, xpPerHour, day, table) => levelOn(skillClock(xp
 // The first whole day index after `day` on which the clock's level, read at the middle of that day, differs from its level at the
 // middle of `day`; Infinity when it never moves again (no XP coming in, or the top level reached).
 function nextMove(clock, day, table) {
+    if (!Number.isFinite(clock.xp)) throw new Error('payback: a clock without its XP'); // (the search below would never end)
     const lv = levelOn(clock, day + 0.5, table);
     if (!(clock.perDay > 0) || lv >= table.length) return Infinity;
     let d = Math.max(day + 1, Math.ceil((table[lv] - clock.xp) / clock.perDay - 0.5));

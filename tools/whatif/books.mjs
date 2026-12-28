@@ -8,7 +8,7 @@
 // The rows carry no figure of their own: the payback is payback() of the change at the recommended level, at the centre gain per level.
 import { payback, abilityClock, HORIZON_DAYS } from '../../src/whatif/payback.mjs';
 import { measureLadder, booksChangeAt, switchChangeAt, stopOf, precisions } from './ladder.mjs';
-import { BOOK_OF, XP, MAX_LEVEL, xpAt, booksNeeded, slotOpen } from './levers/houses.mjs';
+import { BOOK_OF, XP, MAX_LEVEL, xpAt, xpOfLearned, booksNeeded, slotOpen } from './levers/houses.mjs';
 import { gameMap } from './gameData.mjs'; // the game maps of the set the rules setting picks
 import { playerFit, abilityMisfit } from './stylefit.mjs';
 const abilityDetailMap = gameMap('abilityDetailMap'), itemDetailMap = gameMap('itemDetailMap');
@@ -108,7 +108,7 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
         if (!sold && !gainsOfAll) continue;
         const perDay = perDayOf(usesNow, ability);
         if (perDay === null) { if (sold) apart.push({ ...base, from: L0, note: 'casts a day unknown (runs recorded before the count existed): start a new search' }); continue; }
-        const ex = learned?.find((l) => l.abilityHrid === ability && Number(l.level) === L0), xpNow = ex ? Number(ex.experience) : xpAt(L0);
+        const ex = learned?.find((l) => l.abilityHrid === ability && Number(l.level) === L0 && xpOfLearned(l) !== null), xpNow = ex ? xpOfLearned(ex) : xpAt(L0);
         const ops = (levels) => [{ op: 'abilityLevel', player, index: i, delta: levels }];
         const ladder = await abilityLadder({ ability, from: L0, xp: xpNow, unit, perDay, limit: lim, schedule, measure: (levels, k, h) => measure(ops(levels), k, h) });
         if (ladder === null) return null;

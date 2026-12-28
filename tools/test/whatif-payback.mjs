@@ -71,6 +71,8 @@ const books = (x0, add, r, g, cost) => ({ cost, gain: 0, leads: [{ gainPerLevel:
     check(bad.length === 0, `books: the same break-even day as the books report's reference on ${cases.length} made-up inputs`, JSON.stringify(bad.slice(0, 5)));
     check(got[6][0] === null && got[6][1] === null, 'books: the never case (null within the days looked at)');
     check(payback(books(...cases[7]), { table: XP }) === 1e6 / (5000 * 5), 'books: an ability not cast keeps its lead: cost over gain per level times the levels');
+    let refused = ''; try { payback({ cost: 1e6, gain: 0, leads: [{ gainPerLevel: 1000, with: { xp: NaN, perDay: 40 }, without: { xp: 0, perDay: 40 } }] }, { table: XP, maxDays: 365 }); } catch (e) { refused = e.message; }
+    check(/without its XP/.test(refused), 'clock: one without its XP is refused, never followed for ever', refused);
     // A lead that shrinks to nothing: both clocks reach level 200, the summed difference stops growing, and no end of days pays back.
     const x0 = XP[195], add = XP[199] - XP[195], r = (XP[199] - XP[195]) / 50; // with is at 200 now, without reaches it in 50 days
     const covered = breakEven(x0, add, r, 1000, Infinity, 60); // never: but read the sum the reference reaches in 60 days

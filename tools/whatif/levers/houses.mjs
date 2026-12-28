@@ -79,10 +79,12 @@ export function booksNeeded(xpNow, to, bookXp, first = false) {
 }
 
 // What a player has of each ability before the search: { <ability>: { level, xp, exact } }. `base`: his setup as the search found it; `learned`: the
-// exporter's learnedAbilities, or null. A held ability the export does not list at its level counts the XP at the start of the level (exact: false).
+// exporter's learnedAbilities, or null. A held ability the export does not list at its level, or one listed with no XP figure (a teammate's: the game shows only
+// its level), counts the XP at the start of the level (exact: false).
+export const xpOfLearned = (l) => (l?.experience == null || !Number.isFinite(Number(l.experience)) ? null : Number(l.experience));
 export function ownedAbilities(base, learned) {
     const out = {};
-    for (const l of learned || []) if (Number(l.level) > 0) out[l.abilityHrid] = { level: Number(l.level), xp: Number(l.experience), exact: true };
+    for (const l of learned || []) if (Number(l.level) > 0) { const xp = xpOfLearned(l); out[l.abilityHrid] = { level: Number(l.level), xp: xp ?? xpAt(Number(l.level)), exact: xp !== null }; }
     for (const a of base.abilities || []) {
         const level = Number(a?.level);
         if (a?.abilityHrid && out[a.abilityHrid]?.level !== level) out[a.abilityHrid] = { level, xp: xpAt(level), exact: false };
