@@ -209,7 +209,15 @@ class SimResult {
         this.encounters++;
     }
 
-    addAttack(source, target, ability, hit) {
+    // hit: the damage, or "miss". The talisman parts of it are kept apart too (talismanHits, there only once one happened): echo, the hit is Echo's repeat;
+    // overkill, the part of the damage that Overkill carried over. `attacks` holds the whole hit either way.
+    addAttack(source, target, ability, hit, { echo = false, overkill = 0 } = {}) {
+        if (echo || overkill > 0) {
+            const byTarget = (this.talismanHits ??= {})[source.hrid] ??= {};
+            const part = (byTarget[target.hrid] ??= {})[ability] ??= { echo: {}, overkill: 0 };
+            if (echo) part.echo[hit] = (part.echo[hit] ?? 0) + 1;
+            part.overkill += overkill;
+        }
         if (!this.attacks[source.hrid]) {
             this.attacks[source.hrid] = {};
         }

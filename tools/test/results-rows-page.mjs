@@ -1,6 +1,6 @@
-// Test: the built page (dist/) shows the abilities' experience under the experience list, in our own headless Chrome, served from dist/ by this test:
-// a real run of an invented mage, first with the ability experience of a Tracker import, then without it. Needs a built dist/ (npx webpack) and network for the CDN scripts.
-// Usage: node tools/test/ability-exp-page.mjs [--shots <dir>]   Exit code 0 on pass, 1 on fail. --shots saves the list in three languages (dark) and the whole results column.
+// Test: the built page (dist/) shows the abilities' experience under the experience list, and Echo and Overkill as rows of their own in the damage table, in
+// our own headless Chrome, served from dist/ by this test: a real run of an invented mage, first with the ability experience of a Tracker import, then without it. Needs a built dist/ (npx webpack) and network for the CDN scripts.
+// Usage: node tools/test/results-rows-page.mjs [--shots <dir>]   Exit code 0 on pass, 1 on fail. --shots saves the list and the damage table in three languages (dark).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,11 +23,12 @@ const setup = {
     drinks: { '/action_types/combat': [null, null, null] },
     abilities: held.map(([a, level]) => ({ abilityHrid: A(a), level })),
     triggerMap: {},
+    talismans: { power: 0.2, lines: [{ modifier: 'echo', grade: 6 }, { modifier: 'overkill', grade: 6 }] },
 };
 // Nature's Veil is learned at another level than the one simulated: its day stays empty.
 const learnedAbilities = held.map(([a, level]) => ({ abilityHrid: A(a), level: a === 'natures_veil' ? 48 : level, experience: XP[(a === 'natures_veil' ? 48 : level) - 1] + 10 }));
 
-const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'ability-exp-'));
+const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'results-rows-'));
 const { base, close } = await serveDist();
 const chrome = await launchChrome({ userDataDir: path.join(prof, 'profile'), width: 1920, height: 1080 });
 try {
@@ -89,12 +90,24 @@ try {
     check('the list stays inside its column', await fits());
     check('the page is dark', await js(`document.body.classList.contains('dark-mode')`));
     await shot('en.png', LIST);
+    // The damage table: the exact values its cells carry. The rows add up to the Total row; Echo has a hit chance, Overkill (no attack of its own) has none.
+    const TABLE = '#simulationResultTotalDamageDone';
+    const damage = await js(`[...document.querySelectorAll('${TABLE} > .row')].map((r) => ({ key: r.children[0].dataset.i18n, name: r.children[0].textContent, hit: r.children[1].textContent, dps: Number(r.children[2].querySelector('[data-num]').dataset.num), share: Number(r.children[3].querySelector('[data-pct]').dataset.pct) }))`);
+    console.log('     ' + JSON.stringify(damage));
+    const rowOf = (id) => damage.find((r) => r.key === 'common:talismans.names.' + id), others = damage.slice(1);
+    check('Echo and Overkill have a row each in the damage table', rowOf('echo')?.name === 'Echo' && rowOf('overkill')?.name === 'Overkill' && rowOf('echo').dps > 0 && rowOf('overkill').dps > 0, damage);
+    check('Echo shows its hit chance, Overkill an empty cell', /%/.test(rowOf('echo')?.hit) && rowOf('overkill')?.hit === '', damage);
+    check('the rows add up to the total, and their shares to 100 %', Math.abs(others.reduce((a, r) => a + r.dps, 0) - damage[0].dps) < 1e-6 * damage[0].dps && Math.abs(others.reduce((a, r) => a + r.share, 0) - 100) < 1e-6, damage);
+    await shot('damage-en.png', TABLE);
     for (const l of ['pt', 'zh']) {
         await language(l);
         const texts = JSON.parse(fs.readFileSync(new URL(`../../locales/${l}/common.json`, import.meta.url), 'utf8')).simulationResults;
         const shown = await js(`document.querySelector('${LIST}').innerText`);
         check(`${l}: the whole list is in the language, inside its column`, ['abilityExpCasts', 'abilityExpDays', 'abilityExpRule', 'abilityExpNeedsExport'].every((k) => shown.includes(texts[k])) && await fits(), shown);
         await shot(l + '.png', LIST);
+        const names = JSON.parse(fs.readFileSync(new URL(`../../locales/${l}/common.json`, import.meta.url), 'utf8')).talismans.names, table = await js(`document.querySelector('${TABLE}').innerText`);
+        check(`${l}: Echo and Overkill have the game's names in the damage table`, table.includes(names.echo) && table.includes(names.overkill), table);
+        await shot(`damage-${l}.png`, TABLE);
     }
     await language('en');
     for (const width of [1366, 1200]) { await size(width, 900); await wait(300); check(`${width} px: the list stays inside its column`, await fits()); }

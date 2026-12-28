@@ -11,8 +11,9 @@ import talismanModifierDetailMap from "./data/talismanModifierDetailMap.json";
 // Damage Taken is a gear stat like the others: combatUnit.js adds it to the buffs' damage_taken.
 // The five unique modifiers: their line value lands in Player.talismanStats under the modifier's id (no gear stat of that name
 // exists, so Player.updateCombatDetails leaves it alone) and the engine reads it through the helpers at the bottom of this file
-// (combatUtilities.js processAttack, combatSimulator.js). Smite, Shatter, Fortify, Overkill and Consistency are built from their
-// in-game text and upstream's reading of the 2026-12-23 patch, NOT checked against fights; Echo is built from a test-server recording (combatSimulator.js tryUseAbility / processEcho).
+// (combatUtilities.js processAttack, combatSimulator.js). All but Echo are built from their in-game text and
+// upstream's reading of the 2026-12-23 patch: the basic rule of Shatter and Overkill is checked against recorded fights, Smite, Fortify and Consistency are NOT; Echo is
+// built from a test-server recording (combatSimulator.js tryUseAbility / processEcho). What was checked, and what was not: docs/codebase/talismans.md.
 
 // ---- Unique modifiers: the open questions the in-game text leaves, one named setting each ----
 // Each default is the plainest reading of the text; flip it here once a recording answers it. docs/codebase/talismans.md lists them.
@@ -174,7 +175,7 @@ export function talismansFromSlotted(slottedTalismans) {
     return lines.length ? { lines } : null;
 }
 
-// ---- The unique modifiers in the engine (Echo from a recording; the other four from the in-game text, not checked against fights) ----
+// ---- The unique modifiers in the engine (Echo from a recording; the others from the in-game text, Shatter's and Overkill's basic rule checked against fights, Smite, Fortify and Consistency not) ----
 // A unit's value of a unique modifier: its summed line value (Player.talismanStats), 0 for a monster or a player without it.
 export const uniqueValue = (unit, id) => unit?.talismanStats?.[id] ?? 0;
 

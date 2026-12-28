@@ -640,7 +640,8 @@ class CombatSimulator extends EventTarget {
                     source,
                     target,
                     attackType,
-                    attackResult.didHit ? attackResult.damageDone : "miss"
+                    attackResult.didHit ? attackResult.damageDone : "miss",
+                    { overkill: attackResult.damageDone - attackResult.hitDamageDone }
                 );
             }
 
@@ -1487,7 +1488,8 @@ class CombatSimulator extends EventTarget {
                     tempSource,
                     tempTarget,
                     "parry",
-                    attackResult.didHit ? attackResult.damageDone : "miss"
+                    attackResult.didHit ? attackResult.damageDone : "miss",
+                    { overkill: attackResult.damageDone - attackResult.hitDamageDone }
                 );
 
                 if (attackResult.lifeStealHeal > 0) {
@@ -1743,7 +1745,8 @@ class CombatSimulator extends EventTarget {
             source,
             target,
             ability.hrid,
-            attackResult.didHit ? attackResult.damageDone : "miss"
+            attackResult.didHit ? attackResult.damageDone : "miss",
+            { echo: !!echo, overkill: attackResult.damageDone - attackResult.hitDamageDone }
         );
 
         if (attackResult.thornDamageDone > 0) {

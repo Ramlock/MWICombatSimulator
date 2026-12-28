@@ -57,6 +57,7 @@ import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs
 import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress } from "./whatif/runnerLink.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
 import { abilityExpRows, abilityExpHtml } from "./abilityExp.mjs";
+import { damageRows } from "./damageRows.mjs";
 import levelExperienceTable from "../tools/whatif/levelExperienceTable.json";
 import { importedTalismans } from "./combatsimulator/talismans";
 import { morphInto as whatIfMorphInto } from "./whatif/morph.mjs";
@@ -2718,13 +2719,7 @@ function showDamageDone(simResult, playerToDisplay) {
         const i = simResult.timeSpentAlive.findIndex(e => e.name === target);
         let aliveSecondsSimulated = simResult.timeSpentAlive[i].timeSpentAlive / ONE_SECOND;
 
-        for (const [ability, abilityCasts] of Object.entries(abilities)) {
-            let casts = Object.values(abilityCasts).reduce((prev, cur) => prev + cur, 0);
-            let misses = abilityCasts["miss"] ?? 0;
-            let damage = Object.entries(abilityCasts)
-                .filter((entry) => entry[0] != "miss")
-                .reduce((prev, cur) => prev + Number(cur[0]) * cur[1], 0);
-
+        for (const [ability, { casts, misses, damage }] of Object.entries(damageRows(abilities, simResult.talismanHits?.[playerToDisplay]?.[target]))) {
             targetDamageDone[ability] = {
                 casts,
                 misses,
@@ -2909,13 +2904,21 @@ function createDamageTable(resultDiv, damageDone, secondsSimulated) {
                 abilityText = "Blaze";
                 abilityFullHrid = "combatStats.blaze";
                 break;
+            case "echo": // Echo's repeats and Overkill's carried damage, taken out of their ability (src/damageRows.mjs)
+                abilityText = "Echo";
+                abilityFullHrid = "common:talismans.names.echo";
+                break;
+            case "overkill":
+                abilityText = "Overkill";
+                abilityFullHrid = "common:talismans.names.overkill";
+                break;
             default:
                 abilityText = abilityDetailMap[ability].name;
                 abilityFullHrid = "abilityNames." + ability;
                 break;
         }
 
-        let hitChance = percentHtml((100 * (damageInfo.casts - damageInfo.misses)) / damageInfo.casts);
+        let hitChance = damageInfo.casts > 0 ? percentHtml((100 * (damageInfo.casts - damageInfo.misses)) / damageInfo.casts) : ""; // Overkill's row is no attack of its own
         let damagePerSecond = numberHtml(damageInfo.damage / secondsSimulated);
         let percentage = percentHtml((100 * damageInfo.damage) / totalDamage);
 
