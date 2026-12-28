@@ -659,7 +659,7 @@
             },
             "nothingNew": "nada, você já sabe todas",
             "betterToday": "melhor hoje",
-            "inPlan": "no plano", "quick": "checagem rápida", "quickTip": "Não podia virar o melhor, então foi medido só nas primeiras execuções curtas: os livros e o ganho são menos certos.",
+            "inPlan": "no plano", "quick": "checagem rápida", "quickTip": "Não podia virar o melhor, então a medição parou antes: os livros e o ganho são menos certos.",
             "noSeller": "não medido: ninguém vende o livro de {{ability}}",
             "castsUnknown": "não medido: usos por dia desconhecidos, inicie uma nova busca",
             "stepTip": "Loadout de técnicas: comprado antes da escolha da disputa, que se pagava em {{versus}}. Medido uma vez contra o setup depois das comidas e bebidas, não por cima dos passos anteriores.",
