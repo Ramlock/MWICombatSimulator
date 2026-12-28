@@ -1,4 +1,4 @@
-// Method A of the design (section 6, settled by MWI Manager in section 10 item 8): value iteration on the collapsed state.
+// Method A of the design (section 6): value iteration on the collapsed state.
 //
 // For an exchange rate H (days: one Coin of profit per day is worth H Coin), every state s gets
 //   V(s) = max( H x profit(s)                                      stop here

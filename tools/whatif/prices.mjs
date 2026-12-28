@@ -3,8 +3,8 @@
 // - Buy +N: the +N ask. A +N with no ask is "no seller", never priced from the bid.
 // - Sell +M: the +M bid less 4% tax. No bid means "no buyer": the old item is kept and its value is not counted.
 // - Upgrade own +M to +N: buy +N and sell +M.
-// - The Philosopher's Mirror is not priced, for now: his words, 2026-11-14, "drop philo mirrors entirely _for now_" and "we include
-//   philo-mirrors if/when we include self-enhancing". A level nobody sells has no price, so it is never offered.
+// - The Philosopher's Mirror is not priced, for now: it comes back if self-enhancing is
+//   ever included. A level nobody sells has no price, so it is never offered.
 
 import { isUntaxed } from '../../src/unitPrice.mjs';
 
@@ -115,7 +115,7 @@ export function bookPurchases(purchases, m) {
     return out;
 }
 
-// His words, 2026-11-14: "I think this limitation needs to go away, try every level. Most will fail fast on cost anyway." With no
+// Every level is tried: most leave fast on their cost. With no
 // --max-up and no --swap-levels, the levels offered are the levels the market sells.
 
 // The levels an owned +from is offered at as an upgrade: +from+1 to +from+maxUp (one with no ask has no price and is listed apart as

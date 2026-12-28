@@ -1006,7 +1006,7 @@ export function soFarSteps(round, progress, steps = []) {
 }
 // soFar: the "so far" rows (soFarSteps), drawn under the chosen changes while the search runs.
 // ---- Every change, its last figure and why it went out (result.changes, saved by the search each round: rounds.mjs changeEntry) ----
-// The owner, 2026-12-12: "'See details' then lists every change with that figure and reason, grouped by player and kind". The changes the search raced come from
+// "See details" lists every change with its last figure and its reason, grouped by player and kind. The changes the search raced come from
 // result.changes; the ones it never raced (no seller, over budget, over the payback limit, not best in slot, dominated, another style) from their own lists, with
 // that list as their state. Grouped by player (the party's order) then kind (CHANGE_KINDS order), sorted by figure within a group. A result saved before
 // result.changes existed shows one note instead (result.ch.old). Reads saved fields only; computes no figure.

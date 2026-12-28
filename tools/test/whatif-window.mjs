@@ -689,7 +689,7 @@ try {
             await js(`document.getElementById('__narrowTest')?.remove()`);
             check(`at 1366x768 the progress table leaves Details at least 200 px (narrowest ${detailMin} px), cuts no title or cell and keeps its buttons in their column, in every state, in en, pt and zh`, bad.length === 0, JSON.stringify(bad.map((b) => [b.l, b.name, b.cut, b.out, b.detail])));
         }
-        // Every column title of the progress table on one line and whole, none cut by its column (his ask: "Make the titles all fit single-line as well"), its help mark included, in en, pt and zh,
+        // Every column title of the progress table on one line and whole, none cut by its column, its help mark included, in en, pt and zh,
         // at the window's normal width (1920x1080); --shots saves the header in each language (progress-header-<lng>.png).
         {
             await page.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
@@ -1308,7 +1308,7 @@ try {
         await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
         check('places: a run of places posted while a search runs gets the 409 shown plainly', await until(`document.getElementById('whatIfMessage').textContent.startsWith('A search is running')`), await msg());
         holdSearch = false;
-        // The deaths limit (his rule, 2026-12-11): a field beside the survival levers, empty (no limit) by default; anything but a positive number is refused.
+        // The deaths limit ): a field beside the survival levers, empty (no limit) by default; anything but a positive number is refused.
         check('places: with the deaths limit empty (the default), the body sends no limit', placesPosted?.deathsLimit === null, JSON.stringify(placesPosted?.deathsLimit));
         check('places: the deaths limit field sits with the survival levers, empty, reading none', await js(`(() => { const i = document.querySelector('#whatIfSurvivalLevers #whatIfDeathsLimit'); return !!i && i.value === '' && i.placeholder === 'none'; })()`));
         if (shots) { await js(`document.getElementById('whatIfPlacesSetup').hidden = false, true`); await shot('places-setup-deaths-limit-1920.png', '#whatIfSurvivalLevers'); await js(`document.getElementById('whatIfPlacesSetup').hidden = true, true`); }

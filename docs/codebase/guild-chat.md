@@ -179,7 +179,7 @@ Where the build differs from or fixes the proposal above:
 
 ## 6. Party channel (script 0.2.0, 2026-11-15)
 
-The same script and the same helper also keep the party channel. Built on the owner's go (2026-11-15). Only the channel is new: the line format, the cursor rule, the queue, the retry and the read-only guarantees are those of section 5.
+The same script and the same helper also keep the party channel. Only the channel is new: the line format, the cursor rule, the queue, the retry and the read-only guarantees are those of section 5.
 
 ### Script (`mwics-guildchat.user.js` 0.2.0)
 
@@ -204,7 +204,7 @@ The same script and the same helper also keep the party channel. Built on the ow
 
 The fault (seen once, 2026-11-13): the helper keeps one marker per channel (its cursor, the newest line by time). A line from another tab (the test server, or another character in another guild) moved it; on the next connect of the main tab the marker was not in that tab's history, the script fell back to the marker's time, and lines older than that time were skipped with no gap line.
 
-- **Never skip.** A departure from the design in sections 3 and 5 (which fell back to the marker's time), approved by the owner on 2026-11-15. When a channel's marker is not in the history the game hands over, the script sends that whole history and the helper drops the lines it already has (its last 1,000 ids per channel). The gap line stays truthful: when the history's oldest line is newer than the marker, a `gap` line from the marker's time to that line still says lines may be missing. A marker found in the history works as before (only what follows it is sent).
+- **Never skip.** A departure from the design in sections 3 and 5 (which fell back to the marker's time). When a channel's marker is not in the history the game hands over, the script sends that whole history and the helper drops the lines it already has (its last 1,000 ids per channel). The gap line stays truthful: when the history's oldest line is newer than the marker, a `gap` line from the marker's time to that line still says lines may be missing. A marker found in the history works as before (only what follows it is sent).
 - **Every line says where it was read:** `server` (`"live"` or `"test"`, from the game socket's host) and `character` (the character id from `init_character_data`, as a string). Both are taken off before the line is written; the file line format is unchanged.
 - **The helper records chat from the main server only:** a line with `server: "test"` is refused for every channel (counted as `refused`), written nowhere, and moves no marker.
 - **One character only, when configured:** the helper reads `<folder>\.helper\record-only.json`, `{"characterId":"<id>"}`. With it, a chat line of any other character, or one that names none (a script before 0.2.0), is refused and moves no marker. Without the file every character is recorded, as before, so the public script needs no setting. A file that cannot be read or names no id fails closed: every chat line is refused, and the start log says `recordOnly=invalid` (else `yes` or `no`). The id lives only in that private file, never in the script.
