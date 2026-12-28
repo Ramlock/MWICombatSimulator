@@ -5,8 +5,8 @@
 //
 // Usage: node tools/talisman/values/measure.mjs --out <dir> --spec <spec.json> [--rules live|test] [--synthetic <scenario.json>]
 //   spec  { wearer, cells: [{ cell, line?, grade?, skill?, setupsDir }] (the base first), hours, rounds: [seeds after each round], prices (marketplace.json),
-//           zone, tier, comdrop, comexp, moopass, seals, cowbells, decision: null | { limit (days), gain: 'own' | 'party', market (marketplace.json) } }
-// Writes <out>/values.json after every round (lines.mjs has its shape) with { hours, full, early, noStop, runsMade, runsReused, seconds } and <out>/progress.json:
+//           zone, tier, comdrop, comexp, moopass, seals, cowbells, decision: null | { limit (days), gain: 'own' | 'party', market (marketplace.json), talismans? } }
+// Writes <out>/values.json after every round (lines.mjs has its shape) with { hours, full, early, noStop, runsMade, runsReused, seconds, threadSeconds } and <out>/progress.json:
 //   full    every round was run; early: the round the check stopped it at, with the check's figures (wait.mjs); noStop: why no check is made
 // With an IPC channel it sends { type: 'progress', progress } and reads 'stop' (exit code 3, the runs in flight dropped).
 import os from 'node:os';
@@ -24,7 +24,8 @@ import { DEFAULT_PRICES } from '../../whatif/engine.mjs';
 import { loadScenario, createSyntheticPool } from '../../whatif/synthetic.mjs';
 import { loadRules } from '../rollplan/game-data.mjs';
 import { BASE, GAINS, SKILLS, gainsOf } from './lines.mjs';
-import { noEarlyStop, settledWait } from './wait.mjs';
+import { beltWorn, noEarlyStop, settledWait } from './wait.mjs';
+import { settledDone } from './done.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const FIRST_SEEDS = 2; // after this many seeds a cell whose every run is the base's own run again (a melee line on a mage) gets no more
@@ -56,7 +57,7 @@ const pool = synthetic ? createSyntheticPool(loadScenario(synthetic)) : createNo
 let stopped = false, runsMade = 0, runsReused = 0;
 listenToRunner(() => { stopped = true; pool.kill(); }); // its 'stop', or the runner gone
 
-const none = new Set(), decision = spec.decision ?? null;
+const none = new Set(), decision = spec.decision ?? null, belt = beltWorn(wearerSetup, items);
 let noStop = noEarlyStop(decision, wearerSetup, items), lastCheck = null, round = 0, secondsPerRun = null;
 const open = () => cells.filter((c) => !none.has(c.cell));
 const missing = (seeds) => open().reduce((a, c) => { for (let s = 1; s <= seeds; s++) if (!have(c, s)) a++; return a; }, 0);
@@ -96,7 +97,7 @@ function valuesAt(n, more) {
     const seeds = Array.from({ length: n }, (_, i) => i + 1), base = seeds.map((s) => have(cells[0], s));
     const lists = {};
     for (const c of open()) lists[c.cell] = Object.fromEntries(GAINS.map((g) => [g, seeds.map((s, i) => have(c, s)[g] - (c.cell === BASE ? 0 : base[i][g]))]));
-    return { wearer, hours, seeds, cells: lists, none: [...none], levels, xpSkills: SKILLS.filter((s) => base.some((r) => r.xp?.[s] > 0)), ...more, noStop, runsMade, runsReused, seconds: Math.round((Date.now() - t0) / 1000) };
+    return { wearer, hours, seeds, cells: lists, none: [...none], levels, xpSkills: SKILLS.filter((s) => base.some((r) => r.xp?.[s] > 0)), ...more, noStop, runsMade, runsReused, seconds: Math.round((Date.now() - t0) / 1000), threadSeconds: secondsPerRun === null ? null : secondsPerRun * lanes };
 }
 
 await runTo(Math.min(FIRST_SEEDS, rounds[0]));
@@ -115,8 +116,9 @@ for (round = 0; round < rounds.length && !early; round++) {
     let values = valuesAt(rounds[round], { full: last, early });
     if (!last && !noStop) {
         try {
-            const c = settledWait(values, { rules, items, table, actions: gameMap('actionDetailMap') }, { ...decision, market: JSON.parse(readFileSync(decision.market, 'utf8')) });
-            lastCheck = { round: round + 1, limit: decision.limit, gain: decision.gain, settled: c.settled, belts: c.belts };
+            const game = { rules, items, table, actions: gameMap('actionDetailMap') }, asked = { ...decision, market: JSON.parse(readFileSync(decision.market, 'utf8')) };
+            const c = belt ? settledDone(values, game, { ...asked, belt: belt.item }) : settledWait(values, game, asked);
+            lastCheck = { round: round + 1, limit: decision.limit, gain: decision.gain, ...c };
             if (c.settled) { early = lastCheck; values = valuesAt(rounds[round], { full: false, early }); }
         } catch (e) { noStop = e.message; values.noStop = noStop; } // a price is missing: the measurement goes on in full
     }

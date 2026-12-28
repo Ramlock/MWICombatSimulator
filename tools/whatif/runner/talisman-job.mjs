@@ -4,18 +4,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMarketplace } from '../../../src/marketplace.mjs';
 import { loadRules } from '../../talisman/rollplan/game-data.mjs';
-import { BASE, GAINS, cellsFor, setupsFor } from '../../talisman/values/lines.mjs';
+import { BASE, GAINS, HOURS, ROUNDS, cellsFor, setupsFor } from '../../talisman/values/lines.mjs';
 import { writeWhole } from '../files.mjs';
 import { createChainJob } from './chain-job.mjs';
 
 const MEASURE = fileURLToPath(new URL('../../talisman/values/measure.mjs', import.meta.url));
-// The seeds of every line after each round, and a run's sim hours. The last round gives a line 1,920 sim hours; the early stop is checked after each other one.
-export const ROUNDS = [8, 16, 32, 64, 96], HOURS = 20;
+// decision.talismans: the wearer's talismans by slot, null for an empty one. Without them a player who wears a belt gets no early stop.
+const aTalisman = (t) => t === null || (Array.isArray(t?.lines) && t.lines.length > 0 && t.lines.every((l) => typeof l?.id === 'string' && l.grade >= 1 && l.grade <= 6));
 
 const marketOf = (body) => body.decision?.market ?? body.request.options?.marketplace;
 
 // body: { request (the window's search request: its setups and options are read, nothing is searched), player (who wears the talismans),
-//         decision?: { limit (payback limit in days), gain: 'own' | 'party', market? (the prices now, a marketplace.json body; else the request's own) } }.
+//         decision?: { limit (payback limit in days), gain: 'own' | 'party', market? (the prices now, a marketplace.json body; else the request's own),
+//         talismans?: [{ lines: [{ id, grade }], lock } | null] by slot } }.
 // The decision only says when the measurement may stop early, so it is no part of what the job is: asked again with another limit, gain or market, the same
 // measurement goes on from its runs when it had stopped early, and is answered as it is when it ran in full. Its runs keep the prices they started with.
 const plan = {
@@ -27,6 +28,7 @@ const plan = {
         if (!(Number(d.limit) > 0) || !Number.isFinite(Number(d.limit))) return 'decision.limit: the payback limit, in days';
         if (!GAINS.includes(d.gain)) return `decision.gain: one of ${GAINS.join(', ')}`;
         if (!isMarketplace(marketOf(body))) return 'decision.market: the marketplace.json body, { marketData, timestamp }';
+        if (d.talismans !== undefined && !(Array.isArray(d.talismans) && d.talismans.every(aTalisman))) return 'decision.talismans: the talismans by slot, { lines: [{ id, grade }], lock } or null';
         return null;
     },
     identity({ request, player }) {
@@ -49,11 +51,11 @@ const plan = {
         const { comdrop, comexp, moopass, seals, cowbells } = base;
         return {
             script: MEASURE, result: 'values.json',
-            spec: { wearer: player, cells, hours: HOURS, rounds: ROUNDS, prices, zone: request.options?.zone, tier: request.options?.tier, comdrop, comexp, moopass, seals, cowbells, decision: decision ? { limit: Number(decision.limit), gain: decision.gain, market } : null },
+            spec: { wearer: player, cells, hours: HOURS, rounds: ROUNDS, prices, zone: request.options?.zone, tier: request.options?.tier, comdrop, comexp, moopass, seals, cowbells, decision: decision ? { limit: Number(decision.limit), gain: decision.gain, market, talismans: decision.talismans?.map((t) => t && { lines: t.lines, lock: t.lock ?? -1 }) } : null },
         };
     },
 };
 const shownDecision = ({ decision }) => (decision ? { limit: Number(decision.limit), gain: decision.gain } : null);
 
-export { BASE };
+export { BASE, HOURS, ROUNDS };
 export const createTalismanJob = (runner, opts) => createChainJob(runner, plan, opts);

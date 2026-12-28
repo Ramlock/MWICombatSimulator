@@ -6,7 +6,7 @@
 // "wait". It is close to the plan's own value and not a proven bound, since a line counts at its group's mean. A plan pays back within L days when L x its profit per day is more than the Coin it takes.
 import { makeClasses } from '../rollplan/collapse.mjs';
 import { buildModel, solveValues, movePrices } from '../rollplan/solver.mjs';
-import { marketPrices, planItems } from '../rollplan/prices.mjs';
+import { marketPrices, planItems } from '../rollplan/market.mjs';
 import { lineValues } from './lines.mjs';
 
 // The talisman belts of the game: [{ item, slots, power }], smallest first, unenhanced. items: itemDetailMap.
@@ -18,11 +18,11 @@ export const beltsOf = (items) => Object.values(items)
 // The belt a setup wears, or null.
 export const beltWorn = (setup, items) => beltsOf(items).find((b) => setup.player.equipment?.some((e) => e.itemHrid === b.item)) ?? null;
 
-// Why this measurement can never stop early (it then runs in full), or null. decision: { limit (days), gain, market (marketplace.json) }.
-// A player who has a belt may own talismans that one more orb improves: the plan from those is not what this check solves.
+// Why this measurement can never stop early (it then runs in full), or null. decision: { limit (days), gain, market (marketplace.json), talismans? }.
+// A player who has a belt may own talismans that one more orb improves: settledDone (done.mjs) checks that, and needs to be told them.
 export function noEarlyStop(decision, setup, items) {
     if (!decision) return 'no limit';
-    if (beltWorn(setup, items)) return 'belt';
+    if (beltWorn(setup, items) && !decision.talismans) return 'belt';
     return null;
 }
 

@@ -85,7 +85,7 @@ const ctx = { rules, items, table, actions };
 {
     const belted = structuredClone(sc.players[0]); belted.player.equipment.push({ itemLocationHrid: '/item_locations/belt', itemHrid: '/items/dragon_belt', enhancementLevel: 0 });
     check(beltWorn(sc.players[0], items) === null && beltWorn(belted, items)?.slots === 2, 'the belt a setup wears');
-    check(noEarlyStop({ limit: 1 }, belted, items) === 'belt' && noEarlyStop(null, sc.players[0], items) === 'no limit' && noEarlyStop({ limit: 1 }, sc.players[0], items) === null, 'no early stop for a player who has a belt, or with no limit');
+    check(noEarlyStop({ limit: 1 }, belted, items) === 'belt' && noEarlyStop(null, sc.players[0], items) === 'no limit' && noEarlyStop({ limit: 1 }, sc.players[0], items) === null && noEarlyStop({ limit: 1, talismans: [null, null] }, belted, items) === null, 'no early stop for a player who has a belt and did not say its talismans, or with no limit');
 }
 
 // ---- the runner's job, on the scenario ----
@@ -108,7 +108,7 @@ try {
     const request = { goal: 'profit', options: { zone: '/actions/combat/fly', tier: 0 } }, wait = { limit: 180, gain: 'own', market: marketAt(1) };
     const theJob = async () => {
         const { runner, api, end } = await serve(scFile, 'a');
-        for (const [bad, what] of [[{ request, player: 'Nobody' }, 'a player who is not in the party'], [{ request, player: wearer, decision: { ...wait, limit: 0 } }, 'a limit of 0'], [{ request, player: wearer, decision: { ...wait, gain: 'all' } }, 'an unknown gain'], [{ request, player: wearer, decision: { ...wait, market: {} } }, 'a market that is none']]) check((await api('/api/talisman', bad)).status === 400, 'refused: ' + what);
+        for (const [bad, what] of [[{ request, player: 'Nobody' }, 'a player who is not in the party'], [{ request, player: wearer, decision: { ...wait, limit: 0 } }, 'a limit of 0'], [{ request, player: wearer, decision: { ...wait, gain: 'all' } }, 'an unknown gain'], [{ request, player: wearer, decision: { ...wait, market: {} } }, 'a market that is none'], [{ request, player: wearer, decision: { ...wait, talismans: [{ lines: [{ id: 'armor' }] }] } }, 'a talisman line with no grade']]) check((await api('/api/talisman', bad)).status === 400, 'refused: ' + what);
         const st = await api('/api/talisman', { request, player: wearer, decision: wait }), id = st.body.id;
         check(st.status === 200 && /^[0-9a-f]{12}$/.test(id), 'started', JSON.stringify(st.body));
         const blocked = await api('/api/search', { setups: sc.players, options: request.options, goal: 'profit' });
@@ -134,6 +134,15 @@ try {
         check(other.body.id !== id, 'another tier is another measurement'); await end(other.body.id);
         await runner.close();
     };
+    const withBelt = async () => {   // a player who wears a belt: an early stop once told the talismans
+        const party = structuredClone(sc.players); party[0].player.equipment.push({ itemLocationHrid: '/item_locations/belt', itemHrid: '/items/talisman_belt', enhancementLevel: 0 });
+        const file = path.join(tmp, 'belt.json'); writeFileSync(file, JSON.stringify({ ...sc, players: party }));
+        const { runner, api, end } = await serve(file, 'c'), talismans = [{ lines: [{ id: 'armor', grade: 2 }], lock: -1 }];
+        const s = await end((await api('/api/talisman', { request, player: wearer, decision: { ...wait, market: marketAt(10), talismans } })).body.id);
+        check(s.state === 'done' && s.values.early?.round === 1 && s.values.early.slots?.length === 1 && s.values.early.belts.length === 2, 'a player with a belt and a talisman no orb pays for: "done" was settled after the first round', s.error ?? JSON.stringify({ early: s.values?.early, no: s.values?.noStop }));
+        check(s.values.threadSeconds >= 0 && s.values.threadSeconds !== null, 'the measurement says how long a run takes on one thread');
+        await runner.close();
+    };
     const stopResume = async () => {   // with runs that take a while
         const { runner, api, end } = await serve(slowFile, 'b');
         const id = (await api('/api/talisman', { request, player: wearer })).body.id;
@@ -157,7 +166,7 @@ try {
         check(r.status === 0 && v?.full && v.seeds.length === 3, 'the real engine: a small measurement runs to its end', r.said.slice(-600));
         check(v?.none.includes('magic_damage|G6') && v.none.includes('level_magic') && !v.none.includes('melee_damage|G6') && !v.none.includes('consistency|G6') && v.xpSkills.includes('melee'), 'the real engine: a magic line and the magic skill change nothing for a melee player, a melee line and Consistency do', JSON.stringify({ none: v?.none, xp: v?.xpSkills }));
     };
-    await Promise.all([theJob(), stopResume(), realEngine()]);
+    await Promise.all([theJob(), withBelt(), stopResume(), realEngine()]);
 } finally { rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exit(fails ? 1 : 0);

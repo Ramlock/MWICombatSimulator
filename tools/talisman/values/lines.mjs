@@ -11,6 +11,8 @@
 //   own     the wearer's equal share of the party's loot (after tax) minus the wearer's own food and drinks
 //   party   the whole party's loot (after tax) minus everyone's food and drinks
 
+// The seeds of every cell after each round, and a run's sim hours. The last round gives a line 1,920 sim hours; the early stop is checked after each other one.
+export const ROUNDS = [8, 16, 32, 64, 96], HOURS = 20;
 export const LEVEL_STEP = 3;
 export const SKILLS = ['stamina', 'intelligence', 'attack', 'defense', 'melee', 'ranged', 'magic'];
 export const GAINS = ['own', 'party'];
@@ -26,6 +28,15 @@ export function cellsFor(rules) {
     }
     for (const skill of SKILLS) out.push({ cell: 'level_' + skill, skill });
     return out;
+}
+
+// How long a full measurement may take on `threads` threads, before any run is made: { runs, seconds }, both at most: a line that changes nothing for the player gets
+// two seeds only, and an early stop ends it sooner. threadSeconds: the time of one run on one thread: a former measurement's own (values.threadSeconds), else
+// what a party of three took on an 8-core PC.
+export const THREAD_SECONDS = 8.7;
+export function measureTime(rules, threads, threadSeconds = THREAD_SECONDS) {
+    const runs = cellsFor(rules).length * ROUNDS.at(-1);
+    return { runs, seconds: Math.ceil((runs * threadSeconds) / Math.max(1, threads)) };
 }
 
 // The party's setups for a cell. No setup given is changed.
@@ -76,13 +87,15 @@ export function levelLead(bonus, level, table) {
 
 // The line values the planner reads: { v: { <line>: [Coin per day at G1..G6] }, se: { <line>: standard error at G6 } } at a belt's Talisman Power (a fraction).
 //   count 'sure'   a line counts only when its G6 gain is above 0 with its 95 % range (the rule of the first value table); the others are worth 0
+//   count 'least'  every line at the bottom of its 99 % range, 0 when that is below 0
 //   count 'most'   every line at the top of its 99 % range: no true value is likely above it (settledWait, wait.mjs)
 export function lineValues(values, rules, { power = 0, gain = 'own', count = 'sure', table }) {
     const v = {}, se = {}, scale = 1 + power;
+    // 'least' is the bottom of the 99 % range, for the lines a talisman already has (wait.mjs settledDone)
     const read = (cell) => {
         const s = cellGain(values, cell, gain);
-        const g = count === 'most' ? s.m + (s.se > 0 ? tQuantile(s.n - 1, 99) * s.se : 0) : s.m;
-        return { ...s, g, counts: count === 'most' ? g > 0 : s.m - (s.se > 0 ? tQuantile(s.n - 1, 95) * s.se : 0) > 0 };
+        const half = s.se > 0 ? tQuantile(s.n - 1, 99) * s.se : 0, g = count === 'most' ? s.m + half : count === 'least' ? s.m - half : s.m;
+        return { ...s, g, counts: count !== 'sure' ? g > 0 : s.m - (s.se > 0 ? tQuantile(s.n - 1, 95) * s.se : 0) > 0 };
     };
     for (const m of rules.mods) {
         const gv = m.gradeValues.map(Math.abs), top = gv[rules.maxGrade - 1], skill = xpSkill(m.id);
@@ -106,4 +119,32 @@ export function lineValues(values, rules, { power = 0, gain = 'own', count = 'su
         }
     }
     return { v, se };
+}
+
+// The 99 % half-width of what a mix of lines earns per day, from the same paired seeds: the mix's gain is worked out on every seed by itself, so what the lines'
+// errors share (all are compared with the same base runs) is in it. mix: { <line>: [copies at G1..G6] }, copies fractional, a copy that only replaces another
+// one counted as -1 at the other's grade. Only lines that count in the plan ('sure') add to it.
+export function marginOf(values, rules, { power = 0, gain = 'own', table }, mix) {
+    const { v } = lineValues(values, rules, { power, gain, table }), per = values.seeds.map(() => 0), scale = 1 + power;
+    const on = (cell) => (values.none.includes(cell) ? null : values.cells[cell][gain]);
+    const add = (cell, w) => { const a = on(cell); if (a && w) a.forEach((x, i) => { per[i] += w * x; }); };
+    for (const [id, copies] of Object.entries(mix)) {
+        const m = rules.byId[id], gv = m.gradeValues.map(Math.abs), top = gv[rules.maxGrade - 1], skill = xpSkill(id);
+        if (!v[id].some((x) => x > 0)) continue;
+        copies.forEach((w, g) => {
+            const x = gv[g] * scale;
+            if (!w) return;
+            if (skill) {
+                for (const s of (skill === 'combat' ? SKILLS : [skill]).filter((k) => values.xpSkills.includes(k))) {
+                    const st = cellGain(values, 'level_' + s, gain);
+                    if (st.m - (st.se > 0 ? tQuantile(st.n - 1, 95) * st.se : 0) > 0) add('level_' + s, (w * levelLead(x, values.levels[s], table)) / LEVEL_STEP);
+                }
+            } else if (m.unique) {
+                const x3 = gv[2], hi = x <= x3 ? 0 : (x - x3) / (top - x3);
+                add(id + '|G3', w * (x <= x3 ? x / x3 : 1 - hi)); add(`${id}|G${rules.maxGrade}`, w * hi);
+            } else add(`${id}|G${rules.maxGrade}`, (w * x) / top);
+        });
+    }
+    const s = statOf(per);
+    return s.se > 0 ? tQuantile(s.n - 1, 99) * s.se : 0;
 }
