@@ -154,6 +154,9 @@ const notTheGameWord = {
     'whatIf.rounds.col.candidate:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.rounds.col.candidate': '"Mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.result.running:change': "\"podem mudar\" (the lists may still change) is the plain verb, not the game's button Alterar",
+    'whatIf.result.leftOutWhy.penalty:stats': 'the word is the placeholder name {{stats}} (the stats named), not a game label',
+    'whatIf.result.leftOutWhy.buffs:stats': 'the word is the placeholder name {{stats}} (the stats named), not a game label',
+    'whatIf.result.leftOutWhy.tank:stats': 'the word is the placeholder name {{stats}} (the stats named), not a game label',
     'whatIf.result.running:report': "\"relatório\" is the noun (this report), not the game's verb Reportar (report a player)",
     'whatIf.rounds.slotEmpty': "lower case on purpose: it stands mid-line (\"Pés vazio → ...\") like the en \"empty\"; the game's Vazio is a label",
     'whatIf.rounds.pausedTip:back': '"come back by themselves" is the verb phrase (voltam sozinhas), not the Back equipment slot (Costas)',
@@ -227,6 +230,7 @@ for (const [key, enValue] of Object.entries(flat(JSON.parse(read('locales/en/com
 // Every whatIf string of pt and zh is translated: a value equal to the en one fails, except where the text is rightly the
 // same in that language (the reason beside each).
 const sameAsEn = {
+    'pt:whatIf.result.leftOutWhy.sep': 'a comma and a space separate a list in pt too',
     'pt:whatIf.days': '"d" is the pt abbreviation of dias too',
     'pt:whatIf.rounds.col.status': "Status is the game's own pt word (marketplacePanel.status and others)",
     'pt:whatIf.places.col.status': "Status is the game's own pt word (marketplacePanel.status and others)",
