@@ -33,10 +33,12 @@ A **cell** is the player's own party with one thing changed on the player who we
 `ROUNDS` (8, 16, 32, 64, 96 seeds a cell) of `HOURS` (20) sim hours. After each round but the last, `settledWait` asks: could the runs still to come change the answer "wait"? If not, the measurement ends there (`values.early`, `values.full: false`).
 
 - **The check:** every line at the top of its 99 % range at once; for each belt with a price, the most its talismans could earn within the payback limit beyond what they cost, as slots x the best one-slot plan. When that is under the belt's own price for every belt, "wait" is settled.
-- **Why it does not flatter "wait":** a later slot has fewer lines left than the first, and all lines are rarely at their top together.
+- **A belt's price** is its ask or what it costs to craft, whichever is less, as for the cores (`rollplan/prices.mjs`).
+- **Why it leans against "wait":** a later slot has fewer lines left than the first, and all lines are rarely at their top together.
 - **What it leaves out:** lines count at the mean of their group (two groups of plain lines, the best unique line, the other unique lines), so it is close to the plan's own value and not a proven bound. A belt with no ask and no way to craft it is left out: nobody can buy it now.
 - **No check** (`noStop`): with no payback limit given; for a player who wears a belt, whose own talismans one more orb may improve; when a core or an orb has no price.
-- **Time:** the state space takes a few seconds to build and is kept while the groups keep their sizes (`modelFor`). The first belt that may pay ends the check.
+- **Time of a measurement:** one invented party of three on 8 threads took 69 minutes in full (3,774 runs, 38 cells beside the base) and 6 minutes when the early stop ended it after the first round.
+- **Time of a check:** the state space takes a few seconds to build and is kept while the groups keep their sizes (`modelFor`). The first belt that may pay ends the check.
 
 ## The job
 

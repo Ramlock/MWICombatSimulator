@@ -1,9 +1,9 @@
 // When the runs of a line-value measurement may stop early: once no more of them could change the answer "wait". Pure apart from the game's records, which
 // the caller passes in. Code doc: docs/codebase/talisman-planner.md, "The early stop".
 //
-// The check is one-sided and never flatters "wait". Every line counts at the top of its 99 % range at once (lineValues, count 'most'), the unproven lines
-// too; and a belt of n slots counts as n times its best slot, though a later slot has fewer lines left. When even so no belt pays back within the limit,
-// the answer is "wait" whatever the remaining runs say. A plan pays back within L days when L x its profit per day is more than the Coin it takes.
+// The check leans against "wait": every line counts at the top of its 99 % range at once (lineValues, count 'most'), the unproven lines too; and a belt of n
+// slots counts as n times its best slot, though a later slot has fewer lines left. When even so no belt pays back within the limit, the answer is taken as
+// "wait". It is close to the plan's own value and not a proven bound, since a line counts at its group's mean. A plan pays back within L days when L x its profit per day is more than the Coin it takes.
 import { makeClasses } from '../rollplan/collapse.mjs';
 import { buildModel, solveValues, movePrices } from '../rollplan/solver.mjs';
 import { marketPrices, planItems } from '../rollplan/prices.mjs';
