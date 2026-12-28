@@ -5368,9 +5368,11 @@ function initWhatIf() {
 let talismanPlanner = null;
 function initTalismanPlanner() {
     const page = () => {
-        const all = whatIfSearchSlots(false), ticked = whatIfOpenTicks(all.map((s) => whatIfSlotHasData(s.json)), whatIf.picks).ticked;
+        const all = whatIfSearchSlots(false), hasData = all.map((s) => whatIfSlotHasData(s.json)), left = whatIfOpenTicks(hasData, whatIf.picks).ticked;
+        const ticked = left.length ? left : whatIfOpenTicks(hasData, null).ticked; // every player unticked in the What-if window: the players with a character, as at its first open
         const slots = all.filter((s) => ticked.includes(s.id)), zone = document.getElementById('selectZone').value, tier = document.getElementById('selectDifficulty').value;
-        return { slots, current: currentPlayerTabId, body: (marketplace) => whatIfSearchBody({ slots, players: [], goal: 'profit', levers: [], zone, tier, marketplace, ...whatIfSimOptions(slots) }) };
+        return { slots, current: currentPlayerTabId, place: () => whatIfZoneName(zone) + ' T' + tier, sameNames: () => (new Set(slots.map((s) => s.name)).size < slots.length ? whatIfT('sameNames') : ''),
+            otherPlace: ['simDungeonToggle', 'simAllZoneToggle', 'simAllSoloToggle', 'simLabyrinthToggle', 'simAllLabyrinthsToggle'].some((id) => document.getElementById(id).checked), body: (marketplace) => whatIfSearchBody({ slots, players: [], goal: 'profit', levers: [], zone, tier, marketplace, ...whatIfSimOptions(slots) }) };
     };
     talismanPlanner = createTalismanWindow({
         t: (key, params) => i18next.t('common:talismanPlanner.' + key, params), link: (key) => whatIfT('link.' + key), item: (hrid) => i18next.t('itemNames.' + hrid), line: (id) => talismanLineName(id, (key) => i18next.t(key)),

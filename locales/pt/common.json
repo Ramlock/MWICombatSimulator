@@ -736,7 +736,8 @@
         },
         "set": {
             "player": "Jogador",
-            "playerHint": "grupo de {{n}}, da página",
+            "playerHint": "grupo de {{n}} em {{place}}, da página",
+            "onePlace": "O planejador mede uma só zona, não uma masmorra, um labirinto ou todas as zonas. Ele usa {{place}}, a zona escolhida na página.",
             "belt": "Cinto em uso",
             "noBelt": "Sem cinto de talismã",
             "beltSlot": "{{belt}}, 1 espaço",

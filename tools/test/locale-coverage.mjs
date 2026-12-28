@@ -208,6 +208,7 @@ const notTheGameWord = {
     'talismanPlanner.working:working': "\"Working out\" is calculating (calculando); the game's Trabalhando is having a job",
     'talismanPlanner.time.min:min': "min is minutes (min); the game's Mín is the minimum",
     'talismanPlanner.time.hmin:min': "min is minutes (min); the game's Mín is the minimum",
+    'talismanPlanner.set.onePlace:all': "\"all\" agrees with its noun or is a placeholder; the game's Tudo is \"everything\"",
     'talismanPlanner.set.beltSlot:belt': "{{belt}} is a placeholder, the belt's own name from the game",
     'talismanPlanner.set.beltSlots:belt': "{{belt}} is a placeholder, the belt's own name from the game",
     'talismanPlanner.set.savingsNone:type': "\"type\" is the verb (digite), not the game's Tipo (a kind)",

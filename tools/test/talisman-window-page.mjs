@@ -2,8 +2,9 @@
 // click on Start to the early "wait"; stop and go on; a player who wears a belt from the measurement to the next step; keep and refuse; done; typed lines; the
 // settings; the runner missing, too old or not connected yet, in one line; dark, one scroll axis, at 1920 and in a narrow window, in the three languages.
 // Invented players, prices and line values only (synthetic/talisman-window.mjs). Needs a built dist/ (npx webpack) and network for the page's CDN scripts.
-// Usage: node tools/test/talisman-window-page.mjs [--shots <dir>] [--measure]   Exit code 0 on pass, 1 on fail. --shots saves the window in each state.
-// --measure: only one run with the real engine and the market of now, timed from the click on Start to the answer (some minutes on every core).
+// Usage: node tools/test/talisman-window-page.mjs [--shots <dir>] [--measure [--limit <days>] [--results <dir>] [--stop-after <minutes>]]   Exit code 0 on pass, 1 on fail.
+// --shots saves the window in each state. --measure: only one run with the real engine and the market of now, timed from the click on Start to the answer (some minutes on
+// every core); a far --limit is one the early stop cannot settle, so it runs in full. --stop-after clicks Stop then, and the same call with the same --results goes on.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,7 +18,7 @@ import { MARKETPLACE_URLS } from '../../src/marketplace.mjs';
 import { playerKey } from '../../src/talisman/model.mjs';
 import { HELD, WITH, WITHOUT, exported, market, measured, scenario } from './synthetic/talisman-window.mjs';
 
-const measure = process.argv.includes('--measure');
+const measure = process.argv.includes('--measure'), option = (name) => { const at = process.argv.indexOf('--' + name); return at > 0 ? process.argv[at + 1] : null; };
 const shotsAt = process.argv.indexOf('--shots'), shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
@@ -35,17 +36,17 @@ const relay = (to) => new Promise((done) => {
     });
     s.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${s.address().port}/`, close: () => { s.closeAllConnections(); s.close(); } }));
 });
-const runner = async (name, sc) => { const file = path.join(tmp, name + '.json'); fs.writeFileSync(file, list(sc)); const r = createRunner({ resultsDir: path.join(tmp, name), lowPriority: false, ...(measure ? {} : { synthetic: file }) }); const pass = await relay(await r.listen(0)); return { url: pass.url, close: () => { pass.close(); return r.close(); } }; };
+const runner = async (name, sc) => { const file = path.join(tmp, name + '.json'); fs.writeFileSync(file, list(sc)); const r = createRunner({ resultsDir: measure && option('results') ? path.resolve(option('results'), name) : path.join(tmp, name), lowPriority: false, ...(measure ? {} : { synthetic: file }) }); const pass = await relay(await r.listen(0)); return { url: pass.url, close: () => { pass.close(); return r.close(); } }; };
 const fast = await runner('fast', scenario()), slow = await runner('slow', scenario({ msPerRun: 40 }));
 // A runner of an older page: it answers its version, and nothing else.
 const old = await new Promise((done) => { const s = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'application/json', ...CORS }); r.end(list(q.url === '/api/version' ? { runner: 'old', engine: 'old', api: 1 } : {})); }); s.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${s.address().port}/`, close: () => s.close() })); });
 const site = await serveDist();
 const chrome = await launchChrome({ userDataDir: path.join(tmp, 'profile'), width: 1920, height: 1080 });
 
-// One tab: the party in the page's own storage, the prices from `prices`, its runner at `url`. kept: name -> character export; store: what the planner kept.
-async function tab({ url = fast.url, permission = 'granted', prices = market(10), kept = {}, store = {}, lng = 'en' } = {}) {
+// One tab: the party in the page's own storage (names: a player's name -> another one), the prices from `prices`, its runner at `url`. kept: name -> character export; store: what the planner kept.
+async function tab({ url = fast.url, permission = 'granted', prices = market(10), kept = {}, store = {}, lng = 'en', names = {} } = {}) {
     const page = await chrome.newPage(), sc = scenario();
-    const seed = { [KEPT_GROUP_KEY]: encodeGroup(Object.fromEntries(sc.players.map((p, i) => [i + 1, list({ food: { '/action_types/combat': [] }, drinks: { '/action_types/combat': [] }, abilities: [], ...p })]))), ...Object.fromEntries(Object.entries(kept).map(([n, v]) => [exportKey(n), list(v)])), ...Object.fromEntries(Object.entries(store).map(([n, v]) => [n, list(v)])) };
+    const seed = { [KEPT_GROUP_KEY]: encodeGroup(Object.fromEntries(sc.players.map((p, i) => [i + 1, list({ food: { '/action_types/combat': [] }, drinks: { '/action_types/combat': [] }, abilities: [], ...p, name: names[p.name] ?? p.name })]))), ...Object.fromEntries(Object.entries(kept).map(([n, v]) => [exportKey(n), list(v)])), ...Object.fromEntries(Object.entries(store).map(([n, v]) => [n, list(v)])) };
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.protocol === 'http:') { localStorage.clear(); for (const [k, v] of Object.entries(${list(seed)})) localStorage.setItem(k, v); window.__market = ${list(prices)}; const real = window.fetch; if (window.__market !== 'live') window.fetch = (u, o) => (${list(MARKETPLACE_URLS)}.includes(u) ? window.__market ? Promise.resolve(new Response(JSON.stringify(window.__market))) : Promise.reject(new TypeError('no market')) : real(u, o)); }` });
     await linkRunner(page, url, permission);
     const js = async (expression) => { const r = await page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(expression.slice(0, 120) + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text)); return r.result.value; };
@@ -83,17 +84,26 @@ try {
     if (measure) {
         const t = await tab({ prices: 'live' });
         await t.open(); await t.until(`!!document.querySelector('#tpAnswer [data-tp="start"]')`);
+        if (option('limit')) { await t.set('#tpLimit', option('limit')); await sleep(1000); }
         console.log('     before the start: ' + await t.text());
         const from = Date.now(), said = setInterval(async () => console.log(`     ${Math.round((Date.now() - from) / 1000)} s: ${(await t.text().catch(() => '')).slice(0, 120)}`), 60000);
         await t.click('#tpAnswer [data-tp="start"]');
-        check('a measured run: from Start to an answer', await t.until(`!!document.querySelector('#tpAnswer [data-tp-band="wait"], #tpAnswer [data-tp-band="step"]')`, 35 * 60000), await t.text());
+        const stopAfter = Number(option('stop-after')) || 0, answered = `!!document.querySelector('#tpAnswer [data-tp-band="wait"], #tpAnswer [data-tp-band="step"]')`;
+        const note = (line, file) => { console.log('     ' + line); if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, file), line); } };
+        if (stopAfter && !(await t.until(answered, stopAfter * 60000))) {
+            const before = await t.text(), seconds = (Date.now() - from) / 1000; clearInterval(said);
+            await t.click('#tpAnswer [data-tp="stop"]');
+            check('a measured run: Stop keeps its runs', await t.band('busy', 'are kept', 120000), await t.text());
+            note(`stopped after ${seconds.toFixed(0)} s: ${before}`, 'measured-part.txt'); await t.done();
+        } else {
+        check('a measured run: from Start to an answer', await t.until(answered, 38 * 60000), await t.text());
         const seconds = (Date.now() - from) / 1000; clearInterval(said);
-        await t.until(settled, 180000); await sleep(5000);
+        await t.until(`!!document.querySelector('#tpAnswer [data-tp-band="step"]') || (${settled})`, 180000); await sleep(5000); // "buy this belt" has no tables under it
         const { values } = await t.store(WITHOUT);
-        const line = `from the click to the answer: ${seconds.toFixed(0)} s; seeds ${values.seeds.length}, runs ${values.runsMade}, stopped early: ${list(values.early?.round ?? null)}, seconds a run on one thread: ${values.threadSeconds}, threads ${os.availableParallelism()}`;
-        console.log('     ' + line); if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'measured.txt'), line); }
-        console.log('     ' + await t.text()); await t.shot('measured');
+        note(`from the click to the answer: ${seconds.toFixed(0)} s; seeds ${values.seeds.length}, runs ${values.runsMade}, stopped early: ${list(values.early?.round ?? null)}, seconds a run on one thread: ${values.threadSeconds}, threads ${os.availableParallelism()}, in full: ${values.full}, runs read again: ${values.runsReused}\n${await t.text()}`, option('limit') ? 'measured-full.txt' : 'measured.txt');
+        await t.shot(option('limit') ? 'measured-full' : 'measured');
         await t.done();
+        }
     } else {
     // ---- the runner, in one line ----
     for (const [name, opts, tone] of [['too old', { url: old.url }, 'old'], ['missing', { url: 'http://127.0.0.1:1/' }, 'waiting'], ['not connected yet', { permission: 'prompt' }, 'connect']]) {
@@ -104,6 +114,44 @@ try {
         if (tone === 'connect') check('not connected yet: a Connect button', await t.click('#tpAnswer [data-tp="connect"]'));
         await t.shot('start-runner-' + tone);
         await t.done();
+    }
+
+    // ---- which party and which place ----
+    {
+        const t = await tab(), same = (a, b) => list(a) === list(b);
+        const place = () => t.js(`document.getElementById('selectZone').selectedOptions[0].text.trim() + ' T' + document.getElementById('selectDifficulty').value`);
+        await t.js(`(document.getElementById('selectDifficulty').value = '2', true)`); await t.open();
+        const at = await place(), hint = await t.js(`document.getElementById('tpPlayerHint').innerText`);
+        check('under the player: the party, the zone and the tier', / T2$/.test(at) && hint === `party of 3 at ${at}, from the page`, hint);
+        check('one zone simulated: no line about the place', !(await t.js(`!!document.querySelector('#tpAnswer [data-tp-place]')`)));
+        await t.shut();
+        for (const id of ['simAllZoneToggle', 'simAllSoloToggle', 'simLabyrinthToggle', 'simAllLabyrinthsToggle', 'simDungeonToggle']) {
+            await t.js(`(document.getElementById('${id}').click(), true)`); await t.open();
+            const now = await place(), line = await t.js(`document.querySelector('#tpAnswer [data-tp-place]')?.innerText ?? ''`);
+            check(`${id}: a line says it measures one zone, and which one`, line.includes('measures one zone') && line.includes(now) && await t.until(`!!document.querySelector('#tpAnswer [data-tp="start"]')`), line);
+            if (id === 'simDungeonToggle') await t.shot('start-dungeon');
+            await t.shut(); await t.js(`(document.getElementById('${id}').click(), true)`);
+        }
+        // Every player unticked in the What-if window, which keeps its ticks.
+        await t.click('#buttonWhatIf'); await t.until(`document.querySelectorAll('#whatIfPlayers .whatif-simulate:checked').length === 3 && document.getElementById('whatIfModal').classList.contains('show')`); await sleep(500);
+        await t.js(`([...document.querySelectorAll('#whatIfPlayers .whatif-simulate:checked')].forEach((c) => c.click()), true)`);
+        const left = await t.js(`document.querySelectorAll('#whatIfPlayers .whatif-simulate:checked').length`);
+        await t.click('#whatIfModal .btn-close'); await t.until(`!document.getElementById('whatIfModal').classList.contains('show')`); await sleep(500);
+        await t.open();
+        const all = await t.js(`[...document.getElementById('tpPlayer').options].map((o) => o.value)`);
+        check('no player ticked in the What-if window: the players with a character are taken', left === 0 && same(all, scenario().players.map((p) => p.name)) && await t.until(`!!document.querySelector('#tpAnswer [data-tp="start"]')`), list([left, all, await t.text()]));
+        await t.done();
+        // Two imports of one name are told apart by the page itself (src/slotNames.mjs: both keep "Player N"), so the case needs a third character who is called that.
+        const third = scenario().players[2].name;
+        const pair = await tab({ names: { [WITH]: WITHOUT } });
+        await pair.open();
+        check('two imports of one name: the page tells them apart, and the window goes by its names', same(await pair.js(`[...document.getElementById('tpPlayer').options].map((o) => o.text)`), ['Player 1', 'Player 2', third]) && await pair.until(`!!document.querySelector('#tpAnswer [data-tp="start"]')`), await pair.text());
+        await pair.done();
+        const twin = await tab({ names: { [WITH]: WITHOUT, [third]: 'Player 1' } });
+        await twin.open(); await sleep(3000);
+        check('two players of one name: only the line that says so, and no Start', await twin.js(`document.querySelectorAll('#tpAnswer [data-tp-same]').length === 1 && !document.querySelector('#tpAnswer button')`) && (await twin.text()).startsWith('Two players have the same name'), await twin.text());
+        await twin.layout('two of one name'); await twin.shot('same-names');
+        await twin.done();
     }
 
     // ---- no belt: from Start to the early "wait" ----

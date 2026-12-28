@@ -48,7 +48,7 @@ A **cell** is the player's own party with one thing changed on the player who we
 - **A player who wears a belt** (`settledDone`): the lines on each talisman count at the bottom of their range and every other line at the top. When even so no step on any slot, and no bigger belt, pays back, "done" is settled. The request must name the talismans (`decision.talismans`).
 - **No check** (`noStop`): with no payback limit given; for a player who wears a belt when the request does not name the talismans; when a core or an orb has no price.
 - **How long it may take, before it starts:** `measureTime(rules, threads, threadSeconds?)`, at most: every cell to its last seed. `values.threadSeconds` is what a run took on one thread in a former measurement.
-- **Time of a measurement:** one invented party of three on 8 threads took 69 minutes in full (3,774 runs, 38 cells beside the base) and 6 minutes when the early stop ended it after the first round.
+- **Time of a measurement:** one invented party of three on 8 threads took 69 minutes in full (3,774 runs, 38 cells beside the base) and 6 minutes when the early stop ended it after the first round. A lighter invented party, started in the window with a limit of 20,000 days, took 27 minutes in full on 8 threads (3,210 runs, 33 cells), and its answer about half a minute more.
 - **Time of a check:** the state space takes a few seconds to build and is kept while the groups keep their sizes (`modelFor`). The first belt that may pay ends the check.
 
 ## The answer
@@ -79,7 +79,8 @@ The Talisman planner button stands beside the What-if button. `createTalismanWin
 
 | What | Where it comes from |
 |---|---|
-| Party | The players the What-if window has ticked, or would tick at its first open; zone and tier of the page's own simulation |
+| Party | The players the What-if window has ticked, or would tick at its first open (also when every player was unticked there). Two players of one name: a line says so, and nothing is measured |
+| Place | The zone and tier picked on the page, named under Player. The page may be set to simulate a dungeon, a labyrinth or all zones instead: the window still takes that zone, as the What-if window does, and one line says so and names it |
 | Belt | The player's setup on the page, or chosen by hand |
 | Talismans | `talismanInventory` of the kept Tracker export, else the page's own lines by their slot, else typed ("Edit lines"). Lines with no slot on a belt of two or three are "not known": the window asks for the export |
 | Savings | `coin` of the kept export, or typed |

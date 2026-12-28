@@ -12,7 +12,8 @@ import { againHtml, answerBand, band, beltsHtml, biggerHtml, button, cardsHtml, 
 const POLL_MS = 2000, TYPING_MS = 600;
 
 // deps: { t(key, params) (common:talismanPlanner.*), link(key) (common:whatIf.link.*), item(hrid), line(id), items, abilities, modifiers, info (the game's records), guildLevels(setup), parseNumber,
-//   page() -> { slots: [{ id, name, json }], current (a slot id), body(marketplace) (panel.mjs searchBody of that party) },
+//   page() -> { slots: [{ id, name, json }] (one at least), current (a slot id), body(marketplace) (panel.mjs searchBody of that party), place() (the zone and tier as text),
+//     otherPlace (the page simulates a dungeon, a labyrinth or all zones), sameNames() (what to say when two of the players share a name, else '') },
 //   kept(name) (the kept character export), liquidCoin(kept) (its Coin as text, '' for none), fetchMarketplace, storage() , rules() ('live' | 'test'), sim (the simulation's version), downloadUrl,
 //   runner: { open(), close(), connect(), check(), view(), request(url, options) }, makeWorker? }
 export function createTalismanWindow(deps) {
@@ -53,7 +54,7 @@ export function createTalismanWindow(deps) {
     let worker = null;
     function solve() {
         const { limit, gain } = settings(), { values } = s.player;
-        if (s.open && values && s.market && (!s.belt || s.talismans)) {
+        if (s.open && !s.page.sameNames() && values && s.market && (!s.belt || s.talismans)) {
             const ask = { limit, gain, belt: s.belt, talismans: s.belt ? s.talismans : null }, asked = JSON.stringify([ask, s.market.timestamp, s.player.at, s.name]);
             if (asked !== s.asked) {
                 s.asked = asked; s.got = {}; s.turn++;
@@ -134,10 +135,13 @@ export function createTalismanWindow(deps) {
     const maxSeconds = () => measureTime(rules, navigator.hardwareConcurrency || 4, s.player.values?.threadSeconds || undefined).seconds;
     function draw() {
         if (!s.page || !s.open) return;
+        const twice = s.page.sameNames(); // a player is found by name: with two of one name nothing is measured or answered
+        if (twice) return morphInto(el('tpAnswer'), `<div class="tp-note" data-tp-same>${esc(twice)}</div>`);
         const x = say(), { answer, belts: back, watch, bigger, more, error } = s.got, { slots } = x, unknown = s.belt && !s.talismans;
         const state = s.starting ? 'starting' : s.job?.state === 'running' ? (s.job.stopping ? 'stopping' : 'running') : s.job?.state === 'stopped' ? 'stopped' : s.job?.state === 'error' ? 'failed' : more ? 'more' : 'none';
         const m = { state, seconds: maxSeconds(), progress: s.job?.progress, error: s.job?.error, belt: !!s.belt, runner: runnerLine() };
         const out = [];
+        if (s.page.otherPlace) out.push(`<div class="tp-note" data-tp-place>${esc(t('set.onePlace', { place: s.page.place() }))}</div>`);
         if (s.marketError) out.push(`<div class="tp-note">${esc(t('market.failed', { error: s.marketError }))} ${button('market', t('market.again'), 'secondary')}</div>`);
         if (s.message) out.push(`<div class="tp-note">${esc(s.message)}</div>`);
         const ask = !s.player.values || more || running() || ['stopped', 'failed'].includes(state);
@@ -168,7 +172,7 @@ export function createTalismanWindow(deps) {
         const coin = (v) => (v === undefined || v === null || Number.isNaN(v) ? '' : String(Math.round(v)).replace(/\B(?=(\d{3})+$)/g, ','));
         text('tpSavings', s.player.savings ?? coin(savings()));
         text('tpCoin', s.player.coin ?? coin(s.got.answer?.ownPerDay));
-        el('tpPlayerHint').textContent = t('set.playerHint', { n: s.page.slots.length });
+        el('tpPlayerHint').textContent = t('set.playerHint', { n: s.page.slots.length, place: s.page.place() });
         el('tpBeltHint').textContent = t(s.beltFrom === 'hand' ? 'set.hand' : 'set.page');
         el('tpGainHint').textContent = t(now.gain === 'party' ? 'set.gainHintParty' : 'set.gainHint');
         el('tpSavingsHint').textContent = t(s.player.savings !== undefined ? 'set.hand' : savings() === undefined ? 'set.savingsNone' : 'set.savingsHint');

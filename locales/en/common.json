@@ -738,7 +738,8 @@
         },
         "set": {
             "player": "Player",
-            "playerHint": "party of {{n}}, from the page",
+            "playerHint": "party of {{n}} at {{place}}, from the page",
+            "onePlace": "The planner measures one zone, not a dungeon, a labyrinth or all zones. It takes {{place}}, the zone picked on the page.",
             "belt": "Belt worn",
             "noBelt": "No talisman belt",
             "beltSlot": "{{belt}}, 1 slot",

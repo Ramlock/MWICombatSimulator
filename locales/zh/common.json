@@ -737,7 +737,8 @@
         },
         "set": {
             "player": "玩家",
-            "playerHint": "{{n}} 人队伍，取自本页",
+            "playerHint": "{{n}} 人队伍，{{place}}，取自本页",
+            "onePlace": "本规划只测量一个区域，不测量地下城、迷宫或所有区域。将使用本页所选的区域：{{place}}。",
             "belt": "当前腰带",
             "noBelt": "没有符石腰带",
             "beltSlot": "{{belt}}，1 个槽位",
