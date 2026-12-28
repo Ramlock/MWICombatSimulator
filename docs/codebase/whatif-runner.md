@@ -8,6 +8,8 @@
 
 **Level 95 gear:** a run in invented level 95 gear (`/api/gear`) is the job `tools/whatif/runner/gear-job.mjs`: `whatif-gear.md`.
 
+**Talisman lines:** a measurement of what each talisman line is worth to one player (`/api/talisman`) is the job `tools/whatif/runner/talisman-job.mjs`: `talisman-planner.md`.
+
 **Places:** a run of places (one party over many zones and tiers, `/api/places`) is the runner's job `tools/whatif/runner/places-job.mjs`, which drives ordinary searches and looks: `whatif-places.md`. The run key the search and the look share is `tools/whatif/runkey.mjs` (the core's `keyOf` calls it).
 
 ## Core and shell
@@ -119,7 +121,7 @@ Closing the runner's window ends its processes at any moment, and the power can 
 - **`writeWhole`** (a file that is replaced: `progress.json`, `need.json`, `probe.json`, `presses.json`, `partial.json`, `result.json`, `result.md`, `request.json`, `setups/`, `marketplace.json`, `export.json`, `trigger-cands.json`, a job's record, a look's `spec.json` and `look.json`): the text goes to `<file>.tmp`, is forced to the disk and takes the file's name in one step, so the file holds the old or the new content, never a part. Windows refuses that step while another process has the file open, one that only reads it too (measured 2026-12-27), so it is tried again, for up to about 5 s, then it throws. `progress.json` is written with `passing`: not forced to the disk, and left out when the file is held, since the next one follows.
 - **`lineAppender`** (`runs.jsonl`, `rounds.jsonl`): the first line a process appends starts on a new line when the last one was cut.
 - **`readLines`, `readJsonOr`**: a line or a file that is not whole reads as one that is not there. So a run whose line was cut is made again; a search with a cut `result.json` is not finished (its status is `stopped`, Resume goes on) and its `partial.json`, when it has one, is the report; a cut `marketplace.json` is written again from the request; a cut job record is no job, and the same request posted again starts it anew, its looks and searches keeping their runs.
-- **The lists** (`GET /api/results`, `/api/places`, `/api/gear`) leave out a folder that does not read and answer the rest.
+- **The lists** (`GET /api/results`, `/api/places`, `/api/gear`, `/api/talisman`) leave out a folder that does not read and answer the rest.
 
 Test: `tools/test/whatif-cut-files.mjs`.
 
