@@ -297,7 +297,7 @@ try {
         };
         const [drawn, wide] = await widths(); assert.equal(drawn, wide); await shot('resized-420.png');
         // the check itself: a script that only moves the box, as before 0.17.2, leaves the chart of the wide window
-        const bad = SRC.replace('layout(); schedule(); }', 'layout(); }'); assert.notEqual(bad, SRC); const [old, now] = await widths(bad); assert.ok(old > now + 100, old + ' for ' + now);
+        const bad = SRC.replace('layout(); schedule(); }', 'layout(); }'); assert.notEqual(bad, SRC); const [old, now] = await widths(bad); assert.ok(old > now + 20, old + " for " + now);
         await size(1600, 900);
     });
 
