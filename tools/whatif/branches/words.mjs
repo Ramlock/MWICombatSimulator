@@ -3,9 +3,9 @@
 export const WORDS = {
     en: {
         title: 'What-if branches', pick: 'Search', none: 'No search here yet.', loading: 'Loading…', gone: 'The runner does not answer.', running: 'running', done: 'finished', stopped: 'stopped', error: 'failed', early: 'Foods and drinks first',
-        minutes: '{n} min in', took: 'took {n} min', setup: 'Your setup', setupStocked: 'Your setup, with the food it picked', stocked: 'foods and drinks were raced first', measuring: 'being measured',
+        minutes: '{n} min in', took: 'took {n} min', setup: 'Your setup', stocked: 'before the foods and drinks it picked: they were raced first', measuring: 'being measured',
         each: 'a day each', eachExp: 'EXP an hour each', together: 'together', free: 'free', cost: 'cost', pays: 'pays back in {x}', whole: 'Whole branch',
-        taken: 'taken', deciding: 'being decided', checking: 'being checked', stoppedHere: 'stopped here', nothing: 'nothing more joined',
+        taken: 'taken', deciding: 'being decided', checking: 'being checked', stoppedHere: 'stopped here', nothing: 'nothing more joined', allOut: 'every change was ruled out',
         lead: 'leader', weighed: 'measuring', aside: 'set aside', close: 'close behind', still: 'still in for {x}', asIs: 'accepted by you', noFigure: 'no figure yet',
         ruled: '{n} ruled out', ruledSoFar: '{n} ruled out so far', more: '{n} more still in', from: 'goes on from {x}',
         listOf: 'Ruled out in {x}', close_: 'Close', change: 'Change', gain: 'Gain each', costCol: 'Cost', payback: 'Payback', why: 'Reason',
@@ -15,9 +15,9 @@ export const WORDS = {
     },
     pt: {
         title: 'Ramos do What-if', pick: 'Busca', none: 'Nenhuma busca aqui ainda.', loading: 'Carregando…', gone: 'O runner não responde.', running: 'em andamento', done: 'terminada', stopped: 'parada', error: 'falhou', early: 'Comidas e bebidas primeiro',
-        minutes: 'há {n} min', took: 'levou {n} min', setup: 'Sua configuração', setupStocked: 'Sua configuração, com a comida escolhida', stocked: 'comidas e bebidas foram disputadas antes', measuring: 'sendo medida',
+        minutes: 'há {n} min', took: 'levou {n} min', setup: 'Sua configuração', stocked: 'antes das comidas e bebidas escolhidas: elas foram disputadas primeiro', measuring: 'sendo medida',
         each: 'por dia cada', eachExp: 'EXP por hora cada', together: 'juntas', free: 'grátis', cost: 'custo', pays: 'se paga em {x}', whole: 'Ramo inteiro',
-        taken: 'escolhida', deciding: 'em decisão', checking: 'em verificação', stoppedHere: 'parou aqui', nothing: 'nada mais entrou',
+        taken: 'escolhida', deciding: 'em decisão', checking: 'em verificação', stoppedHere: 'parou aqui', nothing: 'nada mais entrou', allOut: 'todas as mudanças foram descartadas',
         lead: 'líder', weighed: 'medindo', aside: 'deixada de lado', close: 'logo atrás', still: 'continua em {x}', asIs: 'aceita por você', noFigure: 'ainda sem valor',
         ruled: '{n} descartadas', ruledSoFar: '{n} descartadas até agora', more: 'mais {n} ainda no páreo', from: 'continua de {x}',
         listOf: 'Descartadas em {x}', close_: 'Fechar', change: 'Mudança', gain: 'Ganho cada', costCol: 'Custo', payback: 'Retorno', why: 'Motivo',
@@ -27,9 +27,9 @@ export const WORDS = {
     },
     zh: {
         title: 'What-if 分支', pick: '搜索', none: '这里还没有搜索。', loading: '加载中…', gone: '运行器没有响应。', running: '进行中', done: '已完成', stopped: '已停止', error: '失败', early: '先比较食物和饮料',
-        minutes: '已进行 {n} 分钟', took: '用时 {n} 分钟', setup: '你的配置', setupStocked: '你的配置（含选出的食物）', stocked: '先比较了食物和饮料', measuring: '测量中',
+        minutes: '已进行 {n} 分钟', took: '用时 {n} 分钟', setup: '你的配置', stocked: '未含选出的食物和饮料：它们最先比较', measuring: '测量中',
         each: '每人每天', eachExp: '每人每小时经验', together: '合计', free: '免费', cost: '花费', pays: '{x}回本', whole: '整条分支',
-        taken: '已采用', deciding: '决定中', checking: '复核中', stoppedHere: '在此停止', nothing: '没有更多改动加入',
+        taken: '已采用', deciding: '决定中', checking: '复核中', stoppedHere: '在此停止', nothing: '没有更多改动加入', allOut: '所有改动均已排除',
         lead: '领先', weighed: '测量中', aside: '暂放一旁', close: '紧随其后', still: '仍参与{x}', asIs: '由你接受', noFigure: '暂无数值',
         ruled: '已排除 {n} 项', ruledSoFar: '目前已排除 {n} 项', more: '另有 {n} 项仍在比较', from: '接自{x}',
         listOf: '{x}中排除的改动', close_: '关闭', change: '改动', gain: '每人收益', costCol: '花费', payback: '回本', why: '原因',

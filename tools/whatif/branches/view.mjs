@@ -41,11 +41,11 @@ export function treeHtml(model, words, players = []) {
     const minutes = Number.isFinite(model.elapsed) ? w(model.state === 'running' ? 'minutes' : 'took', { n: Math.max(1, Math.round(model.elapsed / 60)) }) : '';
     const now = model.state !== 'running' ? w(model.state) : !last ? w('early') : isRunning(last) ? `${stageLabel(last.stage, t)}: ${w('running')}` : w('running');
     const { perUser, stocked } = model.root;
-    const root = `<section class="col"><header><b>${w('setup')}</b></header><div class="node"><div class="card root"><div class="what">${w(stocked ? 'setupStocked' : 'setup')}</div>`
+    const root = `<section class="col"><header><b>${w('setup')}</b></header><div class="node"><div class="card root"><div class="what">${w('setup')}</div>`
         + `<div class="gain">${Number.isFinite(perUser) ? `<span class="whatif-gain">${num(perUser)}</span> ${model.goal === 'exp' ? w('eachExp') : w('each')}` : `<span class="dim">${w('measuring')}</span>`}</div>${stocked ? `<div class="dim">${w('stocked')}</div>` : ''}</div></div></section>`;
     const statusWord = { taken: 'taken', deciding: 'deciding', checking: 'checking', stopped: 'stoppedHere', none: 'nothing' };
     const columns = model.columns.map((c) => `<section class="col" data-step="${c.index}" data-status="${c.status}"><header><b>${esc(stageLabel(c.stage, t))}</b><span class="dim">${w(statusWord[c.status])}</span></header>`
-        + (c.cards.length ? c.cards.map((x) => cardHtml(x, model, c, words, players)).join('') : `<div class="node"><div class="card close dim">${w(isRunning(c) ? 'measuring' : 'nothing')}</div></div>`)
+        + (c.cards.length ? c.cards.map((x) => cardHtml(x, model, c, words, players)).join('') : `<div class="node"><div class="card close dim">${w(isRunning(c) ? 'measuring' : 'allOut')}</div></div>`)
         + `<div class="counts">${c.more ? `<div class="dim">${w('more', { n: c.more })}</div>` : ''}<button type="button" class="ruled" data-list="${c.index}" aria-expanded="false">${w(isRunning(c) ? 'ruledSoFar' : 'ruled', { n: c.ruled })}</button></div></section>`);
     return { sub: dots([now, minutes]), root, columns };
 }
@@ -73,7 +73,7 @@ const CSS = `:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;backg
 select{background:#24272c;color:#e8eaed;border:1px solid #4a4f57;border-radius:5px;padding:3px 8px;font:inherit}.dim{color:#9aa0a8}#sub{color:#8fa3bd}
 .row{display:flex;gap:44px;align-items:flex-start;margin-bottom:28px}.row.on{padding-left:44px}.from{color:#9aa0a8;font-size:13px;margin:0 0 6px}
 .col{flex:0 0 var(--w);width:var(--w);min-width:0}.col header{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:15px}.col header .dim{font-size:13px}
-.node{position:relative}.node+.node{padding-top:26px}.card{position:relative;border:1.5px solid #6b717a;border-radius:7px;background:#24272c;padding:8px 12px;overflow-wrap:anywhere}
+.node{position:relative}.node+.node{padding-top:26px}.card{position:relative;border:1.5px solid #6b717a;border-radius:7px;background:#24272c;padding:8px 12px;min-height:74px;overflow-wrap:anywhere}
 .card.taken{border:2px solid #4cc38a}.card.taken .what{font-weight:600}.card.weighed{border-color:#6b9bea}.card.close{border-style:dashed;border-color:#5a6068;color:#b3b8bf}.card .dim,.whole{font-size:13px}
 .whole{border-top:1px solid #3a3f46;margin-top:5px;padding-top:5px;color:#b3b8bf}.whole>span:first-child{color:#e8eaed}
 .whatif-gain{color:#5fce98}.whatif-loss{color:#ef7d7d}.whatif-pm,.whatif-dim{color:#9aa0a8}

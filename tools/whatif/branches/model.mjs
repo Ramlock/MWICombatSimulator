@@ -45,7 +45,7 @@ export function wholeOf(cards) {
 }
 
 // search: { state: 'running' | 'stopped' | 'done' | 'error', progress, result (the report, whole or so far), rounds (round records), first (a provisional first look, or null), lists (step-lists.mjs stepLists) }
-// Returns { state, goal, elapsed, root: { perUser, stocked }, columns: [{ index, stage, status, cards: [...], more, ruled, kept }] }
+// Returns { state, goal, elapsed, root: { perUser (the setup as it came, before the foods and drinks: the search saves no figure of it with them), stocked (it picked some) }, columns: [{ index, stage, status, cards: [...], more, ruled, kept }] }
 //   status  taken | deciding | checking | stopped | none (the race after the last step: nothing more joined)
 //   cards   the best on top: kind 'taken' (joined), 'weighed' (measured against the setup so far) or 'close' (lost, and was not ruled out; one the next step does not race is in the list); `lead` on the best weighed one, `goesOn` (true, or null: not known) on a close one, `whole` (wholeOf)
 //   ruled   how many more the step ruled out; more: how many are still in and not drawn; kept: the step's full list is on disk
