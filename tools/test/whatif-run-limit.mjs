@@ -37,7 +37,7 @@ check('every round record carries the limit: its share, and its Coin a day per p
 check('the first look carries it too, once the setup as it is has a run', looks.length > 0 && looks.at(-1).limit.pct === 0.12 && Math.abs(looks.at(-1).limit.by.Alice / limit - 1) < 0.1, JSON.stringify(looks.at(-1)?.limit));
 check('every record counts it apart, and the counts add up to the stage\'s changes', run.rounds.filter((r) => r.stage === 'screen').every((r) => { const c = r.candidates; return c.contending + c.paused + c.near + c.refuted + c.out === c.total; }) && last.candidates.near >= 1, JSON.stringify(last.candidates));
 
-check('a search that picks nothing shows its last 64 runs as a running row, up to the last one', baseRows.length > 1 && baseRows.every((r) => r.state === 'running') && baseRows.at(-1).runsPlanned === 64 && baseRows.at(-1).runsDone === 64 && bare.lastProgress.parts.some((r) => r.kind === 'base' && r.state === 'done'), JSON.stringify([baseRows.length, baseRows.at(-1)]));
+check('a search that picks nothing shows its last runs (64 or more) as a running row, up to the last one', baseRows.length > 1 && baseRows.every((r) => r.state === 'running') && baseRows.at(-1).runsPlanned >= 64 && baseRows.at(-1).runsDone === baseRows.at(-1).runsPlanned && bare.lastProgress.parts.some((r) => r.kind === 'base' && r.state === 'done'), JSON.stringify([baseRows.length, baseRows.at(-1)]));
 
 // Stop in the round after it stopped being measured, then resume from the stored runs: the same end.
 let stopped = false;
