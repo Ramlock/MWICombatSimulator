@@ -69,8 +69,9 @@
         /* A narrow column (a window under about 1800 px): the name takes a line of its own, its three figures the line under it. */
         .ability-exp-box { container-type: inline-size; }
         @container (max-width: 280px) {
-            .ability-exp, .ability-exp :is(thead, tbody) { display: block; }
-            .ability-exp tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .ability-exp { display: grid; grid-template-columns: repeat(3, auto); }
+            .ability-exp :is(thead, tbody, tr) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+            .ability-exp th { overflow-wrap: anywhere; } /* the figures keep their width, the headings take what is left */
             .ability-exp :is(th, td) { padding-left: .25rem; }
             .ability-exp :is(th, td):first-child { grid-column: 1 / -1; }
         }

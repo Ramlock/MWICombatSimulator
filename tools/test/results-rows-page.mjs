@@ -47,7 +47,7 @@ try {
         if (!shots) return;
         await wait(400);
         const [x, y, width, height] = await js(`(() => { for (const e of document.querySelectorAll('body *')) if (getComputedStyle(e).position === 'fixed') e.style.visibility = 'hidden'; const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [b.x + scrollX, b.y + scrollY, b.width, b.height]; })()`);
-        const s = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: Math.max(0, x - pad), y: Math.max(0, y - top), width: width + 2 * pad, height: height + top + 4, scale: 1 }, captureBeyondViewport: true });
+        const s = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: Math.max(0, x - pad), y: Math.max(0, y - top), width: width + 2 * pad + 12, height: height + top + 4, scale: 1 }, captureBeyondViewport: true });
         fs.mkdirSync(shots, { recursive: true });
         fs.writeFileSync(path.join(shots, name), Buffer.from(s.data, 'base64'));
         await js(`(() => { for (const e of document.querySelectorAll('body *')) if (e.style.visibility === 'hidden') e.style.visibility = ''; return true; })()`);
