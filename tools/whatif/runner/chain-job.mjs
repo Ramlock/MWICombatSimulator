@@ -1,7 +1,7 @@
-// The runner's driver for a job made of several steps (a run of places, a run in level 95 gear): it takes the next step from the job's record, runs it (a
+// The runner's driver for a job made of several steps (a run of places, a run in level 95 gear, a measurement of talisman lines): it takes the next step from the job's record, runs it (a
 // look through tools/whatif/look.mjs, or an ordinary search through the runner's own start()), folds the outcome back and saves the record, until the
 // job is done, stopped or fails. It goes on with the window closed; the window polls its status and sends Stop (on a stopped job: Resume).
-// What the steps are comes from the job's own pure module, as a `plan` (places-job.mjs, gear-job.mjs). Code doc: docs/codebase/whatif-places.md.
+// What the steps are comes from the job's own pure module, as a `plan` (places-job.mjs, gear-job.mjs, talisman-job.mjs). Code doc: docs/codebase/whatif-places.md.
 //
 // One folder per job, <results>/<plan.kind>/<id>/ (id: a hash of the request and of the simulation's version, so the same request again resumes it
 // or returns it finished, and after an update that changed the simulation it is a new job: one job never holds figures of two versions):
@@ -34,7 +34,10 @@ export const forkLook = (args, outDir) => forkJob(LOOK, args, outDir);
 // plan: { kind ('places', 'gear': the folder, the record's file name and the answer's field that names a running job), what (the job in words, for errors),
 //         refuse(body) -> null | why the body is refused (400), newRecord(id, body) -> record, nextStep(record) -> step, foldStep(record, step, outcome) -> record,
 //         listed(record) -> its own fields in the list }
-//   A step: { kind: 'look', name, places, ops } | { kind: 'search', place, levers, ops } | { kind: 'close', role, place, searchId, ops? } | { kind: 'mark', place } | { kind: 'done' };
+//   A plan whose request holds a part that does not say what the job is (talisman-job.mjs: when it may stop early) also gives: identity(body) -> the part
+//   the job's id is made of; resumed(storedBody, body) -> the request it goes on with; again(record, body) -> the record asked again, not `done` to go on.
+//   A step: { kind: 'tool', name } (a process of the plan's own, in the folder `name`: tool(step, { body, dir, base, prices, writeSetups }) ->
+//   { script, spec, result: the file it answers with }, forked and stopped as a look is) | { kind: 'look', name, places, ops } | { kind: 'search', place, levers, ops } | { kind: 'close', role, place, searchId, ops? } | { kind: 'mark', place } | { kind: 'done' };
 //   `place` is a key of record.rows, whose zone and tier (null: the request's own) are where the step runs. A close measures `ops` on the search's own
 //   party (left out: that search's confirmed changes).
 // opts: { dir (<results>/<plan.kind>), launchLook (default forkLook), synthetic (a scenario file: the looks answer from it), defaultPrices }
@@ -53,25 +56,26 @@ export function createChainJob(runner, plan, opts) {
     const searchBody = (req, step) => ({ ...req, setups: applyOps(req.setups, step.ops), options: { ...(req.options ?? {}), ...Object.fromEntries(Object.entries(step.placeAt).filter(([, v]) => v != null)) }, levers: step.levers });
     const confirmOf = (req) => { const f = (a, b, d) => Number(req[a] ?? req[b] ?? d); return { seeds: f('confirmSeeds', 'confirm-seeds', 16), hours: f('confirmHours', 'confirm-hours', 300), from: f('confirmSeedOffset', 'confirm-seed-offset', 10000) + 1 }; };
 
-    async function runLook(id, L, name, spec) {
-        const out = path.join(dirOf(id), 'look-' + name);
+    // Runs a tool of the runner's own (a look, or a plan's `tool` step) in <job>/<folder>/ and returns what it wrote to `result`; null when it was stopped.
+    async function runTool(id, L, { folder, spec, rules, result, launch }) {
+        const out = path.join(dirOf(id), folder);
         mkdirSync(out, { recursive: true });
         writeWhole(path.join(out, 'spec.json'), JSON.stringify(spec));
-        const args = ['--out', out, '--spec', path.join(out, 'spec.json'), ...(spec.rules ? ['--rules', spec.rules] : []), ...(opts.synthetic ? ['--synthetic', opts.synthetic] : [])];
+        const args = ['--out', out, '--spec', path.join(out, 'spec.json'), ...(rules ? ['--rules', rules] : []), ...(opts.synthetic ? ['--synthetic', opts.synthetic] : [])];
         const code = await new Promise((resolve) => {
-            const h = launchLook(args, out); L.child = h;
+            const h = launch(args, out); L.child = h;
             h.onProgress = (p) => { L.progress = p; };
             h.onExit = (c, tail) => { L.child = null; L.tail = tail; resolve(c); };
             if (L.stop) h.stop();
         });
         if (code === 3) return null;
-        if (code !== 0) throw new Error(`look ${name} exited ${code}: ${String(L.tail || '').split(/\r?\n/).filter((l) => l.trim() && !/^\s+at /.test(l)).slice(-3).join(' | ')}`);
-        const look = readJson(path.join(out, 'look.json'));
-        return look;
+        if (code !== 0) throw new Error(`${folder.replace('-', ' ')} exited ${code}: ${String(L.tail || '').split(/\r?\n/).filter((l) => l.trim() && !/^\s+at /.test(l)).slice(-3).join(' | ')}`);
+        return readJson(path.join(out, result));
     }
+    const runLook = (id, L, name, spec) => runTool(id, L, { folder: 'look-' + name, spec, rules: spec.rules, result: 'look.json', launch: launchLook });
 
     async function drive(id, L) {
-        const req = readJson(path.join(dirOf(id), 'request.json')).request;
+        const body = readJson(path.join(dirOf(id), 'request.json')), req = body.request;
         const seqDir = dirOf(id), setupsDir = path.join(seqDir, 'setups'), prices = runner.searchPrices(req, seqDir) ?? opts.defaultPrices;
         const base = { goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), moopass: req.options?.moopass === true, ...(req.options?.seals ? { seals: req.options.seals } : {}), cowbells: req.options?.cowbells === true, rules: req.rules ?? req.options?.rules ?? null };
         let rec = load(id);
@@ -81,7 +85,12 @@ export function createChainJob(runner, plan, opts) {
             const step = plan.nextStep(rec);
             rec.step = step; rec.state = 'running'; save(id, rec); L.progress = null; L.searchId = null;
             if (step.kind === 'done' || step.kind === 'mark') { rec = plan.foldStep(rec, step, null); if (step.kind === 'done') { rec.state = 'done'; rec.step = null; save(id, rec); return; } continue; }
-            if (step.kind === 'look') {
+            if (step.kind === 'tool') {
+                const { script, spec, result } = plan.tool(step, { body, dir: seqDir, base, prices, writeSetups: runner.writeSetups });
+                const outcome = await runTool(id, L, { folder: step.name, spec, rules: base.rules, result, launch: (args, out) => forkJob(script, args, out) });
+                if (!outcome) { L.stop = true; continue; }
+                rec = plan.foldStep(rec, step, outcome);
+            } else if (step.kind === 'look') {
                 const items = step.places.map((k) => ({ key: k, zone: rec.rows[k].zone, tier: rec.rows[k].tier, setupsDir, prices, ops: step.ops }));
                 const look = await runLook(id, L, step.name, { ...base, seeds: seedsFrom(rec.look.from, rec.look.seeds), hours: rec.look.hours, items, cacheFrom: [] });
                 if (!look) { L.stop = true; continue; } // stopped: the loop records it
@@ -125,9 +134,12 @@ export function createChainJob(runner, plan, opts) {
         if (other) return { status: 409, body: other };
         const why = plan.refuse?.(body);
         if (why) return { status: 400, body: { error: why } };
-        const id = jobId(body, runner.simVersion), d = dirOf(id);
-        const old = load(id);
+        const id = jobId(plan.identity?.(body) ?? body, runner.simVersion), d = dirOf(id);
+        let old = load(id);
+        const stored = old && plan.resumed ? readJsonOr(path.join(d, 'request.json')) : null;
+        if (stored) { body = plan.resumed(stored, body); old = plan.again(old, body); }
         if (old?.state === 'done') return { status: 200, body: { id } };
+        if (stored) save(id, old);
         const rec = old ? null : plan.newRecord(id, body, confirmOf(body.request)); // before anything is written: it may refuse the request
         mkdirSync(d, { recursive: true });
         writeWhole(path.join(d, 'request.json'), JSON.stringify(body)); // on a resume too: the same request, whole again if a file of it was cut

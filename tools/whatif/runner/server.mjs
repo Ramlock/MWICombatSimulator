@@ -32,6 +32,9 @@
 //   POST /api/gear                 body { request, levers? }: a run in level 95 gear (gear-job.mjs); answer { id }. The same rules as a run of places, and one of the two at a time
 //                                  (409 { error, places | gear }); 400 { error, noWeapon: [names] } when a searched player has no weapon.
 //   GET  /api/gear, /api/gear/<id>, POST /api/gear/<id>/stop   as for places; the record is tools/whatif/gearrun.mjs's
+//   POST /api/talisman             body { request, player, decision? }: a measurement of what each talisman line is worth to that player (talisman-job.mjs); answer { id }.
+//                                  The same rules as a run of places, one job at a time. The same body with another decision goes on with the same measurement.
+//   GET  /api/talisman, /api/talisman/<id>, POST /api/talisman/<id>/stop   as for places; the record's `values` is tools/talisman/values/lines.mjs's
 // Who may ask: the Host must be the loopback address and port, and an Origin, when there is one, must be exactly the public page's
 // (PAGE_ORIGIN) or the runner's own loopback one; anything else is refused with 403. An allowed Origin gets the CORS headers, and OPTIONS its preflight answer.
 import http from 'node:http';
@@ -48,6 +51,7 @@ import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
 import { forkJob } from './fork-job.mjs';
 import { createPlacesJob } from './places-job.mjs';
 import { createGearJob } from './gear-job.mjs';
+import { createTalismanJob } from './talisman-job.mjs';
 import { simVersion } from '../simversion.cjs';
 import { readJsonOr, readLines, writeWhole } from '../files.mjs';
 
@@ -184,7 +188,7 @@ export function createRunner(opts = {}) {
         return null;
     }
     // The run of several searches going on now (a run of places, a run in level 95 gear), as the 409 body that names it; null for none. `but`: a kind left out.
-    const jobRunning = (but) => { for (const [kind, job, what] of [['places', places, 'a run of places'], ['gear', gear, 'a run in level 95 gear']]) if (kind !== but && job.active()) return { error: `${what} is running`, [kind]: job.active() }; return null; };
+    const jobRunning = (but) => { for (const [kind, job, what] of [['places', places, 'a run of places'], ['gear', gear, 'a run in level 95 gear'], ['talisman', talisman, 'a measurement of talisman lines']]) if (kind !== but && job.active()) return { error: `${what} is running`, [kind]: job.active() }; return null; };
     // fromJob: a search such a run starts (its request is final: the scenario is already in it); any other search waits for the run.
     function start(body0, fromJob = false) {
         // --synthetic (test tooling): the scenario's party and prices replace the window's request, the optimizer is told to answer its runs from the scenario.
@@ -223,8 +227,8 @@ export function createRunner(opts = {}) {
         writeSetups, searchPrices: (b, d) => searchPrices(b, d, { prices: opts.demoPrices }),
     };
     const jobOpts = (kind) => ({ dir: path.join(resultsDir, kind), launchLook: opts.launchLook, synthetic: synthFile });
-    const places = createPlacesJob(seams, jobOpts('places')), gear = createGearJob(seams, jobOpts('gear'));
-    const jobs = { places, gear };
+    const places = createPlacesJob(seams, jobOpts('places')), gear = createGearJob(seams, jobOpts('gear')), talisman = createTalismanJob(seams, jobOpts('talisman'));
+    const jobs = { places, gear, talisman };
 
     // The list of earlier searches: finished ones (result.json) and stopped ones (partial.json, what the search got to; entry `stopped: true`),
     // one path for both (savedReport). The search running now is left out (a resumed one still holds its old partial.json). A report is read (in
@@ -317,16 +321,16 @@ export function createRunner(opts = {}) {
                 const request = requestOf(dirOf(m[1]));
                 return send(res, 200, { ...readJsonOr(saved.file), ...(request ? { request } : {}) });
             }
-            // A run of places and a run in level 95 gear answer the same calls, each on its own address.
-            if (req.method === 'POST' && (m = /^\/api\/(places|gear)$/.exec(p))) {
+            // A run of places, a run in level 95 gear and a measurement of talisman lines answer the same calls, each on its own address.
+            if (req.method === 'POST' && (m = /^\/api\/(places|gear|talisman)$/.exec(p))) {
                 if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Content-Type must be application/json' });
                 const b = await readBody(req);
                 const r = jobs[m[1]].start(scenario && b?.request ? { ...b, request: applyScenarioToRequest(b.request, scenario) } : b);
                 return send(res, r.status, r.body);
             }
-            if (req.method === 'GET' && (m = /^\/api\/(places|gear)$/.exec(p))) return send(res, 200, jobs[m[1]].list());
-            if (req.method === 'GET' && (m = /^\/api\/(places|gear)\/([^/]+)$/.exec(p))) { const s = jobs[m[1]].shown(m[2]); return s ? send(res, 200, s) : send(res, 404, { error: 'no such run' }); }
-            if (req.method === 'POST' && (m = /^\/api\/(places|gear)\/([^/]+)\/stop$/.exec(p))) { const r = jobs[m[1]].stop(m[2]); return send(res, r.status, r.body); }
+            if (req.method === 'GET' && (m = /^\/api\/(places|gear|talisman)$/.exec(p))) return send(res, 200, jobs[m[1]].list());
+            if (req.method === 'GET' && (m = /^\/api\/(places|gear|talisman)\/([^/]+)$/.exec(p))) { const s = jobs[m[1]].shown(m[2]); return s ? send(res, 200, s) : send(res, 404, { error: 'no such run' }); }
+            if (req.method === 'POST' && (m = /^\/api\/(places|gear|talisman)\/([^/]+)\/stop$/.exec(p))) { const r = jobs[m[1]].stop(m[2]); return send(res, r.status, r.body); }
             if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/anyway$/.exec(p))) { const r = places.anyway(m[1], (await readBody(req))?.place); return send(res, r.status, r.body); }
             if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)\/rounds$/.exec(p))) return savedReport(m[1]) ? send(res, 200, roundsOf(m[1])) : send(res, 404, { error: 'no such result' });
             return send(res, 404, { error: 'no such endpoint' });
@@ -342,8 +346,8 @@ export function createRunner(opts = {}) {
             server.once('error', reject);
             server.listen(p, host, () => { port = server.address().port; resolve(`http://${host}:${port}/`); });
         }),
-        places, gear,
-        close: () => new Promise((r) => { places.close(); gear.close(); for (const s of searches.values()) if (s.state === 'running') s.handle.stop(); server.close(() => r()); server.closeAllConnections?.(); }),
+        places, gear, talisman,
+        close: () => new Promise((r) => { for (const j of Object.values(jobs)) j.close(); for (const s of searches.values()) if (s.state === 'running') s.handle.stop(); server.close(() => r()); server.closeAllConnections?.(); }),
     };
 }
 

@@ -72,13 +72,15 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     // `places` (optional, the places search's tests): { '<zone>#<tier>': { model fields } } over the model for a run at that place.
     const m = { ...scenario.model, ...(scenario.places?.[`${task.options?.zone}#${task.options?.tier}`] ?? {}) }, names = scenario.players.map((p) => p.name);
     const ops = joinSteps(task.ops), eff = ops.map((op) => effectOf(scenario, op, ops));
+    const cell = scenario.cells?.[task.cell] ?? {}; // a cell of a talisman measurement (tools/talisman/values/): { loot, supplies: { <player>: Coin } } a day over the base's
+    const drawn = task.cell && !scenario.cells?.[task.cell] ? 'base' : task.variant; // a cell the scenario does not name changes nothing: it is the base's run again
     const search = task.seed <= confirmOffset;
     const sdLoot50 = Math.sqrt(m.lootSd50 ** 2 + eff.reduce((a, e) => a + (e?.noiseSd ?? 0) ** 2, 0));
-    const loot = m.lootPerDay + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + (e?.lootPerLevel ?? 0) * Math.min(ops[i].delta ?? (ops[i].level === undefined ? 0 : ops[i].level - (e?.fromLevel ?? 1)), e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0), 0) + sdLoot50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h);
+    const loot = m.lootPerDay + (cell.loot ?? 0) + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + (e?.lootPerLevel ?? 0) * Math.min(ops[i].delta ?? (ops[i].level === undefined ? 0 : ops[i].level - (e?.fromLevel ?? 1)), e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0), 0) + sdLoot50 * walk(`${m.noiseSalt ?? ''}|${drawn}|${task.seed}|loot`, h);
     const players = {};
     for (const n of names) {
-        const delta = ops.reduce((a, op, i) => a + (op.player === n ? (eff[i]?.supplies ?? 0) : 0), 0);
-        players[n] = { consumablesPerDay: Math.max(0, m.supplies[n] + delta + m.suppliesSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|sup|${n}`, h)), ...(m.abilityUses?.[n] ? { abilityUsesPerDay: { ...m.abilityUses[n] } } : {}) };
+        const delta = ops.reduce((a, op, i) => a + (op.player === n ? (eff[i]?.supplies ?? 0) : 0), cell.supplies?.[n] ?? 0);
+        players[n] = { consumablesPerDay: Math.max(0, m.supplies[n] + delta + m.suppliesSd50 * walk(`${m.noiseSalt ?? ''}|${drawn}|${task.seed}|sup|${n}`, h)), ...(m.abilityUses?.[n] ? { abilityUsesPerDay: { ...m.abilityUses[n] } } : {}), ...(m.expBySkill?.[n] ? { expPerHourBySkill: { ...m.expBySkill[n] } } : {}) };
     }
     const consumables = Object.values(players).reduce((a, p) => a + p.consumablesPerDay, 0);
     return { simHours: h, players, party: { profitAfterTaxPerDay: loot - consumables, consumablesPerDay: consumables, expPerHour: m.expPerHour, deathsPerHour: m.deathsPerHour }, encountersPerHour: m.encountersPerHour };
