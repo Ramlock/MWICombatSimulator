@@ -23,6 +23,21 @@ Commit documented: `95db2f6`. `SimResult` (`src/combatsimulator/simResult.js`) i
 
 **Drops are not rolled in the engine.** `SimResult` has no drop fields other than the kill record and multipliers above. The `Drops` class (src/combatsimulator/drops.js:1-10) is a plain record; `Monster` fills `dropTable`/`rareDropTable` with it (src/combatsimulator/monster.js:38-47) but no code reads `monster.dropTable` or `monster.rareDropTable` (only `combatMonsterDetailMap[...].dropTable` is read directly at `src/main.js:1998-2011`). UNCLEAR: whether `Drops` instances are used anywhere not caught by `grep dropTable` over `src/` (none found).
 
+## The abilities in the experience list
+
+Under the skills' XP per hour the results list every ability the player cast: casts per hour, experience per hour and the days to its next level (`src/abilityExp.mjs`, called by `showExperienceGained` in `src/main.js`; test: `tools/test/ability-exp.mjs`, `results-rows-page.mjs`).
+
+- **The rule:** 0.1 experience a cast, for every ability, with no wisdom bonus; auto attacks give none (measured on live fights since the 2026-12-23 patch). It is `abilityXp` in `src/whatif/payback.mjs`, the same function the payback's level clock and the ability loadout search go through.
+- **Casts** are the engine's own count, `abilityUses[player][ability]` (`setManaUsed`), not worked out from the mana.
+- **The level** shown is the one the run was made with: `src/worker.js` puts `abilityLevels` (per player, per ability) beside its result, so a setup changed afterwards does not change the list.
+- **Days to the next level** read the ability's `experience` from the player's kept Tracker export (`whatIfExport:<name>`, `learnedAbilities`) against the game's experience table (`tools/whatif/levelExperienceTable.json`, bundled into the page). The cell is empty with no export, for an ability the export does not list, when the exported experience belongs to another level than the simulated one, and at level 200.
+
+## Echo and Overkill in the damage table
+
+`attacks` holds each hit whole, under the ability or auto attack that made it. The parts that come from a talisman are kept a second time, in `talismanHits[source][target][ability] = { echo: { <damage or "miss">: count }, overkill: damage }` (`addAttack`; the field is there only once one happened): the hits that were Echo's repeats, and the damage Overkill added to that source's hits (`damageDone - hitDamageDone`, so capped at the target's HP as the hit is).
+
+`damageRows` (`src/damageRows.mjs`), which `showDamageDone` calls for each monster, takes them out of their ability and gives them rows of their own, **Echo** and **Overkill**: the rows still add up to `attacks`, so every total and the total hit chance stay as they were. Echo's row has the repeats' own hit chance; Overkill is no attack of its own, so its hit chance is empty. Damage over time that a hit started stays under Damage Over Time. Every other reader of `attacks` (the ability loadout search's `landedHits`) still sees the whole hits. Test: `tools/test/damage-rows.mjs` (the same seed's hits before and after, the sums, each new row against the engine's own calls), `results-rows-page.mjs`.
+
 ## How drops are computed (`src/combatsimulator/lootPricing.js`)
 
 One module holds the drop arithmetic; the page (`calcDropMaps` in src/main.js: `rolledDrops` and `expectedDrops`), `tools/calibration/run.mjs` and the what-if engine (`metrics` in tools/whatif/engine.mjs: `expectedDrops`) all call it. Run per displayed player after the simulation. **Each kill is priced with the multipliers the player had at that kill**: `killGroups` gives the player's kills grouped by multipliers (`simResult.killMultipliers`; a result without it, from before the change, gives one group: its end-of-run multipliers over `simResult.deaths`). Monsters in sorted order (`killedMonsters`, names `playerN` filtered out), and within a monster each group of kills in turn; with one group the figures are the old ones exactly (`tools/test/loot-at-kill.mjs`).

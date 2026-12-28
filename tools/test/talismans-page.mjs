@@ -34,22 +34,22 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
-// The view itself (src/talismanView.mjs), with the page's strings of each language: a line of Smite, Shatter, Fortify or Overkill carries the mark,
-// and the block one note under the list (from the in-game text, not checked against fights); Echo and every other line carry none.
+// The view itself (src/talismanView.mjs), with the page's strings of each language: a line of Smite, Fortify or Consistency carries the mark,
+// and the block one note under the list (from the in-game text, not checked against fights); Echo, Shatter, Overkill (checked) and every other line carry none.
 const { talismanViewHtml } = await import(new URL('../../src/talismanView.mjs', import.meta.url).href);
 const NOTE = { en: 'Simulated from the in-game text, not checked against fights', pt: 'Simulado a partir do texto do jogo, não conferido em combates', zh: '依据游戏内说明模拟，未经实战核对' };
 for (const l of ['en', 'pt', 'zh']) {
     const strings = JSON.parse(fs.readFileSync(path.join(root, 'locales', l, 'common.json'), 'utf8'));
     const t = (key) => { if (!key.startsWith('common:')) return key; const v = key.slice(7).split('.').reduce((o, k) => o?.[k], strings); return typeof v === 'string' ? v : key; };
     const marks = (html) => (html.match(/talisman-from-text-mark/g) || []).length;
-    for (const m of ['smite', 'shatter', 'fortify', 'overkill', 'consistency']) {
+    for (const m of ['smite', 'fortify', 'consistency']) {
         const html = talismanViewHtml({ lines: [{ modifier: 'armor', grade: 1 }, { modifier: m, grade: 2 }] }, t);
         check(`${l}: a ${m} line carries the mark and the block the note`, marks(html) === 1 && /G2<\/span><span class="talisman-from-text-mark">\*<\/span>/.test(html) && html.includes(`data-i18n="common:talismans.fromText">${NOTE[l]}</span>`), html);
     }
-    const none = talismanViewHtml({ lines: [{ modifier: 'echo', grade: 1 }, { modifier: 'magic_damage', grade: 3 }] }, t);
-    check(`${l}: Echo and a plain line carry no mark and no note`, marks(none) === 0 && !none.includes('talisman-from-text'), none);
+    const none = talismanViewHtml({ lines: [{ modifier: 'echo', grade: 1 }, { modifier: 'shatter', grade: 2 }, { modifier: 'overkill', grade: 2 }, { modifier: 'magic_damage', grade: 3 }] }, t);
+    check(`${l}: Echo, Shatter, Overkill and a plain line carry no mark and no note`, marks(none) === 0 && !none.includes('talisman-from-text'), none);
     const all = talismanViewHtml({ lines: ['smite', 'shatter', 'fortify', 'overkill', 'consistency', 'echo'].map((modifier) => ({ modifier, grade: 1 })) }, t);
-    check(`${l}: five such lines, five marks and one note`, marks(all) === 5 && (all.match(/common:talismans\.fromText/g) || []).length === 1);
+    check(`${l}: all six unique lines, three marks and one note`, marks(all) === 3 && (all.match(/common:talismans\.fromText/g) || []).length === 1);
 }
 
 const TALISMANS = { power: 0.2, lines: [{ modifier: 'magic_damage', grade: 3 }, { modifier: 'armor', grade: 2 }, { modifier: 'echo', grade: 1 }, { modifier: 'melee_accuracy', grade: 4 }, { modifier: 'smite', grade: 2 }] };

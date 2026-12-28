@@ -16,7 +16,9 @@ The game's experience table is `tools/whatif/levelExperienceTable.json` (`table[
 | Function | Takes | Returns |
 | --- | --- | --- |
 | `levelAt(xp, table)` | a total XP | the whole level it reaches: 1 at XP 0, never past 200 |
-| `abilityClock(xp, usesPerDay)` | XP now, casts per day | a clock `{ xp, perDay }`, `perDay = usesPerDay × 0.1` (`ABILITY_XP_PER_USE`) |
+| `abilityClock(xp, usesPerDay)` | XP now, casts per day | a clock `{ xp, perDay }`, `perDay = abilityXp(usesPerDay)` |
+| `abilityXp(casts)` | casts | the XP they give: `casts × 0.1` (`ABILITY_XP_PER_USE`), the one place the rule is applied; the results' ability list reads it too (`results-and-profit.md`) |
+| `daysToNextLevel(clock, table)` | a clock | the days until its next whole level, `null` when no XP comes in or at level 200 |
 | `skillClock(xp, xpPerHour)` | XP now, XP per hour | a clock, `perDay = xpPerHour × 24` |
 | `levelOn(clock, day, table)` | a clock, a day (may be fractional) | the whole level that day |
 | `abilityLevelOn(xp, usesPerDay, day, table)`, `skillLevelOn(xp, xpPerHour, day, table)` | the same, unwrapped | the whole level that day |
