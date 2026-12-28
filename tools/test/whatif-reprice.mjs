@@ -53,6 +53,7 @@ try {
     // The whole result but its clocks, its folder and the counts of runs made in this call.
     const figures = (r) => JSON.stringify(r, (k, v) => (/timing|elapsed|seconds|wall|^args$|^simHours(All)?$/i.test(k) ? undefined : v));
     check(first.result.candidateList.length > 50, 'the search tries changes', String(first.result.candidateList.length));
+    check(first.result.candidateList.every((c) => c.player === party[0].name && c.kind && c.ops?.length), 'each says who it is for, its kind and the ops that make it, so it can be measured alone');
     check(figures(first.result) !== figures(fresh.result), 'the new prices give other figures');
     check(figures(over.result) === figures(fresh.result), 'a search over the stored runs gives the result of a search from nothing at the new prices');
     check(made === missing.length && made < fresh.runs.size / 2, `and makes only the runs the new prices ask for (${made} of ${fresh.runs.size})`, `missing ${missing.length}`);
