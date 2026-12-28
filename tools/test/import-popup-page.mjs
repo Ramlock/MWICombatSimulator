@@ -69,12 +69,13 @@ try {
     check('all players: the tabs show the names', JSON.stringify(await tabs()) === JSON.stringify(['Alice', 'Bob', 'Cara', 'Player 4', 'Player 5']), JSON.stringify(await tabs()));
     // The line beside the buttons: who was imported (a blank player of the pasted group is not named), in the page's language, moving nothing, gone after a few seconds.
     const note = () => js(`(() => { const e = document.getElementById('importNote'); return e.hidden ? '' : e.textContent; })()`);
-    const places = () => js(`JSON.stringify([...document.querySelectorAll('#buttonEquipmentSets, #buttonImportExport, #buttonWhatIf, #darkModeToggle, #isoNumbersToggle, #playerTab')].map((e) => { const b = e.getBoundingClientRect(); return [e.id, b.left, b.top]; }))`);
+    const places = () => js(`JSON.stringify([...document.querySelectorAll('#buttonEquipmentSets, #buttonImportExport, #buttonWhatIf, #darkModeToggle, #isoNumbersToggle, #playerTab')].map((e) => { const b = e.getBoundingClientRect(); return [e.id, b.left + scrollX, b.top + scrollY]; }))`); // on the page, not in the window: closing the popup scrolls to its button
     check('all players: a line says who was imported', await note() === '✓ Imported: Alice, Bob, Cara', await note());
     const withNote = await places();
     check('the line covers no other control', await js(`(() => { const n = document.getElementById('importNote').getBoundingClientRect(); return [...document.querySelectorAll('button, input, select, label')].filter((e) => e.offsetParent).every((e) => { const b = e.getBoundingClientRect(); return b.right <= n.left || b.left >= n.right || b.bottom <= n.top || b.top >= n.bottom; }); })()`));
     if (shots) {
         fs.mkdirSync(shots, { recursive: true });
+        await js(`document.getElementById('importNote').scrollIntoView({ block: 'center', behavior: 'instant' }), true`); await sleep(200);
         fs.writeFileSync(path.join(shots, 'import-note.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     }
     check('the line goes after a few seconds', await until(`document.getElementById('importNote').hidden`, 9000));

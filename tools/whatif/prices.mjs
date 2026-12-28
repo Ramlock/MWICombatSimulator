@@ -91,6 +91,13 @@ export function slotPrice(pricer, bought, worn, to) {
     return { ...whole, cost: whole.cost - bought.cost, spend: Math.max(whole.cost, 0) - Math.max(bought.cost, 0), purchase, insteadOf: [{ ...bought.to, cost: bought.cost }] };
 }
 
+// The levels of one other item offered for one slot, as changes with their price: every one that costs Coin, and of those that cost nothing or free Coin the
+// highest alone. A lower level of the same item never gains more, and the search ranks free changes by their gain, never by the Coin they free.
+export function highestFree(swaps) {
+    const level = (c) => c.ops[0].level, top = Math.max(...swaps.filter((c) => c.cost.cost <= 0).map(level));
+    return swaps.filter((c) => c.cost.cost > 0 || level(c) === top);
+}
+
 // The price of wearing an item the player already owns in the slots `keys`: nothing to buy, and what the search bought for those slots is not bought
 // after all. {} when it bought nothing there.
 export function ownedInstead(purchases, keys) {

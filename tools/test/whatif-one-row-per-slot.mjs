@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const imp = (f) => import(pathToFileURL(path.join(root, f)).href);
 const { rowsOf, rowOps, resultRows, addUp } = await imp('tools/whatif/oneperslot.mjs');
-const { nearPickOf } = await imp('tools/whatif/nearpick.mjs');
+const { nearPickOf, reachesLimit } = await imp('tools/whatif/nearpick.mjs');
+const { highestFree } = await imp('tools/whatif/prices.mjs');
 const { applyOps } = await imp('src/whatif/applyOps.mjs');
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
@@ -36,6 +37,7 @@ const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
     check('a level over a level bought: one row, in the first one\'s place, from the owned item to the last', v.rows.length === 2 && v.out[0].desc === 'A feet plain +0 -> mage +3' && v.out[0].mergedFrom.join() === '1,3', JSON.stringify(v.out));
     check('priced once, its ops one swap, the setup the same', v.out[0].cost === 240 && v.out[0].ops.length === 1 && v.out[0].ops[0].level === 3 && agree(v.rows));
     check('until it is measured, the gains of its steps added up', v.out[0].pending && v.out[0].gainPerUser === 105 / 2 && v.out[0].buyerNet === 105 && near(v.out[0].buyerNetSe, Math.sqrt(32)) && near(v.out[0].payback, 240 / 105));
+    check('a merged row keeps the buyer\'s split: the loot per player and what the change does to their own supplies', v.out[0].sharedGainPerUser === 105 / 2 && v.out[0].ownSuppliesPerDay === 105 / 2 - 105 && v.out[0].paybackOwn === v.out[0].payback, JSON.stringify(v.out[0]));
     check('the running cost is the rows\'', v.out[0].runningCost === 240 && v.out[1].runningCost === 1180 && v.out[1].runningSpend.A === 1180);
     add([m('B', equip('B', 'feet', 'mage', 3), 240, 45)], { ...log.at(-1).purchases, 'B:feet': buy(240) });
     check('the same slot of another player is another row', view().rows.length === 3);
@@ -59,6 +61,12 @@ const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
     check('at the limit: the best of the changes that stopped there', nearPickOf([c('a', 'near', 1), c('b', 'near', 3), c('d', 'bar', 9)], rank)?.id === 'b');
     check('at the limit: none while a change still stands, set aside or not', nearPickOf([c('a', 'near', 1), c('b', undefined, 3)], rank) === null && nearPickOf([c('a', 'near', 1), c('b', undefined, 0, { status: 'paused' })], rank) === null);
     check('at the limit: a refuted or time-only change does not count as standing, and none stopped there is none', nearPickOf([c('a', 'near', 1), c('b', undefined, 3, { refuted: true }), c('e', undefined, 3, { timeOnly: true })], rank)?.id === 'a' && nearPickOf([c('a', 'beaten', 1)], rank) === null);
+}
+{
+    const reaches = (goal, r) => reachesLimit(r, { z: 2, goal });
+    check('at the limit: a fresh reading whose whole range is under the smallest gain worth showing does not count', reaches('profit', { buyerNet: 3, buyerNetSe: 1, floor: 5 }) && !reaches('profit', { buyerNet: 2.9, buyerNetSe: 1, floor: 5 }) && reaches('exp', { gain: 1, se: 0 }) && !reaches('exp', { gain: 4, se: 0, floor: 5 }));
+    const at = (level, cost) => ({ ops: [{ level }], cost: { cost } }), left = (...l) => highestFree(l).map((c) => c.ops[0].level).join();
+    check('another item: every level that costs Coin, and the highest alone of those that do not, however much more a lower one frees', left(at(0, -900), at(3, -400), at(5, 0), at(6, 300), at(8, 900)) === '5,6,8' && left(at(1, 10), at(2, 20)) === '1,2' && left(at(1, -10)) === '1' && left() === '');
 }
 if (process.argv.includes('--pure')) { console.log(failed ? `${failed} FAILED` : 'all passed'); process.exit(failed ? 1 : 0); }
 // ---- (2) The searches ----
@@ -93,9 +101,10 @@ const alike = (a, b) => JSON.stringify([a.result.steps, a.result.searchSteps, a.
 }
 {
     // Another item for the legs, cheaper than the owned ones sell for: one gains, one loses. The owned item one level down is never offered.
-    const market = M({ [LEGS]: { 3: { a: 500_000, b: 0 }, 4: { a: 0, b: 1_000_000 } }, '/items/rainbow_plate_legs': { 5: { a: 900_000, b: 0 } }, '/items/burble_plate_legs': { 5: { a: 100_000, b: 0 } } });
-    const run = await runSynthetic(one([{ match: swap('rainbow_plate_legs'), loot: 80_000 }, { match: swap('burble_plate_legs'), loot: -40_000 }], market), { ...flags, swaps: true, slots: 'legs', 'max-steps': 3 }), [a] = run.result.steps;
+    const market = M({ [LEGS]: { 3: { a: 500_000, b: 0 }, 4: { a: 0, b: 1_000_000 } }, '/items/rainbow_plate_legs': { 2: { a: 200_000, b: 0 }, 5: { a: 900_000, b: 0 }, 6: { a: 9_000_000, b: 0 } }, '/items/burble_plate_legs': { 5: { a: 100_000, b: 0 } } });
+    const run = await runSynthetic(one([{ match: { ...swap('rainbow_plate_legs'), level: 2 }, loot: 50_000 }, { match: swap('rainbow_plate_legs'), loot: 80_000 }, { match: swap('burble_plate_legs'), loot: -40_000 }], market), { ...flags, swaps: true, slots: 'legs', 'max-steps': 3 }), [a] = run.result.steps;
     check('a cheaper item that gains is taken, one that loses is not', run.result.steps.length === 1 && /rainbow_plate_legs \+5$/.test(a.desc) && near(a.gain, 80_000, 3000), say(run));
+    check('of its levels that free Coin only the highest is tried, beside those that cost', run.result.candidateList.map((c) => c.id).filter((id) => /rainbow_plate_legs/.test(id)).join() === 'Alice:legs=rainbow_plate_legs+5,Alice:legs=rainbow_plate_legs+6', run.result.candidateList.map((c) => c.id).join());
     check('it frees Coin: its cost is below 0, it has no payback, and nothing is spent', near(a?.cost, 900_000 - sold) && a?.payback === null && a?.runningCost === 0 && run.result.confirmation?.cost === 0, JSON.stringify([a?.cost, a?.payback, a?.runningCost]));
     const ids = new Set(run.rounds.flatMap((r) => r.pools.flatMap((p) => p.leaders.map((l) => l.id))));
     check('the owned item sold down a level is never tried, before or after the swap', !run.result.candidateList.some((c) => /crimson_plate_legs\+3/.test(c.id)) && ![...ids].some((id) => /crimson_plate_legs\+3/.test(id)), [...ids].join(' '));

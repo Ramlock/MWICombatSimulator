@@ -15,14 +15,14 @@
 //     sim    { runParty, measureNeed, measureAbility, zoneMonsters, buildDtos, Trigger }: the engine's own functions and Trigger class; enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
 // Resolves with { stopped } (stopped: the search ended early, every finished run is in the store, the same call resumes).
 import { applyOps } from '../../src/whatif/applyOps.mjs';
-import { makePricer, TAX_LABEL, upgradeLevels, swapLevelsOf, slotPrice, ownedInstead, bookPurchases } from './prices.mjs';
+import { makePricer, TAX_LABEL, upgradeLevels, swapLevelsOf, slotPrice, highestFree, ownedInstead, bookPurchases } from './prices.mjs';
 import { consumableType } from './consumables.mjs';
 import { foodFillCands } from './foodfill.mjs';
 import { hideSettingAlternatives } from './alternatives.mjs';
 import { drinkFillCands } from './drinkfill.mjs';
 import { dropChainStates } from './pools.mjs';
 import { rowsOf, rowOps, resultRows } from './oneperslot.mjs';
-import { nearPickOf } from './nearpick.mjs';
+import { nearPickOf, reachesLimit } from './nearpick.mjs';
 import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf, stampOut, changeEntry, leadersFirst, severalEnd, severalBest } from './rounds.mjs';
 import { installProbe, summarize, mergeProbes, triggerCands, localCands, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
 import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
@@ -521,6 +521,7 @@ export async function main(settings, seams) {
             const was = it ? `${name} +${it.enhancementLevel}` : 'empty';
             for (const item of Object.values(itemDetailMap)) {
                 if (item.hrid === it?.itemHrid || item.equipmentDetail?.type !== type || !meetsReq(s, item)) continue;
+                const swaps = [];
                 for (const L of swapLevelsOf(pricer, item.hrid, it ? it.enhancementLevel : null, swapLevels, swapAllListed)) {
                     const alone = pricer.swap(it?.itemHrid ?? null, it?.enhancementLevel ?? 0, item.hrid, L); // against the item the slot shows, also one picked earlier: which swaps are offered does not depend on the slot's purchases
                     if (!alone.known) continue; // no seller at this level: not a market swap
@@ -533,8 +534,9 @@ export async function main(settings, seams) {
                         if (!dominatedKeys.has(desc)) { dominatedKeys.add(desc); dominated.push({ id, player: p, kind: 'equip', slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: item.hrid, level: L } }); }
                         continue;
                     }
-                    out.push({ id, kind: 'equip', groups: [`${p}:${slot}`], player: p, slot, monotone: false, desc, ops: [{ op: 'equip', player: p, slot, item: item.hrid, level: L }], cost: c });
+                    swaps.push({ id, kind: 'equip', groups: [`${p}:${slot}`], player: p, slot, monotone: false, desc, ops: [{ op: 'equip', player: p, slot, item: item.hrid, level: L }], cost: c });
                 }
+                out.push(...highestFree(swaps));
             }
         }
         return out;
@@ -1724,6 +1726,7 @@ export async function main(settings, seams) {
             if (nearPick) {
                 const got = await checkPickAt(nearPick);
                 if (got === null) return stop(result);
+                got.passed &&= reachesLimit(got.fresh, { z, goal });
                 console.log(`${label}: ${got.cand.desc}, the best of the changes about at the limit, ${got.passed ? 'passes' : 'does not pass'} its check on fresh seeds`);
                 if (!got.passed) break; // it stays listed as about at the limit, and the search ends as it did
                 nearPick.out = undefined;
@@ -1769,6 +1772,7 @@ export async function main(settings, seams) {
         if (baseOps.length) {
             report({ stage: 'confirmation', candidatesLeft: 0 });
             if (!await measureRowsAgain()) return stop(result);
+            publish(result); // the rows with their final figures, before the confirmation
             const fs = pick([], fin.h, fin.k * baseMult, true), vs = pick(baseOps, fin.h, fin.k, true);
             // The gain's base is the original base on the result's own seeds (vs); the other base seeds of fs feed the error.
             if (!await ensure([...fs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: baseOps, seed: i, h: fin.h, tag: 'confirm' }))], { more: true })) return stop(result);

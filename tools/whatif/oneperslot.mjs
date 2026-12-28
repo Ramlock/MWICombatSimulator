@@ -77,8 +77,9 @@ export function resultRows(rows, steps, { n, paybackDays, readingOf, stale, zero
         const marks = { ...(row.merged ? { mergedFrom: row.steps.map((s) => s + 1) } : {}), ...(fresh ? { fresh, accepted: fresh.accepted } : { accepted: true, pending: true }), ...(row.steps.some((s) => steps[s].acceptedAsIs) ? { acceptedAsIs: true } : {}) };
         const payback = f.buyerNet !== undefined ? paybackDays(cost, f.buyerNet) : null;
         if (changes.length === 1) {
-            const c = changes[0];
-            return { id: c.id, player: c.player, kind: c.kind, owner: c.owner, ops: c.ops, desc: c.desc, ...figures, cost, costPath: c.costPath, note: c.note, ...(c.costBound ? { costBound: c.costBound } : {}), ...(c.shrineSplit ? { shrineSplit: c.shrineSplit } : {}), payback, ...marks, ...running };
+            // The buyer's split of a single row (core.mjs row): the party's loot per player, and what the change does to the buyer's own supplies.
+            const c = changes[0], split = f.buyerNet !== undefined ? { sharedGainPerUser: f.gain / n, sharedSePerUser: f.se / n, ownSuppliesPerDay: f.gain / n - f.buyerNet, paybackOwn: payback } : {};
+            return { ...split, id: c.id, player: c.player, kind: c.kind, owner: c.owner, ops: c.ops, desc: c.desc, ...figures, cost, costPath: c.costPath, note: c.note, ...(c.costBound ? { costBound: c.costBound } : {}), ...(c.shrineSplit ? { shrineSplit: c.shrineSplit } : {}), payback, ...marks, ...running };
         }
         // Several changes: a set accepted together, each buyer's own net and payback, the row showing the longest (core.mjs takeStep).
         const by = (p) => fresh?.buyers?.[p] ?? addUp(row.parts.filter((x) => x.player === p).flatMap((x) => x.readings));
