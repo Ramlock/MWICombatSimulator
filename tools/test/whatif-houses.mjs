@@ -36,7 +36,7 @@ check(!noSeller.known && noSeller.note.includes(firstItem.split('/').pop()), 'an
 
 const setup = { name: 'P', player: { intelligenceLevel: 60, magicLevel: 50, staminaLevel: 50, attackLevel: 50, meleeLevel: 50, defenseLevel: 50, rangedLevel: 50, equipment: [{ itemLocationHrid: '/item_locations/main_hand', itemHrid: '/items/wooden_nature_staff', enhancementLevel: 0 }] }, houseRooms: { '/house_rooms/dojo': 7, '/house_rooms/gym': 2 }, abilities: [null, { abilityHrid: '/abilities/entangle', level: 10 }, { abilityHrid: '/abilities/toxic_pollen', level: 199 }, null, null] };
 const hc = H.houseCands(setup, 'P', { rooms: ['/house_rooms/dojo', '/house_rooms/gym'], maxUp: 2, buy: flat });
-check(hc.map((c) => c.id).join() === 'P:house:dojo+1,P:house:gym+1,P:house:gym+2', 'house candidates: +1, +2, never past the top level');
+check(hc.map((c) => c.id).join() === 'P:house:dojo=8,P:house:gym=3,P:house:gym=4', 'house candidates: +1, +2, never past the top level');
 check(hc.every((c) => c.monotone && c.kind === 'house') && hc[2].cost.cost === byHand('/house_rooms/gym', 2, 4), 'house candidates are monotone and costed from their own level');
 check(applyOps([setup], hc[2].ops)[0].houseRooms['/house_rooms/gym'] === 4 && applyOps([setup], hc[0].ops)[0].houseRooms['/house_rooms/dojo'] === 8, 'house op raises the room');
 
@@ -89,12 +89,12 @@ const dropsL = [], alMelee = H.abilityLevelCands(meleeSetup, 'P', { steps: [1], 
 check(alMelee.length === 0 && dropsL.map((e) => e.id).join() === 'P:ability1+1,P:ability2+1' && dropsL[0].desc === 'P entangle 10 -> 11', 'ability levels: a melee player is never offered levelling a held nature ability; each step goes to onDrop');
 check(H.abilityLevelCands(meleeSetup, 'P', { steps: [1], buy: flat }).length === 0, 'ability levels: no onDrop still drops');
 const mageRooms = H.houseCands(setup, 'P', { rooms: H.COMBAT_ROOMS, maxUp: 1, buy: flat }).map((c) => c.id), meleeRooms = H.houseCands(meleeSetup, 'P', { rooms: H.COMBAT_ROOMS, maxUp: 1, buy: flat }).map((c) => c.id);
-check(['gym', 'archery_range', 'mystical_study'].every((r) => mageRooms.includes(`P:house:${r}+1`) && meleeRooms.includes(`P:house:${r}+1`)), 'house rooms are unchanged: every combat room stays offered to every style');
+check(['gym', 'archery_range', 'mystical_study'].every((r) => mageRooms.some((id) => id.startsWith(`P:house:${r}=`)) && meleeRooms.some((id) => id.startsWith(`P:house:${r}=`))), 'house rooms are unchanged: every combat room stays offered to every style');
 
 // The optimizer entry reads its flags.
 const fakeArg = (n, d) => ({ 'house-rooms': 'gym', 'house-up': '1', 'ability-steps': '2' }[n] ?? d);
 const all = H.upgradeCands(setup, 'P', new Set(['houses', 'abilitylevels', 'books']), { arg: fakeArg, pricer: { buy: () => ({ cost: 10 }) }, ex: { learnedAbilities: learned } });
-check(all.filter((c) => c.kind === 'house').map((c) => c.id).join() === 'P:house:gym+1' && all.filter((c) => c.kind === 'abilityLevel').every((c) => c.id.endsWith('+2')) && all.some((c) => c.kind === 'book') && !all.some((c) => c.kind === 'seal'), 'upgradeCands: every lever, its flags read, no seals');
+check(all.filter((c) => c.kind === 'house').map((c) => c.id).join() === 'P:house:gym=3' && all.filter((c) => c.kind === 'abilityLevel').every((c) => c.id.endsWith('+2')) && all.some((c) => c.kind === 'book') && !all.some((c) => c.kind === 'seal'), 'upgradeCands: every lever, its flags read, no seals');
 check(H.LEVER_NAMES.join() === 'houses,abilitylevels,books', 'registered lever names');
 check(H.upgradeCands(setup, 'P', new Set(['equip']), { arg: fakeArg, pricer: { buy: () => ({ cost: 10 }) }, ex: null }).length === 0, 'upgradeCands: nothing when none of its levers is open');
 

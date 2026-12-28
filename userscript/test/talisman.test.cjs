@@ -107,7 +107,7 @@ function boot(store, host, opts) {
     const commands = {}, reqs = [], toasts = [], visibility = [];
     const el = () => ({ style: {}, remove() {}, appendChild() {}, addEventListener() {}, click() {}, set textContent(v) { toasts.push(v); } });
     const sandbox = {
-        console, setTimeout: () => 0, JSON, Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class {},
+        console, setInterval: () => 0, setTimeout: () => 0, JSON, Date, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class {},
         URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
         location: { hostname: host },
         unsafeWindow: { MessageEvent: ME, addEventListener() {}, prompt: () => 'tok', localStorageUtil: { getInitClientData: () => GAME } },
@@ -179,16 +179,16 @@ test('the test tab keeps its party state and snapshot under suffixed keys; the l
     assert.ok('mwicsGroupState' in store && 'mwicsGroupState.test' in store);
 });
 
-test('the status toast names the test server; the version is 0.16.3 in the header and the constant', () => {
+test('the status toast names the test server; the version is 0.17.2 in the header and the constant', () => {
     const store = {};
     const test = boot(store, 'test.milkywayidle.com', { charId: 9 });
     test.commands.Status();
-    assert.ok(test.toasts.some((x) => /v0.16.3 \(test server\)/.test(x)));
+    assert.ok(test.toasts.some((x) => /v0.17.2 \(test server\)/.test(x)));
     const live = boot(store, 'www.milkywayidle.com');
     live.commands.Status();
-    assert.ok(live.toasts.some((x) => /v0.16.3:/.test(x) && !/test server/.test(x)));
-    assert.match(SRC, /@version\s+0.16.3/);
-    assert.ok(SRC.includes("const VERSION = '0.16.3'"));
+    assert.ok(live.toasts.some((x) => /v0.17.2:/.test(x) && !/test server/.test(x)));
+    assert.match(SRC, /@version\s+0.17.2/);
+    assert.ok(SRC.includes("const VERSION = '0.17.2'"));
 });
 
 // ---------- talismans ----------
@@ -214,6 +214,15 @@ test('an encounter records the equipped talismans: lines, grade, value, locked, 
     assert.equal(t.talismans[1].slotIndex, 2); assert.equal(t.talismans[1].type, '/talisman_types/combat');
 });
 
+test('the belt recorded follows the game: another one put on, a list with no belt in it, taken off', () => {
+    const kept = [], r = mk({ server: 'test', saveTalismans: (id, k) => kept.push(k.belt) }), at = (loc, hrid, count) => ({ itemLocationHrid: '/item_locations/' + loc, itemHrid: '/items/' + hrid, count });
+    const belt = (n) => { r.handle(NB(n, [unit(SELF)], [mon('/monsters/m')]), 1000 * n); close(r, 1000 * n + 500); return lastEnc(r).players[0].talisman.belt; };
+    r.handle(INIT(TALS, 0.2, 3, [at('belt', 'small_belt', 1)]), 500); assert.equal(belt(1), '/items/small_belt');
+    r.handle({ type: 'items_updated', endCharacterItems: [at('belt', 'large_belt', 1), at('belt', 'small_belt', 0), at('inventory', 'small_belt', 1)] }, 1600); assert.equal(belt(2), '/items/large_belt');
+    r.handle({ type: 'action_completed', endCharacterItems: [at('inventory', 'milk', 5)] }, 2600); assert.equal(belt(3), '/items/large_belt');
+    r.handle({ type: 'action_completed', endCharacterItems: [at('belt', 'large_belt', 0)] }, 3600); assert.equal(belt(4), null);
+    assert.deepEqual(kept, ['/items/small_belt', '/items/large_belt', null], 'kept for a page that loads late');
+});
 test('no talismans, no belt, no client data: empty lists and nulls, never a guess', () => {
     const r = mk({ clientData: undefined });
     r.handle(INIT(undefined, undefined, undefined), 500);
@@ -252,9 +261,9 @@ test('garbage talisman messages change nothing and do not throw; they do not mov
     const r = mk();
     r.handle(INIT(TALS, 0.2, 3), 500);
     r.handle(NB(1, [unit(SELF)], [mon('/monsters/m')]), 1000);
-    const last = r.state.lastT;
+    const last = r.state.cur.lastAt;
     for (const m of [{ type: 'talismans_updated' }, { type: 'talismans_updated', endCharacterTalismans: [null, {}, 5], deletedTalismanIds: 'x' }, { type: 'character_stats_updated' }, { type: 'character_stats_updated', combatUnit: {} }, { type: 'character_stats_updated', combatUnit: { combatDetails: { combatStats: { talismanPower: 'x' } } } }]) r.handle(m, 999999);
-    assert.equal(r.state.lastT, last);
+    assert.equal(r.state.cur.lastAt, last);
     assert.equal(r.state.tal.power, 0.2);
     assert.deepEqual(J(r.state.tal.list.map((x) => x.id).sort()), [3197, 3203, 3233]);
 });

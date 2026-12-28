@@ -105,15 +105,16 @@ export function overPaybackLimit(cost, buyerNet, limit) {
 // ---- A payback as it is shown ----
 // Every payback a player reads, in the window and in the report file, is in the unit that reads well and has no decimals: "under" a day; under 60 days whole
 // days, the payback day (the ceiling, the first whole day the change has paid for itself); under two years whole months (30.44 days); then whole years; past
-// the horizon "over" 5 years. Display only: every comparison, sort and limit reads the days themselves. Not a number: null.
+// the horizon "over" 5 years. up: the figure is an upper bound (shown after "≤"), so months and years round up too, never below the bound itself. Display only: every comparison, sort and limit reads the days themselves. Not a number: null.
 const MONTH_DAYS = 365.25 / 12;
-export function paybackUnit(days) {
+export function paybackUnit(days, up = false) {
+    const round = up ? Math.ceil : Math.round;
     if (typeof days !== 'number' || !Number.isFinite(days)) return null;
     if (days > HORIZON_DAYS) return { unit: 'over', n: Math.round(HORIZON_DAYS / 365) };
     if (days < 1) return { unit: 'under', n: 1 };
     if (days < 60) return { unit: 'days', n: Math.ceil(days) };
-    if (days < 730) return { unit: 'months', n: Math.round(days / MONTH_DAYS) };
-    return { unit: 'years', n: Math.round(days / 365.25) };
+    if (days < 730) return { unit: 'months', n: round(days / MONTH_DAYS) };
+    return { unit: 'years', n: round(days / 365.25) };
 }
 
 // ---- The evenness check (section 2) ----

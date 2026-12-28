@@ -32,7 +32,7 @@ Single module (5031 lines) that owns all UI state, builds the simulation message
 
 ### All zones / all labyrinths → `multiWorker.js`
 
-`start_simulation_all_zones` carries `zones: [{zoneHrid, difficultyTier}...]`; `start_simulation_all_labyrinths` carries `labyrinths: [{labyrinthHrid, roomLevel, crates}...]`; both carry `players`, `extra`, `simulationTimeLimit` (`src/main.js:3303-3366`). `src/multiWorker.js:4-67, 68-131`: a pool of `min(navigator.hardwareConcurrency, tasks)` async loops; each task spawns a fresh `worker.js` Worker with a `start_simulation` message for one zone/labyrinth, awaits `simulation_result`, terminates it, stores the result at its index. Progress is the average of per-task progress.
+`start_simulation_all_zones` carries `zones: [{zoneHrid, difficultyTier}...]`; `start_simulation_all_labyrinths` carries `labyrinths: [{labyrinthHrid, roomLevel, crates}...]`; both carry `players`, `extra`, `simulationTimeLimit` (`src/main.js:3303-3366`). `runAll` in `src/multiWorker.js`, for both: a pool of `min(navigator.hardwareConcurrency, tasks)` async loops; each task spawns a fresh `worker.js` Worker with a `start_simulation` message for one zone/labyrinth, awaits `simulation_result`, terminates it, stores the result at its index. Progress is the average of per-task progress.
 
 ## Messages back
 
@@ -40,9 +40,9 @@ Single module (5031 lines) that owns all UI state, builds the simulation message
 |---|---|---|---|
 | `simulation_progress` | `worker.js` every 1000 events (`src/worker.js:148-158`) | `progress` (0-1), `zone`, `difficultyTier`, `labyrinth`, `roomLevel`, `timeSeriesData` | progress bar; HP/MP chart if enabled (`src/main.js:77-85`) |
 | `simulation_result` | `worker.js` (`src/worker.js:162`) | `simResult` | `showSimulationResult` (`src/main.js:1505`) |
-| `simulation_error` | `worker.js` catch (`src/worker.js:163-166`) | `error` (the Error object; the structured clone keeps its stack) | `showErrorModal(workerErrorReport(error))` |
-| `simulation_progress` | `multiWorker.js` (`src/multiWorker.js:42`) | averaged `progress` | progress bar (`src/main.js:104-108`) |
-| `simulation_result_allZones` / `simulation_result_allLabyrinths` | `multiWorker.js` (`src/multiWorker.js:62, 126`) | `simResults[]` in task order | `showAllSimulationResults` (`src/main.js:1545`) |
+| `simulation_error` | `worker.js` catch, the setup of the run included; `multiWorker.js`, for the first task that fails (every other worker is ended) or a worker that does not start | `error` (the Error object; the structured clone keeps its stack) | `showErrorModal(workerErrorReport(error))` |
+| `simulation_progress` | `multiWorker.js` (`runAll`) | averaged `progress` | progress bar (`src/main.js:104-108`) |
+| `simulation_result_allZones` / `simulation_result_allLabyrinths` | `multiWorker.js` (`runAll`) | `simResults[]` in task order | `showAllSimulationResults` (`src/main.js:1545`) |
 
 The error window (`showErrorModal`, `src/main.js`) takes `{ message, stack }` from `src/errorReport.mjs`: `workerErrorReport` for `simulation_error` (both workers), `windowErrorReport` for a page `window` "error" event (the thrown error's stack, else `filename:lineno:colno`). Its copied JSON carries `error` (the text, as before) and `stack`. Test: `tools/test/error-report.mjs`.
 

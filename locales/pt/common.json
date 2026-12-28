@@ -3,7 +3,9 @@
     "priceSettings": {
         "title": "Configurações de preço",
         "consumablePrices": "Preços dos consumíveis",
-        "dropPrices": "Preços dos itens"
+        "dropPrices": "Preços dos itens",
+        "countCowbells": "Contar um Sino solto como um décimo de um Saco de 10 Sinos, menos os 18% de taxa do mercado",
+        "countCowbellsHint": "Desativado, ele conta 0: um Sino solto não pode ser vendido nem colocado em um saco. Os Sinos dos baús do tesouro e a Análise hipotética também seguem esta opção."
     },
     "talismans": {
         "title": "Talismãs",
@@ -137,6 +139,7 @@
     "or": "OU",
     "import": "Importar",
     "exportGroupSolo": "Exportar grupo/solo",
+    "noZoneTicked": "Marque pelo menos uma zona para simular.",
     "noWipeEvents": "Nenhuma derrota",
     "noWipeEventsDetected": "Nenhuma derrota detectada",
     "WipeEvents": "Derrotas",
@@ -361,6 +364,8 @@
             "partHalving": "Afunilando, rodada {{n}}",
             "partStep": "Mudança {{n}}",
             "partConfirmation": "Conferência final do conjunto",
+            "chartShow": "Mostrar gráfico",
+            "chartHide": "Ocultar gráfico",
             "partBase": "Sua configuração atual, última medição",
             "partBaseTip": "Nenhuma mudança foi escolhida. Execuções mais longas da sua configuração atual dão um número de lucro preciso; nenhuma mudança é mais testada.",
             "optionsLeft": "{{n}} opções restantes",
@@ -402,13 +407,19 @@
         "chart": {
             "round": "Rodada",
             "toBeat": "a superar",
+            "limit": "seu limite",
+            "limits": "os limites dos jogadores",
             "paybackUp": "{{col}} (menor fica no alto)",
             "rounds": "{{n}} rodadas",
             "roundsOne": "{{n}} rodada",
             "running": "em andamento",
             "firstLook": "Primeiro olhar: valores das primeiras execuções, ainda sem linhas.",
-            "noFigures": "Nenhuma mudança tem ainda as {{n}} execuções novas que um valor exige.",
-            "noFiguresEnded": "Nenhuma mudança teve as {{n}} execuções novas que um valor exige.",
+            "noFigures": "Esperando a primeira execução.",
+            "noFiguresEnded": "Nenhuma mudança restante para desenhar.",
+            "legendRough": "Marca vazada: um valor aproximado (menos de {{n}} execuções, ou ainda poucas execuções novas).",
+            "legendNear": "Marca com contorno: bem perto do seu limite, não é mais medida.",
+            "noPayback": "{{n}} mudanças não aparecem: com ganho de 0 ou menos, elas não têm retorno.",
+            "noPaybackOne": "{{n}} mudança não aparece: com ganho de 0 ou menos, ela não tem retorno.",
             "noRounds": "{{stage}}: encerrada antes de a primeira rodada terminar, então não há gráfico.",
             "tipFigure": "{{value}} [{{low}}, {{high}}] · rodada {{round}}",
             "tipFigureOne": "{{value}} · rodada {{round}}",
@@ -422,6 +433,10 @@
             "roundFinished": "rodada {{n}} concluída",
             "roundSkipped": "rodada {{n}} · encerrada por você",
             "slotEmpty": "vazio",
+            "limitK": "Menor ganho que vale mostrar",
+            "limitDay": "{{v}} por dia",
+            "limitHour": "{{v}} de exp por hora",
+            "limitTip": "Seu limite: uma mudança que fica abaixo dele mesmo no melhor caso é descartada, e uma ainda perto demais dele para saber depois de {{n}} execuções não é mais medida. A porcentagem é do lucro diário do próprio comprador.",
             "simHours": "horas simuladas",
             "contending": "ainda na disputa",
             "paused": "deixadas de lado por ora",
@@ -443,6 +458,7 @@
             "sortedByLater": "ordenado por {{col}} quando houver valores",
             "col": { "candidate": "Mudança", "cost": "Custo", "hours": "Horas simuladas", "payback": "Retorno", "status": "Status" },
             "hoursTitle": "{{search}} h de execuções da busca + {{fresh}} h de execuções novas",
+            "state": { "waiting": "esperando", "waitingTip": "a primeira execução dela ainda não terminou", "measuring": "medindo", "measuringOf": "medindo ({{n}} de {{of}})", "roughTip": "um valor aproximado: fica firme a partir de {{of}} execuções", "ownTip": "um valor aproximado: das {{n}} execuções da própria busca, até haver {{of}} execuções novas ({{fresh}} até agora)", "leader": "líder", "paused": "deixada de lado", "near": "bem perto do seu limite" },
             "status": { "contending": "ainda medindo", "contendingTip": "na disputa; ainda sem execuções novas suficientes", "paused": "deixada de lado", "pausedTip": "volta sozinha se os intervalos dos líderes se alargarem", "confirmed": "ganho claro", "confirmedTip": "o intervalo fica inteiro acima de 0, conferido em execuções novas", "few": "ainda medindo", "fewTip": "{{n}} execuções novas até agora; faltam {{more}} para o intervalo ficar final", "first": "ainda medindo", "firstTip": "primeiro olhar, execuções até agora: {{n}}", "tooFew": "ainda medindo", "tooFewTip": "ainda sem execuções novas", "refuted": "descartada", "refutedTip": "descartada", "near": "bem perto do seu limite", "nearTip": "depois de {{n}} execuções a faixa ainda alcança os dois lados do seu Menor ganho que vale mostrar, então ela não é mais medida: não foi escolhida, nem descartada", "zero": "sem mudança clara ainda", "zeroTip": "ainda não difere de nenhuma mudança", "loses": "o grupo perde loot", "losesTip": "o loot compartilhado por usuário cai, mesmo que o ganho do próprio comprador não seja claramente diferente de 0", "books": "Livros de Técnica", "booksTip": "medida uma vez pela etapa dos livros de técnica, fora da disputa; comprada antes da escolha da disputa quando se paga mais rápido", "bestTip": "Melhor candidato até agora: {{items}} ({{figures}}; execuções novas: {{n}})" },
             "tooFew": "ainda sem execuções novas",
             "needsMoreRuns": "Precisa de mais execuções para mostrar um valor",
@@ -489,7 +505,7 @@
                     "barExp": "melhor caso abaixo de {{pct}} % do EXP do grupo por hora ({{bar}})",
                     "barField": ", o seu Menor ganho que vale mostrar",
                     "near": "bem perto do seu Menor ganho que vale mostrar ({{bar}}): ainda sem dar para saber depois de {{n}} execuções, então não é mais medida",
-                    "payback": "não se paga em {{days}} dias, nem no melhor caso",
+                    "payback": "não se paga em {{days}}, nem no melhor caso",
                     "beaten": "superada por {{by}}",
                     "tied": "empatada com {{by}}",
                     "apart": "custo desconhecido: {{note}}",
@@ -614,6 +630,8 @@
             "skippedNoExportOne": "{{n}} jogador ignorado por {{levers}}",
             "pricesSnapshot": "Preços: retrato do mercado de {{when}} ({{elapsed}} atrás, ao mostrar).",
             "pricesCommitted": "Preços: o retrato salvo do próprio simulador, de {{when}} ({{elapsed}} atrás), não o mercado de agora.",
+            "cowbells": "Sinos contados",
+            "cowbellsTip": "Aqui cada Sino solto conta como um décimo de um Saco de 10 Sinos, menos os 18% de taxa do mercado: a opção em Configurações de preço estava ativada quando isto começou.",
             "upperNote": "≤: o custo é só um limite superior (livros de técnica sem a experiência já dentro do nível)."
         },
         "payback": { "under": "< {{n}} dia", "days": "{{n}} dias", "daysOne": "{{n}} dia", "months": "{{n}} meses", "years": "{{n}} anos", "over": "mais de {{n}} anos", "overTip": "Depois de 5 anos, só a variação dos preços do mercado já tira o sentido deste número." },
@@ -694,12 +712,10 @@
         "unverifiedTitle": "Regras não conferidas",
         "unverifiedHint": "Nenhuma fonte as confirma; cada uma começa na leitura do simulador original.",
         "toggles": {
-            "CHARGE_USES_CAST_SPEED": "A velocidade de conjuração encurta uma carga (Sopro do Dragão)",
             "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "Atordoar ou silenciar durante uma carga gasta a recarga",
             "SPECIAL_ONCE_AT_BEST_GRADE": "Cada modificador especial de talismã conta uma vez, no melhor grau"
         },
         "notes": {
-            "dragonbreathHit": "Acerto do Sopro do Dragão: a chance de acerto de sempre, com 10 + nível de Ataque contra 10 + nível de Defesa.",
             "thornsCritSource": "Espinhos e retaliação usam a taxa e o dano crítico do dono.",
             "smiteCurve": "Castigo cresce em linha reta com o PV máximo do alvo, completo em 10.000."
         }

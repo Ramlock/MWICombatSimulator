@@ -99,20 +99,35 @@ class SimResult {
         group.deaths[monsterHrid] = (group.deaths[monsterHrid] ?? 0) + 1;
     }
 
+    // Time alive per name: a monster kind, summed over its monsters however many live at once and whenever each came, or a dungeon wave ("#1").
+    // count: its monsters killed, or the times the wave was cleared; spawnedAt: the last spawn.
     updateTimeSpentAlive(name, alive, time) {
-        const i = this.timeSpentAlive.findIndex(e => e.name === name);
+        let entry = this.timeSpentAlive.find(e => e.name === name);
+        if (!entry) {
+            entry = { name: name, timeSpentAlive: 0, countedTo: time, spawnedAt: time, aliveNow: 0, count: 0 };
+            this.timeSpentAlive.push(entry);
+        }
+        this.countTimeAlive(entry, time);
         if (alive) {
-            if (i !== -1) {
-                this.timeSpentAlive[i].alive = true;
-                this.timeSpentAlive[i].spawnedAt = time;
-            } else {
-                this.timeSpentAlive.push({ name: name, timeSpentAlive: 0, spawnedAt: time, alive: true, count: 0 });
-            }
+            entry.aliveNow += 1;
+            entry.spawnedAt = time;
         } else {
-            const timeAlive = time - this.timeSpentAlive[i].spawnedAt;
-            this.timeSpentAlive[i].alive = false;
-            this.timeSpentAlive[i].timeSpentAlive += timeAlive;
-            this.timeSpentAlive[i].count += 1;
+            entry.aliveNow -= 1;
+            entry.count += 1;
+        }
+    }
+
+    countTimeAlive(entry, time) {
+        entry.timeSpentAlive += entry.aliveNow * (time - entry.countedTo);
+        entry.countedTo = time;
+    }
+
+    // The enemies go with some still alive (a dungeon wipe, a Labyrinth attempt lost or out of time, the end of the run): their time so far counts,
+    // as the damage on them does. A wave not cleared does not count: the page shows how long the cleared ones took.
+    endTimeSpentAlive(time) {
+        for (const entry of this.timeSpentAlive) {
+            if (!entry.name.startsWith("#")) this.countTimeAlive(entry, time);
+            entry.aliveNow = 0;
         }
     }
 

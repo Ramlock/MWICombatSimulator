@@ -32,8 +32,9 @@ check(`the search decides the same, round for round (${first.rounds.length} roun
 check('the same runs are made, in another order', first.started.map(idOf).sort().join() === built.started.map(idOf).sort().join() && first.started.map(idOf).join() !== built.started.map(idOf).join(), `${first.started.length} against ${built.started.length}`);
 check('with rounds run ahead it decides the same too', decisions(ahead) === decisions(built));
 
-// The first stage: a run of a single change is named by its one operation. Seed s of the changes is asked for in round s - 1 (2 runs in round 1, then 1 a round).
-const nameOf = (t) => (t.ops.length === 1 && t.ops[0].op === 'enhance' ? `${t.ops[0].player}:${t.ops[0].slot}+${t.ops[0].delta}` : null);
+// The first stage: a run of a single change is named by the id its one operation has in the search (the level it ends at). Seed s of the changes is asked for in round s - 1 (2 runs in round 1, then 1 a round).
+const idFor = (o) => { const worn = scenario.players.find((p) => p.name === o.player).player.equipment.find((e) => e.itemLocationHrid.endsWith('/' + o.slot)); return `${o.player}:${o.slot}=${worn.itemHrid.split('/').pop()}+${worn.enhancementLevel + o.delta}`; };
+const nameOf = (t) => (t.ops.length === 1 && t.ops[0].op === 'enhance' ? idFor(t.ops[0]) : null);
 const orderOf = (run, round) => {
     const rec = run.rounds.find((r) => r.stage === 'screen' && r.round === round - 1), lead = new Set(rec?.pools.flatMap((p) => p.leaders).filter((l) => l.status !== 'near').map((l) => l.id));
     const names = run.started.filter((t) => t.tag === 'variant' && t.h === 50 && t.seed === round + 1).map(nameOf).filter(Boolean);

@@ -19,7 +19,8 @@ test('no colouring export', () => {
 });
 
 test('no splat, name or colour-setting code left', () => {
-    for (const s of ['CombatUnit_splat', 'CombatUnit_name', 'mwicsTrackerColors', 'MutationObserver', 'Teammate colours', 'onHit', 'boxShadow']) assert.equal(SRC.includes(s), false, s);
+    for (const s of ['CombatUnit_splat', 'CombatUnit_name', 'mwicsTrackerColors', 'Teammate colours', 'onHit', 'boxShadow']) assert.equal(SRC.includes(s), false, s);
+    assert.equal(SRC.split('new MutationObserver').length - 1, 2, 'the page is watched for the item tooltip alone (createItemLines)');
 });
 
 console.log(n + ' tests passed');

@@ -67,6 +67,7 @@ const mostUsed = (en) => {
 };
 // Where the game's word does not fit the simulator's sense, with the reason.
 const notTheGameWord = {
+    'whatIf.rounds.state.leader': 'the game writes Líder; the state words of the rounds table are lower case (medindo, líder)',
     'whatIf.apply': 'the game maps Apply to Candidatar-se (apply for a guild); here it writes a change into the setup (Aplicar)',
     'whatIf.apply:apply': 'the same, word by word',
     'whatIf.applyTo:apply': 'the game maps Apply to Candidatar-se (apply for a guild); here it writes changes into the setup (Aplicar)',
@@ -146,6 +147,8 @@ const notTheGameWord = {
     'whatIf.result.otherStyleOne:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.chart.noFigures:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.chart.noFiguresEnded:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
+    'whatIf.chart.noPaybackOne:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
+    'whatIf.rounds.limitTip:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.rounds.col.candidate:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.rounds.col.candidate': '"Mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.result.running:change': "\"podem mudar\" (the lists may still change) is the plain verb, not the game's button Alterar",
@@ -196,6 +199,7 @@ const notTheGameWord = {
     'whatIf.places.placesRunning:stop': "Pare is the imperative of the game's Parar",
     'whatIf.places.searchRunning:stop': "Pare is the imperative of the game's Parar",
     'whatIf.places.anywayBusy:stop': "Pare is the imperative of the game's Parar",
+    'priceSettings.countCowbells:count': '"Count" is the verb (contar), not the game\'s Quantidade (a number of things)',
     'whatIf.shrineCapFrom:filled': "\"filled from\" is how the field got its value (preenchido), not the game's Completado (a filled order)",
     'whatIf.shrineCapFrom:type': "\"type over\" is the verb (digite), not the game's Tipo (a kind)",
     'whatIf.shrineCapFrom:change': "\"to change it\" is the plain verb (mudar), not the game's button Alterar",

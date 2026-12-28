@@ -1,133 +1,62 @@
+// Runs every task (one zone at one tier, or one labyrinth monster at one room level) in a pool of workers, a fresh worker.js per task, and posts to the
+// page: the averaged progress on the way, then the results in the order asked, or the first error, at which every other worker is ended.
+// messageOf(task): what its worker.js adds to the start message; resultType: the type of the message that carries the results.
+async function runAll(page, data, tasks, messageOf, resultType) {
+    const queue = tasks.map((task, index) => ({ task, index }));
+    const progress = tasks.map(() => 0);
+    const results = new Array(tasks.length);
+    const running = new Set();
+
+    const runOne = ({ task, index }) => new Promise((resolve, reject) => {
+        const simulationWorker = new Worker(new URL('worker.js', import.meta.url));
+        running.add(simulationWorker);
+        simulationWorker.onerror = (e) => reject(new Error(e.message || "The simulation worker did not start"));
+        simulationWorker.onmessage = (event) => {
+            if (event.data.type === "simulation_result") {
+                progress[index] = 1;
+                results[index] = event.data.simResult;
+                simulationWorker.terminate();
+                running.delete(simulationWorker);
+                resolve();
+            } else if (event.data.type === "simulation_progress") {
+                progress[index] = event.data.progress;
+                page.postMessage({ type: "simulation_progress", progress: progress.reduce((sum, p) => sum + p, 0) / progress.length });
+            } else if (event.data.type === "simulation_error") {
+                reject(event.data.error);
+            }
+        };
+        simulationWorker.postMessage({
+            type: "start_simulation",
+            players: data.players,
+            ...messageOf(task),
+            extra: data.extra,
+            simulationTimeLimit: data.simulationTimeLimit,
+        });
+    });
+    const runQueue = async () => {
+        while (queue.length > 0) await runOne(queue.shift());
+    };
+
+    try {
+        const maxWorkers = navigator.hardwareConcurrency;
+        console.log("maxWorkers: " + maxWorkers);
+        await Promise.all(Array.from({ length: Math.min(maxWorkers, tasks.length) }, runQueue));
+        page.postMessage({ type: resultType, simResults: results });
+    } catch (e) {
+        queue.length = 0;
+        running.forEach((simulationWorker) => simulationWorker.terminate());
+        console.log(e);
+        page.postMessage({ type: "simulation_error", error: e });
+    }
+}
 
 onmessage = async function (event) {
     switch (event.data.type) {
         case "start_simulation_all_zones":
-            const zoneHrids = event.data.zones;
-            let zoneProgress = Object.fromEntries(zoneHrids.map(zone => [zone.zoneHrid+'#'+zone.difficultyTier, 0]));
-
-            try {
-                const maxWorkers = navigator.hardwareConcurrency;
-                console.log("maxWorkers: " + maxWorkers);
-
-                const taskQueue = [...zoneHrids];
-                const results = new Array(zoneHrids.length);
-                const outer_worker = this;
-
-                // 创建工作线程池
-                const processTask = async (workerId) => {
-                    while (taskQueue.length > 0) {
-                        const zoneIndex = zoneHrids.length - taskQueue.length;
-                        const currentZone = taskQueue.shift();
-
-                        const simulationWorker = new Worker(new URL('worker.js', import.meta.url));
-
-                        // Do simulation
-                        let workerMessage = {
-                            type: "start_simulation",
-                            players: event.data.players,
-                            zone: currentZone,
-                            extra: event.data.extra,
-                            simulationTimeLimit: event.data.simulationTimeLimit,
-                        };
-                        simulationWorker.postMessage(workerMessage);
-                        
-                        const result = await new Promise((resolve, reject) => {
-                            simulationWorker.onmessage = function (event) {
-                                if (event.data.type === "simulation_result") {
-                                    zoneProgress[event.data.zone+'#'+event.data.difficultyTier] = 1.0;
-                                    resolve(event.data.simResult);
-                                } else if (event.data.type === "simulation_progress") {
-                                    zoneProgress[event.data.zone+'#'+event.data.difficultyTier] = event.data.progress;
-                                    let totalProgress = Object.values(zoneProgress).reduce((acc, progress) => acc + progress, 0) / Object.keys(zoneProgress).length;
-                                    outer_worker.postMessage({ type: "simulation_progress", progress: totalProgress });
-                                } else if (event.data.type === "simulation_error") {
-                                    reject(event.data.error);
-                                }
-                            };
-                        });
-
-                        results[zoneIndex] = result;
-                        simulationWorker.terminate();
-                    }
-                };
-
-                // 启动工作线程
-                const workers = Array(Math.min(maxWorkers, zoneHrids.length))
-                    .fill()
-                    .map((_, index) => processTask(index));
-
-                // 等待所有任务完成
-                await Promise.all(workers);
-
-                this.postMessage({ type: "simulation_result_allZones", simResults: results });
-            } catch (e) {
-                console.log(e);
-                this.postMessage({ type: "simulation_error", error: e });
-            }
+            await runAll(this, event.data, event.data.zones, (zone) => ({ zone }), "simulation_result_allZones");
             break;
         case "start_simulation_all_labyrinths":
-            const labyrinthHrids = event.data.labyrinths;
-            let labyrinthProgress = Object.fromEntries(labyrinthHrids.map(labyrinth => [labyrinth.labyrinthHrid+'#'+labyrinth.roomLevel, 0]));
-            
-            try {
-                const maxWorkers = navigator.hardwareConcurrency;
-                console.log("maxWorkers: " + maxWorkers);
-
-                const taskQueue = [...labyrinthHrids];
-                const results = new Array(labyrinthHrids.length);
-                const outer_worker = this;
-
-                // 创建工作线程池
-                const processTask = async (workerId) => {
-                    while (taskQueue.length > 0) {
-                        const labyrinthIndex = labyrinthHrids.length - taskQueue.length;
-                        const currentLabyrinth = taskQueue.shift();
-
-                        const simulationWorker = new Worker(new URL('worker.js', import.meta.url));
-
-                        // Do simulation
-                        let workerMessage = {
-                            type: "start_simulation",
-                            players: event.data.players,
-                            labyrinth: currentLabyrinth,
-                            extra: event.data.extra,
-                            simulationTimeLimit: event.data.simulationTimeLimit,
-                        };
-                        simulationWorker.postMessage(workerMessage);
-                        
-                        const result = await new Promise((resolve, reject) => {
-                            simulationWorker.onmessage = function (event) {
-                                if (event.data.type === "simulation_result") {
-                                    labyrinthProgress[currentLabyrinth.labyrinthHrid+'#'+currentLabyrinth.roomLevel] = 1.0;
-                                    resolve(event.data.simResult);
-                                } else if (event.data.type === "simulation_progress") {
-                                    labyrinthProgress[currentLabyrinth.labyrinthHrid+'#'+currentLabyrinth.roomLevel] = event.data.progress;
-                                    let totalProgress = Object.values(labyrinthProgress).reduce((acc, progress) => acc + progress, 0) / Object.keys(labyrinthProgress).length;
-                                    outer_worker.postMessage({ type: "simulation_progress", progress: totalProgress });
-                                } else if (event.data.type === "simulation_error") {
-                                    reject(event.data.error);
-                                }
-                            };
-                        });
-
-                        results[labyrinthIndex] = result;
-                        simulationWorker.terminate();
-                    }
-                };
-
-                // 启动工作线程
-                const workers = Array(Math.min(maxWorkers, labyrinthHrids.length))
-                    .fill()
-                    .map((_, index) => processTask(index));
-
-                // 等待所有任务完成
-                await Promise.all(workers);
-
-                this.postMessage({ type: "simulation_result_allLabyrinths", simResults: results });
-            } catch (e) {
-                console.log(e);
-                this.postMessage({ type: "simulation_error", error: e });
-            }   
+            await runAll(this, event.data, event.data.labyrinths, (labyrinth) => ({ labyrinth }), "simulation_result_allLabyrinths");
             break;
     }
 };

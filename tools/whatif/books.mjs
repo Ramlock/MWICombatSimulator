@@ -9,9 +9,9 @@
 import { payback, abilityClock, HORIZON_DAYS } from '../../src/whatif/payback.mjs';
 import { measureLadder, booksChangeAt, switchChangeAt, stopOf, precisions } from './ladder.mjs';
 import { BOOK_OF, XP, MAX_LEVEL, xpAt, booksNeeded, slotOpen } from './levers/houses.mjs';
-import abilityDetailMap from '../../src/combatsimulator/data/abilityDetailMap.json' with { type: 'json' };
-import itemDetailMap from '../../src/combatsimulator/data/itemDetailMap.json' with { type: 'json' };
+import { gameMap } from './gameData.mjs'; // the game maps of the set the rules setting picks
 import { playerFit, abilityMisfit } from './stylefit.mjs';
+const abilityDetailMap = gameMap('abilityDetailMap'), itemDetailMap = gameMap('itemDetailMap');
 
 // The first block's hours per seed (--books-first-hours), a quarter of the pick check's: on the measured noise by run length it cut the stage's core-hours by more than half against 300 h, with the same recommendations; shorter blocks saved little more for more states per row.
 export const BOOKS_FIRST_HOURS = 75;

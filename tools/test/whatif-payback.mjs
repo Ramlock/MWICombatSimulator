@@ -163,6 +163,9 @@ const dayByDay = (ch, maxT = 20000) => {
     const want = [[0, 'under 1'], [0.99, 'under 1'], [1, 'days 1'], [1.01, 'days 2'], [59.9, 'days 60'], [60, 'months 2'], [101, 'months 3'], [729.9, 'months 24'], [730, 'years 2'], [1300, 'years 4'], [1825, 'years 5'], [1825.1, 'over 5'], [Infinity, null], [null, null], [undefined, null], [NaN, null]];
     check(want.every(([d, w]) => u(d) === w), 'shown payback: under a day, days (the payback day), months, years, over 5 years; not a number: none', JSON.stringify(want.map(([d]) => u(d))));
     check(Array.from({ length: 4000 }, (_, i) => paybackUnit(i / 2)).every((x) => Number.isInteger(x.n)), 'shown payback: every figure is a whole number');
+    const up = (d) => { const x = paybackUnit(d, true); return `${x.unit} ${x.n}`; }, month = 365.25 / 12;
+    const wantUp = [[0.5, 'under 1'], [12, 'days 12'], [12.01, 'days 13'], [2.49 * month, 'months 3'], [3 * month, 'months 3'], [365.25 * 2, 'years 2'], [365.25 * 2.49, 'years 3'], [1826, 'over 5']];
+    check(wantUp.every(([d, w]) => up(d) === w) && u(2.49 * month) === 'months 2', 'shown payback: an upper bound rounds up (2.49 months reads 3, a plain payback of 2.49 months reads 2)', JSON.stringify(wantUp.map(([d]) => up(d))));
 }
 
 // ---- The use counter: tryUseAbility -> simResult -> the what-if run record ----
@@ -183,7 +186,9 @@ const dayByDay = (ch, maxT = 20000) => {
     check(names.every((n, i) => Object.entries(r.abilityUses['player' + (i + 1)]).every(([h, u]) => Math.abs(cp.players[n].abilityUsesPerDay[h] - u / cp.simHours * 24) < 1e-9)) && run.checkpoints[0].players.Ann.abilityUsesPerDay['/abilities/fireball'] > 0, 'counter: the what-if run record carries each player\'s casts per day per ability');
     const strip = run.checkpoints.map((c) => ({ ...c, players: Object.fromEntries(Object.entries(c.players).map(([k, v]) => [k, { ...v, abilityUsesPerDay: undefined }])) }));
     const hash = createHash('sha256').update(JSON.stringify(strip)).digest('hex');
-    check(hash === '57c092bb669db64f71d0bd884859898a83339d77b4f063f26afb74a8cb85f8ee', 'counter: the run\'s figures are the same as before the counter (hash of the record without the new field, taken on next-release e591a2bd, which has no counter)', hash);
+    // Re-pinned when a dead unit's Curse became a plain buff check that stays in the queue (eventQueue.js clearEventsForUnit). No rule moves this run: a
+    // cast and an auto attack of the same instant (first at 12.54 s) change places, as the queue's order between equal times follows what else is in it.
+    check(hash === '769f45a5557d752bd8c57b25bcf5074c9d635388e0eed7b2de6673c60fdc2819', 'counter: the run\'s figures are the same as before the counter (hash of the record without the new field, taken on 01c3b453, which has no counter)', hash);
 }
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');

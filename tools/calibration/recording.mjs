@@ -5,6 +5,8 @@ import { createReadStream, readFileSync, existsSync, statSync, readdirSync } fro
 import { createHash } from 'node:crypto';
 import readline from 'node:readline';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+const { unpackHits } = createRequire(import.meta.url)('../../userscript/mwics-exporter.user.js'); // the one decoder of a fight's hit list
 
 export const Z99 = 2.5758293035489; // two-sided 99 %
 const HOUR_MS = 3600e3;
@@ -53,12 +55,41 @@ export function partyFromExport(exp) {
     return { id: createHash('sha1').update(sig).digest('hex').slice(0, 12), setups: entries.map(([, v]) => v), names: entries.map(([, v]) => v.name) };
 }
 
+// The time of the last thing a recorded fight holds a time for (hit, kill, cast, ambiguous event); its stored end when it holds none.
+function lastEventAt(d) {
+    const ts = [...unpackHits(d.hits || { n: 0 }, d.startedAt).slice(-1).map((h) => h.t), ...(d.monsters || []).filter((m) => m.killMs != null).map((m) => d.startedAt + m.killMs), ...(d.casts || []).map((c) => c.t), ...(d.ambiguous || []).map((a) => a.t)];
+    return ts.length ? Math.min(d.endedAt, Math.max(...ts)) : d.endedAt;
+}
+
+// When each combat session (combatStartTime) ended. Up to 0.17.0 the Combat Tracker let the last fight before a stop, and its window, run on
+// until combat was started again, hours later or not, so a reader cuts them here. That fight is the last one known of its session and closed by
+// another session's start (diffSkipped); a diffSkipped fight with a later one of its session ran until that one, and stays.
+// add(data): every fight read. cut(row): the end of a fight or window of the session moved back to it when later.
+export function createSessionEnds() {
+    const last = new Map(); // combatStartTime -> { startedAt, end: null while no stop is known }
+    const endOf = (session) => last.get(session)?.end ?? Infinity;
+    return {
+        add(d) {
+            if (d.combatStartTime && !(last.get(d.combatStartTime)?.startedAt > d.startedAt)) last.set(d.combatStartTime, { startedAt: d.startedAt, end: d.diffSkipped ? lastEventAt(d) : null });
+        },
+        cut(row) { row.endedAt = Math.min(row.endedAt, endOf(row.combatStartTime)); return row; },
+    };
+}
+
+// The foods and drinks a player used in a fight. Up to 0.17.1 the Combat Tracker counted one use of an item per fight and stored the others as sold
+// (a negative trade). They are uses again here, up to one more per minute of the fight: no food or drink has a shorter cooldown.
+export function usesOf(p, fightMs) {
+    const used = { ...(p.consumablesUsed || {}) }, more = Math.floor(fightMs / 60e3);
+    for (const [item, d] of Object.entries(p.trades || {})) if (d < 0 && used[item] === 1) used[item] += Math.min(-d, more);
+    return used;
+}
+
 // Streams the recording files once and keeps what the measure needs for the given days (live server only).
 // Returns { encounters: Map key -> enc, windows: Map id -> longest window snapshot, snapshots: [{t, comFlat}], exports: Map id -> {t, party} }.
 export async function readRecording(files, days) {
     const minDay = days.reduce((a, b) => (a < b ? a : b));
     const [lo] = dayBounds(minDay), [, hi] = dayBounds(days.reduce((a, b) => (a > b ? a : b)));
-    const encounters = new Map(), windows = new Map(), snapshots = [], exports = new Map();
+    const encounters = new Map(), windows = new Map(), snapshots = [], exports = new Map(), sessions = createSessionEnds();
     for (const f of files) {
         if (!existsSync(f)) continue;
         const rl = readline.createInterface({ input: createReadStream(f), crlfDelay: Infinity });
@@ -73,10 +104,11 @@ export async function readRecording(files, days) {
             const d = o.rec?.data;
             if (!d || d.server !== 'live') continue;
             if (isEnc) {
+                sessions.add(d); // also a fight of another day: its false end can reach into these
                 if (!(d.startedAt >= lo && d.startedAt < hi)) continue;
                 encounters.set(o.rec.key, {
                     key: o.rec.key, startedAt: d.startedAt, endedAt: d.endedAt, combatStartTime: d.combatStartTime,
-                    players: (d.players || []).map((p) => ({ slot: p.slot, loot: p.loot || {}, consumablesUsed: p.consumablesUsed || {} })),
+                    players: (d.players || []).map((p) => ({ slot: p.slot, loot: p.loot || {}, consumablesUsed: usesOf(p, d.endedAt - d.startedAt) })),
                 });
                 continue;
             }
@@ -84,7 +116,7 @@ export async function readRecording(files, days) {
             if (party && !exports.has(party.id)) exports.set(party.id, { t: d.group.t, source: 'recording', party });
             if (d.endedAt < lo - 7 * DAY_MS || d.startedAt >= hi) continue;
             const com = Object.values(d.players?.[0]?.stats?.buffs || {}).find((b) => b?.uniqueHrid === '/buff_uniques/combat_community_buff');
-            snapshots.push({ t: d.endedAt, comFlat: com ? com.flatBoost : 0 });
+            snapshots.push({ endedAt: d.endedAt, combatStartTime: d.combatStartTime, comFlat: com ? com.flatBoost : 0 });
             const id = `${d.startedAt}:${d.numberOfPlayers}`;
             const prev = windows.get(id);
             if (!prev || d.endedAt - d.startedAt >= prev.endedAt - prev.startedAt) {
@@ -95,7 +127,8 @@ export async function readRecording(files, days) {
             }
         }
     }
-    return { encounters, windows, snapshots, exports };
+    for (const row of [...encounters.values(), ...windows.values(), ...snapshots]) sessions.cut(row);
+    return { encounters, windows, snapshots: snapshots.map((s) => ({ t: s.endedAt, comFlat: s.comFlat })), exports };
 }
 
 // The group-export-YYYY-MM-DD.json files of a setups folder, taken at their file time.

@@ -123,14 +123,17 @@ export function shrineCands(setup, p, { pricer, cap = null, steps = DEFAULT_STEP
         info.push({ buff, from, top, slug });
         const tos = [...new Set(steps.map((d) => (d === 'cap' ? top : from + d)))].filter((to) => to > from && to <= top).sort((a, b) => a - b);
         for (const to of tos) {
-            out.push({ id: `${p}:shrine:${slug}+${to - from}`, kind: 'shrine', groups: [`${p}:shrine:${slug}`], player: p, monotone: true, desc: `${p} ${slug} ${from} -> ${to}`, ops: [{ op: 'shrine', player: p, buff, delta: to - from }], cost: shrineCost(buff, from, to, routes, token) });
+            out.push({ id: `${p}:shrine:${slug}=${to}`, kind: 'shrine', groups: [`${p}:shrine:${slug}`], player: p, monotone: true, desc: `${p} ${slug} ${from} -> ${to}`, ops: [{ op: 'shrine', player: p, buff, delta: to - from }], cost: shrineCost(buff, from, to, routes, token) });
         }
     }
     if (allFive) {
-        for (const [key, target] of [['+1', (b) => b.from + 1], ['cap', (b) => b.top]]) {
+        const seen = new Set(); // one level below every cap the two rows are one change
+        for (const target of [(b) => b.from + 1, (b) => b.top]) {
             const parts = info.map((b) => ({ ...b, to: target(b) })).filter((b) => b.to > b.from && b.to <= b.top);
-            if (parts.length < 2) continue;
-            out.push({ id: `${p}:shrine:all${key}`, kind: 'shrine', groups: info.map((b) => `${p}:shrine:${b.slug}`), player: p, monotone: true,
+            const id = `${p}:shrine:all=${parts.map((b) => b.slug + b.to).join('/')}`;
+            if (parts.length < 2 || seen.has(id)) continue;
+            seen.add(id);
+            out.push({ id, kind: 'shrine', groups: info.map((b) => `${p}:shrine:${b.slug}`), player: p, monotone: true,
                 desc: `${p} ${parts.map((b) => `${b.slug} ${b.from} -> ${b.to}`).join(', ')}`, ops: parts.map((b) => ({ op: 'shrine', player: p, buff: b.buff, delta: b.to - b.from })),
                 cost: sumCosts(parts.map((b) => shrineCost(b.buff, b.from, b.to, routes, token))) });
         }

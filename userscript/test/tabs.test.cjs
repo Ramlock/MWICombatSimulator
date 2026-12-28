@@ -20,7 +20,7 @@ function boot(store, opts) {
     const commands = {}, clip = [], toasts = [], reqs = [], pagehide = [], visibility = [];
     const el = () => ({ style: {}, remove() {}, appendChild() {}, addEventListener() {}, click() {}, set textContent(v) { toasts.push(v); } });
     const sandbox = {
-        console, setTimeout: () => 0, JSON, Date: FakeDate, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class {},
+        console, setInterval: () => 0, setTimeout: () => 0, JSON, Date: FakeDate, WeakSet, Object, Promise, Math, Set, Map, Array, String, Number, Error, RegExp, Blob: class {},
         URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
         unsafeWindow: { MessageEvent: ME, addEventListener: (ev, fn) => { if (ev === 'pagehide') pagehide.push(fn); }, prompt: () => opts.token },
         document: { body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener: (ev, fn) => { if (ev === 'visibilitychange') visibility.push(fn); }, getElementById: () => null, visibilityState: 'visible' },

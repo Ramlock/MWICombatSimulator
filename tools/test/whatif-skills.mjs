@@ -81,5 +81,15 @@ check(rep.json.unlocks.length === 1 && !rep.json.unlocks[0].open && rep.lines.so
 const repX = skillReport({ singles, cands, setups: party, players: ['P1'], baseCps: cps, names: ['P1', 'P2'], left: {}, reqList, items, styles, goal: 'exp', fmt });
 check(repX.json.rows.every((x) => x.gainUser === null) && !repX.lines.join('\n').includes('per user/day'), 'report: an EXP goal has no per-user coin column');
 
+// ---- A whole search with skill levels beside a free change that can be picked (the synthetic pool): the levels gain far more, are never bought, and must not keep the race from ending ----
+{
+    const { loadScenario, runSynthetic } = await import('../whatif/synthetic.mjs');
+    const s = loadScenario(new URL('./synthetic/scenario.json', import.meta.url)), A = (n) => ({ abilityHrid: '/abilities/' + n, level: 10 });
+    s.players[0].abilities = [null, A('scratch'), A('cleave'), null, null];
+    s.effects = [{ match: { op: 'level' }, loot: 900_000 }, { match: { op: 'abilityOrder', player: s.players[0].name }, loot: 60_000 }];
+    const { result } = await runSynthetic(s, { levers: 'skills,order', 'max-steps': 1, 'max-rounds': 40 });
+    check(result.steps.length === 1 && result.steps[0].kind === 'order' && !Object.keys(result.endedByCap ?? {}).length, 'search: the free change is picked though ten and more skill levels gain more, and no race runs to its round limit', JSON.stringify({ steps: result.steps.map((x) => x.desc), cap: result.endedByCap }));
+}
+
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exit(fails ? 1 : 0);

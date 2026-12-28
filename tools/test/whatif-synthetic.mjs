@@ -125,17 +125,31 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
     const quiet = solo.rounds.filter((r) => r.pools.some((p) => led(p).length) && !readRounds.has(`${r.stage}#${r.round}`));
     check(`reading: a race whose leaders all have their verdict runs rounds of search runs only, with no reading run (${quiet.length} such rounds)`, quiet.length > 0 && quiet.every((r) => r.pools.every((p) => led(p).every((l) => l.status !== 'few' && l.readingSeeds >= 16))));
 }
-// The rows' order in every round record of the whole search: a pool with no row at 4 seeds (src/whatif/figure.mjs) stays in build order with sortedBy null (and its
-// column in sortPending); otherwise the rows with a figure sort by the column, best first, and the rows without follow in build order. Display order only.
+// The rows' order in every round record of the whole search: the firm figures sorted by the pool's column, best first, then the rough ones (src/whatif/figure.mjs isRough), then the changes with no
+// run in build order; a pool with no run at all has sortedBy null and its column in sortPending. Display order only.
 {
-    const { hasFigure } = await imp('src/whatif/figure.mjs');
+    const { hasFigure, isRough } = await imp('src/whatif/figure.mjs');
     const builtUp = (rows) => rows.every((l, i) => i === 0 || rows[i - 1].built <= l.built);
-    const good = (p) => { const fig = p.leaders.filter(hasFigure), rest = p.leaders.filter((l) => !hasFigure(l)); return fig.length === 0 ? p.sortedBy === null && ['buyerNet', 'payback', 'reading'].includes(p.sortPending) && builtUp(p.leaders) : ['buyerNet', 'payback', 'reading'].includes(p.sortedBy) && p.leaders.slice(0, fig.length).every(hasFigure) && builtUp(rest) && p.sortPending === undefined; };
+    const part = (l) => (!hasFigure(l) ? 2 : isRough(l) ? 1 : 0), cols = ['buyerNet', 'payback', 'reading'], inParts = (rows) => rows.every((l, i) => i === 0 || part(rows[i - 1]) <= part(l));
+    const good = (p) => (p.leaders.some(hasFigure) ? cols.includes(p.sortedBy) && inParts(p.leaders) && builtUp(p.leaders.filter((l) => !hasFigure(l))) && p.sortPending === undefined : p.sortedBy === null && cols.includes(p.sortPending) && builtUp(p.leaders));
     // The changes stopped at the run limit ('near') follow the leaders in a list of their own; the rule below is the leaders'.
     const pools = run.rounds.flatMap((r) => r.pools).map((p) => ({ ...p, leaders: p.leaders.filter((l) => l.status !== 'near') })).filter((p) => p.leaders.length);
-    check('order: in every round record each pool follows the rule (build order and sortedBy null while no row has 4 seeds; rows with a figure first, the rest in build order)', pools.length > 0 && pools.every(good) && pools.every((p) => p.leaders.every((l) => Number.isInteger(l.built))), String(pools.filter((p) => !good(p)).length));
-    check('order: a pool still in build order (sortedBy null) has no range width and no "was" (no figure under 4 seeds, so none from a build-order row); a sorted pool keeps its width where it had a range', pools.filter((p) => p.sortedBy === null).every((p) => p.rangeWidth === null && p.rangeWidthPrev === undefined) && pools.some((p) => p.sortedBy !== null && Number.isFinite(p.rangeWidth)));
-    check('order: the search shows both cases (some pool still in build order, some already sorted)', pools.some((p) => p.sortedBy === null) && pools.some((p) => p.sortedBy !== null && p.leaders.some((l) => !hasFigure(l))) || pools.some((p) => p.sortedBy === null) && pools.some((p) => p.sortedBy !== null));
+    check('order: in every round record each pool follows the rule (firm figures first, then rough ones, then changes with no run; build order and sortedBy null while none has a run)', pools.length > 0 && pools.every(good) && pools.every((p) => p.leaders.every((l) => Number.isInteger(l.built))), String(pools.filter((p) => !good(p)).length));
+    check('order: a pool\'s range width is a firm top row\'s, never a rough one\'s', pools.filter((p) => Number.isFinite(p.rangeWidth)).every((p) => part(p.leaders[0]) === 0) && pools.some((p) => Number.isFinite(p.rangeWidth)));
+    check('order: from round 1 on every listed change has a figure, some rough and some firm in one table', pools.every((p) => p.leaders.every(hasFigure)) && pools.some((p) => p.leaders.some(isRough) && !p.leaders.every(isRough)), String(pools.filter((p) => !p.leaders.every(hasFigure)).length));
+    check('own: a row shows the race\'s own figure exactly while it has under 4 fresh runs, and is then judged neither zero nor loses', pools.every((p) => p.leaders.every((l) => (l.own === true) === (l.readingSeeds < 4) && !(l.own && ['zero', 'loses'].includes(l.status)))) && pools.some((p) => p.leaders.some((l) => l.own)));
+}
+// The first look (round 1, while it runs): every change still standing has a row from the start; a figure from one run has no range; and the figures are the race's own, so when the round's
+// runs are in, the last first look shows what the round's record then shows.
+{
+    const looks = [], ends = [], fields = ['reading', 'low', 'high', 'buyerNet', 'netLow', 'netHigh', 'payback', 'screen', 'seeds'];
+    await runSynthetic(scenario, { levers: 'equip,foods', 'max-steps': 1 }, { onRound: (r) => { const all = r.pools.flatMap((p) => p.leaders.map((l) => ({ ...l }))); if (r.provisional) looks.push({ r, all }); else if (r.round === 1) ends.push({ all, look: looks.filter((x) => x.r.stage === r.stage).pop() }); } });
+    const start = looks[0], one = looks.flatMap((x) => x.all).filter((l) => l.status === 'first' && l.seeds === 1), more = looks.flatMap((x) => x.all).filter((l) => l.status === 'first' && l.seeds > 1);
+    check('first look: before any run every change is listed as waiting, with no figure, in build order', start.r.firstLook.have === 0 && start.all.length > 0 && start.all.every((l) => l.status === 'waiting' && l.tooFew && l.reading === null && l.buyerNet === null) && start.r.pools.every((p) => p.sortedBy === null && p.sortPending), JSON.stringify(start.r.firstLook));
+    check(`first look: a figure from one run has its value and no range, one from two has both (${one.length} and ${more.length} rows)`, one.length > 0 && one.every((l) => Number.isFinite(l.reading) && l.low === null && l.high === null) && more.length > 0 && more.every((l) => Number.isFinite(l.low) && Number.isFinite(l.high)));
+    const pairs = ends.flatMap((e) => e.all.filter((l) => l.own).map((l) => [l, e.look?.all.find((x) => x.id === l.id)])).filter(([, x]) => x);
+    const off = pairs.filter(([l, x]) => fields.some((f) => l[f] !== x[f]));
+    check(`first look: when round 1 ends, its last figures are the record's own (${pairs.length} rows on their race figure)`, pairs.length > 0 && off.length === 0, JSON.stringify(off[0]?.map((l) => fields.map((f) => l[f]))));
 }
 // One row per setting (tools/whatif/alternatives.mjs): in Each change alone every setting (free or paid) has exactly one row that is not hidden, the one first in the search's own order, and the file keeps the hidden rows.
 {
@@ -153,9 +167,10 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
 }
 // The round limit (--max-rounds): a stage that ends on it with candidates still in the running is in result.endedByCap (the window's "Chosen changes" line says why nothing was picked);
 // a stage that settled by itself is not; a leader refused by the pick check inside the race is marked inRace in result.notConfirmed (the window words the two causes apart).
+// No run limit here: it stops such a leader after 8 runs, before its check is over.
 {
     const lastRec = {}, endMsg = {};
-    const capped = await runSynthetic(scenario, { 'max-rounds': 8 }, { onRound: (rec) => { if (!rec.provisional) lastRec[rec.stage] = rec; }, onProgress: (p) => { if (p.stageEnded && !endMsg[p.stageEnded]) endMsg[p.stageEnded] = p; } }), cres = capped.result;
+    const capped = await runSynthetic(scenario, { 'max-rounds': 8, 'near-runs': 0 }, { onRound: (rec) => { if (!rec.provisional) lastRec[rec.stage] = rec; }, onProgress: (p) => { if (p.stageEnded && !endMsg[p.stageEnded]) endMsg[p.stageEnded] = p; } }), cres = capped.result;
     const leftOf = (st) => endMsg[st] && endMsg[st].stageContending + endMsg[st].stagePaused;
     check('round limit: the changes left in the running are the stage\'s own counts at its end (countsOf: a leader its check left out in the last round is not left)', ['screen', 'foods'].every((st) => cres.endedByCap[st]?.left === leftOf(st) && cres.endedByCap[st].left === lastRec[st].candidates.contending + lastRec[st].candidates.paused), JSON.stringify(['screen', 'foods'].map((st) => [cres.endedByCap[st]?.left, leftOf(st), lastRec[st]?.candidates])));
     check('round limit: the stages that ended on it are in endedByCap with their rounds and the changes left in the running; a search that settled by itself has none', Object.keys(res.endedByCap || {}).length === 0 && cres.endedByCap.screen?.rounds === 8 && cres.endedByCap.screen.left > 0 && cres.endedByCap.foods?.rounds === 8 && cres.endedByCap.foods.left > 0 && cres.steps.length === 0 && !cres.endedByUser?.screen, JSON.stringify(cres.endedByCap));
@@ -187,13 +202,13 @@ check('search: the losers (Alice legs) are never taken', !steps.some((s) => hasO
 check('search: the change past the payback limit (Alice head +3) is never taken', !steps.some((s) => hasOp(s, 'Alice', 'head', 3)));
 {
     // 3K a day against a limit of about 1K: eight runs cannot tell the two apart, so the run limit stops it ('near'), and the limit itself never rules it out; with no run limit it is measured on and taken.
-    const e0 = res.changes.find((c) => c.id === 'Alice:head+1');
+    const e0 = res.changes.find((c) => c.id === 'Alice:head=crimson_helmet+5');
     check('search: a small gain above the smallest gain worth showing (Alice head +1, 3K a day, limit about 1K) is not ruled out by that limit', !!e0 && e0.why?.out !== 'bar', JSON.stringify(e0));
     const long = await runSynthetic(scenario, { levers: 'equip', 'near-runs': 0 });
     check('search: with no run limit (--near-runs 0) the same change is taken', long.result.steps.some((s) => hasOp(s, 'Alice', 'head', 1)), JSON.stringify(long.result.steps.map((s) => s.desc)));
 }
 {
-    const at1 = await runSynthetic(scenario, { levers: 'equip', 'min-gain-pct': 1 }), e = at1.result.changes.find((c) => c.id === 'Alice:head+1');
+    const at1 = await runSynthetic(scenario, { levers: 'equip', 'min-gain-pct': 1 }), e = at1.result.changes.find((c) => c.id === 'Alice:head=crimson_helmet+5');
     check('search: with the field set to 1 % (8.5K) the same change is never taken, and the winner still is', !at1.result.steps.some((s) => hasOp(s, 'Alice', 'head', 1)) && at1.result.steps.some((s) => hasOp(s, 'Alice', 'body', 2)) && e?.state !== 'chosen', JSON.stringify([at1.result.steps.map((s) => s.desc), e?.state]));
 }
 // (Accept together: Bob's head now joins the screen's set with Alice's body, one level of it: the tied pair still gives one step from Bob's worn +4, not both; a later step from the new level is a new change.)
@@ -228,7 +243,7 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
 
 // ---- The payback list: scenario-payback.json (make-scenario.mjs --slow): every paid change loses except Cara legs +3, which pays back in 400 days ----
 {
-    const payScenario = loadScenario(path.join(root, 'tools/test/synthetic/scenario-payback.json')), LATE = 'Cara:legs+3';
+    const payScenario = loadScenario(path.join(root, 'tools/test/synthetic/scenario-payback.json')), LATE = 'Cara:legs=burble_plate_legs+7', LATE_NOTE = 'Cara:legs+3'; // the search's id and the scenario's own name of the same change
     // Runs a search and follows one pick: `log` has, in order, each round it leads with its stage and status, and each time a check refuses it as late (afterRace: its race had ended, so it was locked first).
     // A pick that leads a race again after it was refused in it (the same stage, so the same base) ends the search: the test fails instead of hanging on a loop.
     const follow = async (sc, id, extra = {}) => {
@@ -241,17 +256,17 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
     };
     const lists = (r) => JSON.stringify({ over: r.result.overPayback.map((x) => [x.id, x.paybackDays]), nc: r.result.notConfirmed.filter((x) => x.ending === 'slow').map((x) => [x.id, x.step]), steps: r.result.steps.map((s) => s.id), log: r.log.slice(-6) });
     const noSlowNc = (r) => !r.result.notConfirmed.some((x) => x.ending === 'slow');
-    const slow = await follow(payScenario, LATE);
+    // No run limit: the small effects of this scenario need far more than 8 runs to be told from the limit (Cara has no profit, so hers is 0), and what is tested here is the payback list.
+    const slow = await follow(payScenario, LATE, { 'near-runs': 0 });
     check('payback list: the scenario refuses Cara legs +3 after the race that locked it', slow.afterRace === true, lists(slow));
     check('payback list: the one paid change left standing that pays back in 400 days (Cara legs +3) is refused for the 365-day limit and listed once, in overPayback with its days and never in notConfirmed, and no step is taken', slow.result.steps.length === 0 && slow.result.overPayback.length === 1 && slow.result.overPayback[0].id === LATE && slow.result.overPayback[0].paybackDays > 365 && noSlowNc(slow), lists(slow));
     check('payback list: what came back in the race when it was refused is on its entry (back)', Array.isArray(slow.result.overPayback[0]?.back), lists(slow));
     check('payback list: refused after the race with no step after it, it is not raced again on the same base: one refusal, then no round it leads, and the search ends by itself', slow.late.length === 1 && slow.log.at(-1).late === true && slow.outcome.stopped === false, lists(slow));
     // The same scenario with a good change behind the late one: Cara legs +3 looks best on the search seeds (searchBonus), is refused as late at step 1, Bob head +1 is
     // taken, and the race of step 2 has Cara legs +3 again on the new base. Its true payback is near the limit, so the noise (`salt`) says how each check reads it.
-    const near = (salt, loot) => { const sc = structuredClone(payScenario); sc.model.noiseSalt = salt; for (const e of sc.effects) { if (e.note === LATE) Object.assign(e, { loot, noiseSd: 60000, searchBonus: 300000 }); if (e.note === 'Bob:head+1') e.loot = 40000; } return sc; };
-    // No run limit: the small effects of this scenario need far more than 8 runs to be told from the limit, and what is tested here is the payback list.
+    const near = (salt, loot) => { const sc = structuredClone(payScenario); sc.model.noiseSalt = salt; for (const e of sc.effects) { if (e.note === LATE_NOTE) Object.assign(e, { loot, noiseSd: 60000, searchBonus: 300000 }); if (e.note === 'Bob:head+1') e.loot = 40000; } return sc; };
     const ONLY = { levers: 'equip', 'max-steps': 2, 'near-runs': 0 };
-    const again = await follow(near('t99', 22500), LATE, ONLY), firstStep = (r) => r.result.steps[0]?.id === 'Bob:head+1';
+    const again = await follow(near('t99', 22500), LATE, ONLY), firstStep = (r) => r.result.steps[0]?.id === 'Bob:head=rainbow_helmet+5';
     check('payback list: refused as late after the race at step 1, it is tried again after the step taken, and refused twice it is still listed once', again.afterRace === true && again.late[0].stage === 'screen' && firstStep(again) && again.late.length === 2 && again.late[1].stage === 'greedy step 1' && again.result.overPayback.filter((x) => x.id === LATE).length === 1 && noSlowNc(again), lists(again));
     const gone = await follow(near('t9', 16000), LATE, ONLY), goneNc = gone.result.notConfirmed.filter((x) => x.id === LATE);
     check('payback list: refused as late at step 1 and for another reason at step 2, it is in notConfirmed only, with what came back', gone.late.length === 1 && gone.late[0].stage === 'screen' && firstStep(gone) && goneNc.length === 1 && goneNc[0].step === 2 && goneNc[0].ending !== 'slow' && Array.isArray(goneNc[0].back) && !gone.result.overPayback.some((x) => x.id === LATE), lists(gone) + JSON.stringify(goneNc.map((x) => [x.step, x.ending])));
@@ -259,7 +274,7 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
         const r = await follow(near(salt, loot), LATE, ONLY);
         check(`payback list: refused as late at step 1 (${after ? 'after the race' : 'in the race'}) and taken at step 2, it is a step and in no left-out list`, r.late.length === 1 && r.late[0].stage === 'screen' && r.afterRace === after && firstStep(r) && r.result.steps[1]?.id === LATE && !r.result.overPayback.some((x) => x.id === LATE) && !r.result.notConfirmed.some((x) => x.id === LATE), lists(r));
     }
-    { const ch = slow.result.changes || [], ids = new Set(ch.map((e) => e.id)), outs = ch.filter((e) => e.state === 'out'), legs = ch.find((e) => e.id === 'Cara:legs+3');
+    { const ch = slow.result.changes || [], ids = new Set(ch.map((e) => e.id)), outs = ch.filter((e) => e.state === 'out'), legs = ch.find((e) => e.id === LATE);
       check('result.changes: one saved entry per change the search built, each out one with its reason, round and stage, and the paid one with its figure and payback', ch.length > 0 && (slow.result.candidateList || []).every((c) => ids.has(c.id)) && ids.size === ch.length && outs.every((e) => ['bar', 'payback', 'beaten', 'tied'].includes(e.why?.out) && e.why.round >= 1 && e.why.stage) && !!legs?.buyer && Number.isFinite(legs.buyer.v) && legs.buyer.pm > 0 && legs.payback?.v > 0, JSON.stringify({ n: ch.length, outs: outs.length, legs })); }
 }
 
@@ -331,7 +346,8 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
 {
     const noEffect = structuredClone(scenario); noEffect.effects = []; noEffect.request = { ...noEffect.request, levers: ['equip'] };
     let last = null;
-    const ne = await runSynthetic(noEffect, {}, { onProgress: (p) => { last = p; } });
+    const ne = await runSynthetic(noEffect, { 'near-runs': 0 }, { // with the run limit no change here gets as far as its check
+        onProgress: (p) => { last = p; } });
     const ran = (last?.parts || []).filter((x) => x.state === 'done'), named = ran.flatMap((x) => x.failed || []), descs = new Set(ne.result.notConfirmed.map((c) => c.desc));
     check('no-effect search: it ends done with every change left out (notConfirmed non-empty, no step)', last?.stage === 'done' && ne.result.notConfirmed.length > 0 && ne.result.steps.length === 0, `${last?.stage} ${ne.result.notConfirmed.length} ${ne.result.steps.length}`);
     check('no-effect search: no picks part; the rows that ran are done and name what their check left out, each one a change of notConfirmed', !(last?.parts || []).some((x) => x.kind === 'picks') && ran.length > 0 && named.length > 0 && named.every((x) => descs.has(x.desc)), JSON.stringify(ran.map((x) => [x.kind, x.index, (x.failed || []).length])));

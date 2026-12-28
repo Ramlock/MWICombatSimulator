@@ -5,11 +5,12 @@
 // and where the page's setup differs from the one the search ran on.
 import { MIN_GAIN_PCT } from './minGain.mjs';
 import { EN as TRIG_EN, readChange, readList, changeWords, listWords, termOf } from './trigger-words.mjs';
-import { applyOps } from './applyOps.mjs';
+import { applyOps, applyMeasured } from './applyOps.mjs';
 import { numberHtml, formatNumber, unitOf } from '../numberFormat.js';
 import { isMarketplace } from '../marketplace.mjs';
+import { guildLevels } from '../guildLevels.mjs';
 import { paybackDays, paybackUnit, HORIZON_DAYS } from './payback.mjs';
-import { FIGURE_MIN_SEEDS, figureSeeds } from './figure.mjs';
+import { FIGURE_MIN_SEEDS, figureSeeds, hasFigure, isRough } from './figure.mjs';
 import { LOADOUT_BOX_TICKED, isLoadoutStage, isLoadoutPart, loadoutStageLabel, partLabel, partTip, partBits, loadoutText, renderLoadoutRounds, renderLoadouts } from './loadoutPanel.mjs'; // the ability loadout search's blocks
 
 // The optimizer's levers (tools/whatif/optimize.mjs LEVERS), in the order the window lists them. Seals and the
@@ -100,6 +101,9 @@ function figCell(html, t, seeds = null) {
     return `<td class="num">${html}</td>`;
 }
 const pmCell = (v, half, t, seeds = null) => figCell(pm(v, half), t, seeds);
+// A rough figure (figure.mjs isRough): the number and its ± as they are, never "≈ 0" (nearly every range reaches 0 that early), with no gain or loss colour; its row is greyed (whatif-rough).
+const roughFig = (v, half) => (!Number.isFinite(v) ? '—' : half > 0 ? num(fit(v, half)) + ' ± ' + marginHtml(fit(v, half), half) : num(v));
+const roughCell = (html) => `<td class="num">${html}</td>`;
 // One figure in a line of text: "no change", or "<value> ± <error>".
 const figure = (v, se, t, floor) => (isNoChange(v, se, floor) ? noChange(v, se, t) : num(fit(v, se)) + ' ± ' + marginHtml(fit(v, se), se));
 // One cell for a gain and its error, "<value> ± <error>": "no change" (the real value as title) when it reads as no change.
@@ -177,7 +181,10 @@ export function noAbilityList(searched, tick) {
 // marketplace: the market snapshot fetched when the search starts ({ marketData, timestamp }), sent as it came.
 // players: the names of the players searched (the window's Search ticks), every slot when not given; the others are in the simulation as they stand.
 // The search refuses a budget of a player it does not search, so budgets and exports are those of the searched ones only.
-export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules }) {
+// comDrop, comExp (levels, 0 = off) and mooPass: the page's community buffs and MooPass, as its own simulation uses them (getSimExtra). Sent only where they
+// differ from what a search runs with when it is told nothing (COMMUNITY_LEVEL, no MooPass), so a request at those values is the one it always was: same id, same runs.
+export const COMMUNITY_LEVEL = 20;
+export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass, cowbells }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
@@ -186,6 +193,11 @@ export function searchBody({ slots, players, goal, budgets, levers, zone, tier, 
     // "Rules: live / test server": a page on Test server searches on the test rules (the runner passes --rules test); live sends nothing,
     // so a live request is the one it was before the switch.
     if (rules === 'test') options.rules = 'test';
+    if (Number.isFinite(comDrop) && comDrop !== COMMUNITY_LEVEL) options.comdrop = comDrop;
+    if (Number.isFinite(comExp) && comExp !== COMMUNITY_LEVEL) options.comexp = comExp;
+    if (mooPass) options.moopass = true;
+    // The page's Cowbell setting (Price Settings): sent only when on, so a request with it off, and its search id, is the one it was before the setting.
+    if (cowbells === true) options.cowbells = true;
     const searched = setups.map((s) => s.name).filter((n) => !players || players.includes(n));
     const ofSearched = (map) => Object.fromEntries(Object.entries(map || {}).filter(([n]) => searched.includes(n)));
     const body = { setups, options, goal, budgets: ofSearched(budgets), levers, players: searched };
@@ -281,12 +293,15 @@ export const settingsKey = (params) => JSON.stringify(searchBody({ ...params, ma
 
 // Apply ops to the page's slots. Returns { missing: [player names no slot holds] } and applies nothing when any op
 // names a player the page does not hold; else { slots: { "<slot id>": "<new slot JSON>" } } for every slot an op touched.
-export function applyToSlots(slots, ops) {
+// `base`: the setups the search started from (result.setups): the ops' measured result is written (applyMeasured), so a second press
+// changes nothing. Without them (a report or a runner from before they were sent) the ops run on the page's own setups.
+export function applyToSlots(slots, ops, base = null) {
     const names = new Set(slots.map((s) => s.name));
     const missing = [...new Set(ops.map((o) => o.player).filter((p) => !names.has(p)))];
     if (missing.length) return { missing };
     const touched = new Set(ops.map((o) => o.player));
-    const after = applyOps(pageSetups(slots), ops);
+    const measured = base && [...touched].every((n) => base.some((s) => s.name === n));
+    const after = measured ? applyMeasured(pageSetups(slots), base, ops) : applyOps(pageSetups(slots), ops);
     const out = {};
     slots.forEach((s, i) => {
         if (!touched.has(s.name)) return;
@@ -327,6 +342,10 @@ export function diffSetups(page, base) {
         const rooms = (s) => Object.fromEntries(Object.entries(s.houseRooms || {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => [k, Number(v)]));
         const pr = rooms(p), br = rooms(b);
         for (const r of new Set([...Object.keys(pr), ...Object.keys(br)])) add(r, pr[r] ?? 0, br[r] ?? 0);
+        // The guild's shrines, read as the import reads them (guildLevels), each under its shrine's id, which has a name; no level is level 0.
+        const shrines = (s) => Object.fromEntries(Object.entries(guildLevels(s)).map(([k, v]) => [k.replace(/^\/guild_buffs\/(\w+)_combat$/, '/guild_shrines/$1'), Number(v) || 0]));
+        const ps = shrines(p), bs = shrines(b);
+        for (const k of new Set([...Object.keys(ps), ...Object.keys(bs)])) add(k, ps[k] ?? 0, bs[k] ?? 0);
         const pt = p.triggerMap || {}, bt = b.triggerMap || {};
         for (const h of new Set([...Object.keys(pt), ...Object.keys(bt)])) add('triggers ' + h, pt[h], bt[h]);
     }
@@ -334,10 +353,11 @@ export function diffSetups(page, base) {
 }
 
 // Progress line from GET /api/search/<id>: the runner's own fields, shown as they come.
-export function renderProgress(status, t, pressed = null, stopping = false, names = null) {
+// `charts`: { openable: [stage names], open: Set } (chartView.mjs shownCharts), the ended stages whose chart is not on screen by itself: their rows get a button that opens and closes it.
+export function renderProgress(status, t, pressed = null, stopping = false, names = null, charts = null) {
     if (!status) return '';
     const p = status.progress || {};
-    if (Array.isArray(p.parts) && p.parts.length) return renderParts(status, t, pressed, stopping, names);
+    if (Array.isArray(p.parts) && p.parts.length) return renderParts(status, t, pressed, stopping, names, charts);
     const parts = [`<b>${esc(t('state.' + status.state))}</b>`];
     if (p.stage) parts.push(esc(t('progress.stage')) + ' ' + esc(p.stage));
     if (p.candidatesLeft !== undefined) parts.push(esc(t('progress.candidatesLeft')) + ' ' + num(p.candidatesLeft));
@@ -360,6 +380,14 @@ const fill = (t, key, params) => t(key, params);
 const plural = (t, key, n, params) => t(Number(n) === 1 ? key + 'One' : key, params);
 // A part's key (the buttons' data-whatif-part, and the pressed button main.js keeps): the same part keeps the same key across polls.
 export const partKey = (r) => r.kind + ':' + (r.index ?? 0);
+// The stage name a race part's round records go by (tools/whatif/core.mjs), or null for a part that is no race.
+const partStage = (r) => (r.kind === 'step' ? `greedy step ${r.index}` : ['foods', 'drinks', 'screen'].includes(r.kind) ? r.kind : null);
+function chartButton(r, charts, t) {
+    const stage = partStage(r);
+    if (stage === null || !charts?.openable?.includes(stage)) return '';
+    const open = charts.open.has(stage);
+    return `<button type="button" class="btn btn-outline-light btn-sm py-0" data-whatif-chart="${esc(stage)}" aria-pressed="${open}">${esc(t(open ? 'progress.chartHide' : 'progress.chartShow'))}</button>`;
+}
 // The window's status poll (main.js whatIfPoll, the one poll loop): the wait before the next poll. POLL_MS normally; FAST_POLL_MS while a press is
 // still to show: until `fastUntil` (set FAST_FOR_MS after a press of Stop, Resume or a stage button), and, for a pressed stage button, as long as
 // its part is still running (a stage normally ends within a poll or two of the press; this keeps the poll fast if it takes longer than FAST_FOR_MS).
@@ -416,7 +444,7 @@ function stageButtons(t, acceptable, key, pressed, stopping = false, tips = { ac
 export const PART_COL_WIDTHS = ['1.75rem', '10rem', '10.5rem', '4rem', '5.5rem', '6rem', '6rem', '5.5rem', '6.5rem', '8rem', null, '16rem'];
 // Markup to plain text, for a title attribute (escaped again where it is put in one).
 const plainOf = (html) => String(html).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-export function renderParts(status, t, pressed = null, stopping = false, names = null) {
+export function renderParts(status, t, pressed = null, stopping = false, names = null, charts = null) {
     const p = status.progress || {}, parts = p.parts;
     // A change a row names (the winner under check, one its check left out): the result's own wording (localizeDesc: the game's names in the page's
     // language), its player first.
@@ -491,7 +519,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
                 ...(race && Number(p.inFlight?.runs) > 0 ? [`<span class="whatif-part-runs whatif-part-flying">${plural(t, 'progress.inFlight', p.inFlight.runs, { n: num(p.inFlight.runs) })}</span>`] : [])];
         const failTip = failed.map((f) => plainOf(t('progress.leftOutTip', { change: whatHtml(f), ending: f.ending ? endingText(f, t, f.goal) : esc(t('progress.leftOutPlain')), gain: pm(f.gainPerUser, f.sePerUser), buyer: pm(f.buyerNet, f.buyerNetSe), seeds: num(f.seeds) }))).join('\n');
         const detail = bits.length ? `<td class="whatif-part-detail"><div class="whatif-part-detail-in" title="${esc(bits.map(plainOf).join(' · '))}">${bits.join('')}</div>${help(esc(failTip))}</td>` : '<td class="whatif-part-detail"></td>';
-        return `<tr class="whatif-part whatif-part-${cls}${rounded ? ' whatif-part-race' : ''}" data-kind="${esc(r.kind)}" data-state="${cls}"><td class="whatif-part-mark">${mark}</td><td class="whatif-part-label"><b>${esc(label)}</b>${help(esc(labelTip))}</td><td>${st}</td>${round}${runs}${cell(r.simHours)}${cell(over ? null : rounded ? r.contending : left)}${cell(over ? null : r.paused)}${cell(r.dropped)}${pctCell}${detail}<td class="whatif-part-btns">${race ? stageButtons(t, r.acceptable, partKey(r), pressed, stopping, isLoadoutPart(r) ? { accept: 'loadout.acceptTip', skip: 'loadout.skipTip' } : undefined) : ''}</td></tr>`;
+        return `<tr class="whatif-part whatif-part-${cls}${rounded ? ' whatif-part-race' : ''}" data-kind="${esc(r.kind)}" data-state="${cls}"><td class="whatif-part-mark">${mark}</td><td class="whatif-part-label"><b>${esc(label)}</b>${help(esc(labelTip))}</td><td>${st}</td>${round}${runs}${cell(r.simHours)}${cell(over ? null : rounded ? r.contending : left)}${cell(over ? null : r.paused)}${cell(r.dropped)}${pctCell}${detail}<td class="whatif-part-btns">${race ? stageButtons(t, r.acceptable, partKey(r), pressed, stopping, isLoadoutPart(r) ? { accept: 'loadout.acceptTip', skip: 'loadout.skipTip' } : undefined) : chartButton(r, charts, t)}</td></tr>`;
     }).join('');
     const cols = ['', 'stage', 'state', 'round', 'runs', 'hours', 'contending', 'paused', 'dropped', 'progress', 'detail', ''];
     const head = cols.map((c, i) => `<th${i >= 3 && i <= 8 ? ' class="num"' : ''}>${c ? esc(t('progress.col.' + c)) : ''}${c === 'progress' ? help(esc(t('progress.col.progressTip'))) : ''}</th>`).join('');
@@ -508,6 +536,29 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
 // The search rounds (the runner's `round` record, one per round of the search that keeps refining): a round counter, the contention counts and,
 // per pool, the table of its current leaders. Output only: every figure is a field of the record (the figure and its range are the leader's
 // reading seeds', the runner/optimizer computed them); a leader with too few reading seeds says so. `names`: the game names (namesFrom), or null.
+// `state` of a row, the one word of its State cell: about at the limit (stopped), waiting (no run yet), set aside, measuring n of 4 (a rough figure), leader, or measuring.
+// The chips over the chart (#whatIfChips), from the same round record: the player's limit as its share and what that is in Coin a day (the record's `limit`), how many changes are being
+// measured (in the running or set aside; only while the search runs, `live`), about at the limit, and ruled out (by the cut or by the leaders' check: the progress row's count). A record
+// from before a figure existed leaves its chip out.
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+export function renderRoundChips(round, t, live = false) {
+    if (!round || !Array.isArray(round.pools)) return '';
+    const c = round.candidates || {}, limit = round.limit, unit = round.goal === 'profit' ? 'rounds.limitDay' : 'rounds.limitHour';
+    const one = (name, k, v, cls = '', tip = '') => `<span data-round-chip="${name}">${chip(`<span class="whatif-chip-k">${esc(k)}</span> <b>${v}</b>`, cls, esc(tip))}</span>`;
+    const chips = [];
+    if (Number.isFinite(limit?.pct)) {
+        const by = Object.entries(limit.by || {}), short = (v) => num(Number(v.toPrecision(3)));
+        const value = by.length ? ' = ' + t(unit, { v: by.length === 1 ? short(by[0][1]) : by.map(([p, v]) => `${esc(p)} ${short(v)}`).join(' · ') }) : '';
+        chips.push(one('limit', t('rounds.limitK'), `${num(limit.pct)} %${value}`, 'whatif-chip-wrap', t('rounds.limitTip', { n: plainNum(round.nearRuns ?? 8) })));
+    }
+    if (live && Number.isFinite(c.contending)) chips.push(one('measuring', cap(t('rounds.state.measuring')), num(c.contending + (c.paused || 0)), '', t('rounds.poolCounts', { contending: plainNum(c.contending), paused: plainNum(c.paused || 0) })));
+    if (Number.isFinite(c.near)) chips.push(one('near', cap(t('rounds.near')), num(c.near), '', t('rounds.status.nearTip', { n: plainNum(round.nearRuns ?? 8) })));
+    if (Number.isFinite(c.refuted) || Number.isFinite(c.out)) chips.push(one('out', cap(t('rounds.refuted')), num((c.refuted || 0) + (c.out || 0)), 'whatif-chip-warn'));
+    return chips.length ? `<div class="whatif-chips mb-2">${chips.join('')}</div>` : '';
+}
+
+const CLEAR = ['confirmed', 'few', 'contending']; // the statuses of a figure that is neither 'zero' (its range reaches 0) nor 'loses'
+const rowState = (l, isLead) => (l.status === 'near' || l.status === 'books' ? l.status : !hasFigure(l) ? 'waiting' : l.status === 'paused' ? 'paused' : isRough(l) ? 'measuringOf' : isLead ? 'leader' : 'measuring');
 export function renderRounds(round, t, names = null) {
     if (!round || !Array.isArray(round.pools)) return '';
     const who = (p) => p;
@@ -524,8 +575,6 @@ export function renderRounds(round, t, names = null) {
         ...(prov ? [`<span data-rounds="firstLook">${chip(esc(plural(t, 'rounds.firstLook', round.firstLook?.total ?? 0, { have: round.firstLook?.have ?? 0, total: round.firstLook?.total ?? 0 })))}</span>`] : [
             fig(t('rounds.contending'), `<span data-rounds="contending">${num(c.contending)}</span>`),
             fig(t('rounds.paused'), `<span data-rounds="paused">${num(c.paused)}</span>`) + help(esc(t('rounds.pausedTip'))),
-            ...(c.near ? [`<span data-rounds="near">${fig(t('rounds.near'), num(c.near))}</span>` + help(esc(t('rounds.status.nearTip', { n: plainNum(round.nearRuns ?? 8) })))] : []),
-            ...(c.refuted ? [fig(t('rounds.refuted'), num(c.refuted))] : []),
             // The leaders this race's check left out, by ending (round.candidates.leftOut), each count only when above 0.
             ...[['loss', 'outLoss'], ['small', 'outSmall'], ['unsure', 'outUnsure']].filter(([e]) => c.leftOut?.[e] > 0).map(([e, k]) => `<span data-rounds="out-${e}">${fig(t('rounds.' + k), num(c.leftOut[e]))}</span>` + help(esc(t('rounds.outTip')))),
             fig(t('rounds.coverageK'), `${Math.round((round.coverage ?? 0) * 100)}%`),
@@ -536,7 +585,7 @@ export function renderRounds(round, t, names = null) {
     const tables = round.pools.map((p) => {
         const [owner, kind] = String(p.key).includes(':') ? String(p.key).split(':') : [null, p.key];
         // The top leader's range width and the one a round earlier (the core's fields; a first round, or one with no range before, has no "was").
-        const width = Number.isFinite(p.rangeWidth) ? ' · ' + (Number.isFinite(p.rangeWidthPrev) ? t('rounds.rangeWidthWas', { now: num(p.rangeWidth), before: num(p.rangeWidthPrev) }) : t('rounds.rangeWidth', { now: num(p.rangeWidth) })) : '';
+        const width = Number.isFinite(p.rangeWidth) ? ' · ' + (Number.isFinite(p.rangeWidthPrev) ? t('rounds.rangeWidthWas', { now: plainNum(p.rangeWidth), before: plainNum(p.rangeWidthPrev) }) : t('rounds.rangeWidth', { now: plainNum(p.rangeWidth) })) : '';
         const counts = prov ? plural(t, 'rounds.poolSize', p.size, { n: p.size }) : t('rounds.poolCounts', { contending: p.contending, paused: p.paused });
         // A pool the core has not sorted yet (no row has enough runs for a figure; `sortedBy` null, the column it will sort by in `sortPending`) keeps the build order.
         const colName = (c) => t(c === 'reading' ? 'col.partyGain' : c === 'buyerNet' ? 'col.buyerGain' : 'rounds.col.' + c);
@@ -559,14 +608,21 @@ export function renderRounds(round, t, names = null) {
         // column per slot puts it over the slot columns (a header row of its own), the slot names under it; the other columns span both rows.
         const titleTh = `<th class="whatif-pool-title"${bySlot ? ` colspan="${nSlots}"` : ''} data-pool="${esc(p.key)}"><b>${title}</b></th>`;
         const slotHead = bySlot ? Array.from({ length: nSlots }, (_, i) => `<th>${esc(t('result.slot', { n: i + 1 }))}</th>`).join('') : '';
+        // The pool's leader: its first firm row (they stand first), when that is a clear gain.
+        const top = leaders.find((l) => hasFigure(l) && !isRough(l) && l.status !== 'near' && l.status !== 'books'), lead = top && CLEAR.includes(top.status) && Number(top.buyerNet ?? top.reading) > 0 ? top : null;
         const rows = leaders.map((l) => {
-            // The status in plain words; a row with no fresh run yet says so there. A range that reaches 0 greys the row (status zero).
-            // One or two words that say what a user can do with the row; the counts and the internal state are the cell's tooltip (facts only).
+            // The state: one plain word per change (rowState) that says whether it is still measured; what its figure says so far and the counts are the cell's tooltip.
+            // A rough figure greys the row (whatif-rough), and so does a range that reaches 0 (status zero).
             const sk = l.tooFew ? 'tooFew' : l.status, vals = { n: l.status === 'first' || l.status === 'near' ? l.seeds : l.readingSeeds, more: Math.max(0, readingMin - (l.readingSeeds ?? 0)), min: readingMin };
-            const status = t('rounds.status.' + sk), statusTip = t('rounds.status.' + sk + 'Tip', vals);
+            const rough = hasFigure(l) && isRough(l), state = rowState(l, l === lead), runs = l.own ? l.readingSeeds : figureSeeds(l);
+            const status = state === 'books' ? t('rounds.status.books') : t('rounds.state.' + state, { n: runs, of: FIGURE_MIN_SEEDS });
+            const statusTip = state === 'waiting' ? t('rounds.state.waitingTip') : l.own ? t('rounds.state.ownTip', { n: l.seeds, fresh: l.readingSeeds, of: FIGURE_MIN_SEEDS }) : rough && state !== 'books' ? t('rounds.state.roughTip', { of: FIGURE_MIN_SEEDS })
+                : [t('rounds.status.' + sk), t('rounds.status.' + sk + 'Tip', vals)].filter((x, i, a) => x !== status && a.indexOf(x) === i).join(': ');
             const figSeeds = figureSeeds(l);
+            const figures = rough ? roughCell(roughFig(l.reading, halfOf(l.low, l.high))) + roughCell(roughFig(l.buyerNet, halfOf(l.netLow, l.netHigh))) + roughCell(paybackCell({ payback: l.payback ?? null }, t))
+                : pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds) + pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds) + figCell(l.tooFew ? '—' : paybackCell({ payback: l.payback ?? null }, t, [l.buyerNet, halfOf(l.netLow, l.netHigh)]), t, figSeeds);
             const hours = Number.isFinite(l.hours) ? `<td class="num" title="${esc(t('rounds.hoursTitle', { search: formatNumber(l.searchHours), fresh: formatNumber(l.readHours) }))}">${num(l.hours)}</td>` : '<td class="num">—</td>';
-            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds)}${pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds)}${figCell(l.tooFew ? '—' : paybackCell({ payback: l.payback ?? null }, t, [l.buyerNet, halfOf(l.netLow, l.netHigh)]), t, figSeeds)}<td>${chip(esc(status), 'whatif-st-' + esc(l.status), esc(statusTip))}</td></tr>`;
+            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${rough || !hasFigure(l) ? ' class="whatif-rough"' : l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${figures}<td data-row-state="${state}">${chip(esc(status), 'whatif-st-' + state, esc(statusTip))}</td></tr>`;
         }).join('');
         const head2 = `<th class="num c-cost">${esc(t('rounds.col.cost'))}</th><th class="num c-hours">${esc(t('rounds.col.hours'))}</th>${gainTh(t, 'partyGain', ' c-gain')}${gainTh(t, 'buyerGain', ' c-gain')}<th class="num c-pay">${esc(t('rounds.col.payback'))}</th><th class="c-status">${esc(t('rounds.col.status'))}</th>`;
         const thead = bySlot ? `<tr>${titleTh}${head2.replace(/<th /g, '<th rowspan="2" ')}</tr><tr>${slotHead}</tr>` : `<tr>${titleTh}${head2}</tr>`;
@@ -686,18 +742,26 @@ const confirmedPayback = (v) => (typeof v === 'number' && v > 0 ? v : null);
 // Every payback the window shows: the one formatter (the units and the rounding: payback.mjs paybackUnit; no decimals). Past the horizon ("no limit" is a
 // cap of 5 years) it reads "over 5 years", its note on hover. `plain`: text with no markup (a title attribute, the chart). Not a number: a dash.
 // The number is plain text, never a data-num span: the page re-renders those with its own digits (45 days would read 45.0).
-export function paybackText(days, t, plain = false) {
-    const u = paybackUnit(days);
+export function paybackText(days, t, plain = false, up = false) {
+    const u = paybackUnit(days, up);
     if (!u) return '—';
     const text = u.unit === 'days' ? plural(t, 'payback.days', u.n, { n: plainNum(u.n) }) : t('payback.' + u.unit, { n: plainNum(u.n) });
     return plain ? text : esc(text) + (u.unit === 'over' ? help(esc(t('payback.overTip'))) : '');
 }
+// The Payback limit of a result, in the days the player typed (result.options.maxPaybackDays; `saved`: the limit an entry carries, for a result with no
+// options); with none typed, the horizon the search used instead, "5 years".
+const payLimitText = (result, t, saved = 0) => {
+    const typed = result.options?.maxPaybackDays > 0 ? result.options.maxPaybackDays : saved === HORIZON_DAYS ? 0 : saved;
+    return typed > 0 ? plural(t, 'payback.days', typed, { n: plainNum(typed) }) : paybackText(HORIZON_DAYS, t, true);
+};
 // A cost of exactly 0 (a free change) has nothing to pay back: that reads as words, not as the dash of a cost with no gain.
 // `gain`: [value, error] of the gain the payback rests on (with `floor`): when it reads as no change (isNoChange), a payback beside it would contradict
 // it, so the cell is a dash with the real payback as its hover title, as the gain cells do. The one helper of every Payback cell.
 const paybackCell = (row, t, gain = null, floor = null) => {
     if (row.payback === null || row.payback === undefined) return row.cost === 0 ? esc(t('result.noCost')) : '—';
-    const shown = (plain) => (upper(row) && row.payback >= 1 ? '≤ ' : '') + paybackText(row.payback, t, plain);
+    // An upper bound rounds up ("≤ 2 months" on 2.49 months would be false); past the horizon it reads "over 5 years" alone, as "≤ over" says nothing.
+    const bound = upper(row) && row.payback >= 1 && row.payback <= HORIZON_DAYS;
+    const shown = (plain) => (bound ? '≤ ' : '') + paybackText(row.payback, t, plain, bound);
     return gain && isNoChange(gain[0], gain[1], floor) ? `<span title="${esc(shown(true))}">—</span>` : shown(false);
 };
 
@@ -841,7 +905,9 @@ export function bestBlock(result, t, names = null, running = false, floor = null
                 const [gain, gainSe] = reading(e.fresh, e, 'gainPerUser', 'sePerUser'), [net, netSe] = reading(e.fresh, e, 'buyerNet', 'buyerNetSe');
                 const seeds = e.fresh?.seeds ?? e.readingSeeds;
                 nums = pmCell(gain, gainSe, t, seeds) + (Number.isFinite(net) ? pmCell(net, netSe, t, seeds) : '<td class="num">—</td>');
-                if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: e.ownSuppliesPerDay } }, p, t, gainSe, floor);
+                // The two parts of the split add up to the buyer's gain beside them, so with a fresh reading both come from it (the search's own supplies figure is from other runs).
+                const own = Number.isFinite(e.fresh?.gainPerUser) && Number.isFinite(e.fresh?.buyerNet) ? e.fresh.gainPerUser - e.fresh.buyerNet : e.ownSuppliesPerDay;
+                if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: own } }, p, t, gainSe, floor);
             }
             return `<tr><td>${esc(p)}${few}${e.acceptedAsIs ? asIsMark(t) : ''}</td>${cells}${nums}<td class="small">${note}</td></tr>`;
         });
@@ -918,7 +984,7 @@ function gainTh(t, key, cls = '') { return `<th class="num${cls}">${esc(t('col.'
 // same report with a "running" mark; what only the end has (the totals) is not there to draw, "so far" follows the steps heading, and
 // the messages that say there is nothing ("no steps", "no change") are not shown, since the rows may simply not have come yet.
 // The "so far" rows of the Change being searched: from the latest round record (the one the Search rounds table draws), every candidate whose gain so far
-// (its figure in that table, shown there too) is above 0, shaped as a chosen change and drawn by the same row code, marked "so far", with no Apply button.
+// (its figure in that table, shown there too, from its first run; a rough one greyed and after the firm ones) is above 0, shaped as a chosen change and drawn by the same row code, marked "so far", with no Apply button.
 // Only while that record's stage (the screen or a greedy step) is the stage running now, its pick check included; a candidate already among the chosen
 // changes is not repeated (its check passed: it is a confirmed row now). A round record lists each pool's leaders, so those are the candidates that can show.
 // Largest gain so far first.
@@ -927,9 +993,9 @@ export function soFarSteps(round, progress, steps = []) {
     if (!round || !Array.isArray(round.pools) || !/^(screen|greedy step \d+)$/.test(String(round.stage)) || round.stage !== now) return [];
     const taken = new Set((steps || []).flatMap((s) => (Array.isArray(s.members) && s.members.length ? s.members : [s]).map((m) => m.desc)));
     return round.pools.flatMap((p) => p.leaders || [])
-        .filter((l) => l.status !== 'refuted' && l.status !== 'near' && !l.tooFew && figureSeeds(l) >= FIGURE_MIN_SEEDS && Number(l.reading) > 0 && !taken.has(l.desc))
-        .sort((a, b) => b.reading - a.reading)
-        .map((l) => ({ player: l.player, desc: l.desc, gainPerUser: l.reading, sePerUser: halfOf(l.low, l.high), buyerNet: l.buyerNet, buyerNetSe: halfOf(l.netLow, l.netHigh), cost: l.cost, payback: l.payback, soFar: true }));
+        .filter((l) => l.status !== 'refuted' && l.status !== 'near' && hasFigure(l) && Number(l.reading) > 0 && !taken.has(l.desc))
+        .sort((a, b) => (Number(isRough(a)) - Number(isRough(b))) || (b.reading - a.reading))
+        .map((l) => ({ ...(isRough(l) ? { rough: true } : {}), player: l.player, desc: l.desc, gainPerUser: l.reading, sePerUser: halfOf(l.low, l.high), buyerNet: l.buyerNet, buyerNetSe: halfOf(l.netLow, l.netHigh), cost: l.cost, payback: l.payback, soFar: true }));
 }
 // soFar: the "so far" rows (soFarSteps), drawn under the chosen changes while the search runs.
 // ---- Every change, its last figure and why it went out (result.changes, saved by the search each round: rounds.mjs changeEntry) ----
@@ -964,7 +1030,7 @@ function changesBlock(result, t, shown, td) {
         if (!w) return esc(t('result.ch.state.' + e.state));
         const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
         const by = (w.by || []).map(name).join(', ');
-        const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(paybackText(w.payLimit, t, true)) }) : t('result.ch.why.' + w.out, { by });
+        const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by });
         return main + ' · ' + at;
     };
     const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];
@@ -992,6 +1058,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     // Goal and zone show once, in the summary bar over the result (or in the open setup form); the result's own row keeps the base profit.
     const base = zoneBase(result);
     if (base !== null) topChips.push(chip(`<span class="whatif-chip-k">${esc(t('result.baseProfit'))}</span> ${num(base)}`, '', esc(t('result.baseProfitTip'))));
+    if (result.options?.cowbells === true) topChips.push(cowbellsChip(t));
     const topAt = L.length;
     if (result.goal !== 'exp' && Number.isFinite(result.basePerUser) && result.basePerUser < 0) L.push(`<div class="mb-2 whatif-warn whatif-callout">${esc(t('result.baseLoses'))}</div>`);
     const prices = pricesLine(result, t, now);
@@ -1027,11 +1094,12 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
             const tip = set ? ` title="${esc([t('result.setMarginals'), ...s.members.map((m) => `${localizeDesc(m.desc, names, [m.player, ...known], m.player)}: ${m.marginal ? `${plainNum(m.marginal.gainPerUser)} ± ${plainNum(m.marginal.sePerUser)}` : '—'}`),
                 ...(s.buyers && Object.keys(s.buyers).length > 1 ? Object.entries(s.buyers).map(([p, b]) => t('result.setBuyer', { who: p, net: plainNum(b.buyerNet), days: paybackText(b.payback, t, true) })) : [])].join(String.fromCharCode(10)))}" data-set="${s.members.length}"` : '';
             const who = set ? [...new Set(s.members.map((m) => m.player))].join(', ') : s.player, what = set ? s.members.map((m) => shown(m)).join(' + ') : shown(s);
-            const cls = s.soFar ? ' class="whatif-so-far" data-so-far' : s.accepted === false ? ' class="whatif-weak"' : '';
+            const cls = s.soFar ? ` class="whatif-so-far${s.rough ? ' whatif-rough' : ''}" data-so-far` : s.accepted === false ? ' class="whatif-weak"' : '';
             const end = s.soFar ? `<td>${chip(esc(t('result.soFar')), 'whatif-st-running', esc(t('result.soFarRowTip')))}</td>`
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
             return `<tr${cls}><td>${s.soFar ? '' : i + 1}</td><td>${esc(who)}</td><td class="chg"${tip}>${what}${s.acceptedAsIs ? asIsMark(t) : ''}${bookStep(s)}</td>` +
-                gainCells(s, goalExp, t, floor, true) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t, true, floor)}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
+                (s.rough ? roughCell(roughFig(s.gainPerUser, s.sePerUser)) + roughCell(goalExp ? '—' : roughFig(s.buyerNet, s.buyerNetSe)) : gainCells(s, goalExp, t, floor, true)) +
+                `<td class="num">${costCell(s)}</td>${s.rough ? roughCell(paybackCell(s, t)) : paybackTd(s, goalExp, t, true, floor)}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
         };
         (result.steps || []).forEach((s, i) => L.push(stepRow(s, i)));
         // Below the confirmed rows, the "so far" rows of the Change being searched.
@@ -1067,7 +1135,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     // (No chip for the changes with no known cost: their list under See details says it.)
     // notBestInSlot: the enhancement steps the best-in-slot rule never offered (tools/whatif/bestinslot.mjs, result.json notBestInSlot).
     // The Payback limit the search applied: the user's, or with none the 5-year horizon ("no limit" is a cap of 5 years).
-    const limitText = paybackText(result.options?.maxPaybackDays > 0 ? result.options.maxPaybackDays : HORIZON_DAYS, t, true);
+    const limitText = payLimitText(result, t);
     // The ability-book rows the plan did not buy (each with its reason, result.books[].notTaken) and those not judged (result.booksApart: casts a day unknown).
     const booksNotTaken = [...(result.books || []).filter((r) => r.notTaken), ...(result.booksApart || []).map((r) => ({ ...r, notTaken: 'castsUnknown' }))];
     const listOf = (k) => (k === 'booksNotTaken' ? booksNotTaken : result[k] || []);
@@ -1167,7 +1235,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         const n = new Set(result.skippedNoExport.flatMap((g) => g.players)).size;
         D.push(countList(t('result.skippedNoExportK'), plural(t, 'result.skippedNoExport', n, { n, levers: result.skippedNoExport.map(lever).join(', ') }), 'whatIfSkippedNoExport', result.skippedNoExport.map((g) => `<tr>${td(chip(esc(lever(g))))}${td(g.players.map((x) => chip(esc(x))).join(' '))}</tr>`), [[t('progress.col.stage')], H.player], t));
     }
-    if (result.apart?.length) D.push(closedList('apart', 'whatIfApart', result.apart.map((a) => `<tr>${td(shown(a))}${td(chip(esc(a.note)))}</tr>`), {}, t, [H.change, ['']]));
+    if (result.apart?.length) D.push(closedList('apart', 'whatIfApart', result.apart.map((a) => `<tr>${td(esc(a.player ?? ''))}${td(shown(a))}${td(chip(esc(a.note)))}</tr>`), {}, t, [H.player, H.change, ['']]));
     if ((result.steps || []).some(upper) || (result.singles || []).some(upper) || (result.overBudget || []).some(upper)) D.push(`<div class="mt-2">${chip('≤ ' + esc(t('result.upperChip')))}${help(esc(t('result.upperNote')))}</div>`);
     // The "See details" toggle opens the details and the search rounds (#whatIfRounds, drawn by main.js under the result) together.
     if (D.length || result.round || running) L.push(`<div class="whatif-details-line">${foldLine('whatIfDetails whatIfRounds', '', '', t('result.detailsShow'), t('result.detailsHide'))}</div><div class="whatif-more whatif-details" id="whatIfDetails" hidden>${D.join('')}</div>`);
@@ -1181,6 +1249,9 @@ function zoneBase(result) {
     if (typeof hrid !== 'string' || !hrid) return null;
     return result.goal !== 'exp' && Number.isFinite(result.basePerUser) ? result.basePerUser : null;
 }
+
+// The mark of a result that counts a loose Cowbell as Coin (the page's setting was on when it was started; result.options.cowbells, and a run of places' record).
+export const cowbellsChip = (t) => `<span data-cowbells>${chip(esc(t('result.cowbells')), '', esc(t('result.cowbellsTip')))}</span>`;
 
 // The prices the search used: the snapshot's own time (result.options.pricesTimestamp, seconds) and its age at `now`
 // (a clock reading of that field, as duration() is); "committed file" when the request carried no snapshot.

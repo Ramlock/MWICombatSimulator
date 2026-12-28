@@ -127,6 +127,8 @@ export const poolKey = (c, byPlayer) => `${byPlayer ? c.player + ':' : ''}${c.co
 // `rank(a, b)` over the candidates (best first). A candidate is paused when its upper bound at `mult` errors is below the lowest
 // lower bound among its pool's leaders; a leader is never paused; a candidate with no estimate yet is in contention. Sets
 // `c.status` ('contending' | 'paused') and `c.bounds`; a candidate with `c.refuted` is left out of every pool and counted in none.
+// A time-only candidate (a skill level: measured and shown, never bought) costs nothing and often gains the most of the free pool, so it is judged
+// against its own kind alone: it is no leader and sets no line for the changes that can be picked, which the race would else pause for ever.
 // Returns { pools: [{ key, leaders, line, contending, paused, size }], contending, paused }.
 // The one order of the pool groups (rounds table, first look): the players in the party's own order (`order`, the names), a key without a
 // player after them, and within a player the free pool before the paid one.
@@ -146,14 +148,18 @@ export function contention(cands, { K, mult, goal, byPlayer = false, rank, order
     const pools = [];
     let contending = 0, paused = 0;
     for (const [key, list] of [...groups].sort(poolSorter(order))) {
-        const ranked = list.filter((c) => c.est).sort((a, b) => rank(a, b));
-        const leaders = ranked.slice(0, K);
-        const line = leaders.length ? Math.min(...leaders.map((c) => c.bounds.lo)) : -Infinity;
         let nc = 0, np = 0;
-        for (const c of list) {
-            c.status = !leaders.includes(c) && c.est && c.bounds.hi < line ? 'paused' : 'contending';
-            if (c.status === 'paused') np++; else nc++;
-        }
+        const judge = (part) => {
+            const leaders = part.filter((c) => c.est).sort((a, b) => rank(a, b)).slice(0, K);
+            const line = leaders.length ? Math.min(...leaders.map((c) => c.bounds.lo)) : -Infinity;
+            for (const c of part) {
+                c.status = !leaders.includes(c) && c.est && c.bounds.hi < line ? 'paused' : 'contending';
+                if (c.status === 'paused') np++; else nc++;
+            }
+            return { leaders, line };
+        };
+        const { leaders, line } = judge(list.filter((c) => !c.timeOnly));
+        judge(list.filter((c) => c.timeOnly));
         contending += nc; paused += np;
         pools.push({ key, leaders, line, contending: nc, paused: np, size: list.length });
     }
@@ -198,7 +204,8 @@ export function acceptTakes(live, gainOf, { byPlayer, players, locked, cmp }) {
 //  - its upper end is below the bar of its player: the smallest gain worth showing (--min-gain-pct), a share of his own profit per day under the unchanged
 //    setup (`bars`: player -> bar, in the unit of rankedOf(); a player without a bar above 0 has no such cut). The current setup is exempt: a change must still beat it.
 //  - (profit goal, a paid candidate) its cost over the upper end of the buyer's gain goes over the payback limit (`payLimit`, days; 0 = none):
-//    even its best case cannot pay back in time. A free candidate is never cut this way.
+//    even its best case cannot pay back in time. A free candidate is never cut this way, or
+//  - (profit goal) the upper end of the party's own gain is below 0: the current setup beats it, whatever its buyer saves (partyLoses below).
 // A change that none of these put out stops being measured at the run limit when it is still about at the bar (stopNear below): `out` 'near'.
 // `out` is kept on the candidate ('beaten' | 'bar' | 'payback' | 'tied' | 'near'), who returns inside the race (the caller clears it when a new race starts) only
 // as a 'tied' one whose A goes out or a 'beaten' one whose beaters have all left (releaseOut below), or as a 'beaten' or 'tied' one of a pool whose winner fails
@@ -211,7 +218,8 @@ const spanOf = (c, goal, mult) => (c === CURRENT ? { lo: 0, hi: 0 } : bounds(c, 
 // The upper end in the unit of rankedOf() (not per coin); a monotone lever is floored at 0 as in bounds().
 const rawHi = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) return Infinity; const hi = r.q + halfOf(r, mult); return c.monotone ? Math.max(hi, 0) : hi; };
 // The lower end in the same unit (a monotone lever floored at 0 as in bounds()); -Infinity with no usable estimate.
-const rawLo = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) return -Infinity; const lo = r.q - halfOf(r, mult); return c.monotone ? Math.max(lo, 0) : lo; };
+const lowEnd = (c, goal, mult) => { const r = rankedOf(c.est, goal); return r ? r.q - halfOf(r, mult) : -Infinity; }; // not floored
+const rawLo = (c, goal, mult) => { const lo = lowEnd(c, goal, mult); return c.monotone && Number.isFinite(lo) ? Math.max(lo, 0) : lo; };
 // The tie rule (the owner, 2026-11-12: "your proposal seems fair", "Build it with no time limit"; changed with his approval on 2026-11-14). In a pool with two
 // or more changes still standing, the higher one A (the pool's own order, bounds().v) and each other standing change B are tied when the best-case gap is below
 // the tie width of A's player (`ties`: 1% of his own profit per day, whatever the bar of the cut above is) in both directions: A's upper end minus B's lower end, and B's upper end minus A's lower end. A change far
@@ -275,13 +283,14 @@ export function nearestSeparation(pools, { goal, mult, rounds, cap = 999 }) {
 // The run limit ("about at the bar", approved by the owner, 2026-12-26): a change still standing after `nearRuns` runs (0 = no limit) whose range is on both
 // sides of its player's bar stops being measured ('near'): more runs of this length would not tell it from the bar. It is not picked and not ruled out, and it
 // has left the race: it beats no other change, and what only it had beaten comes back (releaseOut). Judged on the same ends as the bar cut. A player
-// whose own profit is not above 0 has no bar, so no run limit either. This is the one place that can leave a pool with no change standing for being undecided.
+// whose own profit is not above 0 has a bar of 0 or less, which counts as 0 here: else nothing would end the measuring of a change of his whose gain is about 0 (a monotone lever's lower end is read before its floor at 0, which would never be under that bar). This is the one place that can leave a pool with no change standing for being undecided.
+const nearBar = (bars, player) => { const bar = bars.get(player); return Number.isFinite(bar) ? Math.max(bar, 0) : null; }; // null: no bar is known (a budget group's change)
 function stopNear(list, { goal, mult, bars, nearRuns }) {
     if (!(nearRuns > 0)) return;
     for (const c of list) {
         if (c.out || !((c.est?.seeds?.length ?? 0) >= nearRuns)) continue;
-        const bar = bars.get(c.player);
-        if (bar >= 0 && rawLo(c, goal, mult) < bar && rawHi(c, goal, mult) >= bar) c.out = 'near';
+        const bar = nearBar(bars, c.player);
+        if (bar !== null && lowEnd(c, goal, mult) < bar && rawHi(c, goal, mult) >= bar) c.out = 'near';
     }
 }
 const LEFT_RACE = ['bar', 'payback', 'near']; // the exits that end a change's part in the race for good
@@ -294,6 +303,14 @@ function cutOf(c, { goal, mult, bars, payLimit }) {
     // a free candidate is never cut here, and a goal without a limit (payLimit 0) cuts nothing.
     if (goal === 'profit' && c.cost.cost > 0 && overPaybackLimit(c.cost.cost, hi, payLimit)) return 'payback';
     return null;
+}
+// The party loses on this change (profit goal): even the best case of the party's shared gain is below 0. The accept rule (buyer.mjs acceptBoth) asks for a party
+// gain that is no clear loss, so it can never be a pick, however much its buyer saves: the current setup beats it, and it beats no one. Without this cut such a
+// change could lead its pool on the buyer's gain alone, be read to the pick check's last seed, fail there, and leave its place to the next one like it.
+// A monotone lever (it can only help) is never cut here, as bounds() floors it at 0.
+export function partyLoses(c, { goal, mult }) {
+    const e = c.est;
+    return goal === 'profit' && !c.monotone && Number.isFinite(e?.gain) && Number.isFinite(e?.se) && e.gain + cutMult(mult, e.df) * e.se < 0;
 }
 // `current` false: the current setup is no candidate (severalEnd below: whole loadouts at one level, which only another loadout can beat).
 // `oneBeater`: a change is judged against the highest lower end alone and keeps that one in `beatenBy`: who goes out is the same, and thousands of changes do
@@ -310,11 +327,13 @@ export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(
     for (const [key, list] of [...groups].sort(poolSorter(order))) {
         // A tied change whose A went out, and a beaten one whose beaters all left (or were refuted), come back before the cuts, and again after them while any falls,
         // so they are judged this round. The loop ends: a change put back out by the highest lower end returns only if that one leaves, and it leaves only to a
-        // higher one. A beaten change beats no other change, but the current setup is judged against every one not cut by the bar, the payback limit or the run limit (noChange).
-        const inRace = () => [...(current ? [CURRENT] : []), ...list.filter((c) => !LEFT_RACE.includes(c.out))];
+        // higher one. A beaten change beats no other change, but the current setup is judged against every one not cut by the bar, the payback limit or the run limit, and that the party does not lose on (noChange).
+        const loses = (c) => current && partyLoses(c, { goal, mult }); // only against the current setup: a race with several left has another baseline, so a gain below 0 there says nothing about the party
+        const inRace = () => [...(current ? [CURRENT] : []), ...list.filter((c) => !LEFT_RACE.includes(c.out) && !loses(c))];
         releaseOut(list);
         do {
             for (const c of list) if (!c.out) c.out = cutOf(c, { goal, mult, bars, payLimit }) ?? undefined;
+            for (const c of list) if (!c.out && loses(c)) { c.out = 'beaten'; c.beatenBy = [CURRENT]; }
             const st = inRace(), span = new Map(st.map((c) => [c, spanOf(c, goal, mult)]));
             const racing = st.filter((e) => e.out !== 'beaten'), top = racing.reduce((a, e) => (!a || span.get(e).lo > span.get(a).lo ? e : a), null);
             const beaters = (c) => { const hi = span.get(c).hi; return (oneBeater ? [top] : racing).filter((e) => e !== c && span.get(e).lo > hi); };
@@ -444,7 +463,7 @@ export function stampOut(cands, { round, stage, bars = new Map(), barPct, payLim
     for (const c of cands) {
         if (!c.out) { delete c.outAt; continue; }
         if (c.outAt && c.outAt.out === c.out) continue;
-        c.outAt = { out: c.out, round, stage, ...(c.out === 'bar' || c.out === 'near' ? { bar: bars.get(c.player) ?? null, pct: barPct } : {}), ...(c.out === 'near' ? { runs: c.est?.seeds?.length ?? null } : {}), ...(c.out === 'payback' ? { payLimit } : {}) };
+        c.outAt = { out: c.out, round, stage, ...(c.out === 'bar' || c.out === 'near' ? { bar: c.out === 'near' ? nearBar(bars, c.player) : bars.get(c.player) ?? null, pct: barPct } : {}), ...(c.out === 'near' ? { runs: c.est?.seeds?.length ?? null } : {}), ...(c.out === 'payback' ? { payLimit } : {}) };
     }
 }
 // The one saved entry of a change: its latest figure (the party gain per user `party` and, on the profit goal, the buyer's net `buyer`, each { v, pm } with pm

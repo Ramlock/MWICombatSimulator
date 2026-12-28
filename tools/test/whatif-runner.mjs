@@ -12,13 +12,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { hasFigure } from '../../src/whatif/figure.mjs';
+import { hasFigure, isRough } from '../../src/whatif/figure.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const mod = (p) => import(pathToFileURL(path.join(root, p)).href);
 const B = await mod('tools/whatif/budgets.mjs');
 const R = await mod('tools/whatif/runner/server.mjs');
 const link = await mod('src/whatif/runnerLink.mjs');
+const { simVersion } = await mod('tools/whatif/simversion.cjs');
 
 let fails = 0;
 const check = (ok, what, extra = '') => { if (!ok) { fails++; console.log('FAIL', what, extra); } else console.log('ok  ', what); };
@@ -234,7 +235,7 @@ check((await call(base, 'POST', '/api/search', '{bad')).status === 400, 'malform
 check((await call(base, 'POST', '/api/search', { setups: party, bogus: 1 })).status === 400, 'an unknown option is refused (400)');
 const body = { setups: party, goal: 'profit', budgets: { Alpha: 5, Beta: 0 }, levers: ['equip'] };
 const s1 = await call(base, 'POST', '/api/search', body);
-check(s1.status === 200 && s1.json.id === R.searchId(body) && fakes.length === 1 && fakes[0].args.includes('--budgets'), 'search: starts, the id is the request\'s hash');
+check(s1.status === 200 && s1.json.id === R.searchId(body, simVersion()) && fakes.length === 1 && fakes[0].args.includes('--budgets'), 'search: starts, the id is the hash of the request and the simulation\'s version');
 const s2 = await call(base, 'POST', '/api/search', { ...body, goal: 'exp' });
 check(s2.status === 409 && s2.json.running === s1.json.id && s2.json.id === s1.json.id && fakes.length === 1, 'one search at a time: a second is refused with the running id');
 fakes[0].onProgress({ stage: 'screen', candidatesLeft: 7, runsDone: 3, runsPlanned: 10, secondsPerRun: 2.5, etaSeconds: 9 });
@@ -386,6 +387,7 @@ check(fin.trace.some((p) => p && p.runsDone > 0 && p.secondsPerRun > 0 && p.etaS
 check(fin.r.progress?.stage === 'done', 'progress: the last stage is done');
 if (res) {
     check(JSON.stringify(res.budgets) === JSON.stringify({ Alpha: 1e9, Beta: 1 }) && res.setups.length === 2 && res.options.zone === '/actions/combat/fly' && res.options.levers.includes('equip') && res.partySize === 2, 'result: budgets per player, the base setups, the run options at the top');
+    check(res.options.simVersion === simVersion(), 'result: names the version of the simulation its runs were made with', String(res.options.simVersion));
     check(res.options.pricesTimestamp === 1700000000 && res.options.pricesSource === 'snapshot' && res.options.prices.endsWith(id + '/' + R.MARKETPLACE_FILE) && existsSync(path.join(dir, R.MARKETPLACE_FILE)), 'result: the request\'s snapshot was used, its timestamp beside options.prices');
     check(res.overBudget.length > 0 && res.overBudget.every((c) => c.player === 'Beta' && c.cost > 0 && c.desc && c.id) && !res.candidateList.some((c) => res.overBudget.some((o) => o.id === c.id)), 'result: Beta\'s priced changes are listed as over budget (id, player, desc, cost), never screened');
     check(readFileSync(path.join(dir, 'result.md'), 'utf8').includes('## Priced, over budget, not ranked'), 'result.md: the over-budget list');
@@ -423,14 +425,17 @@ if (res) {
         // rounds.jsonl: finished rounds only (a provisional first-look record goes to the window, never here); each pool sorted by its column.
         const rl = readFileSync(path.join(dir, 'rounds.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
         // The order is that of what the column shows: a figure whose range reaches 0 is written "≈ 0", so it ranks as 0.
-        const shown = (l, col) => { const v = l[col]; if (col === 'payback') return v; const lo = col === 'buyerNet' ? l.netLow : l.low, hi = col === 'buyerNet' ? l.netHigh : l.high; return Number.isFinite(v) && Number.isFinite(lo) && Number.isFinite(hi) && Math.abs(v) <= (hi - lo) / 2 ? 0 : v; };
-        // The order: while no row has the runs for a figure (hasFigure, src/whatif/figure.mjs) the pool is in build order and says sortedBy null; once some
-        // has, the rows with a figure come first sorted by the column and the rows without follow in build order.
+        const shown = (l, col) => { const v = l[col]; if (col === 'payback' || isRough(l)) return v; const lo = col === 'buyerNet' ? l.netLow : l.low, hi = col === 'buyerNet' ? l.netHigh : l.high; return Number.isFinite(v) && Number.isFinite(lo) && Number.isFinite(hi) && Math.abs(v) <= (hi - lo) / 2 ? 0 : v; };
+        // The order: while no row has a run (hasFigure, src/whatif/figure.mjs) the pool is in build order and says sortedBy null; else the firm figures come first,
+        // then the rough ones (isRough), each part sorted by the column, and the rows with no run follow in build order.
         const builtUp = (rows) => rows.every((l, i) => i === 0 || rows[i - 1].built <= l.built);
         const sortedCol = (rows, col) => rows.every((l, i) => { if (i === 0) return true; const x = shown(rows[i - 1], col), y = shown(l, col); return !Number.isFinite(y) || (Number.isFinite(x) && (col === 'payback' ? x <= y : x >= y)); });
-        const sortedOk = (p) => { const fig = p.leaders.filter(hasFigure), rest = p.leaders.filter((l) => !hasFigure(l)); return fig.length === 0 ? p.sortedBy === null && ['buyerNet', 'payback', 'reading'].includes(p.sortPending) && builtUp(p.leaders) : ['buyerNet', 'payback', 'reading'].includes(p.sortedBy) && sortedCol(fig, p.sortedBy) && builtUp(rest) && p.leaders.slice(0, fig.length).every(hasFigure); };
+        const cols = ['buyerNet', 'payback', 'reading'], part = (l) => (!hasFigure(l) ? 2 : isRough(l) ? 1 : 0);
+        const listOk = (rows, p) => { const parts = [0, 1, 2].map((n) => rows.filter((l) => part(l) === n)); return rows.every((l, i) => i === 0 || part(rows[i - 1]) <= part(l)) && (parts[2].length === rows.length ? p.sortedBy === null && cols.includes(p.sortPending) && builtUp(rows) : cols.includes(p.sortedBy) && sortedCol(parts[0], p.sortedBy) && sortedCol(parts[1], p.sortedBy) && builtUp(parts[2])); };
+        const led = (p) => p.leaders.filter((l) => l.status !== 'near'), nears = (p) => p.leaders.filter((l) => l.status === 'near'); // the changes stopped at the run limit are a list of their own, after the leaders
+        const sortedOk = (p) => (!led(p).length || listOk(led(p), p)) && p.leaders.slice(led(p).length).every((l) => l.status === 'near') && (!nears(p).length || listOk(nears(p), { sortedBy: p.sortedBy ?? p.sortPending }));
         check(rl.length > 0 && rl.every((r) => !r.provisional && r.readingMin === res.rounds.readingMin && r.pools.every((p) => p.leaders.every((l) => Number.isFinite(l.hours) && l.hours === l.searchHours + l.readHours))), 'rounds.jsonl: only finished rounds (no provisional record), each with the reading minimum and the hours of every leader (search + fresh)');
-        check(rl.every((r) => r.pools.every(sortedOk)), 'rounds.jsonl: each pool is sorted by its one column (free by the buyer\'s gain, paid by payback shortest first) among the rows with a figure (4 seeds or more), the others after them in build order; a pool with no such row stays in build order, sortedBy null, its column in sortPending');
+        check(rl.every((r) => r.pools.every(sortedOk)), 'rounds.jsonl: each pool is sorted by its one column (free by the buyer\'s gain, paid by payback shortest first), the firm figures before the rough ones; the changes stopped at the run limit follow in a list of their own');
         check(rl.every((r) => r.pools.every((p) => p.leaders.every((l) => l.status !== 'zero' || (Number.isFinite(l.netLow) ? l.netLow <= 0 && l.netHigh >= 0 : l.low <= 0 && l.high >= 0)))), 'rounds.jsonl: a leader is "zero" only when its range reaches 0');
         // round 1 asks for the runs seed by seed (seed 1 of every candidate, then seed 2, ...).
         // (the first 4 sweeps of 4 candidates: with the elimination rule the first race can lock in its 5th sweep, and the next race's seed 1 then follows)
@@ -579,7 +584,7 @@ else {
         writeFileSync(path.join(inRepo, 'VERSION.txt'), 'node v24.15.0\n');
         check(R.buildCommit(inRepo) === null, 'a stamp that names no commit names none (never the HEAD around it)');
     } finally { rmSync(inRepo, { recursive: true, force: true }); }
-    const head = (await import('node:child_process')).execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+    const head = (await import('node:child_process')).execFileSync('git', ['-C', root, 'rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' }).trim();
     check(R.buildCommit(root) === head, 'a checkout with no stamp names its git HEAD');
     const stamped = mkdtempSync(path.join(root, '.tmp-stamp-'));
     try {

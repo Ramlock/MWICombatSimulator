@@ -15,7 +15,7 @@ One setting picks the game data set and the combat rules together. Default: live
 
 **The next test patch:** put the test server's maps in `data/*.json`; put the live server's copy of each map the patch changes in `data/live/<same name>.json` and list the two in `MAP_PAIRS`; give each changed rule its flag. **When the live server takes it over:** tag the commit before, fix each flag to its test value where it is read and drop the old branch, empty both lists, drop `data/live/`, and give `RULES_VERSION` the patch's date.
 
-Tests: `tools/test/rules-switch.mjs` (both starts the same; the swap, its hooks and the lock with an invented map pair and flag; tiers, first casts, Smite, thorns, charges), `tools/test/patch-rules-1207.mjs` (the rules of upstream's `febf252`), `tools/test/patch-notes-1223.mjs` (the final notes, line by line), `tools/test/whatif-rules.mjs`, `tools/test/top-bar-page.mjs` (the switch's line and the unverified rules on the page).
+Tests: `tools/test/rules-switch.mjs` (both starts the same; the swap, its hooks and the lock with an invented map pair and flag; tiers, first casts, Smite, thorns, a charge's cast speed), `tools/test/engine-deaths.mjs` (an interrupted charge, both values), `tools/test/patch-rules-1207.mjs` (the rules of upstream's `febf252`), `tools/test/patch-notes-1223.mjs` (the final notes, line by line), `tools/test/whatif-rules.mjs`, `tools/test/top-bar-page.mjs` (the switch's line and the unverified rules on the page).
 
 ## Typed prices for drops with no market price
 
@@ -27,7 +27,7 @@ New drops (the Dragon Planet's) are not on the live market yet, so they have no 
 
 Where it is used:
 
-- Page (`src/main.js`): `showKills` prices both drop tables through it; `getDropProfit` (multi-zone rows) too. Under the results, `#unpricedDropsBox` (`renderUnpricedDrops`) lists each unpriced drop with its No RNG count per hour and a price box; profit per hour is shown without those drops and with the typed prices. Typed prices are kept in `localStorage` under `typedDropPrices`, marked with a "typed" badge; a change re-renders the result (which re-rolls the random drops view). The block is hidden when every drop has a market price.
+- Page (`src/main.js`): `showKills` prices both drop tables through it; `getDropProfit` (multi-zone rows) too. Under the results, `#unpricedDropsBox` (`renderUnpricedDrops`) lists each unpriced drop with its No RNG count per hour and a price box; profit per hour is shown without those drops and with the typed prices. Typed prices are kept in `localStorage` under `typedDropPrices`, marked with a "typed" badge; a change draws the results again with the same drops (`redrawPricedResults`, `results-and-profit.md`). The block is hidden when every drop has a market price.
 - `tools/calibration/run.mjs --drop-prices <file>` (`{ itemHrid: price }`): fills only drops the prices file does not list; output adds `dailyProfitWithoutUnpriced` (panel and UI) and `unpricedDrops`.
 - `tools/whatif/engine.mjs`: `runParty` takes `dropPrices`; `metrics` adds `profitWithoutUnpricedPerDay` and `unpricedDropsPerHour`. The what-if search's command line does not pass a prices file yet.
 - A drop missing from the list was -1 per unit on the page and in the calibration tool's UI figures; it is now 0 without a typed price.

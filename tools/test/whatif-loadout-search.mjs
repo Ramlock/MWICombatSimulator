@@ -26,6 +26,9 @@ const { check, end } = createCheck();
     check(same && some > 500, `cut: out exactly when the upper end is under the highest lower end, the setup as it is beating no one (40 pools, ${some} out)`);
     const plain = (opts) => { let s2 = 11; const r2 = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647; const list = Array.from({ length: 80 }, (_, i) => c('c' + i, (r2() - 0.3) * 1000, 5 + r2() * 60)); eliminate(list, { goal: 'profit', mult: 3, ...opts }); return list.map((x) => x.out ?? '-').join(); };
     check(plain({}) === plain({ oneBeater: true }), 'cut: judged against the best lower end alone, the same ones go out as against all of them');
+    // The baseline here is another loadout, not the current setup: a set whose party gain is clearly below 0 is worse than that baseline, no loss for the party (rounds.mjs partyLoses), so it stays and can beat others.
+    const below = (opts) => { const list = [[-10, 'a'], [-500, 'b']].map(([net, id]) => { const x = c(id, net, 1); Object.assign(x.est, { gain: net, se: 1 }); return x; }); eliminate(list, { goal: 'profit', mult: 3, ...opts }); return list.map((x) => (x.out ? x.beatenBy[0].id ?? 'current' : 'in')).join(); };
+    check(below({ current: false, oneBeater: true }) === 'in,a' && below({}) === 'current,current', 'cut: sets all below the baseline are judged against each other alone; against the current setup the party would lose on both', `${below({ current: false, oneBeater: true })} | ${below({})}`);
     check(bounds(c('x', 10, 1), 'profit', 3).lo === 7, 'cut: the ends are the mean and 3 errors');
     const st = (n, k) => Array.from({ length: n }, (_, i) => ({ k, u: i, l: i % 3, est: { v: i } })), rule = { keep: 10, maxRuns: 4, unitOf: (x) => x.u, pickOf: (x) => x.l };
     check(severalEnd(st(10, 2), rule) && !severalEnd(st(11, 3), rule) && severalEnd(st(11, 4), rule) && !severalEnd([...st(11, 4), { k: 3, u: 99 }], rule), 'end: 10 or fewer standing, or every one standing with 4 runs');
