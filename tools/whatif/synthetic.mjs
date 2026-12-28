@@ -146,7 +146,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
     const E = await import('./engine.mjs'); // registers the loader hooks: the core is imported after it
     const { main } = await import('./core.mjs');
     const flags = flagsFromRequest(scenario.request, { budgets: Object.entries(scenario.budgets).map(([p, v]) => `${p}=${v}`).join(','), jobs: 8, players: scenario.players.map((p) => p.name), ...extra });
-    const records = [...prior], aux = new Map(priorAux ?? []), rounds = [], partials = [];
+    const records = [...prior], aux = new Map(priorAux ?? []), rounds = [], partials = [], lists = [];
     const seen = { separate: new Set(), checkingWho: new Set(), checking: new Set(), flightRuns: new Set(), flightIds: new Set(), flightShapes: new Set() }; // what the progress records showed (the stage rows read them)
     const stop = { requested: false, done: false, breathe };
     onStart?.(stop);
@@ -168,6 +168,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
                 if (p.checking) seen.checking.add(p.checking);
                 if (p.inFlight) { seen.flightRuns.add(p.inFlight.runs); for (const id of p.inFlight.ids) seen.flightIds.add(id); seen.flightShapes.add(Number.isInteger(p.inFlight.runs) && Array.isArray(p.inFlight.ids) ? 'ok' : 'bad'); }
             },
+            changes(r) { lists.push(r); },
             partial(s) { partials.push(s); },
             round(r) { if (!r.provisional) rounds.push(r); onRound?.(r, stop); },
             stopped(s) { result = s; },
@@ -177,5 +178,5 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
     };
     const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic', simVersion: null };
     const outcome = await main(settings, seams);
-    return { outcome, result, markdown, rounds, partials, lastProgress, runs, records, aux, stop, seen };
+    return { outcome, result, markdown, rounds, partials, lists, lastProgress, runs, records, aux, stop, seen };
 }

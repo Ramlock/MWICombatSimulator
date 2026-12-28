@@ -1019,6 +1019,16 @@ export function changeRows(result) {
     }
     return rows;
 }
+// Why a change went out, in words (html). `name` words the change that beat it or tied with it, by its id.
+export function changeReason(e, result, t, name) {
+    const w = e.why;
+    if (e.state === 'apart') { const bare = t('result.ch.why.apartBare'), n = String(e.note ?? '').trim(); return !n || [bare, 'unknown cost'].includes(n.toLowerCase()) ? esc(bare) : t('result.ch.why.apart', { note: esc(n) }); } // "unknown cost: <note>", never the note twice
+    if (!w) return esc(t('result.ch.state.' + e.state));
+    const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
+    const by = (w.by || []).map(name).join(', ');
+    const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by });
+    return main + ' · ' + at;
+}
 function changesBlock(result, t, shown, td) {
     if (!result.changes) return `<div class="whatif-dim small mb-2" data-changes-old>${esc(t('result.ch.old'))}</div>`;
     const rows = changeRows(result), order = result.players || (result.setups || []).map((x) => x.name), byId = new Map(rows.filter((e) => e.id).map((e) => [e.id, e]));
@@ -1026,15 +1036,6 @@ function changesBlock(result, t, shown, td) {
     const figOf = (e) => (e.buyer ?? e.party)?.v ?? -Infinity;
     rows.sort((a, b) => pAt(a.player) - pAt(b.player) || String(a.player ?? '').localeCompare(String(b.player ?? '')) || CHANGE_KINDS.indexOf(changeKind(a)) - CHANGE_KINDS.indexOf(changeKind(b)) || figOf(b) - figOf(a));
     const name = (id) => (id === 'current' ? esc(t('result.ch.current')) : byId.has(id) ? shown(byId.get(id)) : esc(id));
-    const reason = (e) => {
-        const w = e.why;
-        if (e.state === 'apart') { const bare = t('result.ch.why.apartBare'), n = String(e.note ?? '').trim(); return !n || [bare, 'unknown cost'].includes(n.toLowerCase()) ? esc(bare) : t('result.ch.why.apart', { note: esc(n) }); } // "unknown cost: <note>", never the note twice
-        if (!w) return esc(t('result.ch.state.' + e.state));
-        const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
-        const by = (w.by || []).map(name).join(', ');
-        const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by });
-        return main + ' · ' + at;
-    };
     const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];
     const out = [];
     let group = null;
@@ -1043,7 +1044,7 @@ function changesBlock(result, t, shown, td) {
         if (g !== group) { group = g; out.push(`<tr class="whatif-group"><th colspan="5">${esc(e.player ?? '')}${e.player ? ' · ' : ''}${esc(t('result.ch.kind.' + changeKind(e)))}</th></tr>`); }
         const f = e.buyer ?? e.party, pb = e.payback;
         const pbHtml = pb && Number.isFinite(pb.v) ? paybackText(pb.v, t) + (Number.isFinite(pb.lo) ? ` <span class="whatif-pm">(${esc(paybackText(pb.lo, t, true))}–${Number.isFinite(pb.hi) ? esc(paybackText(pb.hi, t, true)) : '∞'})</span>` : '') : e.cost === 0 ? esc(t('result.noCost')) : '—';
-        out.push(`<tr data-change-state="${esc(e.state)}"${e.why ? ` data-out="${esc(e.why.out)}"` : ''}>${td(shown(e))}${td(f ? pm(f.v, f.pm) : '—', true)}${td(Number.isFinite(e.cost) ? num(e.cost) : '—', true)}${td(pbHtml, true)}<td class="text-start whatif-why">${reason(e)}</td></tr>`);
+        out.push(`<tr data-change-state="${esc(e.state)}"${e.why ? ` data-out="${esc(e.why.out)}"` : ''}>${td(shown(e))}${td(f ? pm(f.v, f.pm) : '—', true)}${td(Number.isFinite(e.cost) ? num(e.cost) : '—', true)}${td(pbHtml, true)}<td class="text-start whatif-why">${changeReason(e, result, t, name)}</td></tr>`);
     }
     return closedList('ch.list', 'whatIfChanges', out, { n: rows.length }, t, head);
 }

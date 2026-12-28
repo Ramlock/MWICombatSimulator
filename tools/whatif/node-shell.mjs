@@ -3,7 +3,7 @@
 //   data   the party's setups, the price snapshot, the exporter JSON, the user's trigger candidates (loadNodeData)
 //   store  runs.jsonl and --cache-from files, and the small cache files <out>/need.json and <out>/probe.json (createNodeStore)
 //   pool   forked run processes (batch.mjs --child), one engine run per task, at this process's priority (createNodePool)
-//   sink   progress.json, partial.json, rounds.jsonl, result.json, result.md, and the IPC messages to the runner (createNodeSink)
+//   sink   progress.json, partial.json, rounds.jsonl, changes.jsonl, result.json, result.md, and the IPC messages to the runner (createNodeSink)
 //   stop   { requested, breathe }, requested set by the runner's 'stop' message (read during long work because the core awaits breathe, createBreather); its { done } message goes to stop.press, the core's (optimize.mjs)
 //   hash   sha1 of a text (run keys)
 //   sim    the engine's own functions (engine.mjs)
@@ -144,7 +144,7 @@ export function createCountingPool(pool, log = (line) => console.log(line), ever
 
 // The sink seam: files in <out> and the runner's IPC messages (only with an IPC channel).
 export function createNodeSink(out) {
-    const appendRound = lineAppender(path.join(out, 'rounds.jsonl'));
+    const appendRound = lineAppender(path.join(out, 'rounds.jsonl')), appendChanges = lineAppender(path.join(out, 'changes.jsonl'));
     return {
         progress(p) {
             writeWhole(path.join(out, 'progress.json'), JSON.stringify(p), { passing: true });
@@ -158,6 +158,8 @@ export function createNodeSink(out) {
             if (!r.provisional) appendRound(r);
             tellRunner({ type: 'round', round: r });
         },
+        // The full list of changes of a step that ended (step-lists.mjs), one line of changes.jsonl.
+        changes(r) { appendChanges(r); },
         // A resumed search stopped while it only replayed its record (`replay`) keeps the fuller report of the stop before.
         stopped(snapshot, { replay = false } = {}) {
             const file = path.join(out, 'partial.json');

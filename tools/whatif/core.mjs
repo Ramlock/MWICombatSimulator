@@ -24,6 +24,7 @@ import { hideSettingAlternatives } from './alternatives.mjs';
 import { drinkFillCands } from './drinkfill.mjs';
 import { dropChainStates } from './pools.mjs';
 import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf, stampOut, changeEntry, leadersFirst, severalEnd, severalBest } from './rounds.mjs';
+import { createStepLists } from './step-lists.mjs';
 import { mergeProbes, triggerCands, localCands, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
 import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, ownedAbilities, booksChange, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
@@ -787,6 +788,7 @@ export async function main(settings, seams) {
     // picks no winner: no lock, no leaders' check (no reading seeds), no bar, and it ends with its best few, `best` in the answer. Returns { locked, leaders }: locked is a Map player -> candidate
     // (byPlayer) or the candidate / null. A leader that fails the pick check on its reading seeds leaves the race (onRefute).
     let roundNo = 0, raceNo = 0, liveCands = null, lastRound = null, lastBase = [];
+    const lists = createStepLists((r) => outSink.changes?.(r)); // every step's own list of changes with the reason each left, handed over when the step ends (step-lists.mjs)
     const changeLog = new Map(); // change id -> its latest saved entry (rounds.mjs changeEntry): result.changes, the latest only, never a history
     const endedByUser = {}; // stage -> the rounds the stage finished when the user ended it (result.endedByUser)
     const endedByCap = {}; // stage -> { rounds, left }: the stage ended on --max-rounds with `left` candidates still in the running (no lock, not ended by the user): result.endedByCap
@@ -1182,7 +1184,7 @@ export async function main(settings, seams) {
                     return { key: p.key, size: p.size, contending: now.contending, paused: now.paused, near: now.near, line: Number.isFinite(p.line) ? p.line : null, rangeWidth: w, ...(was !== null ? { rangeWidthPrev: was } : {}), ...order, leaders: lr };
                 }) };
             lastRound = rec;
-            if (!several) { const lead = new Set(live); for (const c of cands) changeLog.set(c.id, changeEntry(c, { goal, n, coverage, leaders: lead })); }
+            if (!several) { const lead = new Set(live); for (const c of cands) changeLog.set(c.id, changeEntry(c, { goal, n, coverage, leaders: lead })); if (!asCheck) lists.round(stage, cands.map((c) => changeLog.get(c.id))); }
             report(); // the progress row takes the leaders' check's outcome (a leader its check left out is ruled out from here)
             outSink.round(rec);
             onRound?.(rec, live);
@@ -1472,6 +1474,7 @@ export async function main(settings, seams) {
         // in result.overPayback with its days and may be tried again after a later step, which can change what it earns; any other is not confirmed
         // (result.notConfirmed) and never tried again. `orig`: the race's candidate a refined pick came from.
         const refusePick = (c, orig, { fresh, ending }, mark = {}) => {
+            lists.refuse(orig.id, ending);
             if (ending === 'slow') {
                 if (!result.overPayback.some((x) => x.id === c.id)) result.overPayback.push({ ...row(c), paybackDays: paybackDays(c.cost.cost, fresh.buyerNet) });
             } else {
@@ -1612,6 +1615,7 @@ export async function main(settings, seams) {
                         : survivors.has(c.id)));
             // (The owner's coordinate-wise rounds ran before the pick was confirmed: refineTrigger.)
             cur = guard(cur).filter((c) => !c.timeOnly);
+            lists.end({ taken, next: new Set(cur.map((c) => c.id)) });
         };
         for (; step <= maxSteps;) { // (the race runs once more after the last step, so the leaders are the ones for the final base; no pick joins past maxSteps)
             const label = `step ${step + 1}`, at = step === 0 ? 'screen' : `greedy step ${step}`; // `at`: this step's race stage, the row its checks are drawn on
@@ -1710,6 +1714,7 @@ export async function main(settings, seams) {
             if (!picked.best) continue; // not confirmed: it left the race, the race goes on without it
             await takeStep([picked.best], picked.fresh, asIs, null, picked.orig);
         }
+        lists.end(); // the last race, which took nothing
         // Every books or switch row the plan did not take says why (result.books[].notTaken; a taken one has its step): unsettled (no level
         // settled in, some may pay back: the range), noPayback (no level pays back inside the limit), slotTaken (another change to the same
         // ability slot or ability was bought), overBudget (its player's budget left was too small), stepLimit (the plan ended at --max-steps).
@@ -1826,6 +1831,7 @@ export async function main(settings, seams) {
         if (lastRound) result.round = lastRound;
         if (liveCands && !result.singles.some((s) => !s.hiddenFood)) ({ rows: result.singles, notShown: result.singlesNotShown } = singleRows(liveCands, lastBase, result.singles));
         timing(result); result.incomplete = true; result.stoppedBy = stopSignal.requested ? 'stop request' : '--max-minutes';
+        lists.end({ unfinished: true });
         outSink.stopped(snapshot(result), { replay: !wallLog.length });
         report({ stage: 'stopped' });
         console.log(`stopped by ${result.stoppedBy}; rerun the same command to resume`);

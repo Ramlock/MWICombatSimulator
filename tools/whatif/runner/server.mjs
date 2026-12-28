@@ -6,6 +6,7 @@
 //   --port 0 picks a free port. --results defaults to <home>/MWI-WhatIf/results (never inside the repo).
 //   --demo-runs: that run file is read into every search's run store (the optimizer's --cache-from); --demo-prices: that price snapshot
 //   replaces the request's own. Both are off by default and meant for showing a search from saved runs.
+//   --branches: a developer switch: also serves the tree of a search, /branches (docs/codebase/whatif-branches.md). Without it there is no such address.
 //
 // Interface (JSON over HTTP):
 //   GET  /api/version              { runner, engine, api }: api is the request and answer format (RUNNER_API, src/whatif/runnerLink.mjs)
@@ -257,6 +258,10 @@ export function createRunner(opts = {}) {
         return readdirSync(resultsDir).filter((d) => /^[0-9a-f]{12}$/.test(d) && d !== running).map((d) => { try { return savedReport(d)?.entry; } catch { return null; } }).filter(Boolean).sort((a, b) => (a.finished < b.finished ? 1 : -1));
     }
 
+    // The tree page (opts.branches, --branches): its code is loaded at its first request, so a runner without the switch never reads it.
+    let branchesMade = null;
+    const branches = () => (branchesMade ??= import('../branches/routes.mjs').then((m) => m.createBranches({ root: ROOT, dirOf, requestOf, savedReport, results, running: () => running, live: (id) => { const s = searches.get(id); return s?.state === 'running' ? s : null; } })));
+
     // The Host must be this loopback address and port (no DNS rebinding). An Origin, when the browser sends one, must be one of these whole strings
     // (scheme, host and port; never a prefix, a suffix or a pattern): the public page's, or this runner's own. `null` is not one. Nothing adds to the list.
     const allowedHosts = () => [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
@@ -283,6 +288,12 @@ export function createRunner(opts = {}) {
             const url = new URL(req.url, 'http://' + req.headers.host);
             const p = url.pathname;
             let m;
+            if (opts.branches && req.method === 'GET' && /^\/branches(\/|$)/.test(p)) {
+                const a = (await branches())(url, req);
+                if (a.html === undefined) return send(res, a.status, a.json);
+                res.writeHead(a.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+                return res.end(a.html);
+            }
             if (req.method === 'GET' && p === '/api/version') return send(res, 200, version);
             if (req.method === 'POST' && p === '/api/search') {
                 if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Content-Type must be application/json' });
@@ -381,7 +392,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const log = (m) => console.log(`${new Date().toISOString()} ${m}`);
     const open = process.argv.includes('--open');
     const port = Number(arg('port', RUNNER_PORT));
-    const r = createRunner({ resultsDir: arg('results', DEFAULT_RESULTS), demoRuns: arg('demo-runs', undefined), demoPrices: arg('demo-prices', undefined), synthetic: arg('synthetic', undefined) });
+    const r = createRunner({ resultsDir: arg('results', DEFAULT_RESULTS), demoRuns: arg('demo-runs', undefined), demoPrices: arg('demo-prices', undefined), synthetic: arg('synthetic', undefined), branches: process.argv.includes('--branches') });
     const openPage = () => { log(`Opening ${PAGE_URL} in your browser.`); openBrowser(PAGE_URL); };
     let url;
     try { url = await r.listen(port); } catch (e) {
@@ -401,5 +412,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         process.exit(1);
     }
     log(`What-if runner ${url} (results: ${path.resolve(arg('results', DEFAULT_RESULTS))}, searches at the lowest priority). The page that uses it: ${PAGE_URL}${port === RUNNER_PORT ? '' : `, which looks for a runner on port ${RUNNER_PORT} only`}`);
+    if (process.argv.includes('--branches')) log(`The tree of a search: ${url}branches`);
     if (open) openPage();
 }

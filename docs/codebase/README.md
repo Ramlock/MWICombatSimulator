@@ -23,6 +23,7 @@ Documents upstream `testing` at commit `95db2f6` of `https://github.com/shykai/M
 - `game-data-fields.md`: where the game sends each kind of character data (message, field path), for our read-only exporter; why the HTML is not a source.
 - `whatif-gear.md`: the what-if in level 95 gear: the gear rule, the repeat loop, the runner's run and its record.
 - `whatif-places.md`: the what-if over places (zones and tiers): the place list, the first, second and closing looks, the survival rule, the cut, the runner's run of places and its record.
+- `whatif-branches.md`: the developer's tree page of a search (the runner's `--branches`), and the full list of changes the search keeps for every step (`changes.jsonl`).
 - `whatif-runner.md`: the local what-if runner (runs the optimizer at the lowest priority for the public page), its interface, who may ask it, and the optimizer's per-player budget, progress, stop and result fields.
 - `whatif-loadout.md`: the ability loadout search: which abilities each class may use, the full sets, the cast orders, the trigger values, the search over them, the final check at real levels with books and payback, its blocks in the window.
 - `combat-tracker.md`: the live damage panel (what it counts, whose buffs were in a hit, how it watches the recorder, where it is kept); how the game draws damage numbers (notes kept from the per-player colouring, removed in userscript 0.6.0).
