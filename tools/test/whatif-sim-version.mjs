@@ -61,10 +61,10 @@ try {
         abilities: [null, null, null, null, null], food: { '/action_types/combat': [] }, drinks: { '/action_types/combat': [] },
     });
     const party = [generic('Alpha', '/items/cheese_sword'), generic('Beta', '/items/cheese_mace')];
-    const o = K.runOptions({ comdrop: 0, comexp: 0, tier: 0, zone: '/actions/combat/fly' }, 'f.json'), keyAt = (v) => K.runKey(sha1, party, [], K.keyOptionsOf(o, 'f.json', 'live', v));
+    const o = K.runOptions({ comdrop: 0, comexp: 0, tier: 0, zone: '/actions/combat/fly' }, 'f.json'), keyAt = (v) => K.runKey(sha1, party, [], K.keyOptionsOf(o, 'live', v));
     check(keyAt('aaa') === keyAt('aaa') && keyAt('aaa') !== keyAt('bbb'), 'run key: a run of one version never matches one of another');
-    check(keyAt(null) !== keyAt('aaa') && !('simVersion' in K.keyOptionsOf(o, 'f.json', 'live', null)), 'run key: a synthetic run names no version');
-    check(throws(() => K.keyOptionsOf(o, 'f.json', 'live')), 'run key: a shell that names no version is refused, never keyed without it');
+    check(keyAt(null) !== keyAt('aaa') && !('simVersion' in K.keyOptionsOf(o, 'live', null)), 'run key: a synthetic run names no version');
+    check(throws(() => K.keyOptionsOf(o, 'live')), 'run key: a shell that names no version is refused, never keyed without it');
 
     // ---- (3) The runner before and after an update ----
     const results = path.join(tmp, 'results'), fakes = [];
@@ -135,7 +135,7 @@ try {
     const look = spawnSync(process.execPath, [path.join(root, 'tools/whatif/look.mjs'), '--out', out, '--spec', path.join(tmp, 'spec.json')], { encoding: 'utf8' });
     const stored = existsSync(path.join(out, 'runs.jsonl')) ? JSON.parse(readFileSync(path.join(out, 'runs.jsonl'), 'utf8').split('\n')[0]).key : null;
     const { readParty } = await mod('tools/whatif/variants.mjs');
-    const want = K.runKey(sha1, readParty(setupsDir), [], K.keyOptionsOf(K.runOptions({ comdrop: 0, comexp: 0, tier: 0, zone: item.zone }, prices), 'tools/calibration/marketplace-2026-11-03.json', 'live', now));
+    const want = K.runKey(sha1, readParty(setupsDir), [], K.keyOptionsOf(K.runOptions({ comdrop: 0, comexp: 0, tier: 0, zone: item.zone }, prices), 'live', now));
     check(look.status === 0 && stored === want, 'look: a real run is stored under the key with the version of the files that made it', JSON.stringify({ status: look.status, stored, want, err: look.stderr?.slice(-400) }));
 } finally {
     rmSync(tmp, { recursive: true, force: true });

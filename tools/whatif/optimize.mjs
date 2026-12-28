@@ -85,7 +85,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { readParty } from './variants.mjs';
-import { DEFAULT_PRICES, root, measureNeed, measureAbility, zoneMonsters, probeRun, buildDtos } from './engine.mjs'; // registers the loader hooks: the core is imported after it
+import { DEFAULT_PRICES, root, measureNeed, measureAbility, zoneMonsters, probeRun, buildDtos, priceRun } from './engine.mjs'; // registers the loader hooks: the core is imported after it
 import { parseFlags, makeArg } from './options.mjs';
 import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, createBreather, listenToRunner, sha1 } from './node-shell.mjs';
 const { main } = await import('./core.mjs');
@@ -111,7 +111,7 @@ const pool = createCountingPool(scenario ? createSyntheticPool(scenario, { confi
 listenToRunner(() => { stop.requested = true; pool.kill(); }, (m) => { if (m?.done === 'accept' || m?.done === 'skip') stop.press?.(m.done); });
 const settings = {
     flags, argsText: argv.join(' '), jobs: Number(arg('jobs', os.availableParallelism())), setupsDir, pricesFile,
-    // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
+    // The snapshot's name in the result, relative to the checkout (the run keys hold no price, runkey.mjs).
     pricesKey: path.relative(root, path.resolve(pricesFile)).split(path.sep).join('/'),
     simVersion: scenario ? null : simVersion(),
 };
@@ -120,7 +120,7 @@ const seams = {
     store: createNodeStore(OUT, arg('cache-from', null)),
     pool, stop, hash: sha1,
     sink: createNodeSink(OUT),
-    sim: scenario ? syntheticSim({ probeRun, measureNeed, zoneMonsters, buildDtos }, scenario) : { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos },
+    sim: scenario ? syntheticSim({ probeRun, measureNeed, zoneMonsters, buildDtos }, scenario) : { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, priceRun: priceRun(pricesFile, { cowbells: arg('cowbells', false) === true }) },
 };
 const outcome = await main(settings, seams);
 console.log(pool.summary());

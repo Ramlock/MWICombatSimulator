@@ -51,7 +51,7 @@ const nodePool = S.createNodePool(), log = console.log;
 let tNode = performance.now();
 console.log = () => {};
 try {
-    await main(settings, { data, store: S.createNodeStore(out, null), pool: nodePool, sink: S.createNodeSink(out), stop: { requested: false, done: false }, hash: S.sha1, sim: { probeRun: E.probeRun, measureNeed: E.measureNeed, buildDtos: E.buildDtos } });
+    await main(settings, { data, store: S.createNodeStore(out, null), pool: nodePool, sink: S.createNodeSink(out), stop: { requested: false, done: false }, hash: S.sha1, sim: { probeRun: E.probeRun, measureNeed: E.measureNeed, buildDtos: E.buildDtos, priceRun: E.priceRun(settings.pricesFile) } });
 } finally { console.log = log; nodePool.kill(); }
 tNode = (performance.now() - tNode) / 1000;
 const nodeResult = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8'));

@@ -12,7 +12,6 @@
 // { type: 'progress', progress } and reads 'stop' (no new runs, the runs in flight dropped; exit code 3, the same command resumes).
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { parseFlags, makeArg } from './options.mjs';
 import { readParty } from './variants.mjs';
@@ -20,11 +19,11 @@ import { createNodeStore, createNodePool, listenToRunner, sha1, tellRunner } fro
 import { writeWhole } from './files.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs';
 import { simVersion } from './simversion.cjs';
+import { priceRun } from './engine.mjs';
 import { RULES } from './gameData.mjs';
 import { figureOf } from './places.mjs';
 import { loadScenario, createSyntheticPool } from './synthetic.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = makeArg(parseFlags(process.argv.slice(2)));
 const OUT = arg('out'), spec = JSON.parse(readFileSync(arg('spec'), 'utf8'));
 if (!OUT) throw new Error('--out required');
@@ -38,14 +37,13 @@ for (const r of store.load()) {
     if (prev && prev.hours >= r.hours) continue;
     cache.set(id, { hours: r.hours, byHours: Object.fromEntries(r.checkpoints.map((cp) => [Math.round(cp.simHours), cp])) });
 }
-const pricesKey = (f) => path.relative(ROOT, path.resolve(f)).split(path.sep).join('/');
 const version = arg('synthetic', null) ? null : simVersion(); // in the run keys, as the search's (optimize.mjs)
 const parties = new Map(); // setupsDir -> setups
 const partyOf = (dir) => { if (!parties.has(dir)) parties.set(dir, readParty(dir)); return parties.get(dir); };
 const want = []; // { item, seed, key, task }
 for (const it of spec.items) {
     const options = runOptions({ comdrop: spec.comdrop ?? 20, comexp: spec.comexp ?? 20, moopass: spec.moopass, seals: spec.seals, tier: it.tier, zone: it.zone, cowbells: spec.cowbells }, it.prices);
-    const key = runKey(sha1, partyOf(it.setupsDir), it.ops ?? [], keyOptionsOf(options, pricesKey(it.prices), RULES, version));
+    const key = runKey(sha1, partyOf(it.setupsDir), it.ops ?? [], keyOptionsOf(options, RULES, version));
     for (const seed of spec.seeds) want.push({ item: it, seed, key, task: { variant: key, ops: it.ops ?? [], seed, options, setupsDir: it.setupsDir, tag: 'look', h: spec.hours, checkpoints: [spec.hours] } });
 }
 const have = (w) => cache.get(w.key + '#' + w.seed)?.byHours[spec.hours];
@@ -72,6 +70,8 @@ const lane = async () => {
 await Promise.all(Array.from({ length: Math.max(1, Math.min(os.availableParallelism(), todo.length)) }, lane)); // every core: never a core limit
 pool.kill();
 if (stopped || want.some((w) => !have(w))) process.exit(3);
-const figures = Object.fromEntries(spec.items.map((it) => [it.key, figureOf(want.filter((w) => w.item === it).map(have), spec.goal, spec.players)]));
+// Every run, read or made here, is worth what the item's own prices say (a scenario answers with money, not with drops).
+const priced = (it) => (arg('synthetic', null) ? (cp) => cp : priceRun(it.prices, { cowbells: spec.cowbells === true }));
+const figures = Object.fromEntries(spec.items.map((it) => [it.key, figureOf(want.filter((w) => w.item === it).map(have).map(priced(it)), spec.goal, spec.players)]));
 writeWhole(path.join(OUT, 'look.json'), JSON.stringify({ figures, runsMade: todo.length, runsReused: reused, seconds: (Date.now() - t0) / 1000 }));
 if (process.connected) process.disconnect();

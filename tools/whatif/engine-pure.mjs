@@ -136,30 +136,57 @@ export function rareTableItems(monsterHrids) {
     return out;
 }
 
-// Per-player and party metrics from one snapshot. Consumables at ask (500 when no ask), as the panel.
+// Per-player and party metrics from one snapshot: what the run did (countSnapshot), then its money (priceCheckpoint).
 // typed: { itemHrid: price } for drops the price list does not know (src/typedDropPrices.mjs); such a drop is worth its
 // typed price (taxed after tax like any sale), or 0 with none. profitWithoutUnpricedPerDay leaves those drops out.
 // rareAfterTaxPerDay: the after-tax value of the rare-table drops alone (already inside profitAfterTaxPerDay).
 export function metrics(snap, names, prices, typed = {}) {
+    return priceCheckpoint(countSnapshot(snap, names), prices, typed);
+}
+
+// What one snapshot did, with no money in it: the rates that need no price, and `loot`, all that a price is put on: per player the expected drops
+// ({ itemHrid: amount }, in the order they are summed) and the food and drinks used, and the items of the rare drop tables among the drops.
+function countSnapshot(snap, names) {
     const simHours = snap.simulatedTime / ONE_HOUR;
     const hoursForRates = (snap.lastEncounterFinishTime > 0 ? snap.lastEncounterFinishTime : snap.simulatedTime) / ONE_HOUR;
-    const perDay = (v) => v / simHours * 24;
-    const players = {};
-    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, profitWithoutUnpricedPerDay: 0, rareAfterTaxPerDay: 0, expPerHour: 0, deathsPerHour: 0 };
+    const players = {}, loot = { rare: [], players: {} }, seen = new Set();
     const rare = rareTableItems(Object.keys(snap.deaths).filter((h) => !/^player\d+$/.test(h)));
     names.forEach((name, i) => {
-        const ph = 'player' + (i + 1);
+        const ph = 'player' + (i + 1), drops = expectedDrops(snap, ph);
+        for (const hrid of drops.keys()) if (rare.has(hrid)) seen.add(hrid);
+        loot.players[name] = { drops: Object.fromEntries(drops), used: { ...snap.consumablesUsed[ph] } };
+        const xp = Object.values(snap.experienceGained[ph] || {}).reduce((a, b) => a + b, 0);
+        players[name] = {
+            expPerHour: xp / simHours,
+            expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
+            deathsPerHour: (snap.deaths[ph] || 0) / simHours,
+            // Casts per day of each ability (hrid -> casts / day), the level clock's uses per day (src/whatif/payback.mjs).
+            abilityUsesPerDay: Object.fromEntries(Object.entries(snap.abilityUses?.[ph] || {}).map(([k, v]) => [k, v / simHours * 24])),
+        };
+    });
+    loot.rare = [...seen];
+    return { simHours, encounters: snap.encounters, encountersPerHour: snap.encounters / hoursForRates, players, loot };
+}
+
+// A checkpoint at these prices: the one function that puts money on a run, a new one or a stored one (fights read no price, so a stored run is worth
+// at any day's prices what a new run would be, to the last digit). The money it came with, if any, is not read. Consumables at ask (500 when no ask), as the panel.
+export function priceCheckpoint(cp, prices, typed = {}) {
+    if (!cp.loot) throw new Error('a run without its drops cannot be priced (stored before runs kept them)');
+    const { simHours, loot } = cp, perDay = (v) => v / simHours * 24, rare = new Set(loot.rare);
+    const players = {};
+    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, profitWithoutUnpricedPerDay: 0, rareAfterTaxPerDay: 0, expPerHour: 0, deathsPerHour: 0 };
+    for (const [name, { drops, used }] of Object.entries(loot.players)) {
         let pre = 0, post = 0, cons = 0, typedPre = 0, rarePost = 0;
-        const priced = priceDrops(expectedDrops(snap, ph), prices, typed, (hrid) => dropValue(prices, hrid).pre);
+        const priced = priceDrops(Object.entries(drops), prices, typed, (hrid) => dropValue(prices, hrid).pre);
         for (const r of priced.rows) {
             if (r.unpriced) { typedPre += r.price * r.amount; pre += r.price * r.amount; post += r.price * (1 - MARKET_TAX) * r.amount; continue; }
             const v = dropValue(prices, r.itemHrid); pre += v.pre * r.amount; post += v.post * r.amount;
             if (rare.has(r.itemHrid)) rarePost += v.post * r.amount;
         }
         const unpricedDropsPerHour = Object.fromEntries(priced.unpriced.map((r) => [r.itemHrid, r.amount / simHours]));
-        for (const [hrid, n] of Object.entries(snap.consumablesUsed[ph] || {})) cons += consumableCost(prices, hrid) * n;
-        const xp = Object.values(snap.experienceGained[ph] || {}).reduce((a, b) => a + b, 0);
+        for (const [hrid, n] of Object.entries(used)) cons += consumableCost(prices, hrid) * n;
         const p = {
+            ...cp.players[name],
             incomePerDay: perDay(pre),
             consumablesPerDay: perDay(cons),
             profitPerDay: perDay(pre - cons),
@@ -167,16 +194,11 @@ export function metrics(snap, names, prices, typed = {}) {
             profitWithoutUnpricedPerDay: perDay(pre - typedPre - cons),
             rareAfterTaxPerDay: perDay(rarePost),
             unpricedDropsPerHour,
-            expPerHour: xp / simHours,
-            expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
-            deathsPerHour: (snap.deaths[ph] || 0) / simHours,
-            // Casts per day of each ability (hrid -> casts / day), the level clock's uses per day (src/whatif/payback.mjs).
-            abilityUsesPerDay: Object.fromEntries(Object.entries(snap.abilityUses?.[ph] || {}).map(([k, v]) => [k, perDay(v)])),
         };
         players[name] = p;
         for (const k of Object.keys(party)) party[k] += p[k]; // expPerHourBySkill and unpricedDropsPerHour stay per player
-    });
-    return { simHours, encounters: snap.encounters, encountersPerHour: snap.encounters / hoursForRates, players, party };
+    }
+    return { ...cp, players, party };
 }
 
 // The DTOs the UI builds from the setups, with the level-gap debuff (tools/calibration/run.mjs:62-68).

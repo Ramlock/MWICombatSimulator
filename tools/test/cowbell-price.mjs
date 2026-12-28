@@ -97,11 +97,11 @@ try {
 
     // The run key with the setting off, against a key built here by hand from its documented text (whatif-runner.md): what a stored run was saved under (its simulation version left out, null).
     const sha1 = (t) => createHash('sha1').update(t).digest('hex'), setups = [{ name: 'Alpha', player: { equipment: [] } }];
-    const keyOf = (o) => K.runKey(sha1, setups, [], K.keyOptionsOf(K.runOptions(o, 'abs/f.json'), 'rel/f.json', 'live', null));
+    const keyOf = (o) => K.runKey(sha1, setups, [], K.keyOptionsOf(K.runOptions(o, 'abs/f.json'), 'live', null));
     const at = { comdrop: 20, comexp: 20, tier: 4, zone: 'z' };
-    const stored = sha1(JSON.stringify({ s: setups, o: { comdrop: 20, comexp: 20, tier: 4, zone: 'z', prices: 'rel/f.json', rulesVersion: RULES_VERSION } })).slice(0, 16);
+    const stored = sha1(JSON.stringify({ s: setups, o: { comdrop: 20, comexp: 20, tier: 4, zone: 'z', rulesVersion: RULES_VERSION } })).slice(0, 16);
     for (const [label, o] of [['not given', at], ['false', { ...at, cowbells: false }], ['undefined', { ...at, cowbells: undefined }]]) check(`run key, off (${label}): the key a stored run has`, keyOf(o) === stored, keyOf(o));
-    check('run key, on: another key, so no run made with the setting off is read', keyOf({ ...at, cowbells: true }) !== stored);
+    check('run key, on: the same key, since the fights are the same and every reader prices the run itself (whatif-reprice.mjs)', keyOf({ ...at, cowbells: true }) === stored);
     check('run options: the setting is in them only when on', !('cowbells' in K.runOptions({ ...at, cowbells: false }, 'f')) && K.runOptions({ ...at, cowbells: true }, 'f').cowbells === true);
     // A real run with a search's options, on a zone whose monster drops small treasure chests: the same fights, and the setting adds the chests' Cowbells
     // to the profit, untaxed (so before and after the market tax alike), and to nothing else.

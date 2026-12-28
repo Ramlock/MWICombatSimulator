@@ -114,6 +114,7 @@ export function syntheticSim(realSim, scenario) {
             return { hours, seeds, perSeed: [], mean: structuredClone(scenario.model.need), sources: { hp: [], mp: [] } };
         },
         async measureAbility({ ability }) { return { ability, hit: { mean: 400, n: 1000 }, heal: { mean: 200, n: 1000 } }; },
+        priceRun: (cp) => cp, // a scenario answers with money, not with drops
         async probeRun() { throw new Error('synthetic scenario: probeRun is not available (the trigger lever must be off)'); },
     };
 }
@@ -157,8 +158,9 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
         data: { setups: structuredClone(scenario.players), market: scenario.market.marketData, pricesTimestamp: scenario.market.timestamp, exportData: scenario.exports ?? null, userTrig: {} },
         store: storeWrap({ *load() { yield* records; }, put(r) { records.push(r); }, readAux: (n) => aux.get(n) ?? null, writeAux: (n, v) => { aux.set(n, JSON.parse(JSON.stringify(v))); } }),
         // The run key without the rules version (runkey.mjs keyOptionsOf): a run's noise is seeded by its key, and its figures come from the scenario,
-        // not from the engine, so a new version of the game's rules leaves every draw as it was.
-        pool: counted, stop, hash: (t) => createHash('sha1').update(t.replace(`,"rulesVersion":"${RULES_VERSION}"`, '')).digest('hex'),
+        // not from the engine, so a new version of the game's rules leaves every draw as it was. The word that stood in the key for the prices is put back in
+        // for the same reason: the scenarios' known answers were set on those draws.
+        pool: counted, stop, hash: (t) => createHash('sha1').update(t.replace(`,"rulesVersion":"${RULES_VERSION}"`, ',"prices":"synthetic"')).digest('hex'),
         sink: {
             progress(p) {
                 lastProgress = JSON.parse(JSON.stringify(p)); aux.set('progress.json', lastProgress); // the node shell writes progress.json into the folder readAux reads

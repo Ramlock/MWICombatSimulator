@@ -24,7 +24,7 @@
 // opts: { indexedDB, dbName, size (workers, default navigator.hardwareConcurrency), makeWorker } (a test passes its own).
 import { main } from '../../tools/whatif/core.mjs';
 import { parseFlags } from '../../tools/whatif/options.mjs';
-import { buildDtos, zoneMonsters } from '../../tools/whatif/engine-pure.mjs';
+import { buildDtos, zoneMonsters, buildPrices, priceCheckpoint } from '../../tools/whatif/engine-pure.mjs';
 import { isMarketplace } from '../marketplace.mjs';
 import { currentRules } from '../combatsimulator/dataSet.js';
 import { normalizeRules } from '../combatsimulator/rulesSetting.mjs';
@@ -34,7 +34,7 @@ import { createPagePool } from './pagePool.mjs';
 import { createIdbStore, listSearches } from './idbStore.mjs';
 import { exportRuns, importRuns } from './runsJsonl.mjs';
 
-// The price snapshot's name in the run keys and in the tasks' options: the page has no file, so the key names the snapshot by its content.
+// The price snapshot's name in the result: the page has no file, so its content names it (the run keys hold no price).
 const pricesKeyOf = (marketplace) => 'snapshot:' + sha1(JSON.stringify(marketplace)).slice(0, 12);
 
 const SAVE_MS = 5000;
@@ -95,6 +95,7 @@ export function createPageSearch(opts = {}) {
         const rounds = (await store.readAux('rounds.json')) ?? []; // what the runs before this one stored
         const { settings, data } = pageSettings(body, size);
         const pool = createPagePool({ setups: data.setups, market: data.market, rules: currentRules() }, { size, ...(opts.makeWorker ? { makeWorker: opts.makeWorker } : {}) });
+        const table = buildPrices(data.market, { cowbells: settings.flags.cowbells === true }); // the money of every run, stored or new
         const breather = createPageBreather(), stop = { requested: false, done: false, breathe: breather.breathe }, writes = [];
         const write = (name, value) => { writes.push(store.writeAux(name, value)); };
         const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null, request: requestShown(body), rounds: [], stop, pool };
@@ -122,7 +123,7 @@ export function createPageSearch(opts = {}) {
         // A call runs in a worker, so the core's breathe stays here (a function does not cross to a worker, and the main thread is free meanwhile); a call the
         // Stop ended goes through it, which ends the search there as a stop.
         const call = (fn) => async ({ breathe, ...o }) => { try { return await pool.call(fn, o); } catch (e) { if (e.name === 'stopped') await breathe?.(); throw e; } };
-        const sim = { probeRun: call('probeRun'), measureNeed: call('measureNeed'), measureAbility: call('measureAbility'), zoneMonsters, buildDtos: (setups, o) => buildDtos(setups, o) };
+        const sim = { probeRun: call('probeRun'), measureNeed: call('measureNeed'), measureAbility: call('measureAbility'), zoneMonsters, buildDtos: (setups, o) => buildDtos(setups, o), priceRun: (cp) => priceCheckpoint(cp, table) };
         const seams = { data, store: watched, pool, sink, stop, hash: sha1, sim };
         write('running.json', true);
         write('saved.json', new Date().toISOString());

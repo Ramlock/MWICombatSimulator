@@ -13,7 +13,7 @@ export const root = path.resolve(here, '..', '..');
 
 // Imported after the hooks are registered (an import above would run first).
 const pure = await import('./engine-pure.mjs');
-export const { ONE_HOUR, MARKET_TAX, seedRandom, installStreams, metrics, buildDtos, dropValue, consumableCost, rareTableItems, zoneMonsters, landedHits, installHealCounter } = pure;
+export const { ONE_HOUR, MARKET_TAX, seedRandom, installStreams, metrics, priceCheckpoint, buildDtos, dropValue, consumableCost, rareTableItems, zoneMonsters, landedHits, installHealCounter } = pure;
 export const DEFAULT_PRICES = path.join(root, 'tools', 'calibration', 'marketplace-2026-11-03.json');
 
 // The price table of a marketplace file (engine-pure.mjs buildPrices), read once per file and cowbells setting.
@@ -29,6 +29,9 @@ const tableOf = (opts) => loadPrices(opts.prices || DEFAULT_PRICES, { cowbells: 
 export function runParty(opts) {
     return pure.runParty({ ...opts, priceTable: tableOf(opts) });
 }
+
+// A run's checkpoint at the prices of a file (engine-pure.mjs priceCheckpoint): the core's `sim.priceRun`, and the places look's.
+export const priceRun = (file, { cowbells = false } = {}) => { const table = loadPrices(file, { cowbells }); return (cp) => pure.priceCheckpoint(cp, table); };
 
 // The trigger counter's run (probe.mjs, the same function a page worker calls): opts as runParty's plus `players`; resolves { checkpoints, probe }.
 // Loaded at its first call, not with this file: probe.mjs brings triggers.mjs, whose JSON import (with { type: 'json' }) is a second instance of the

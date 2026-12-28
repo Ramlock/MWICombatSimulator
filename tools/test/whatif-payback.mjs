@@ -184,11 +184,13 @@ const dayByDay = (ch, maxT = 20000) => {
     check(rows.length >= 3 && rows.every((x) => x.uses > 0 && x.uses * abilities[x.h].manaCost === x.mana) && sim.players.every((p) => Object.keys(r.abilityUses[p.hrid]).length === Object.keys(r.manaUsed[p.hrid]).length), 'counter: in a seeded simulation, for every ability cast, casts times its mana cost equals the mana recorded', JSON.stringify(rows));
     const cp = run.checkpoints.at(-1), names = ['Ann', 'Ben'];
     check(names.every((n, i) => Object.entries(r.abilityUses['player' + (i + 1)]).every(([h, u]) => Math.abs(cp.players[n].abilityUsesPerDay[h] - u / cp.simHours * 24) < 1e-9)) && run.checkpoints[0].players.Ann.abilityUsesPerDay['/abilities/fireball'] > 0, 'counter: the what-if run record carries each player\'s casts per day per ability');
-    const strip = run.checkpoints.map((c) => ({ ...c, players: Object.fromEntries(Object.entries(c.players).map(([k, v]) => [k, { ...v, abilityUsesPerDay: undefined }])) }));
+    const sorted = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, sorted(o[k])])) : o); // the fields in one order, whatever order the engine writes them in
+    const strip = run.checkpoints.map(({ loot, ...c }) => sorted({ ...c, players: Object.fromEntries(Object.entries(c.players).map(([k, v]) => [k, { ...v, abilityUsesPerDay: undefined }])) }));
     const hash = createHash('sha256').update(JSON.stringify(strip)).digest('hex');
     // Re-pinned when a dead unit's Curse became a plain buff check that stays in the queue (eventQueue.js clearEventsForUnit). No rule moves this run: a
     // cast and an auto attack of the same instant (first at 12.54 s) change places, as the queue's order between equal times follows what else is in it.
-    check(hash === '769f45a5557d752bd8c57b25bcf5074c9d635388e0eed7b2de6673c60fdc2819', 'counter: the run\'s figures are the same as before the counter (hash of the record without the new field, taken on 01c3b453, which has no counter)', hash);
+    // Again when a run came to keep its drops: the same figures, hashed in one field order, taken on the commit before that change and on it.
+    check(hash === '2f1a20dfa9c096fb5233023aa82f491d3f0b5d490e6fc0a237f9667c6262346e', 'counter: the run\'s figures are the same as before the counter (hash of the record without the new field, taken on 01c3b453, which has no counter)', hash);
 }
 
 console.log(fails ? `FAIL ${fails}` : 'PASS');
