@@ -30,7 +30,8 @@ parts.sync(race('foods', { round: 3, stageCandidates: 90, stageRuns: 1210, stage
 parts.sync(race('drinks', { round: 2, stageCandidates: 60, stageRuns: 640, stageSimHours: 32000 }));
 parts.sync(race('loadout sets 1', { round: 3, stageCandidates: SETS, stageRuns: 4310, stageSimHours: 215500 }));
 const kept = { 'loadout sets 1': { kept: 10, of: SETS } };
-const now = race('loadout orders 1', { loadoutKept: kept }), running = { ...now, inFlight: { runs: 24, ids: [] }, parts: parts.sync(now) };
+// Its Details hold the most a running row can: runs kept from before a stop, changes near the limit, runs in flight.
+const now = race('loadout orders 1', { loadoutKept: kept, stageNear: 12, runsKept: { stage: 'loadout orders 1', round: 2, kept: 121, total: 380 } }), running = { ...now, inFlight: { runs: 24, ids: [] }, parts: parts.sync(now) };
 const done = { stage: 'done', loadoutKept: { ...kept, 'loadout orders 1': { kept: 10, of: 60 }, 'loadout sets 2': { kept: 10, of: 318 }, 'loadout orders 2': { kept: 10, of: 54 } }, elapsedSeconds: 9120 };
 for (const stage of ['loadout final 1', 'loadout sets 2', 'loadout orders 2', 'loadout final 2', 'screen', 'greedy step 1', 'confirmation']) parts.sync(stage.includes('final') || stage === 'confirmation' ? { stage, runsPlanned: 640, runsDone: 640, candidatesLeft: 0, etaSeconds: 0, loadoutKept: done.loadoutKept } : race(stage, { loadoutKept: done.loadoutKept }));
 const finished = { ...done, parts: parts.sync(done) };
@@ -141,6 +142,16 @@ try {
     await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
     check('the search starts and its rows show', await until(`document.querySelectorAll('#whatIfProgress tr[data-kind^="loadout-"]').length === 6 && !!document.querySelector('table.whatif-loadouts')`));
     check('the start sends the ticked boxes that show, and no hidden one', received.levers.includes('loadout') && !['abilities', 'order', 'books'].some((x) => received.levers.includes(x)), received.levers.join());
+    // Details of the running row: each count whole inside the cell, and the cell before the buttons.
+    const details = async (lng) => {
+        for (const w of [1366, 1920]) {
+            await width(w);
+            const d = await js(`(() => { const td = document.querySelector('#whatIfProgress tr.whatif-part-running td.whatif-part-detail'), c = td.getBoundingClientRect(), b = td.nextElementSibling.getBoundingClientRect(), bits = [...td.querySelectorAll('.whatif-part-kept, .whatif-part-runs')];
+                return { n: bits.length, cell: [Math.round(c.left), Math.round(c.right), Math.round(b.left)], cut: bits.filter((x) => { const r = x.getBoundingClientRect(); return !r.width || r.left < c.left - 1 || r.right > c.right + 1 || r.bottom > c.bottom + 1 || x.scrollWidth > x.clientWidth + 1; }).map((x) => x.textContent), inner: td.firstElementChild.scrollWidth - td.firstElementChild.clientWidth }; })()`);
+            check(`${lng}, ${w} px: the three counts in Details are whole, before the buttons`, d.n === 3 && !d.cut.length && d.inner <= 1 && d.cell[1] <= d.cell[2] + 1, JSON.stringify(d));
+        }
+        await width(1920);
+    };
     const look = async (lng, when) => {
         for (const w of [1366, 1920]) {
             await width(w);
@@ -156,6 +167,7 @@ try {
         check(`${lng}: the progress rows by player, and how many went on`, ['sets', 'orders', 'final'].every((k) => progress.includes(tl.part[k].replace('{{player}}', 'Player 1'))) && progress.includes(tl.goOn.replace('{{n}}', '10').replace('{{of}}', String(SETS))), progress.slice(0, 500));
         check(`${lng}: the results of the player already checked`, table.includes(tl.betterToday) && table.includes(tl.nothingNew) && table.includes(tl.inPlan), table.slice(0, 400));
         await look(lng, 'running');
+        await details(lng);
         await shot(`loadout-running-${lng}`);
     }
     over = true;

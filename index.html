@@ -192,9 +192,9 @@
         .whatif-pct-in { display: flex; align-items: center; gap: .4em; }
         .whatif-pct-in .progress { flex: 1; min-width: 0; }
         .whatif-pct-in .num { flex: none; min-width: 2.8em; text-align: right; font-variant-numeric: tabular-nums; }
-        .whatif-part-detail-in { display: inline-flex; align-items: baseline; gap: .6em; max-width: calc(100% - 1.6em); min-width: 0; vertical-align: middle; overflow: hidden; }
+        .whatif-part-detail-in { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6em; max-width: calc(100% - 1.6em); min-width: 0; vertical-align: middle; overflow: hidden; }
         .whatif-part-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .whatif-part-runs, .whatif-part-kept { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .whatif-part-runs, .whatif-part-kept { white-space: normal; font-variant-numeric: tabular-nums; } /* a count is never cut: it takes the next line */
         .whatif-parts-table tr.whatif-part { display: table-row; }
         .whatif-parts-table td.whatif-part-mark { width: 1.75em; text-align: center; vertical-align: middle; font-family: sans-serif; }
         .whatif-parts-table tr.whatif-part-running > td { background: rgba(61, 139, 253, .13) !important; }

@@ -507,7 +507,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         const ruled = rounded && (over || Number(r.candidates) > 0) ? (over ? 100 : Math.min(100, Math.max(0, (100 * ((Number(r.dropped) || 0) + (Number(r.near) || 0))) / Number(r.candidates)))) : null;
         const pctCell = ruled === null ? '<td></td>' : `<td class="whatif-part-pct"><div class="whatif-pct-in"><div class="progress whatif-progress" style="height: 6px;"><div class="progress-bar" style="width: ${ruled}%"></div></div><span class="num">${Math.floor(ruled)}%</span></div></td>`;
         // Details: the winner under check and its runs; otherwise the runs of this round kept from before a stop, and the last winner a check left out (every
-        // one, with the check's two figures, in its help mark). A long text is cut, its whole text the cell's tooltip; it never widens the column.
+        // one, with the check's two figures, in its help mark). A change's name is cut when it is too long, its whole text the cell's tooltip; the counts go to a next line and are never cut. Nothing widens the column.
         const failed = !r.checking && Array.isArray(r.failed) && r.failed.length ? r.failed : [];
         const lastFail = failed[failed.length - 1];
         const bits = r.checking ? [`<span class="whatif-part-what">${whatHtml(r.checkWhat)}</span>`, `<span class="whatif-part-runs">${checkRuns}</span>`]
