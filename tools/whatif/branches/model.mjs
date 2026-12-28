@@ -22,7 +22,7 @@ const byOrder = (a, b) => (a.cost > 0) - (b.cost > 0) || (a.cost > 0 ? (a.paybac
 const clearGain = (c) => [c.net ?? c.gain, c.gain ?? c.net].every((f) => f && f.v > 0 && !(f.pm >= f.v));
 // What a change is about, from its id ("<player>:<slot>=<item>+<level>", "<player>:house:<room>+<n>"): a search saved without its lists does not say which changes went on,
 // but another level or item for what just joined never did.
-const aboutOf = (id) => String(id).split(/[=+]/)[0];
+export const aboutOf = (id) => String(id).split(/[=+]/)[0];
 
 const cardOfRow = (r) => ({ id: r.id, player: r.player ?? null, desc: [r.desc], cost: r.cost, payback: r.payback ?? null, status: r.status,
     gain: hasFigure(r) ? fig(r.reading, halfOf(r.low, r.high)) : null, net: hasFigure(r) ? fig(r.buyerNet, halfOf(r.netLow, r.netHigh)) : null });

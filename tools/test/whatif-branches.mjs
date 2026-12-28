@@ -60,6 +60,8 @@ for (const l of ['en', 'pt', 'zh']) { const html = treeHtml(m, words(l), names).
 {
     const html = listHtml(m, 0, stepLists(one.lists).get('screen'), en, names, one.result), rows = (html.match(/<tr data-id/g) || []).length;
     check('page: the list a step\'s count opens has as many rows as the count says, each with its reason', rows === m.columns[0].ruled && rows > 0 && !/<td><\/td>/.test(html) && /best case under|beaten by|cannot pay back/.test(html), `${rows} of ${m.columns[0].ruled}`);
+    const others = one.lists[0].changes.filter((c) => !c.taken && !c.why && c.goesOn === false && ['leader', 'contending', 'paused'].includes(c.state)), rowOf = (id) => html.split('<tr data-id="').find((r) => r.startsWith(id + '"')) ?? '';
+    check('page: a change that left because another level for its place joined says which one, never that it leads', others.length > 0 && others.every((c) => /joined instead<[/]td>/.test(rowOf(c.id))) && !/>leading</.test(html), others.map((c) => text(rowOf(c.id))).join(' | '));
 }
 
 // ---- The same search stopped inside its second step, then resumed ----

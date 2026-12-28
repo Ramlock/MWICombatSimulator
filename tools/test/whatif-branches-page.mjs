@@ -52,6 +52,7 @@ try {
     await shot('running');
     check('running: its ruled out list says it comes at the end', await js(`(async () => { document.querySelector('.col[data-status="deciding"] [data-list], .col[data-status="checking"] [data-list]')?.click(); for (let i = 0; i < 50 && !document.querySelector('.list'); i++) await new Promise((f) => setTimeout(f, 50)); return /saved when this step ends/.test(document.querySelector('.list')?.textContent ?? ''); })()`));
     check('the search ends, and the page says so with no reload', await until(`/^finished/.test(document.getElementById('sub').textContent) && window.__same === true`, 400000), await js(`document.getElementById('sub').textContent`));
+    check('finished: the list of searches says so too', await until(`/finished/.test(document.getElementById('pick').selectedOptions[0]?.textContent ?? '')`, 10000), await js(`document.getElementById('pick').selectedOptions[0]?.textContent`));
     if (await js(`document.querySelector('.list') !== null`)) check('the list that was open now holds its rows', await until(`document.querySelectorAll('.list tbody tr').length > 0`, 10000));
     const steps = (await (await fetch(url + 'api/results/' + started.id)).json()).steps;
     check('finished: one green card for each change that joined', steps.length > 0 && await js(`document.querySelectorAll('.card.taken').length`) === steps.length, String(steps.length));

@@ -1,7 +1,7 @@
 // The tree page (docs/codebase/whatif-branches.md): its html, and the pieces the page asks for as a search goes on. Every figure is model.mjs's; this file only words and draws.
 import { esc, num, pmHtml, paybackText, localizeDesc, namesFrom, stageLabel, changeReason } from '../../../src/whatif/panel.mjs';
 import { WORDS } from './words.mjs';
-import { stageOf } from './model.mjs';
+import { stageOf, aboutOf } from './model.mjs';
 
 export const LANGUAGES = { en: 'English', pt: 'Português', zh: '中文' };
 
@@ -60,10 +60,17 @@ export function listHtml(model, step, list, words, players = [], result = null) 
     const drawn = new Set(column.cards.flatMap((c) => c.ids ?? [c.id])), byId = new Map(list.changes.map((e) => [e.id, e]));
     const name = (id) => (id === 'current' ? esc(t('result.ch.current')) : byId.has(id) ? descOf(byId.get(id).desc, words, players) : esc(id));
     const rows = list.changes.filter((e) => !e.taken && !drawn.has(e.id)).sort((a, b) => ((b.buyer ?? b.party)?.v ?? -Infinity) - ((a.buyer ?? a.party)?.v ?? -Infinity));
+    // A change nothing ruled out by its figures: it goes on, or it left because another level or item for the same place joined.
+    const joined = list.changes.filter((e) => e.taken), next = esc(stageLabel(stageOf(step + 1), t));
+    const reason = (e) => {
+        if (e.why || e.goesOn === undefined || !['leader', 'contending', 'paused'].includes(e.state)) return changeReason(e, { goal: model.goal, options: result?.options }, t, name);
+        const instead = joined.find((j) => aboutOf(j.id) === aboutOf(e.id));
+        return e.goesOn ? w('still', { x: next }) : instead ? w('instead', { x: name(instead.id) }) : w('noNext', { x: next });
+    };
     const row = (e) => {
         const f = e.party ?? e.buyer;
         return `<tr data-id="${esc(e.id)}" data-state="${esc(e.state)}"><td>${descOf(e.desc, words, players)}</td><td class="n">${f ? gainHtml(f) : '—'}</td><td class="n">${e.cost > 0 ? num(e.cost) : w('free')}</td>`
-            + `<td class="n">${Number.isFinite(e.payback?.v) ? esc(paybackText(e.payback.v, t, true)) : '—'}</td><td>${changeReason(e, { goal: model.goal, options: result?.options }, t, name)}</td></tr>`;
+            + `<td class="n">${Number.isFinite(e.payback?.v) ? esc(paybackText(e.payback.v, t, true)) : '—'}</td><td>${reason(e)}</td></tr>`;
     };
     return `${head}${list.unfinished ? `<p class="dim">${w('half')}</p>` : ''}<table><thead><tr><th>${w('change')}</th><th class="n">${w('gain')}</th><th class="n">${w('costCol')}</th><th class="n">${w('payback')}</th><th>${w('why')}</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table>`;
 }
@@ -90,7 +97,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:4px 18px
 
 // The page's script: it asks for the tree, places its columns in rows as wide as the window (the page scrolls one way only, down), and asks again while the search goes on.
 const SCRIPT = `const W=JSON.parse(document.getElementById('w').textContent),$=(id)=>document.getElementById(id),q=new URLSearchParams(location.search),GAP=44,MIN=290,MAX=460;
-let id=q.get('id'),tree=null,v='',open=null,list='',timer=0,turn=0,width=0;
+let all=[],seen='',id=q.get('id'),tree=null,v='',open=null,list='',timer=0,turn=0,width=0;
 const get=async(p)=>{const r=await fetch('/branches/'+p);if(!r.ok)throw new Error(r.status);return r.json();};
 const args=()=>'id='+encodeURIComponent(id)+'&lng='+W.lng;
 function draw(){
@@ -112,20 +119,24 @@ async function poll(){
   try{
     const r=await get('tree?'+args()+'&v='+encodeURIComponent(v));if(mine!==turn)return;
     $('sub').textContent=r.sub;
+    if(r.state!==seen){await fill();if(mine!==turn)return;seen=r.state;}
     if(!r.same){v=r.v;tree=r;await loadList();if(mine!==turn)return;draw();}
     if(r.state==='running')wait=2000;
   }catch{if(mine!==turn)return;$('sub').textContent=W.gone;}
   timer=setTimeout(poll,wait);
 }
-async function start(){
-  let all=[];
-  try{all=await get('list');}catch{$('sub').textContent=W.gone;setTimeout(start,5000);return;}
-  if(!all.length){$('sub').textContent=W.none;setTimeout(start,5000);return;}
-  if(!all.some((s)=>s.id===id))id=all[0].id;
+const stateOf=()=>all.find((s)=>s.id===id)?.state;
+async function fill(){
+  all=await get('list');if(!all.length)return;
+  if(!all.some((s)=>s.id===id)){if(tree)return;id=all[0].id;}
   $('pick').replaceChildren(...all.map((s)=>new Option([s.when?new Date(s.when).toLocaleString(W.lng,{dateStyle:'medium',timeStyle:'short'}):'',W[s.state],s.players.join(', ')].filter(Boolean).join(' · '),s.id,false,s.id===id)));
-  poll();
 }
-$('pick').onchange=(e)=>{id=e.target.value;v='';open=null;list='';q.set('id',id);history.replaceState(null,'','?'+q);poll();};
+async function start(){
+  try{await fill();}catch{$('sub').textContent=W.gone;setTimeout(start,5000);return;}
+  if(!all.length){$('sub').textContent=W.none;setTimeout(start,5000);return;}
+  seen=stateOf();poll();
+}
+$('pick').onchange=(e)=>{id=e.target.value;seen=stateOf();v='';open=null;list='';q.set('id',id);history.replaceState(null,'','?'+q);poll();};
 $('lng').onchange=(e)=>{if(id)q.set('id',id);q.set('lng',e.target.value);location.search=q;};
 $('tree').onclick=async(e)=>{const b=e.target.closest('.ruled');if(!b)return;const s=b.dataset.list===undefined?null:Number(b.dataset.list);open=s===open?null:s;list='';await loadList().catch(()=>{});draw();};
 new ResizeObserver(()=>{const w=$('tree').clientWidth;if(w!==width){width=w;draw();}}).observe($('tree'));start();`;
