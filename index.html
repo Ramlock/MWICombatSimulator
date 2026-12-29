@@ -88,8 +88,13 @@
         .whatif-details-line .whatif-fold-line { margin-top: 1rem; }
         .whatif-details-line .whatif-fold-line > .whatif-fold { margin-left: 0; }
         .whatif-details-line .whatif-fold-line > .fw-bold:empty { display: none; }
-        /* The window's view is the modal's data-runner-view (whatIfSetView in main.js): the search ('search', 'old') or one of the panes that say how to reach the runner. */
-        #whatIfModal:not([data-runner-view="search"], [data-runner-view="old"]) :is(.modal-body > :not(.whatif-runner-pane), #whatIfState, #whatIfVersion) { display: none; }
+        /* The window's view is the modal's data-runner-view (whatIfSetView in main.js): the search ('search', 'old') or, with no runner, one of the panes that say how to reach it: the search runs in this page then, under a strip that opens the pane. Only the first look hides the search. */
+        #whatIfModal:is(:not([data-runner-view]), [data-runner-view="checking"]) :is(.modal-body > :not(.whatif-runner-pane), #whatIfState, #whatIfVersion) { display: none; }
+        #whatIfPageStrip { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-bottom: .75rem; }
+        #whatIfPageStrip[hidden] { display: none; }
+        #buttonWhatIfRunnerSetup::after { content: " \25BE"; }
+        #buttonWhatIfRunnerSetup[aria-expanded="true"]::after { content: " \25B4"; }
+        #whatIfRunnerPanes { border: 1px solid #555; border-radius: .375rem; padding: .75rem; margin-bottom: .75rem; }
         .whatif-runner-pane { max-width: 52rem; }
         .whatif-runner-pane[hidden], .whatif-runner-note[hidden] { display: none; }
         .whatif-runner-pane ol { padding-left: 1.25rem; }
@@ -2046,7 +2051,7 @@
         <!-- #endregion -->
     </div>
     <div class="modal" id="whatIfModal" tabindex="-1">
-        <!-- #region What-if Modal: the search on the local runner, or a pane saying how to reach it (src/whatif/runnerLink.mjs, panel.mjs) -->
+        <!-- #region What-if Modal: the search, in this page or on the local runner, and the panes saying how to reach the runner (src/whatif/pageApi.mjs, runnerLink.mjs, panel.mjs) -->
         <div class="modal-dialog modal-dialog-scrollable" style="width: auto; max-width: none; margin-left: 0.5rem; margin-right: 0.5rem;">
             <div class="modal-content">
                 <div class="modal-header">
@@ -2056,6 +2061,13 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
+                    <div class="whatif-runner-pane" data-on-view="checking" hidden><p class="text-secondary" data-i18n="common:whatIf.link.checking">Looking for the runner…</p></div>
+                    <div id="whatIfPageStrip" data-on-view="connect unsupported waiting blocked other newer framed" hidden>
+                        <span data-i18n="common:whatIf.link.page">The search runs in this page: keep this tab open. The runner, a small program for your PC, runs it in the background at low priority instead.</span>
+                        <a data-runner-get class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener" data-i18n="common:whatIf.link.getRunner">Download the runner</a>
+                        <button type="button" class="btn btn-outline-light btn-sm" id="buttonWhatIfRunnerSetup" aria-expanded="false" aria-controls="whatIfRunnerPanes" data-i18n="common:whatIf.link.setUp">Set up the runner</button>
+                    </div>
+                    <div id="whatIfRunnerPanes" hidden>
                     <div id="whatIfGetRunner" class="whatif-runner-pane" data-on-view="connect unsupported" hidden>
                         <p class="whatif-runner-note" data-on-view="unsupported" data-on-brave="no" data-i18n="common:whatIf.link.unsupported">This browser cannot reach the runner. Use Chrome or Edge.</p>
                         <p data-i18n="common:whatIf.get.why">What-if runs a long search in the background, often for hours, on every core of your PC at the lowest priority, so you can keep using the PC. A web page cannot do that, so it needs a small program on your own PC: the runner. This page sends your setup to it, the search runs on your PC, and the runner sends nothing out.</p>
@@ -2082,7 +2094,6 @@
                             <p data-i18n="common:whatIf.get.linuxReport">Tell us what happened at each step: the exact error, your distribution and your Node version.</p>
                         </div>
                     </div>
-                    <div class="whatif-runner-pane" data-on-view="checking" hidden><p class="text-secondary" data-i18n="common:whatIf.link.checking">Looking for the runner…</p></div>
                     <div class="whatif-runner-pane" data-on-view="waiting" hidden>
                         <p data-i18n="common:whatIf.link.waiting">The runner is not running. Start it; this window connects as soon as it answers.</p>
                         <p><span data-i18n="common:whatIf.link.waitingOld">If it is running, it may be older than this page.</span> <a data-runner-get href="#" target="_blank" rel="noopener" data-i18n="common:whatIf.link.getNew">Get the new runner</a></p>
@@ -2103,6 +2114,7 @@
                         <p><button type="button" class="btn btn-primary" id="buttonWhatIfReload" data-i18n="common:whatIf.link.reload">Reload the page</button></p>
                     </div>
                     <div class="whatif-runner-pane" data-on-view="framed" hidden><p><span data-i18n="common:whatIf.link.framed">What-if does not work while this page is shown inside another site. Open the page directly:</span> <a id="linkWhatIfPage" href="#" target="_blank" rel="noopener"></a></p></div>
+                    </div>
                     <div class="whatif-runner-note" data-on-view="old" hidden><span data-i18n="common:whatIf.link.old">This runner is too old for this page: you can open finished searches, but not start one.</span> <a data-runner-get href="#" target="_blank" rel="noopener" data-i18n="common:whatIf.link.getNew">Get the new runner</a></div>
                     <div class="whatif-runner-note" id="whatIfEngineNote" hidden><span data-i18n="common:whatIf.link.engine">The runner's simulator is from another release than this page: its results can differ from this page's.</span> <a data-runner-get href="#" target="_blank" rel="noopener" data-i18n="common:whatIf.link.getNew">Get the new runner</a></div>
                     <div class="whatif-intro text-secondary" data-i18n="common:whatIf.intro">Tries setup changes; weighs each gain against its market cost.</div>
@@ -2163,6 +2175,7 @@
                         <div id="whatIfPlacesSetup" class="whatif-more" hidden><div id="whatIfPlacesPicker"></div><div id="whatIfSurvivalLevers"></div></div>
                         <div class="flex-wrap gap-2 align-items-center whatif-toolbar" id="whatIfPlacesRow">
                             <button type="button" class="btn btn-primary btn-sm" id="buttonWhatIfPlaces">Search places</button>
+                            <span id="whatIfPlacesNeed" class="small text-secondary" data-i18n="common:whatIf.places.needsRunner" hidden>Search over places needs the runner.</span>
                             <span class="ms-3" data-i18n="common:whatIf.places.earlier">Earlier runs of places</span>
                             <select id="selectWhatIfPlacesRun" class="form-select form-select-sm" style="width: auto;"></select>
                             <button type="button" class="btn btn-secondary btn-sm" id="buttonWhatIfPlacesLoad" data-i18n="common:whatIf.load">Show</button>

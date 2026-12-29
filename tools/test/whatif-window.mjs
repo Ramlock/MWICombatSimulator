@@ -137,7 +137,7 @@ const roundRec = (n, contending, lo, hi) => ({ round: n, stage: 'main', goal: 'p
         { id: 'b', player: 'Player 1', desc: 'Stamina 1 -> 2', cost: 500000, seeds: 0, readingSeeds: 0, tooFew: true, status: 'waiting', reading: null, low: null, high: null, buyerNet: null, payback: null }] }] });
 const foodsOnly = { goal: 'profit', budgets: { 'Player 1': 1000000 }, setups: [], steps: [], singles: [], notConfirmed: [], apart: [], overBudget: [], dominated: [], options: { zone: '/actions/combat/fly', tier: 0 },
     best: { foods: { 'Player 1': { items: [{ item: '/items/donut', trigger: null }], gain: 120, se: 30, stage: '4x1', fresh: { seeds: 32, seedFrom: 20001, seedTo: 20032, gain: 110, se: 40, gainPerUser: 110, sePerUser: 40, buyerNet: 100, buyerNetSe: 30, accepted: true } } }, drinks: {} } };
-let search = null, received = null, polls = 0;
+let search = null, received = null, polls = 0, listFirst = false; // listFirst: the list also holds search-1
 let pendingRounds = [], savedRounds = [], roundsFetches = 0, inFlightNow = null, progressStage = 'screen', progressEnded = null; // progressEnded: the progress' stageEnded (null: none); the chart's records (see "The chart" below); inFlightNow: progress.inFlight progressStage: the progress' running stage
 const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.map': 'application/json' };
@@ -169,7 +169,7 @@ const server = http.createServer((req, res) => {
         const sendRounds = search.state === 'running' && pendingRounds.length ? { rounds: pendingRounds.splice(0) } : {};
         return send(res, 200, { state: search.state, progress: progress(), ...(search.request ? { request: search.request } : {}), ...sendRounds, ...(search.state === 'done' ? { result } : search.state === 'running' && live && live.version > since ? { partial: live.partial, partialVersion: live.version } : {}), ...(search.state === 'running' && rounds && rounds.version > since ? { round: rounds.round, roundVersion: rounds.version } : {}) });
     }
-    if (url.pathname === '/api/results') return send(res, 200, [...(serveStopped ? [{ id: 'search-stopped', finished: '2026-01-02 09:00', goal: 'profit', players: ['Player 1'], stopped: true }] : []), ...(search?.state === 'done' ? [{ id: search.id, finished: '2026-01-01T12:00:00.000Z', goal: 'profit', players: ['Player 1'] }] : [])]);
+    if (url.pathname === '/api/results') return send(res, 200, [...(serveStopped ? [{ id: 'search-stopped', finished: '2026-01-02 09:00', goal: 'profit', players: ['Player 1'], stopped: true }] : []), ...(search?.state === 'done' ? [{ id: search.id, finished: '2026-01-01T12:00:00.000Z', goal: 'profit', players: ['Player 1'] }] : []), ...(listFirst ? [{ id: 'search-1', finished: '2026-01-01T11:00:00.000Z', goal: 'profit', players: ['Player 1'] }] : [])]);
     if (/^\/api\/results\/[^/]+\/rounds$/.test(url.pathname)) { roundsFetches++; return send(res, 200, savedRounds); }
     if (url.pathname === '/api/results/search-stopped') return send(res, 200, stoppedReport());
     if (url.pathname === '/api/results/search-other') return send(res, 200, { ...result, request: otherRequest });
@@ -1142,15 +1142,15 @@ try {
         holdRunning = true; polls = 0;
         await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
         check('a search already running: the summary bar shows its own zone and tier, budget, payback limit and levers, not the page\'s', await until(shows), await js(bar));
-        holdRunning = false;
+        listFirst = true; holdRunning = false;
         await until(`document.getElementById('whatIfState').textContent === 'Done'`);
-        await until(`[...document.getElementById('selectWhatIfResult').options].some((o) => o.value === 'search-other')`);
-        // The list now holds only search-other (the fake lists the search it holds): an entry for search-1, whose report carries no request, is put in by hand.
-        await js(`(() => { const s = document.getElementById('selectWhatIfResult'); if (![...s.options].some((o) => o.value === 'search-1')) s.add(new Option('search-1', 'search-1')); s.value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
+        await until(`['search-other', 'search-1'].every((id) => [...document.getElementById('selectWhatIfResult').options].some((o) => o.value === id))`);
+        // search-1's report carries no request.
+        await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
         check('a report from Earlier searches with no request (an older runner) shows the page\'s settings in the bar', await until(`!(${shows}) && ${bar}.includes(document.getElementById('selectWhatIfZone').selectedOptions[0].textContent)`), await js(bar));
         await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-other'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
         check('that search\'s report put on show from Earlier searches: the bar shows the settings it was asked with', await until(shows), await js(bar));
-        search = keep; holdRunning = keepHold;
+        search = keep; holdRunning = keepHold; listFirst = false;
     }
     failNext = true;
     await js(`document.getElementById('buttonWhatIfSearch').click(), true`);

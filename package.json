@@ -3,6 +3,9 @@
     "version": "1.0.1",
     "description": "",
     "main": "index.js",
+    "browser": {
+        "./tools/whatif/gameData.mjs": "./tools/whatif/gameData-page.mjs"
+    },
     "scripts": {
         "test": "echo \"Error: no test specified\" && exit 1",
         "build": "webpack",
