@@ -32,6 +32,7 @@ import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, ownedAbilities, booksChange, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
 import { booksForPlayer, bookSlotNow, BOOKS_FIRST_HOURS } from './books.mjs'; // the books stage: ability books and switches, judged by the measuring loop
 import { searchLoadout, KEEP, MAX_RUNS, TANK_SETS, MEASURE } from './loadoutsearch.mjs'; // the loadout stage: whole ability sets
+import { searchParty, partyCheck, partyRows, optionsOf, LOOK as PARTY_LOOK, RACE_HOURS, PARTY_KEEP, PARTY_SCHEDULE } from './loadoutparty.mjs'; // a dungeon's: the whole party, its auras first
 import { finalCheck, loadoutNow, batched, rowOf as loadoutRowOf } from './loadoutfinal.mjs'; // its best ones at the character's real levels, with books
 import { precisions } from './ladder.mjs';
 import { shrineCands, parseSteps as parseShrineSteps, parseCap as parseShrineCap } from './levers/shrines.mjs'; // guild shrines
@@ -54,7 +55,7 @@ import { createRunQueue } from './queue.mjs';
 import { lootOf, suppliesOf, barsFrom, diffStat as diffStatBy, buyerNet, acceptBoth, scoreOf, rankEst, rankAcceptedFirst } from './buyer.mjs';
 import { makeArg, list } from './options.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs'; // the run key, shared with the places look (look.mjs)
-import { dungeonOf, dungeonFigures, runFigures, refusalOf, keysRefusal, keysAgainstChests, tokensAtZero, goalFigure, TOKEN_VALUES, DUNGEON_GOALS, FAILED_RUNS_LIMIT } from '../../src/whatif/dungeon.mjs'; // a dungeon run's value, its goals and the failed-runs rule
+import { dungeonOf, dungeonFigures, runFigures, refusalOf, keysRefusal, keysAgainstChests, tokensAtZero, goalFigure, TOKEN_VALUES, DUNGEON_GOALS, FAILED_RUNS_LIMIT, measureOf, runsOf } from '../../src/whatif/dungeon.mjs'; // a dungeon run's value, its goals and the failed-runs rule
 import { zoneOf } from './zone-arg.mjs'; // --zone checked against the game's combat zones (Git Bash path conversion undone)
 import { gameMap, RULES } from './gameData.mjs'; // the game maps of the set the rules setting picks
 import abilitySlotsLevelRequirementList from '../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
@@ -78,7 +79,8 @@ export async function main(settings, seams) {
     // search's folder) replays each one at the same point through stop.press, the live press's own path; a new search has its own folder and reads none.
     const presses = (await runStore.readAux?.('presses.json')) ?? [];
 
-    const goal = arg('goal', 'profit');
+    const ownGoal = arg('goal', 'profit');
+    let goal = ownGoal; // what the running stage ranks by: the search's goal, or in a dungeon a party can hardly finish 'wave' (rankBy, src/whatif/dungeon.mjs measureOf)
     const errorRule = arg('error', 'unpaired'); // design revision 6
     const baseMult = Number(arg('base-mult', errorRule === 'unpaired' ? 4 : 1));
     const z = Number(arg('z', 2));
@@ -89,7 +91,7 @@ export async function main(settings, seams) {
     // The search that keeps refining (anytime-search-design.md). Every number below is a named option with the design's proposed value;
     // none is decided (the report lists them as open). Unit of work: one seed of `unit-hours` (50). Round 1 gives every candidate
     // `first-seeds` (2) seeds; each later round gives every candidate still in contention `round-seeds` more.
-    const unitH = Number(arg('unit-hours', 50));
+    let unitH = Number(arg('unit-hours', 50)); // (a race with its own run length, a dungeon's loadouts, has it here while it runs)
     const firstK = Number(arg('first-seeds', 2));
     const roundSeeds = Number(arg('round-seeds', 1));
     const leadersK = Number(arg('leaders', 10)); // K leaders per pool
@@ -104,7 +106,8 @@ export async function main(settings, seams) {
     const look = lookOptions(arg, { unitH }); // the short first look before round 1 of a race that asks for one (the drinks): --look-runs (5, 0 = none) runs of --look-hours (2)
     const maxRounds = Number(arg('max-rounds', 0)); // rounds per race (0 = no limit: the search ends by stop, --max-minutes, or when nothing can still help)
     const finK = Number(arg('confirm-seeds', 16)); // seeds of the pick check, the foods and drinks confirmation, the final confirmation (and a trigger refinement's judgement)
-    const finH = Number(arg('confirm-hours', 300)); // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours)
+    const finH = Number(arg('confirm-hours', dungeonOf(gameMap('actionDetailMap')[zoneOf(arg('zone', '/actions/combat/infernal_abyss'))]) ? 50 : 300)); // (in a dungeon 50: its runs are steadier)
+    // // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours)
     if (!(firstK >= 2 && roundSeeds >= 1 && leadersK >= 1 && pauseMult > 0 && coverage > 0 && coverage < 1 && readStep >= 0 && nearRuns >= 0 && aheadRounds >= 0 && ['both', 'reading'].includes(lockRule))) throw new Error('rounds options: --first-seeds >= 2, --round-seeds >= 1, --leaders >= 1, --pause-mult > 0, 0 < --coverage < 1, --reading-step >= 0, --ahead >= 0, --lock-rule both|reading');
     if (errorRule === 'unpaired' && firstK < 2) throw new Error('unpaired rule: at least 2 runs per variant');
     const stages = [{ k: firstK, h: unitH }]; // the one fixed stage left: round 1, today's screen
@@ -221,8 +224,8 @@ export async function main(settings, seams) {
     const keys = new Map(); // the ops as text -> their run key: a round asks for the key of every seed it reads, and the rounds ahead ask again
     // The one run key (runkey.mjs): the places look keys its runs the same way.
     const keyOf = (ops) => { const s = JSON.stringify(ops); let k = keys.get(s); if (k === undefined) keys.set(s, k = runKey(hash, setups0, ops, keyOptions)); return k; };
-    const BOOK_LEVERS = ['abilitylevels', 'books'], finalOn = levers.has('loadout') && goal === 'profit', booksOn = (BOOK_LEVERS.some((l) => levers.has(l)) || finalOn) && goal === 'profit'; // the books stage and the loadouts' final check (profit goal only: their rule is the payback)
-    const allHours = [...new Set([...stages.map((s) => s.h), fin.h, ...(booksOn ? precisions({ firstHours: booksFirstH, fullHours: fin.h }).map((x) => x.h) : [])])].sort((a, b) => a - b);
+    const BOOK_LEVERS = ['abilitylevels', 'books'], partyOn = levers.has('loadout') && !!dungeon, finalOn = levers.has('loadout') && goal === 'profit' && !partyOn, booksOn = (BOOK_LEVERS.some((l) => levers.has(l)) || finalOn) && goal === 'profit'; // the books stage and the loadouts' final check (profit goal only: their rule is the payback)
+    const allHours = [...new Set([...stages.map((s) => s.h), fin.h, ...(partyOn ? [PARTY_LOOK.hours, RACE_HOURS, ...PARTY_SCHEDULE.map((x) => x.h)] : []), ...(booksOn ? precisions({ firstHours: booksFirstH, fullHours: fin.h }).map((x) => x.h) : [])])].sort((a, b) => a - b);
     let stoppedByTime = false;
     const wallLog = [], wallSum = { h: 0, s: 0 }; // per run actually made in this invocation, and the sums of their sim. hours and wall seconds (every progress message reads them)
     // Per run the record held at the start (fromRecord) that a batch took instead of making it, counted the first time it is asked for (and again for more hours):
@@ -363,7 +366,13 @@ export async function main(settings, seams) {
     // The payback limit the picks are held to: the profit goal only (the other goals have no buyer's gain: 0 there, no limit).
     // The Payback limit the search applies (days): the user's, or with none (0) the horizon, HORIZON_DAYS (5 years: "no limit" is a cap of 5 years,
     // past which market prices alone have moved too far for a payback to mean anything). result.options.maxPaybackDays keeps the user's own value.
-    const payLimit = goal === 'profit' ? (maxPayback > 0 ? maxPayback : HORIZON_DAYS) : 0;
+    const askedLimit = ownGoal === 'profit' ? (maxPayback > 0 ? maxPayback : HORIZON_DAYS) : 0;
+    let payLimit = askedLimit;
+    function rankBy(g) { goal = g; payLimit = g === ownGoal ? askedLimit : 0; }
+    // A dungeon only: how the setup `ops` does, from every run of it so far ({ share, wave }, null with none), and ranking by what fits it (a comparison has one measure for both sides).
+    const doneSoFar = (ops) => { const key = keyOf(ops), cps = [...(seedIndex.get(key) ?? [])].map((s) => { const by = cache.get(key + '#' + s)?.byHours; return by && by[Math.max(...Object.keys(by).map(Number))]; }).filter(Boolean); return cps.length ? runsOf(cps) : null; };
+    const rankFor = (ops) => { const r = dungeon ? doneSoFar(ops) : null; if (r) rankBy(measureOf(ownGoal, [{ rows: [r], keep: 1 }])); };
+    const rankedBy = {}; // stage -> what ranked it (result.rankedBy, a dungeon only)
     const seedsFor = (k, off = 0) => Array.from({ length: k }, (_, i) => off + i + 1);
     // Seeds of k samples of a setup at h hours. Paired: the fixed list 1..k (approved 3.3). Unpaired (delta 4, his point
     // 23:14 BRT): any k runs of that setup that reach h, the lowest seeds first, and for the rest the next seeds that
@@ -978,7 +987,9 @@ export async function main(settings, seams) {
         return it ? { item: it.itemHrid, level: it.enhancementLevel + o.delta } : null;
     };
     async function race(cands, base, { stage, byPlayer, onRefute, onRound, onEnd, onBack, reopenFor = [], failedSets = new Set(), left = null, extraRows = null, asCheck = false, several = null, withLook = false }) {
-        const H = unitH, bk = keyOf(base), n = setups0.length, raceAt = ++raceNo;
+        const H = several?.hours ?? unitH, bk = keyOf(base), n = setups0.length, raceAt = ++raceNo, hoursBefore = unitH;
+        unitH = H;
+        rankFor(base); // until round 1 has its runs (below)
         if (!several) { liveCands = cands; lastBase = base; } // (loadouts are no single changes: a stop's report does not list them as such)
         const mayRun = (c, more = 0) => !several || c.k + more < several.maxRuns, runsTo = (k) => (several ? Math.min(k, several.maxRuns) : k); // a race with several left gives no one more than maxRuns runs
         let bestNow = [], bestPrev = []; // the best few of this round and of the last finished one (several)
@@ -1143,6 +1154,16 @@ export async function main(settings, seams) {
             const searched = replay(stageRound, 'search') ? BY_USER : await ensure(searchReqs, { onRun, skippable: true, owners, ahead: aheadOf(stageRound, active, todo, searchReqs, readers, true) });
             if (searched === BY_USER) return await userEnd(stageRound, 'search'); // awaited inside the try: its finally clears stageCtx, which endStage reads after userEnd's first await
             if (!searched) return null;
+            // A dungeon: what the race ranks by, from round 1's runs, for the whole race: by the last row that would go on, in each player's own race (a race for one winner: the best row,
+            // the current setup counted).
+            if (dungeon && stageRound === 1) {
+                const pools = new Map(), rowOf = (ops, k) => runsOf(pick(ops, H, k).map((s) => cpOf(ops, s, H)));
+                for (const c of active) { const key = byPlayer ? c.player : '', id = several ? several.unitOf(c) : c.id, r = rowOf([...base, ...c.ops], c.k), units = pools.get(key) || pools.set(key, new Map()).get(key); if (!units.has(id) || units.get(id).wave < r.wave) units.set(id, r); }
+                const now = several ? [] : [rowOf(base, maxK)];
+                rankBy(measureOf(ownGoal, [...pools.values()].map((units) => ({ rows: [...units.values(), ...now], keep: several?.keep ?? 1 }))));
+                rankedBy[stage] = goal;
+                for (const c of cands) { if (c.rankedBy !== goal && !c.refuted) { c.out = undefined; c.status = undefined; } c.rankedBy = goal; }
+            }
             for (const c of todo) { await breathe(); c.est = estimate(base, c, { k: c.k, h: H }, c.k * baseMult); c.history = [c.est]; }
             // The elimination rule (rounds.mjs eliminate): per pool, the changes and the current setup; who is out leaves the race (c.out), until what put it out has left (releaseOut).
             // The bar of each player is worked out from the base runs this round already has (no run of its own).
@@ -1280,12 +1301,33 @@ export async function main(settings, seams) {
         }
         } finally {
             queue.clear(); // the race has ended: its runs ahead are never read again
+            unitH = hoursBefore;
             // The stage's own fields leave the shared progress object with the stage: the next, non-race stage (the confirmation) or message (a pick check) must not
             // carry the round, phase and counters of the race before it (progress.mjs copies them onto any row whose message has a round). The ended stage's row
             // already holds its last figures (endStage's report); its end mark (STAGE_END) stays, so the pick checks after it do not draw it running again.
             stageCtx = null;
             for (const k of STAGE_FIELDS) if (!STAGE_END.includes(k)) delete progress[k];
         }
+    }
+    // A dungeon's loadout race: one short run of every row first (loadoutparty.mjs LOOK), and only the best of them race. A row left out has no run of the race; `lookFigure` is what the
+    // look ranked it by. The looks' runs have the first look's own block of seeds.
+    async function lookedRace(cands, base, stage, several) {
+        const keep = several.lookKeep ?? PARTY_LOOK.keep, units = new Set(cands.map(several.unitOf)).size, h = PARTY_LOOK.hours, seed = seedsFor(1, lookOffset)[0];
+        let left = cands;
+        if (units > keep) {
+            report({ stage: 'loadout look', candidatesLeft: cands.length, runsDone: 0, runsPlanned: cands.length });
+            if (!await ensure(cands.map((c) => ({ ops: [...base, ...c.ops], seed, h, tag: 'look' })))) return null;
+            const runs = new Map(cands.map((c) => [c, cpOf([...base, ...c.ops], seed, h)])), best = new Map();
+            for (const c of cands) { const r = runsOf([runs.get(c)]), id = several.unitOf(c); if (!best.has(id) || best.get(id).wave < r.wave) best.set(id, r); }
+            rankBy(measureOf(ownGoal, [{ rows: [...best.values()], keep }]));
+            for (const c of cands) c.lookFigure = goal === 'profit' ? (c.buyers ?? [c.player]).reduce((a, p) => a + lootOf(runs.get(c)) / setups0.length - suppliesOf(runs.get(c), p), 0) : metric(runs.get(c));
+            const go = new Set();
+            for (const c of [...cands].sort((a, b) => b.lookFigure - a.lookFigure)) if (go.size < keep) go.add(several.unitOf(c));
+            left = cands.filter((c) => go.has(several.unitOf(c)));
+            for (const c of cands) if (!go.has(several.unitOf(c))) c.out = 'look';
+            console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${stage}, short look by ${goal}: ${left.length} of ${cands.length} rows left after runs of ${h} h`);
+        }
+        return race(left, base, { stage, byPlayer: false, several: { ...several, hours: RACE_HOURS }, onEnd: () => publish(searchResult) });
     }
     // An object keyed by player name, rebuilt in the party's own order (the order of `players`; a key that is no player after them).
     const inParty = (obj) => Object.fromEntries(partyEntries(obj));
@@ -1355,6 +1397,8 @@ export async function main(settings, seams) {
             result.dungeon = { ...dungeonFigures(pick([], unitH, finK).map((s) => cpOf([], s, unitH)), (df) => tMult(coverage, df)), coverage, failedLimit: FAILED_RUNS_LIMIT };
             const refused = refusalOf(result.dungeon, goal);
             if (refused) return refuse(result, refused);
+            result.dungeon.failing = result.dungeon.failedShare.v > FAILED_RUNS_LIMIT; // the party does not pass this tier as it stands
+            result.rankedBy = rankedBy;
             publish(result);
         }
         const kinds = ['foods', 'drinks'].filter((k) => levers.has(k)); // the ticked ones, foods first
@@ -1425,28 +1469,38 @@ export async function main(settings, seams) {
         // drinks. result.loadout holds them; nothing is bought here (their final check comes with the books stage, below).
         if (levers.has('loadout')) {
             result.loadout = {};
-            const setupsL = applyOps(setups0, baseOps);
-            for (const [i, p] of players.entries()) {
-                const got = await searchLoadout({
-                    setups: setupsL, player: p, index: i + 1, items: itemDetailMap, monsters: loadoutMonsters, dungeon: !!dungeon, learned: exportFor(p)?.learnedAbilities ?? null, rule: loadoutRule, log: (s) => console.log(s),
-                    // One ability's mean hit and heal for its trigger value, kept in <out>/loadout-inputs.json as need.json is.
-                    measure: async (run) => {
-                        const kept = (await runStore.readAux('loadout-inputs.json')) ?? {}, id = [keyOf([...baseOps, ...run.ops]), p, run.ability, MEASURE.seeds.join(','), MEASURE.hours].join('|');
-                        if (kept[id]) return kept[id];
-                        report({ stage: 'loadout inputs', candidatesLeft: 0 });
-                        const m = await measureAbility({ ...options, setups: applyOps(setupsL, run.ops), name: p, ability: run.ability, ...MEASURE, breathe });
-                        await runStore.writeAux('loadout-inputs.json', { ...kept, [id]: m });
-                        return m;
-                    },
-                    race: (cands, stage, several) => race(cands, baseOps, { stage, byPlayer: false, several, onEnd: () => publish(result) }),
-                    // Every loadout tried and what beat it, in <out>/loadouts.json: up to thousands of rows, so not in the result.
-                    save: async (stage, rows, kept) => { progress.loadoutKept = { ...progress.loadoutKept, [stage]: kept }; await runStore.writeAux('loadouts.json', { ...((await runStore.readAux('loadouts.json')) ?? {}), [stage]: { player: p, rows } }); },
-                });
+            const setupsL = applyOps(setups0, baseOps), learnedOf = (p) => exportFor(p)?.learnedAbilities ?? null;
+            // One ability's mean hit and heal for its trigger value, kept in <out>/loadout-inputs.json as need.json is. `on`: what the party holds on top of the baseline.
+            const measureOn = (p, on = []) => async (run) => {
+                const kept = (await runStore.readAux('loadout-inputs.json')) ?? {}, id = [keyOf([...baseOps, ...on, ...run.ops]), p, run.ability, MEASURE.seeds.join(','), MEASURE.hours].join('|');
+                if (kept[id]) return kept[id];
+                report({ stage: 'loadout inputs', candidatesLeft: 0 });
+                const m = await measureAbility({ ...options, setups: applyOps(setupsL, [...on, ...run.ops]), name: p, ability: run.ability, ...MEASURE, breathe });
+                await runStore.writeAux('loadout-inputs.json', { ...kept, [id]: m });
+                return m;
+            };
+            // Every loadout tried and what beat it, in <out>/loadouts.json: up to thousands of rows, so not in the result.
+            const saveOf = (p) => async (stage, rows, kept) => { progress.loadoutKept = { ...progress.loadoutKept, [stage]: kept }; await runStore.writeAux('loadouts.json', { ...((await runStore.readAux('loadouts.json')) ?? {}), [stage]: { player: p, rows } }); };
+            const log = (s) => console.log(s);
+            if (partyOn) { // a dungeon: the whole party, its auras first (loadoutparty.mjs)
+                const got = await searchParty({ setups: setupsL, players, items: itemDetailMap, monsters: loadoutMonsters, learnedOf, rule: { ...loadoutRule, keep: Math.min(loadoutRule.keep, PARTY_KEEP) }, apply: applyOps, measureOn, saveOf, log,
+                    raceOn: (on) => (cands, stage, several) => lookedRace(cands, [...baseOps, ...on], stage, several),
+                    onPlayer: (p, so) => { result.auras = so.auras; result.loadout = { ...so.loadout }; publish(result); } });
+                if (!got) return stop(result);
+                Object.assign(result, got);
+            } else for (const [i, p] of players.entries()) {
+                const got = await searchLoadout({ setups: setupsL, player: p, index: i + 1, items: itemDetailMap, monsters: loadoutMonsters, learned: learnedOf(p), rule: loadoutRule, log, measure: measureOn(p), save: saveOf(p),
+                    race: (cands, stage, several) => race(cands, baseOps, { stage, byPlayer: false, several, onEnd: () => publish(result) }) });
                 if (!got) return stop(result);
                 result.loadout[p] = got;
                 publish(result);
             }
         }
+        // A dungeon's final check: the party's new loadouts at the characters' real levels, chosen together and confirmed as one change, the first step of the plan.
+        const partyStep = partyOn ? await checkParty(result, baseOps) : null;
+        if (partyStep === false) return stop(result);
+        const partyOps = partyStep ? setOps(partyStep.set) : [], onParty = [...baseOps, ...partyOps]; // what the stages before that step is taken build on
+        if (partyOn) rankFor(onParty);
         // STAGE B, the books stage (the private design's section 10): every held ability's books and every switch to a not-learned ability,
         // each measured once against this start (the baseline after foods and drinks) by the measuring loop and the break-even rule
         // (books.mjs); no pick check. The rows go to result.books; the greedy steps below merge them into the plan by payback (placement B:
@@ -1456,8 +1510,8 @@ export async function main(settings, seams) {
         // grows. Its rows go to result.loadout[<player>].final, and the merge below buys the best of them as one step.
         result.books = []; result.booksApart = [];
         const loadoutPlans = new Map(); // player -> { rows, shown (the rows as the result has them), owned, held, xpNow, undone, step }
-        if (booksOn) {
-            const startOps = baseOps, setupsB = applyOps(setups0, startOps), n = setups0.length;
+        if (booksOn && goal === 'profit') { // (books pay by profit only: a party that still fails has none to pay them with)
+            const startOps = onParty, setupsB = applyOps(setups0, startOps), n = setups0.length;
             const q = (cp, p) => lootOf(cp) / n - suppliesOf(cp, p); // the buyer's net of one run (buyer.mjs)
             for (const [pi, p] of players.entries()) {
                 // The runs of a list of states [{ ops, k, h }], each with the start's on the same seeds; null on a stop.
@@ -1478,7 +1532,7 @@ export async function main(settings, seams) {
                 // A switch needs the player's learned abilities (the export): without them no switch row is made, and the player is listed as skipped.
                 const learned = Array.isArray(exportFor(p)?.learnedAbilities) ? exportFor(p).learnedAbilities : null;
                 if (levers.has('books') && !learned) skipNoExport('books', p);
-                const got = await booksForPlayer({ player: p, setup: setupsB.find((x) => x.name === p), learned, buy: (h) => pricer.buy(h, 0).cost, limit: payLimit, measure, firstHours: booksFirstH, fullHours: fin.h, switches: levers.has('books') && !finalOn, gainsOfAll: finalOn }); // (a switch is a part of the loadout search)
+                const got = await booksForPlayer({ player: p, setup: setupsB.find((x) => x.name === p), learned, buy: (h) => pricer.buy(h, 0).cost, limit: payLimit, measure, firstHours: booksFirstH, fullHours: fin.h, switches: levers.has('books') && !finalOn && !partyOn, gainsOfAll: finalOn }); // (a switch is a part of the loadout search)
                 if (!got) return stop(result);
                 const rows = levers.has('abilitylevels') ? got.rows : got.rows.filter((r) => r.kind === 'switch');
                 const apart = got.apart.filter((r) => levers.has(r.kind === 'switch' ? 'books' : 'abilitylevels'));
@@ -1499,8 +1553,8 @@ export async function main(settings, seams) {
                 publish(result);
             }
         }
-        if (levers.has('triggers')) { report({ stage: 'probe' }); probeStore = await probeBase(baseOps); }
-        const setupsBase = applyOps(setups0, baseOps);
+        if (levers.has('triggers')) { report({ stage: 'probe' }); probeStore = await probeBase(onParty); }
+        const setupsBase = applyOps(setups0, onParty);
         let cands = await candsOfAll((p) => allCandidates(setupsBase, p));
         if (onlyCands) cands = cands.filter((c) => onlyCands.includes(c.id));
         result.apart = cands.filter((c) => !c.cost.known).map((c) => ({ id: c.id, player: c.player, kind: c.kind, desc: c.desc, note: c.cost.note }));
@@ -1572,7 +1626,7 @@ export async function main(settings, seams) {
         // paybackDays, its no-lead case, for a race pick). Known weak point (result.md and docs/codebase/payback.md say it): a race pick's
         // payback is measured on top of the plan so far, a row's against the baseline, and only a row's settled-in levels are bought. A row
         // whose levels do not pay back inside the Payback limit (or the 5-year horizon) is never taken.
-        const horizon = payLimit; // the user's limit, or the 5-year horizon
+        const horizon = askedLimit; // the user's limit, or the 5-year horizon
         const bookPool = result.books.filter((r) => r.ops && r.payback != null && r.payback <= horizon).map((r) => ({
             id: `${r.kind}:${r.player}:${r.slot}:${short(r.ability)}:${r.to}`, kind: r.kind === 'switch' ? 'switch' : 'books', player: r.player, ops: r.ops, groups: [`${r.player}:ability${r.slot}`], monotone: false,
             desc: bookDesc(r), cost: { cost: r.cost, known: true, path: '', ...(r.costBound ? { costBound: r.costBound } : {}) },
@@ -1614,7 +1668,8 @@ export async function main(settings, seams) {
             let ops = start;
             for (const r of rows) { under.push(ops); ops = [...ops, ...rowOps(r)]; }
             // A books or loadout row was measured against the start, not on top of the rows before it: never stale.
-            const stale = rows.map((r, i) => r.merged || (!result.steps[r.step].book && !result.steps[r.step].loadout && keyOf(under[i]) !== keyOf(taken[r.step].under)));
+            const stale = rows.map((r, i) => r.merged || taken[r.step].by !== goal || // (read by another measure than the result's)
+                (!result.steps[r.step].book && !result.steps[r.step].loadout && keyOf(under[i]) !== keyOf(taken[r.step].under)));
             const steps = resultRows(rows, result.steps, { n: setups0.length, zero: zeroSpend(budgets), paybackDays: (cost, net) => (cost > 0 && net > 0 ? paybackDays(cost, net) : null), stale: (i) => stale[i], readingOf: (i) => readAgain.get(keyOf([...under[i], ...rowOps(rows[i])]) + under[i].length) ?? null });
             return { rows, steps, under, stale };
         };
@@ -1643,7 +1698,7 @@ export async function main(settings, seams) {
         const takeStep = async (members, fresh, asIs, marginals, orig = members[0]) => {
             checkOff(); // the pick is taken: its row is done
             for (const m of members) { spent = pay(spent, m); purchases = bookPurchases(purchases, m); }
-            taken.push({ ops: setOps(members), under: baseOps, purchases, members: members.map((m) => memberOf(m, members.length > 1 ? marginals?.get(m) ?? estReading(m) : fresh ?? estReading(m))) });
+            taken.push({ by: goal, ops: setOps(members), under: baseOps, purchases, members: members.map((m) => memberOf(m, members.length > 1 ? marginals?.get(m) ?? estReading(m) : fresh ?? estReading(m))) });
             baseOps = [...baseOps, ...setOps(members)];
             chain.add(keyOf(baseOps));
             const inPlan = new Set([orig.id, ...members.map((m) => m.id)]);
@@ -1653,7 +1708,7 @@ export async function main(settings, seams) {
                 const best = members[0];
                 // `accepted` is the pick check's reading, the one that decided: the search's own few seeds may have read the same change as not accepted.
                 // A books or switch row: its gain is the buyer's (the stage measures no party gain), its payback the row's own; versus: the race pick's payback it beat.
-                const book = best.book || best.loadout ? { gainPerUser: null, sePerUser: null, ...(best.book ? { book: best.book } : { loadout: best.loadout }), versus: Number.isFinite(best.versus) ? best.versus : null } : {};
+                const book = best.book || best.loadout ? { ...(best.loadout?.party ? {} : { gainPerUser: null, sePerUser: null }), ...(best.book ? { book: best.book } : { loadout: best.loadout }), versus: Number.isFinite(best.versus) ? best.versus : null } : {};
                 result.steps.push({ ...row(best), ...(asIs ? { acceptedAsIs: true } : fresh ? { fresh, accepted: fresh.accepted } : { fresh }), kind: best.kind, owner: best.owner, ...book, ...running });
                 console.log(`step ${step + 1}: ${best.desc}, gain ${fmt(best.est.gain)} ± ${fmt(best.est.se)}, cost ${fmt(best.cost.cost)}`);
             } else {
@@ -1700,6 +1755,12 @@ export async function main(settings, seams) {
             // (The owner's coordinate-wise rounds ran before the pick was confirmed: refineTrigger.)
             cur = guard(cur).filter((c) => !c.timeOnly);
         };
+        if (partyStep) {
+            await takeStep(partyStep.set, partyStep.fresh, false, partyStep.marginals);
+            for (const m of partyStep.set) m.loadout.step = result.steps.length;
+            cands = cur; // each change alone is measured on top of it
+            publish(result);
+        }
         for (; step <= maxSteps;) { // (the race runs once more after the last step, so the leaders are the ones for the final base; no pick joins past maxSteps)
             const label = `step ${step + 1}`, at = step === 0 ? 'screen' : `greedy step ${step}`; // `at`: this step's race stage, the row its checks are drawn on
             // A leader that fails the pick check on its reading seeds leaves the race (refusePick; inRace: it had no run of its own).
@@ -1829,6 +1890,8 @@ export async function main(settings, seams) {
         }
         // One confirmation on fresh seeds (3.3): the original base against the final result (the chosen foods and drinks and every
         // accepted step), so the combined gain is shown.
+        rankFor(baseOps); // the result is told by the search's goal when the party it ends on finishes its runs, else by the waves
+        if (dungeon) rankedBy.result = goal;
         if (baseOps.length) {
             report({ stage: 'confirmation', candidatesLeft: 0 });
             if (!await measureRowsAgain()) return stop(result);
@@ -1838,6 +1901,7 @@ export async function main(settings, seams) {
             if (!await ensure([...fs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: baseOps, seed: i, h: fin.h, tag: 'confirm' }))], { more: true })) return stop(result);
             const v = vs.map((i) => val(baseOps, i, fin.h)), b = fs.map((i) => val([], i, fin.h)), bSame = vs.map((i) => val([], i, fin.h));
             let { gain, se } = diffStat(v, b, bSame); // the search's one rule (buyer.mjs diffStat)
+            if (dungeon) result.basePerUser = b.reduce((a, x) => a + x, 0) / b.length / setups0.length; // (by the measure the result is told in)
             const total = Object.values(spent).reduce((a, x) => a + x, 0);
             const vcp = vs.map((i) => cpOf(baseOps, i, fin.h)), bcp = fs.map((i) => cpOf([], i, fin.h)), bcpSame = vs.map((i) => cpOf([], i, fin.h));
             const shared = diffStat(vcp.map(lootOf), bcp.map(lootOf), bcpSame.map(lootOf)), n = setups0.length;
@@ -1846,8 +1910,40 @@ export async function main(settings, seams) {
             const own = goal === 'profit' ? { sharedGainPerUser: shared.gain / n, sharedSePerUser: shared.se / n, sharedSeSamePerUser: shared.seSame / n, ownSuppliesByPlayer: ownBy, paybackOwnByPlayer: Object.fromEntries(players.map((p) => [p, paybackOwnOf(spent[p] || 0, shared.gain / n, ownBy[p])])) } : {};
             const buyerByPlayer = goal === 'profit' ? Object.fromEntries(players.map((p) => { const b = buyerNet(vcp, bcp, p, n, errorRule, z, bcpSame); return [p, { gain: b.net, se: b.se, seSame: b.seSame, payback: spent[p] > 0 && b.net > 0 ? spent[p] / b.net : null }]; })) : undefined;
             result.confirmation = { seeds: { base: fs, result: vs }, gain, se, ...perUser(gain, se), accepted: gain > 0 && gain >= z * se, cost: total, runningSpend: { ...spent }, payback: goal === 'profit' && gain > 0 ? total / gain : null, ...own, ...(buyerByPlayer ? { buyerByPlayer } : {}), ops: baseOps };
+            // Whether the party passes the tier with the found changes: its runs with them, on fresh seeds.
+            if (dungeon) { const after = dungeonFigures(vcp, (df) => tMult(coverage, df)); result.dungeon.after = { ...after, failing: !after.failedShare || after.failedShare.v > FAILED_RUNS_LIMIT }; }
         }
         return done(result);
+    }
+
+    // The final check of a dungeon's loadouts (loadoutparty.mjs partyCheck), then the chosen ones as one change on the pick check's own rule (sure.mjs checkSet). Resolves to { set, fresh,
+    // marginals } for takeStep, null when nothing is to be taken, false on a stop. result.loadout[<player>].final has every loadout it looked at.
+    async function checkParty(result, base) {
+        const setups = applyOps(setups0, base), buy = (h) => pricer.buy(h, 0).cost, at = 'loadout party 1', n = setups0.length, who = players.filter((p) => result.loadout[p]?.best.length);
+        if (!who.length) return null;
+        const options = Object.fromEntries(who.map((p) => {
+            const setup = setups.find((s) => s.name === p), learned = Array.isArray(exportFor(p)?.learnedAbilities) ? exportFor(p).learnedAbilities : null;
+            return [p, optionsOf(setup, result.loadout[p].best.slice(0, PARTY_KEEP), { level: result.loadout[p].level, owned: ownedAbilities(setups0.find((s) => s.name === p), learned), listed: !!learned, buy, affordable: (cost) => affordable({ player: p, cost }, budgets, null) })];
+        }));
+        const got = await partyCheck({ players: who, options, limit: () => payLimit,
+            run: async (states, k, h) => { report({ stage: at, candidatesLeft: 0 }); return await ensure(states.flatMap((ops) => sureSeeds(k).map((seed) => ({ ops: [...base, ...ops], seed, h, tag: 'loadout' })))) === true; },
+            settle: (ops, k, h) => { rankBy(measureOf(ownGoal, [{ rows: [runsOf(sureSeeds(k).map((s) => cpOf([...base, ...ops], s, h)))], keep: 1 }])); rankedBy[at] = goal; },
+            value: (ops, p, k, h) => Object.fromEntries(sureSeeds(k).map((s) => { const cp = cpOf([...base, ...ops], s, h); return [s, goal === 'profit' ? lootOf(cp) / n - suppliesOf(cp, p) : metric(cp) / n]; })) });
+        if (!got) return false;
+        const members = [];
+        for (const p of who) {
+            const final = result.loadout[p].final = partyRows(p, got.rows[p], { limit: payLimit }), row = final.find((r) => r.chosen);
+            for (const r of final) { if (goal !== ownGoal) r.rankedBy = goal; console.log(`loadout: ${loadoutDesc(r)}: ${r.gain === undefined ? r.status : `${fmt(r.gain)} ± ${fmt(r.gainSe)} by ${goal}, cost ${fmt(r.cost)}, ${r.chosen ? 'chosen' : r.tied ? 'as good as the chosen one' : r.status}`}`); }
+            if (row) members.push({ id: `${row.id}@${row.levels.map((l) => l.to).join(',')}`, kind: 'loadout', player: p, ops: row.ops, monotone: false, desc: loadoutDesc(row), cost: got.choice[p].price, loadout: row,
+                groups: [...[0, 1, 2, 3, 4].map((i) => `${p}:ability${i}`), ...row.levels.map((l) => `${p}:trigger:${l.ability}`)], est: { gain: row.gain * n, se: row.gainSe * n, ...(goal === 'profit' ? { net: row.gain, netSe: row.gainSe } : {}), payback: row.payback, accepted: true, stage: 'loadout' } });
+        }
+        publish(result);
+        const checked = members.length ? await checkSet(members, measureSet(base, fin, 'loadouts', at), { z, goal }) : { passed: false, set: [] };
+        if (checked === null) return false;
+        const taken = new Set(checked.passed ? checked.set : []);
+        for (const p of who) for (const r of result.loadout[p].final) if (![...taken].some((m) => m.loadout === r)) r.notTaken = r.chosen ? 'notConfirmed' : r.tied ? 'tied' : ['noSeller', 'overBudget', 'unsettled'].includes(r.status) ? r.status : r.status === 'in' && members.some((m) => m.player === p) ? 'better' : 'noGain';
+        checkOff();
+        return checked.passed ? checked : null;
     }
 
     // How a row was priced, for the window's price path (src/whatif/panel.mjs pricePath): the cost path and note. A change to a slot already changed also
@@ -1860,7 +1956,7 @@ export async function main(settings, seams) {
     function row(c) {
         const est = c.est, n = setups0.length;
         const split = goal === 'profit' && est.shared ? { sharedGainPerUser: est.shared.gain / n, sharedSePerUser: est.shared.se / n, sharedSeSamePerUser: est.shared.seSame / n, ownSuppliesPerDay: est.own.gain, ownSuppliesSe: est.own.se, paybackOwn: paybackOwnOf(c.cost.cost, est.shared.gain / n, est.own.gain) } : {};
-        return { ...split, ...(c.timeOnly ? { timeOnly: true } : {}), id: c.id, player: c.player, kind: c.kind, ops: c.ops, desc: c.desc, ...perUser(c.est.gain, c.est.se), cost: c.cost.cost, ...(c.cost.costBound ? { costBound: c.cost.costBound } : {}), ...priceFields(c.cost), gain: c.est.gain, se: c.est.se, payback: c.est.payback, score: c.est.score, accepted: c.est.accepted, judged: c.est.judged ?? null, ...(c.est.net !== undefined ? { buyerNet: c.est.net, buyerNetSe: c.est.netSe, buyerNetSeSame: c.est.netSeSame } : {}), lastStage: c.est.stage, stageIndex: c.history?.length ?? 0, history: c.history?.map((h) => ({ stage: h.stage, gain: h.gain, se: h.se, seeds: h.seeds, baseSeeds: h.baseSeeds })) };
+        return { ...split, ...(goal !== ownGoal ? { rankedBy: goal } : {}), ...(c.timeOnly ? { timeOnly: true } : {}), id: c.id, player: c.player, kind: c.kind, ops: c.ops, desc: c.desc, ...perUser(c.est.gain, c.est.se), cost: c.cost.cost, ...(c.cost.costBound ? { costBound: c.cost.costBound } : {}), ...priceFields(c.cost), gain: c.est.gain, se: c.est.se, payback: c.est.payback, score: c.est.score, accepted: c.est.accepted, judged: c.est.judged ?? null, ...(c.est.net !== undefined ? { buyerNet: c.est.net, buyerNetSe: c.est.netSe, buyerNetSeSame: c.est.netSeSame } : {}), lastStage: c.est.stage, stageIndex: c.history?.length ?? 0, history: c.history?.map((h) => ({ stage: h.stage, gain: h.gain, se: h.se, seeds: h.seeds, baseSeeds: h.baseSeeds })) };
     }
     // "Each change alone": only a change with a reading from reading seeds (at least --reading-min of them, on the baseline the race ran from) is a
     // row, and its figures are the reading's (figure, error, buyer's gain, error, payback, accepted by the search's own rule); the others are counted
@@ -1932,8 +2028,8 @@ export async function main(settings, seams) {
     // A payback in the report and the log, in the window's own units (payback.mjs paybackUnit), in English: the report file has no language.
     const paybackWords = (days) => { const u = paybackUnit(days); return !u ? '-' : u.unit === 'under' ? '< 1 day' : u.unit === 'over' ? `over ${u.n} years` : `${u.n} ${u.unit === 'days' && u.n === 1 ? 'day' : u.unit}`; };
     const fmt = (x) => (x == null ? '-' : goal === 'runs' && Math.abs(x) < 1e3 ? x.toFixed(3) : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : Math.abs(x) >= 1e3 ? (x / 1e3).toFixed(1) + 'K' : x.toFixed(1));
-    const unit = () => ({ exp: 'EXP/h', runs: 'completed runs/h', tokens: 'coin of dungeon tokens/day ' + TAX_LABEL }[goal] ?? 'coin/day ' + TAX_LABEL);
-    const goalMd = () => ({ exp: 'party EXP per hour', runs: 'completed dungeon runs per hour', tokens: 'value of the dungeon tokens per day at their best shop trade, ' + TAX_LABEL }[goal] ?? 'party profit per day, ' + TAX_LABEL);
+    const unit = () => ({ wave: 'waves', exp: 'EXP/h', runs: 'completed runs/h', tokens: 'coin of dungeon tokens/day ' + TAX_LABEL }[goal] ?? 'coin/day ' + TAX_LABEL);
+    const goalMd = () => ({ wave: 'the mean wave the party reaches (it finishes too few runs to rank by the goal)', exp: 'party EXP per hour', runs: 'completed dungeon runs per hour', tokens: 'value of the dungeon tokens per day at their best shop trade, ' + TAX_LABEL }[goal] ?? 'party profit per day, ' + TAX_LABEL);
     // result.md's part on a dungeon: the party as it stands, one run's value, what has no price, and why it is not searched (result.refused).
     function dungeonMd(result) {
         const d = result.dungeon;

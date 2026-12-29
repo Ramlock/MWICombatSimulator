@@ -11,8 +11,10 @@
 
 export const TOKEN_VALUES = ['shop', 'zero']; // how the search counts tokens: at the best shop trade (the default), or as 0
 export const DUNGEON_GOALS = ['runs', 'tokens']; // the goals only a dungeon has, beside 'profit' and 'exp'
-// A tier is searched only when at most this share of its runs fails; one with more is measured and shown, and its search is refused.
+// A party passes a tier when at most this share of its runs fails; one with more is searched for what gets it there first.
 export const FAILED_RUNS_LIMIT = 0.05;
+// Up to this share of finished runs a party is ranked by the mean wave it reaches: with hardly a run finished, its profit says nothing about which change helps.
+export const WAVE_SHARE = 0.05;
 
 // The dungeon an action is ({ hrid, maxTier, maxPartySize, info }), or null for any other place.
 export function dungeonOf(action) {
@@ -71,7 +73,22 @@ export function goalFigure(cp, goal) {
     if (goal === 'exp') return cp.party.expPerHour;
     if (goal === 'runs') return cp.dungeon.completedPerHour * Object.keys(cp.players).length;
     if (goal === 'tokens') return cp.party.tokenValuePerDay;
+    if (goal === 'wave') return (cp.dungeon.wave ?? 0) * Object.keys(cp.players).length; // no goal to ask for: what a failing party is ranked by (measureOf)
     return cp.party.profitAfterTaxPerDay;
+}
+
+// How a setup's runs went, over its checkpoints: { share (of finished runs, 0 when none ended), wave (the mean one) }.
+export function runsOf(cps) {
+    const ended = cps.reduce((a, cp) => a + cp.dungeon.completed + cp.dungeon.failed, 0);
+    if (!ended) return { share: 0, wave: 0 };
+    return { share: cps.reduce((a, cp) => a + cp.dungeon.completed, 0) / ended, wave: cps.reduce((a, cp) => a + (cp.dungeon.wave ?? 0) * (cp.dungeon.completed + cp.dungeon.failed), 0) / ended };
+}
+// What a stage ranks its rows by: 'wave' while the last row that would go on finishes WAVE_SHARE of its runs or fewer, else the search's own goal. EXP is paid for
+// every wave, in a failed run too, so it always ranks by itself. pools: [{ rows: [{ share, wave }], keep }], one per place in the result that is decided on its own.
+export function measureOf(goal, pools) {
+    if (goal === 'exp') return goal;
+    const last = ({ rows, keep }) => [...rows].sort((a, b) => b.wave - a.wave)[Math.min(keep, rows.length) - 1];
+    return pools.some((p) => p.rows.length && last(p).share <= WAVE_SHARE) ? 'wave' : goal;
 }
 
 // One figure from a list with one value per seed: { v, pm }, the mean and its margin at the caller's coverage (tOf(df): the t multiplier; none with one seed).
@@ -118,11 +135,10 @@ export function keysAgainstChests(perRun, tokens = 'shop') {
     return { chests: perRun.reward - (zero ? perRun.tokenValue : 0), keys: perRun.keysCost, unknown: (perRun.unknown ?? []).filter((h) => !(zero && h in perRun.tokens)) };
 }
 
-// Why a measured dungeon is not searched, or null: { reason: 'no-run' } (no run ended in the measured hours), { reason: 'failed-runs', failedShare, limit },
-// or { reason: 'no-token-price', tokens } (the token goal with no shop trade known for the dungeon's token).
-export function refusalOf(figures, goal, limit = FAILED_RUNS_LIMIT) {
+// Why a measured dungeon is not searched, or null: { reason: 'no-run' } (no run ended in the measured hours) or { reason: 'no-token-price', tokens } (the token
+// goal with no shop trade known for the dungeon's token). A tier the party often fails is searched (measureOf); a result from before that has the reason 'failed-runs'.
+export function refusalOf(figures, goal) {
     if (!figures.failedShare) return { reason: 'no-run' };
-    if (figures.failedShare.v > limit) return { reason: 'failed-runs', failedShare: figures.failedShare, limit };
     if (goal === 'tokens' && figures.perRun.tokensUnpriced.length) return { reason: 'no-token-price', tokens: figures.perRun.tokensUnpriced };
     return null;
 }

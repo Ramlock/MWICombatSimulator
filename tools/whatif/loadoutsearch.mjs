@@ -19,22 +19,24 @@ const setOf = (c) => [...c.abilities].sort().join(), loadoutOf = (c) => `${c.spe
 
 // Resolves with result.loadout[player], or null when a stop ended a race. `race(cands, stage, several)`: core.mjs race(); `measure({ ability, ops })`: the
 // ability's mean hit and heal; `save(stage, rows, { kept, of })`: every loadout a stage tried, and how many go on; it may answer a promise (the page's store).
-export async function searchLoadout({ setups, player, index, items, monsters, dungeon = false, learned, rule, race, measure, save = () => {}, log = () => {} }) {
+export async function searchLoadout({ setups, player, index, items, monsters, dungeon = false, learned, rule, race, measure, save = () => {}, log = () => {}, again = null, inputs: known = null }) {
     const setup = setups.find((s) => s.name === player), fit = playerFit(setup, items);
     const pool = abilityPool(fit, poolContext(setups, player, items, { monsters, dungeon, learned: learned ?? [] })), all = loadoutsOf(setup, pool), level = firstLookLevel(setup);
     const out = { role: fit.role, level, loadouts: all.length, noLearnedList: !learned, stages: [], best: [] };
     if (!all.length) return out;
     const measured = {};
-    for (const run of measureRuns(setup, pool, level)) measured[run.ability] = await measure(run);
-    const inputs = { enemyHp: meanEnemyHp(monsters), measured, partySize: setups.length, ...(zoneCharges(monsters) ? { charging: true } : {}), ...(dungeon ? { dungeon: true } : {}) };
+    if (!known) for (const run of measureRuns(setup, pool, level)) measured[run.ability] = await measure(run);
+    const inputs = known ?? { enemyHp: meanEnemyHp(monsters), measured, partySize: setups.length, ...(zoneCharges(monsters) ? { charging: true } : {}), ...(dungeon ? { dungeon: true } : {}) };
     out.inputs = inputs;
     const candsOf = (list) => loadoutCands(setup, list, { level, inputs });
 
+    const tried = []; // (a dungeon) every row, the last stage's first, the best of a stage first: what the second pass of loadoutparty.mjs takes up
     // One stage: the best of `cands`, or `before` when it was skipped; null on a stop.
     async function stage(name, cands, before, { keep, unitOf, pickOf }) {
         const label = `loadout ${name} ${index}`, res = await race(cands, label, { keep, maxRuns: rule.maxRuns, unitOf, pickOf });
         if (!res) return null;
         const best = res.skipped ? before : res.best;
+        if (dungeon && !again) tried.unshift(...[...cands].sort((a, b) => (b.lookFigure ?? -Infinity) - (a.lookFigure ?? -Infinity)));
         out.stages.push({ stage: name, rows: cands.length, loadouts: new Set(cands.map(unitOf)).size, out: cands.filter((c) => c.out).length, runs: cands.reduce((a, c) => a + (c.k || 0), 0), kept: best.length, ...(res.skipped ? { skipped: true } : {}) });
         await save(label, cands.map((c) => ({ id: c.id, runs: c.k || 0, net: c.est?.net ?? c.est?.gain ?? null, se: c.est?.netSe ?? c.est?.se ?? null, ...(c.out ? { beatenBy: c.beatenBy?.[0]?.id ?? null } : {}) })), { kept: best.length, of: out.stages.at(-1).loadouts });
         log(`${player} loadout ${name}: ${cands.length} rows, ${best.length} go on`);
@@ -42,8 +44,15 @@ export async function searchLoadout({ setups, player, index, items, monsters, du
     }
 
     const special = setup.abilities?.[0]?.abilityHrid, first = pool.specials.includes(special) ? special : pool.specials[0];
-    const twoPasses = fit.role === 'tank' && (setups.length > 1 || TANK_ALONE_TWO_PASSES) && new Set(all.map((l) => l.special)).size > 1;
+    // In a dungeon every character takes the two passes: which special it brings was chosen with the party's auras, and its best sets try the others.
+    const twoPasses = (dungeon || (fit.role === 'tank' && (setups.length > 1 || TANK_ALONE_TWO_PASSES))) && new Set(all.map((l) => l.special)).size > 1;
     let best;
+    if (again) {
+        best = await stage('again', candsOf(again), [], { keep: rule.keep, unitOf: loadoutOf, pickOf: loadoutOf });
+        if (!best) return null;
+        out.best = best.map((c) => ({ id: c.id, special: c.special, abilities: c.abilities, triggers: c.triggers, ops: c.ops }));
+        return out;
+    }
     if (twoPasses) {
         const sets = await stage('sets', candsOf(all.filter((l) => l.special === first)), [], { keep: rule.tankSets, unitOf: setOf, pickOf: setOf });
         if (!sets) return null;
@@ -58,5 +67,6 @@ export async function searchLoadout({ setups, player, index, items, monsters, du
     if (orders.length > best.length) best = await stage('orders', orders, best, { keep: rule.keep, unitOf: (c) => c.id, pickOf: loadoutOf });
     if (!best) return null;
     out.best = best.map((c) => ({ id: c.id, special: c.special, abilities: c.abilities, triggers: c.triggers, ops: c.ops }));
+    if (dungeon) out.rows = [...new Map([...best, ...tried].map((c) => [c.id, { special: c.special, abilities: c.abilities, triggers: c.triggers }])).values()];
     return out;
 }
