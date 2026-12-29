@@ -231,7 +231,9 @@
         "goalLabel": "Objetivo",
         "goal": {
             "profit": "Lucro do grupo por dia, após a taxa",
-            "exp": "EXP do grupo por hora"
+            "exp": "EXP do grupo por hora",
+            "runs": "Masmorras concluídas por hora",
+            "tokens": "Valor das fichas de masmorra por dia, após a taxa"
         },
         "budgets": "Orçamento por jogador (moedas, vazio ou 0 = sem limite)",
         "budgetPlaceholder": "sem limite",
@@ -247,7 +249,7 @@
         "starting": "Iniciando…",
         "stopping": "Parando…",
         "stateChip": { "idle": "Ociosa", "starting": "Iniciando", "searching": "Buscando", "stopping": "Parando", "stopped": "Parada por você", "done": "Concluída", "error": "Erro" },
-        "places": {"title":"Busca por locais","titleTip":"Uma execução sobre muitos planetas e níveis: uma primeira olhada em cada local marcado, a busca completa no melhor (o local base) e depois uma segunda olhada nos outros sobre esse resultado: só os {{n}} melhores deles são buscados, cada um enquanto ainda pode vencer. O resto fica com a olhada e um botão Buscar mesmo assim. Roda no runner e continua com esta janela fechada.","show":"Mostrar","hide":"Ocultar","start":"Buscar locais","earlier":"Execuções de locais anteriores","picker":"Locais","pickedCount":"{{n}} de {{total}} locais","pickerTip":"Cada planeta (a mesma lista de Somente planetas) nos níveis T0 a T5. Marcar o cabeçalho de um nível ou o nome de um planeta marca a coluna ou a linha inteira.","planet":"Planeta","survival":"Alavancas de sobrevivência","survivalTip":"Um local com mortes mensuráveis (o intervalo de 99 % delas exclui 0) recebe primeiro uma busca de sobrevivência com estas alavancas, sobre o resultado base.","runTitle":"Execução de locais","home":"Base","deathsLimit":"Limite de mortes","deathsLimitTip":"Mortes por jogador-hora que contam como morrer. Vazio: sem limite, e mortes sozinhas não descartam nenhum local (o valor dele decide). Definido: qualquer local cujas mortes mais recentes (após a busca de sobrevivência, se teve uma) ficam nesse valor ou acima é descartado, e o local base é o melhor abaixo dele (se algum local estiver).","deathsLimitNone":"nenhum","allowance":"Margem","allowanceTip":"O dobro do ganho que a busca base confirmou: um local cujo melhor caso mais isto não alcança o melhor local até agora é descartado.","progress":"Progresso","runs":"execuções","part":{"firstLook":"Primeira olhada","homeSearch":"Busca base","secondLook":"Segunda olhada","survival":"Buscas de sobrevivência","searches":"Buscas"},"col":{"place":"Local","status":"Status","goal":{"profit":"Lucro do grupo/dia","exp":"EXP do grupo/h"},"goalTip":"O total do local: as mudanças da sua busca medidas em execuções novas, ± o intervalo de 99 %. Um número apagado é só uma olhada (ainda sem busca ali).","deaths":"Mortes/h","deathsTip":"Mortes por jogador-hora.","changes":"Mudanças","cost":"Custo","costTip":"O custo da mudança inteira do local a partir do grupo como estava: o da busca base, o da busca de sobrevivência e o próprio."},"st":{"home":"base","homeDone":"base, concluída","homeWith":"base, {{what}}","waiting":"aguardando","searching":"buscando","survivalRunning":"busca de sobrevivência","measuring":"medindo","searched":"buscado","searchedAnyway":"buscado mesmo assim","dropped":"descartado: melhor caso {{best}} < {{lo}}","droppedTip":"O topo da sua olhada mais a margem fica abaixo do melhor limite inferior até agora.","notBest": "fora dos {{n}} melhores","notBestTip": "Só os {{n}} melhores locais pela segunda olhada são buscados, além do local base. Este fica com a sua olhada; Buscar mesmo assim dá a ele a busca completa.","dies":"morre","diesTip":"As mortes mais recentes ali (após a busca de sobrevivência, se teve uma) ficam no limite de mortes ou acima."},"others":"Outros locais","othersTip":"Todos os locais menos o local base, os {{n}} melhores pela segunda olhada e qualquer local buscado além deles.","lookOnly":"Só uma olhada: ainda sem busca neste local.","open":"Abrir","apply":"Aplicar","anyway":"Buscar mesmo assim","anywayTip":"Dar a este local a busca completa, pulando a regra de sobrevivência e o corte.","noPlaces":"Marque pelo menos um local.","placesRunning":"Uma execução de locais está rodando no runner: ela aparece abaixo. Pare-a antes de iniciar uma busca.","searchRunning":"Uma busca está rodando: pare-a ou espere terminar antes de uma execução de locais.","needsRunner":"A busca por locais precisa do executor.","anywayBusy":"A execução ainda está rodando: pare-a primeiro, ou espere terminar, e então aperte Buscar mesmo assim.","anywayQueued":"{{place}} terá a busca completa.","applied":"{{place}} aplicado: suas mudanças, e a Zona e o Nível ajustados para ele.","deathsLimitBad":"O limite de mortes deve ficar vazio (sem limite) ou ser um número positivo."},
+        "places": {"dungeonGoal":"A busca por locais é para planetas: escolha lucro ou EXP como objetivo.","title":"Busca por locais","titleTip":"Uma execução sobre muitos planetas e níveis: uma primeira olhada em cada local marcado, a busca completa no melhor (o local base) e depois uma segunda olhada nos outros sobre esse resultado: só os {{n}} melhores deles são buscados, cada um enquanto ainda pode vencer. O resto fica com a olhada e um botão Buscar mesmo assim. Roda no runner e continua com esta janela fechada.","show":"Mostrar","hide":"Ocultar","start":"Buscar locais","earlier":"Execuções de locais anteriores","picker":"Locais","pickedCount":"{{n}} de {{total}} locais","pickerTip":"Cada planeta (a mesma lista de Somente planetas) nos níveis T0 a T5. Marcar o cabeçalho de um nível ou o nome de um planeta marca a coluna ou a linha inteira.","planet":"Planeta","survival":"Alavancas de sobrevivência","survivalTip":"Um local com mortes mensuráveis (o intervalo de 99 % delas exclui 0) recebe primeiro uma busca de sobrevivência com estas alavancas, sobre o resultado base.","runTitle":"Execução de locais","home":"Base","deathsLimit":"Limite de mortes","deathsLimitTip":"Mortes por jogador-hora que contam como morrer. Vazio: sem limite, e mortes sozinhas não descartam nenhum local (o valor dele decide). Definido: qualquer local cujas mortes mais recentes (após a busca de sobrevivência, se teve uma) ficam nesse valor ou acima é descartado, e o local base é o melhor abaixo dele (se algum local estiver).","deathsLimitNone":"nenhum","allowance":"Margem","allowanceTip":"O dobro do ganho que a busca base confirmou: um local cujo melhor caso mais isto não alcança o melhor local até agora é descartado.","progress":"Progresso","runs":"execuções","part":{"firstLook":"Primeira olhada","homeSearch":"Busca base","secondLook":"Segunda olhada","survival":"Buscas de sobrevivência","searches":"Buscas"},"col":{"place":"Local","status":"Status","goal":{"profit":"Lucro do grupo/dia","exp":"EXP do grupo/h"},"goalTip":"O total do local: as mudanças da sua busca medidas em execuções novas, ± o intervalo de 99 %. Um número apagado é só uma olhada (ainda sem busca ali).","deaths":"Mortes/h","deathsTip":"Mortes por jogador-hora.","changes":"Mudanças","cost":"Custo","costTip":"O custo da mudança inteira do local a partir do grupo como estava: o da busca base, o da busca de sobrevivência e o próprio."},"st":{"home":"base","homeDone":"base, concluída","homeWith":"base, {{what}}","waiting":"aguardando","searching":"buscando","survivalRunning":"busca de sobrevivência","measuring":"medindo","searched":"buscado","searchedAnyway":"buscado mesmo assim","dropped":"descartado: melhor caso {{best}} < {{lo}}","droppedTip":"O topo da sua olhada mais a margem fica abaixo do melhor limite inferior até agora.","notBest": "fora dos {{n}} melhores","notBestTip": "Só os {{n}} melhores locais pela segunda olhada são buscados, além do local base. Este fica com a sua olhada; Buscar mesmo assim dá a ele a busca completa.","dies":"morre","diesTip":"As mortes mais recentes ali (após a busca de sobrevivência, se teve uma) ficam no limite de mortes ou acima."},"others":"Outros locais","othersTip":"Todos os locais menos o local base, os {{n}} melhores pela segunda olhada e qualquer local buscado além deles.","lookOnly":"Só uma olhada: ainda sem busca neste local.","open":"Abrir","apply":"Aplicar","anyway":"Buscar mesmo assim","anywayTip":"Dar a este local a busca completa, pulando a regra de sobrevivência e o corte.","noPlaces":"Marque pelo menos um local.","placesRunning":"Uma execução de locais está rodando no runner: ela aparece abaixo. Pare-a antes de iniciar uma busca.","searchRunning":"Uma busca está rodando: pare-a ou espere terminar antes de uma execução de locais.","needsRunner":"A busca por locais precisa do executor.","anywayBusy":"A execução ainda está rodando: pare-a primeiro, ou espere terminar, e então aperte Buscar mesmo assim.","anywayQueued":"{{place}} terá a busca completa.","applied":"{{place}} aplicado: suas mudanças, e a Zona e o Nível ajustados para ele.","deathsLimitBad":"O limite de mortes deve ficar vazio (sem limite) ou ser um número positivo."},
         "shrineCap": "Níveis dos santuários da guilda (cada um limita o seu santuário; vazio = o máximo do jogo)",
         "shrineCapFrom": "Preenchido com os níveis dos santuários da guilda das importações do Combat Tracker dos jogadores marcados (o maior entre eles); digite por cima para mudar.",
         "players": "Jogadores",
@@ -445,6 +447,7 @@
             "slotEmpty": "vazio",
             "limitK": "Menor ganho que vale mostrar",
             "limitDay": "{{v}} por dia",
+            "limitRuns": "{{v}} masmorras por hora",
             "limitHour": "{{v}} de exp por hora",
             "limitTip": "Seu limite: uma mudança que fica abaixo dele mesmo no melhor caso é descartada, e uma ainda perto demais dele para saber depois de {{n}} execuções não é mais medida. A porcentagem é do lucro diário do próprio comprador.",
             "simHours": "horas simuladas",
@@ -512,6 +515,8 @@
                 },
                 "why": {
                     "bar": "melhor caso abaixo de {{pct}} % do lucro diário do próprio comprador ({{bar}})",
+                    "barRuns": "melhor caso abaixo de {{pct}} % das masmorras concluídas por hora ({{bar}})",
+                    "barTokens": "melhor caso abaixo de {{pct}} % do valor diário das fichas de um jogador ({{bar}})",
                     "barExp": "melhor caso abaixo de {{pct}} % do EXP do grupo por hora ({{bar}})",
                     "barField": ", o seu Menor ganho que vale mostrar",
                     "near": "bem perto do seu Menor ganho que vale mostrar ({{bar}}): ainda sem dar para saber depois de {{n}} execuções, então não é mais medida",
@@ -523,6 +528,7 @@
                 }
             },
             "goal": "Objetivo",
+            "perHour": "masmorras concluídas por hora",
             "baseProfit": "lucro atual, por jogador por dia",
             "baseProfitTip": "O lucro do grupo por dia com a configuração de hoje, dividido pelo número de jogadores: a base de todo ganho mostrado aqui.",
             "baseLoses": "Nesta zona o grupo perde dinheiro na base, então um ganho aqui significa perder menos.",
@@ -684,6 +690,10 @@
             "player": "Jogador",
             "change": "Alterar",
             "partyGain": "Ganho do loot compartilhado por usuário",
+            "partyGainRuns": "Ganho em masmorras concluídas por hora",
+            "partyGainRunsTip": "quantas masmorras a mais o grupo conclui em uma hora",
+            "partyGainTokens": "Ganho no valor das fichas por jogador",
+            "partyGainTokensTip": "o que a mudança faz com o valor das fichas, por jogador por dia, após a taxa",
             "partyGainTip": "o que muda no loot de todo o grupo, por usuário; o custo de comida e bebida não está incluído",
             "buyerGain": "Ganho do comprador",
             "buyerGainTip": "a parte do comprador no loot menos o que o comprador gasta com a própria comida e bebida",
@@ -691,6 +701,45 @@
             "cost": "Custo",
             "payback": "Retorno",
             "costPath": "Como é comprado"
+        },
+        "dungeon": {
+            "zones": "Zonas",
+            "planets": "Planetas",
+            "dungeons": "Masmorras (grupo de até {{n}})",
+            "tokensLabel": "Fichas",
+            "tokensShop": "na melhor troca da loja",
+            "tokensZero": "contam como 0",
+            "tokensTip": "Fichas não podem ser vendidas. Na melhor troca da loja, cada uma vale a sua parte do item da loja de masmorra que rende mais por ficha, após a taxa. Como 0, só conta o que se vende direto.",
+            "stage": "Medindo a masmorra",
+            "runs": "masmorras concluídas por hora",
+            "runsTip": "Quantas masmorras o grupo conclui em uma hora com as configurações de hoje.",
+            "failed": "masmorras falhadas",
+            "failedTip": "{{completed}} masmorras concluídas e {{failed}} falhadas na simulação.",
+            "tokens": "fichas, por jogador por dia",
+            "profitTip": "Fichas contadas na melhor troca da loja.",
+            "profitZeroTip": "Fichas contadas como 0: o que a masmorra rende sem elas.",
+            "profitShop": "lucro com as fichas trocadas",
+            "profitZero": "lucro com fichas a 0",
+            "rangeTip": "± é a faixa de {{pct}} %, de {{hours}} horas simuladas.",
+            "trade": "{{token}}: melhor troca por {{item}}, {{count}} fichas cada.",
+            "noTrade": "{{token}}: nenhuma troca com preço conhecido, conta como 0.",
+            "run": "Uma masmorra concluída, por jogador: baús valem {{chests}}, chaves custam {{keys}}, então {{net}}.",
+            "runRules": "Comida e bebida ainda são descontadas. Uma masmorra falhada não gasta chave, e os monstros não soltam nada.",
+            "shut": "Deixado fechado, porque a chave custa mais do que o baú contém: {{items}}.",
+            "unpriced": "Sem preço conhecido: {{items}}.",
+            "col": {
+                "runs": "Masmorras/h",
+                "runsTip": "Masmorras concluídas por hora com esta mudança e todas as de cima.",
+                "failed": "Falhadas"
+            },
+            "refused": {
+                "title": "Nenhuma mudança foi buscada.",
+                "keys": "As chaves de uma masmorra custam {{keys}} e os baús valem {{chests}}, então nenhuma mudança faz esta masmorra dar lucro a estes preços.",
+                "keysZero": "As chaves de uma masmorra custam {{keys}} e os baús valem {{chests}} com fichas a 0, então nenhuma mudança faz esta masmorra dar lucro a estes preços.",
+                "failed": "{{share}} das masmorras falham, acima do limite de {{limit}}: tantas falhas escondem o que uma mudança faz.",
+                "noRun": "O grupo não concluiu nenhuma masmorra na simulação.",
+                "noTokenPrice": "Nenhuma troca da loja com preço conhecido: {{items}}."
+            }
         },
         "price": {
             "buy": "Comprar",
