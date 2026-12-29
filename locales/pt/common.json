@@ -767,7 +767,9 @@
             "gainHint": "ou o grupo inteiro",
             "gainHintParty": "ou a sua parte",
             "first": "Qual talismã primeiro",
-            "fill": "Preencher os espaços vazios, depois um por um"
+            "fill": "Preencher os espaços vazios, depois um por um",
+            "live": "ao vivo do jogo",
+            "lastSeen": "visto no jogo pela última vez em {{time}}"
         },
         "market": {
             "at": "mercado de {{time}}",
@@ -808,7 +810,7 @@
         },
         "unknown": {
             "big": "Seus talismãs?",
-            "text": "A página conhece os seus modificadores, mas não em qual talismã cada um está. Importe a exportação do Tracker, ou digite-os abaixo."
+            "text": "A página conhece os seus modificadores, mas não em qual talismã cada um está. Digite-os abaixo, ou deixe o jogo aberto com o MWI Combat Tracker: ele os preenche sozinho."
         },
         "wait": {
             "big": "Espere",
@@ -846,24 +848,26 @@
             "costsNow": "Custa {{price}}; suas economias cobrem.",
             "costsIn": "Custa {{price}}; suas economias e a Moeda por dia cobrem em {{n}} dias.",
             "costsNever": "Custa {{price}}; suas economias não cobrem.",
-            "thenRoll": "Depois importe a sua exportação de novo: a página lê o resultado que espera e diz Manter ou Recusar.",
-            "then": "Depois importe a sua exportação de novo para ver o próximo passo.",
+            "thenRoll": "Faça o sorteio no jogo: o que fazer depois aparece aqui sozinho.",
+            "then": "Faça isso no jogo: o próximo passo aparece aqui sozinho.",
             "plan": "O melhor plano com ele custa {{cost}} ao todo e rende a você {{gain}} por dia: se paga dentro dos seus {{limit}} dias.",
             "planParty": "O melhor plano com ele custa {{cost}} ao todo e rende ao grupo {{gain}} por dia: se paga dentro dos seus {{limit}} dias.",
             "bigger": "Seus talismãs estão prontos, e este cinto se paga em {{limit}} dias.",
             "focusOn": "Foco em: {{lines}}.",
-            "lock": "Bloqueie {{line}}."
+            "lock": "Bloqueie {{line}}.",
+            "typeRoll": "Depois do sorteio, a tabela no cartão abaixo diz o que fazer. Digite os novos modificadores (Editar modificadores) só quando usar um novo resultado.",
+            "typeThen": "Depois de fazer isso no jogo, digite o que mudou no cartão abaixo (Editar modificadores) para ver o próximo passo."
         },
         "bigger": "{{belt}} ({{price}}) também se paga em {{limit}} dias. Esta página termina primeiro os talismãs do seu cinto.",
         "keep": {
-            "keep": "Manter",
-            "refuse": "Recusar",
             "better": "O resultado que espera no {{talisman}} vale mais do que o que está nele agora.",
             "worse": "O resultado que espera no {{talisman}} não vale mais do que o que está nele agora.",
             "next": "Depois disso: {{step}}.",
             "waiting": "Resultado que espera:",
-            "kept": "Mantive",
-            "refused": "Recusei"
+            "useNew": "Usar novo resultado",
+            "keepCurrent": "Manter atuais",
+            "usedNew": "Usei o novo resultado",
+            "keptCurrent": "Mantive os atuais"
         },
         "done": {
             "big": "Pronto",
@@ -890,7 +894,6 @@
             "first": "Faça este primeiro",
             "after": "Depois do talismã {{n}}",
             "later": "Depois",
-            "keep": "Manter",
             "empty": "Deixar vazio",
             "emptySlot": "Espaço vazio",
             "unknown": "Não se sabe",
@@ -905,7 +908,8 @@
             "afterLine": "Depois do novo modificador",
             "get": "O que pode sair",
             "chance": "Chance",
-            "do": "Faça"
+            "do": "Faça",
+            "done": "Pronto"
         },
         "roll": {
             "nothing": "Nada melhor",
@@ -922,18 +926,18 @@
             "comma": ", "
         },
         "do": {
-            "refuse": "Recusar, usar outro {{orb}}",
-            "keep": "Manter, depois {{step}}",
-            "keepStop": "Manter, e parar",
             "stopOnly": "Parar",
-            "stop": "parar"
+            "stop": "parar",
+            "keepCurrent": "Manter atuais, depois outro {{orb}}",
+            "useNew": "Usar novo resultado, depois {{step}}",
+            "useNewStop": "Usar novo resultado, e parar"
         },
         "edit": {
             "line": "Modificador {{n}}",
             "grade": "Grau",
             "none": "Nenhum",
             "lock": "Bloqueado",
-            "waiting": "Um resultado que espera Manter ou Recusar (deixe vazio se não houver)",
+            "waiting": "Um novo resultado que ainda espera a sua escolha no jogo (deixe vazio se não houver)",
             "save": "Salvar",
             "cancel": "Cancelar",
             "repeat": "O mesmo modificador aparece duas vezes.",

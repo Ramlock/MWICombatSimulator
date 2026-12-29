@@ -91,7 +91,8 @@ export function roundTime(seconds) {
 }
 
 // ---- what the browser keeps ----
-// Settings: { limit, gain }. A player: { values?, key?, sim?, at?, job?: { id, key }, hand?: { mark, belt, talismans }, savings?, coin? }, savings and coin as typed.
+// Settings: { limit, gain }. A player: { values?, key?, sim?, at?, job?: { id, key }, hand?: { mark, sig?, belt, talismans }, live?: { id, sig, belt, talismans, coin, at, over }, savings?, coin? }, savings and coin as typed;
+// live: the newest state the game page told (live.mjs), over: the importMark it stands over.
 export function readStore(storage, key) { try { return JSON.parse(storage.getItem(key)) ?? {}; } catch { return {}; } }
 export function writeStore(storage, key, value) { try { storage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } }
 
@@ -109,8 +110,8 @@ export function typedTalisman({ rows, lock, pending }) {
     if (roll.length && (roll.length !== lines.length || (locked >= 0 && !roll.some((l) => l.id === lines[locked].id && l.grade === lines[locked].grade)))) return { error: 'shape' };
     return { talisman: { lines, lock: locked, ...(roll.length ? { pending: roll } : {}) } };
 }
-// The talisman after its waiting roll was kept or refused in the game.
-export function settleRoll(t, keep) {
+// The talisman after the player clicked Use New Roll (useNew) or Keep Current in the game.
+export function settleRoll(t, useNew) {
     const { pending, ...now } = t;
-    return keep ? { lines: pending, lock: t.lock >= 0 ? pending.findIndex((l) => l.id === t.lines[t.lock].id) : -1 } : now;
+    return useNew ? { lines: pending, lock: t.lock >= 0 ? pending.findIndex((l) => l.id === t.lines[t.lock].id) : -1 } : now;
 }

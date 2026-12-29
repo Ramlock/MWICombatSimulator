@@ -222,15 +222,15 @@ try {
         await t.set('#tpSavings', ''); await t.set('#tpCoin', '');
 
         await show(HELD.keep);
-        check('a better roll waits: Keep', await t.band('done', 'Keep', 120000) && (await t.text()).includes('Waiting roll'), await t.text());
+        check('a better roll waits: Use New Roll', await t.band('done', 'Use New Roll', 120000) && (await t.text()).includes('Waiting roll'), await t.text());
         await t.shot('keep');
-        await t.click('#tpAnswer [data-tp="kept"]');
-        check('"I kept it": the talisman has the new lines, and the answer moves on', await t.band('step', '', 120000) && (await t.text()).includes('Cast Speed G4') && !(await t.text()).includes('Waiting roll') && await t.js(`document.querySelectorAll('#tpAnswer .tp-card')[0].innerText.includes('Magic Damage G5')`), await t.text());
+        await t.click('#tpAnswer [data-tp="used"]');
+        check('"I used the new roll": the talisman has the new lines, and the answer moves on', await t.band('step', '', 120000) && (await t.text()).includes('Cast Speed G4') && !(await t.text()).includes('Waiting roll') && await t.js(`document.querySelectorAll('#tpAnswer .tp-card')[0].innerText.includes('Magic Damage G5')`), await t.text());
         await show(HELD.refuse);
-        check('a worse roll waits: Refuse', await t.band('wait', 'Refuse', 120000), await t.text());
+        check('a worse roll waits: Keep Current', await t.band('wait', 'Keep Current', 120000), await t.text());
         await t.shot('refuse');
-        await t.click('#tpAnswer [data-tp="refused"]');
-        check('"I refused it": back to the talisman as it was', await t.band('step', 'Reshaping Orb', 120000) && (await t.text()).includes('Magic Damage G3'), await t.text());
+        await t.click('#tpAnswer [data-tp="kept"]');
+        check('"I kept the current lines": back to the talisman as it was', await t.band('step', 'Reshaping Orb', 120000) && (await t.text()).includes('Magic Damage G3'), await t.text());
 
         await show(HELD.done);
         check('done: what the talismans earn, and when to look again', await t.band('done', 'Done', 120000) && await t.until(`document.getElementById('tpAnswer').innerText.includes('Look again when')`), await t.text());

@@ -15,6 +15,7 @@
 // @grant        GM_setClipboard
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_addValueChangeListener
 // @grant        GM_xmlhttpRequest
 // @grant        unsafeWindow
 // @connect      127.0.0.1
@@ -2538,8 +2539,73 @@
         return out.slice(0, PROFILE_MAX);
     }
 
+    // ================= The live link with the Talisman planner window (pure; no DOM) =================
+    // The planner works the next step out on the simulator page, in another tab; the game page tells it each change and shows what it answers. Two values of the
+    // script's storage carry it, one a direction, each heard by the other tab the moment it is written (GM_addValueChangeListener): no poll, because the browser slows
+    // the timers of a hidden tab down to one a minute. It only tells and shows: nothing is pressed in the game and nothing is sent to it.
+    //   the game page  -> { v, id, name, sig, belt, talismans (the equipped ones, talismanInventory's records), coin?, t, n }, or { v, id, name, bye } when it closes
+    //   the planner -> { v, id, sig, state, t, n, ... } about one character, { v, ask } when it opens (every game page then tells its state), { v, gone } when it closes
+    // state: 'answer' (kind, step, figures: src/talisman/live.mjs answerFor) | 'working' | 'measure' (running, left: seconds) | 'look' (the page itself says why there is no
+    // answer) | 'other' (it shows another player: shown). sig names one exact state of the talismans: an answer counts only for the state it was worked out for.
+    // id: the character's id as text, the test server's with 'test:' before it, as the two servers have characters of the same id.
+    const LINK = { V: 1, FROM_GAME: 'mwics-talisman-game', TO_GAME: 'mwics-talisman-planner', GAME_KEY: 'mwicsTalismanGame', PLANNER_KEY: 'mwicsTalismanPlanner', REPLY_MS: 3000, TRIES: 2, WORKING_MS: 30000, COIN_MS: 30000, MAX_TEXT: 20000 };
+    // tal: recorder.state.tal; who: { id, name }. null while the game's talismans are not known.
+    function talismanLinkState(tal, who, coin, clientObj) {
+        if (!tal || !tal.from || !who || who.id == null || !who.name) return null;
+        const talismans = (talismanInventory(null, clientObj, { list: tal.list, seen: true }) || []).filter((t) => t.equipped);
+        const text = (l) => l.map((m) => String(m.hrid).split('/').pop() + ':' + m.grade).join(',');
+        const sig = JSON.stringify([tal.belt, ...talismans.map((t) => [t.id, t.slotIndex, String(t.locked).split('/').pop(), text(t.lines), text(t.pending || [])])]);
+        return { id: String(who.id), name: String(who.name), sig, belt: tal.belt, talismans, ...(typeof coin === 'number' ? { coin } : {}) };
+    }
+    // The game page's end of it. deps: now(), later(fn, ms) -> a cancel function, send(message), load(id) and save(id, answer) (the newest answer, kept for the next page
+    // load), changed() (there is something new to show).
+    function createTalismanLink(deps) {
+        let me = null, state = 'none', extra = null, answer = null, tries = 0, heard = false, coinAt = 0, coinWait = false, n = 0, cancel = null;
+        const wait = (fn, ms) => { if (cancel) cancel(); cancel = fn ? deps.later(() => { cancel = null; fn(); }, ms) : null; };
+        function post() {
+            tries++; coinAt = deps.now();
+            deps.send({ v: LINK.V, ...me, t: deps.now(), n: ++n });
+            wait(() => { if (tries < LINK.TRIES) post(); else set('closed'); }, LINK.REPLY_MS);
+        }
+        function set(next, more) { state = next; extra = more || null; deps.changed(); }
+        function ask() { tries = 0; heard = false; post(); }
+        // The Coin alone is told at most every COIN_MS, and only to a planner that answers.
+        function tellCoin() {
+            if (state === 'closed' || state === 'other' || cancel || coinWait) return;
+            const due = coinAt + LINK.COIN_MS - deps.now();
+            if (due <= 0) return ask();
+            coinWait = true;
+            deps.later(() => { coinWait = false; if (me && coinAt + LINK.COIN_MS <= deps.now() && !cancel) ask(); }, due);
+        }
+        return {
+            // next: talismanLinkState's, at every message that may change it.
+            update(next) {
+                const was = me;
+                if (!next) return;
+                me = next;
+                if (!was || was.id !== me.id) answer = deps.load(me.id);
+                if (!was || was.id !== me.id || was.sig !== me.sig) { set('working'); ask(); } else if (was.coin !== me.coin) tellCoin();
+            },
+            // A message of a planner page.
+            take(m) {
+                if (!me || !m || m.v !== LINK.V) return;
+                if (m.ask || m.gone) return ask(); // gone: another planner page may still be open
+                if (m.id !== me.id || m.sig !== me.sig || !['answer', 'working', 'measure', 'look', 'other'].includes(m.state)) return;
+                if (m.state === 'other' && heard) return; // a second planner page shows another player; the first one answered
+                heard = m.state !== 'other';
+                wait(m.state === 'working' || (m.state === 'measure' && m.running) ? ask : null, LINK.WORKING_MS); // a planner page that ends without a word is found out
+                if (m.state === 'answer') { answer = { ...m, at: deps.now() }; deps.save(me.id, answer); }
+                set(m.state, m);
+            },
+            bye() { if (me) deps.send({ v: LINK.V, id: me.id, name: me.name, bye: true, t: deps.now(), n: ++n }); },
+            // What to show: { state ('none': the talismans are not known yet | 'closed': no planner page answers | the planner's own states), message (the planner's), talismans, belt,
+            // answer: the newest one, only when it was worked out for the talismans as they are now, with its time (at) }.
+            view() { return { state, message: extra, talismans: me ? me.talismans : [], belt: me ? me.belt : null, answer: answer && me && answer.sig === me.sig ? answer : null }; },
+        };
+    }
+
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, sourceLines, gainLines, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
+        module.exports = { LINK, talismanLinkState, createTalismanLink, serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, sourceLines, gainLines, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
         return;
     }
 
@@ -2778,6 +2844,43 @@
         } catch (err) { console.error('[MWI Combat Tracker] could not publish the party for the simulator', err); }
     }
 
+    // ---- The live link with the Talisman planner window (createTalismanLink) ----
+    const TALISMAN_ANSWER_PREFIX = 'mwicsTalismanAnswer.';
+    let talismanLink = null;
+    const canLink = () => typeof GM_addValueChangeListener === 'function';
+    function whoPlays() {
+        const id = recorder.state.selfId, c = latest && latest.characterObj.character, known = id == null ? null : c && String(c.id) === String(id) ? c : readSnapIndex().find((e) => String(e.id) === String(id));
+        return known ? { id: (SERVER === 'test' ? 'test:' : '') + id, name: known.name } : null;
+    }
+    function coinNow() {
+        const c = latest && latest.characterObj, own = c && c.character && String(c.character.id) === String(recorder.state.selfId) && Array.isArray(c.characterItems);
+        return own ? c.characterItems.reduce((n, i) => (i && i.itemHrid === COIN ? n + (Number(i.count) || 0) : n), 0) : undefined;
+    }
+    // After every message that can change the talismans, the belt or the Coin. A fault here ends the link alone, never the recording.
+    function tellTalismans() {
+        if (!talismanLink) return;
+        try { talismanLink.update(talismanLinkState(recorder.state.tal, whoPlays(), coinNow(), clientData())); }
+        catch (err) { talismanLink = null; console.error('[MWI Combat Tracker] ' + new Date().toISOString() + ' talisman planner link turned off by an error; the recording goes on', err); }
+    }
+    function startTalismanLink() {
+        if (!canLink()) return;
+        talismanLink = createTalismanLink({
+            now: () => Date.now(), later: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
+            send: (m) => GM_setValue(LINK.GAME_KEY, JSON.stringify(m)), changed: () => {},
+            load: (id) => { try { return JSON.parse(GM_getValue(TALISMAN_ANSWER_PREFIX + id, 'null')); } catch { return null; } },
+            save: (id, a) => GM_setValue(TALISMAN_ANSWER_PREFIX + id, JSON.stringify(a)),
+        });
+        GM_addValueChangeListener(LINK.PLANNER_KEY, (_key, _was, text) => { try { if (talismanLink) talismanLink.take(JSON.parse(text)); } catch (err) { console.error('[MWI Combat Tracker] ' + new Date().toISOString() + ' could not read the talisman planner', err); } });
+        page.addEventListener('pagehide', () => { if (talismanLink) talismanLink.bye(); });
+    }
+    // On the simulator page the script only passes the two directions on, between its storage and the planner window; a page without that window is told nothing.
+    function startPlannerRelay() {
+        if (!canLink()) return;
+        const planner = () => document.getElementById('talismanModal');
+        GM_addValueChangeListener(LINK.GAME_KEY, (_key, _was, text) => { if (planner()) document.dispatchEvent(new CustomEvent(LINK.FROM_GAME, { detail: String(text) })); });
+        document.addEventListener(LINK.TO_GAME, (event) => { if (planner() && typeof event.detail === 'string' && event.detail.length <= LINK.MAX_TEXT) GM_setValue(LINK.PLANNER_KEY, event.detail); });
+    }
+
     function loadToggles() {
         try { return { ...defaultToggles(), ...(JSON.parse(GM_getValue(TOGGLES_KEY, '{}')) || {}) }; } catch { return defaultToggles(); }
     }
@@ -2800,7 +2903,7 @@
                     noteMessage(type || (message.includes('"close_session"') ? 'close_session' : null), socket.url, Date.now());
                     if (type === 'init_character_data' || message.includes('"init_character_data"')) {
                         const obj = JSON.parse(message);
-                        if (obj.type === 'init_character_data') { latest = { characterObj: obj, receivedAt: new Date() }; liveActions = Array.isArray(obj.characterActions) ? obj.characterActions.slice() : null; actionsWhole = !!liveActions; noteParty(obj.partyInfo); publishSnapshot(); if (recToggles.recorder) { recorder.handle(obj, Date.now()); recordGroup(); sink.notify(); } }
+                        if (obj.type === 'init_character_data') { latest = { characterObj: obj, receivedAt: new Date() }; liveActions = Array.isArray(obj.characterActions) ? obj.characterActions.slice() : null; actionsWhole = !!liveActions; noteParty(obj.partyInfo); publishSnapshot(); if (recToggles.recorder) { recorder.handle(obj, Date.now()); recordGroup(); sink.notify(); tellTalismans(); } }
                     } else if (type === 'profile_shared') {
                         noteProfile(JSON.parse(message));
                     } else if (type === 'party_updated' || type === 'actions_updated') {
@@ -2819,6 +2922,7 @@
                             if (who) recorder.setSelf(Number(who[1]));
                             if (type === 'new_battle') recorder.setZone(currentAction({ actions: actionsWhole ? liveActions : null, partyInfo: livePartyInfo }).hrid);
                             recorder.handle(obj, Date.now());
+                            if (type === 'talismans_updated' || type === 'items_updated' || type === 'action_completed') tellTalismans();
                             if (type === 'new_battle') recordGroup(); // after the recorder picked the window this battle belongs to
                             if (recorder.state.dirty >= 20) saveRecorded();
                             sink.notify();
@@ -3065,6 +3169,7 @@
         reportGroup('party imported from the game tab (' + c.ageMin + ' min old)', c.slots, ', then press this button again');
     }
     function startSim() {
+        startPlannerRelay();
         const timer = setInterval(() => { if (addSimButton()) clearInterval(timer); }, 500);
         // The page changes <html lang> when its language buttons are pressed: the button follows (a check once a second, no DOM observer).
         setInterval(() => { const b = document.getElementById('mwicsImportParty'), t = simImportLabel(document.documentElement.lang); if (b && b.textContent !== t) b.textContent = t; }, 1000);
@@ -3625,6 +3730,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     // On any page that is not the game this script only adds the import button to the simulator (no hook, no menu).
     if (!/(^|\.)milkywayidle\.com$/.test(typeof location !== 'undefined' ? location.hostname : 'www.milkywayidle.com')) { startSim(); return; }
     loadRecorded();
+    startTalismanLink();
     hook();
     setInterval(() => lookForSilence(Date.now()), SILENCE.LOOK_MS);
     syncPanel();

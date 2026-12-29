@@ -1,6 +1,7 @@
 // What the Talisman planner window draws, as HTML text: the answer band, the talisman cards, the tables under them, the measurement's box. It works out no
 // figure: every number comes from the answer (tools/talisman/plan/answer.mjs) or the measurement's progress. DOM-free, tested in Node (tools/test/talisman-window.mjs).
-// x: { t(key, params) (this window's strings), item(hrid), line(id) (the game's names), limit, gain, savings, coinPerDay, rules, slots (of the belt worn) }.
+// x: { t(key, params) (this window's strings), item(hrid), line(id) (the game's names), limit, gain, savings, coinPerDay, rules, slots (of the belt worn),
+//   linked (the game page tells the talismans by itself: live.mjs) }. A waiting roll is named by the game's own two buttons: Use New Roll and Keep Current.
 import { numberHtml, percentHtml, unitOf } from '../numberFormat.js';
 import { fit } from '../whatif/panel.mjs';
 import { daysToPay } from '../../tools/talisman/plan/answer.mjs';
@@ -59,13 +60,13 @@ export function answerBand(a, x, belts) {
     if (a.kind === 'keep') {
         const c = a.slots[a.slot];
         const then = c.action === 'stop' ? '' : t('keep.next', { step: b(actionName(c.action, c.item, x)) });
-        return band(a.keep ? 'done' : 'wait', esc(t(a.keep ? 'keep.keep' : 'keep.refuse')), [t(a.keep ? 'keep.better' : 'keep.worse', { talisman: inline(a.slot, t) }), then]);
+        return band(a.keep ? 'done' : 'wait', esc(t(a.keep ? 'keep.useNew' : 'keep.keepCurrent')), [t(a.keep ? 'keep.better' : 'keep.worse', { talisman: inline(a.slot, t) }), then]);
     }
     const s = a.step;
     if (s.action === 'belt') return band('step', esc(x.item(s.item)), [pays(s.price, x), a.plan ? t(gain === 'party' ? 'step.planParty' : 'step.plan', { cost: b(numberHtml(a.plan.cost)), gain: b(coin(a.plan.profit, a.plan.profitMargin)), limit: n }) : t('step.bigger', { limit: n })]);
     const c = a.slots[s.slot], where = { talisman: inline(s.slot, t) };
     const does = t(s.action === 'create' ? 'step.make' : s.action === 'upgrade' ? 'step.addLine' : s.action === 'unlock' ? 'step.unlock' : 'step.use', where);
-    return band('step', s.item ? many(esc(x.item(s.item)), s.count) : actionName(s.action, null, x), [`${does} ${s.price > 0 ? pays(s.price, x) : ''} ${detail(c, x)}`, t(NO_ROLL.includes(s.action) ? 'step.then' : 'step.thenRoll')]);
+    return band('step', s.item ? many(esc(x.item(s.item)), s.count) : actionName(s.action, null, x), [`${does} ${s.price > 0 ? pays(s.price, x) : ''} ${detail(c, x)}`, t(NO_ROLL.includes(s.action) ? (x.linked ? 'step.then' : 'step.typeThen') : x.linked ? 'step.thenRoll' : 'step.typeRoll')]);
 }
 
 // ---- the cards ----
@@ -81,20 +82,20 @@ function rollWhat(r, { t, line }) {
 function rollDo(r, c, x) {
     const { t, rules } = x, itemOf = (a) => (rules.orbs[a] ? rules.orbs[a].item : a === 'bind' ? rules.bind.item : null);
     const names = r.then.filter((a) => a !== 'stop').map((a) => (itemOf(a) ? esc(x.item(itemOf(a))) : actionName(a, null, x))), stops = r.then.includes('stop');
-    if (!r.keep) return t('do.refuse', { orb: names[0] });
+    if (!r.keep) return t('do.keepCurrent', { orb: names[0] });
     const step = listed([...names, ...(stops ? [esc(t('do.stop'))] : [])], t);
     if (c.action === 'upgrade') return names.length ? step : esc(t('do.stopOnly'));
-    return `<span class="whatif-gain">${names.length ? t('do.keep', { step }) : esc(t('do.keepStop'))}</span>`;
+    return `<span class="whatif-gain">${names.length ? t('do.useNew', { step }) : esc(t('do.useNewStop'))}</span>`;
 }
 const table = (head, rows, cls = '') => `<table class="tp-table ${cls}"><thead><tr>${head.map(([text, num]) => `<th${num ? ' class="num"' : ''}>${text}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((cell, i) => `<td${head[i][1] ? ' class="num"' : ''}>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
 // One talisman. held: the talisman as the game shows it now; first: the slot the band speaks of.
 function card(c, held, first, x) {
     const { t } = x, i = c.slot, idle = c.action === 'stop' || c.action === 'leave empty', now = i === first;
-    const badge = now ? ['primary', t('card.first')] : idle ? c.action === 'stop' ? ['success', t('card.keep')] : ['secondary', t('card.empty')] : first === null ? ['secondary', t('card.later')] : ['secondary', t('card.after', { n: first + 1 })];
+    const badge = now ? ['primary', t('card.first')] : idle ? c.action === 'stop' ? ['success', t('card.done')] : ['secondary', t('card.empty')] : first === null ? ['secondary', t('card.later')] : ['secondary', t('card.after', { n: first + 1 })];
     const head = `<div class="tp-card-head"><span class="tp-h">${esc(t('card.title', { n: i + 1 }))}</span> <span class="badge bg-${badge[0]}">${esc(badge[1])}</span><button type="button" class="btn btn-link btn-sm tp-edit" data-tp="edit" data-slot="${i}">${esc(t('card.edit'))}</button></div>`;
     const lines = held ? chips(held.lines, c, x, held.lock) : `<div class="whatif-dim">${esc(t('card.emptySlot'))}</div>`;
-    const roll = c.roll ? `<div class="tp-roll"><span class="whatif-dim">${esc(t('keep.waiting'))}</span> ${chips(c.roll.lines, c, x)}<div class="tp-buttons">${button('kept', t('keep.kept'), c.roll.keep ? 'success' : 'outline-light')} ${button('refused', t('keep.refused'), c.roll.keep ? 'outline-light' : 'success')}</div></div>`.replaceAll('data-tp=', `data-slot="${i}" data-tp=`) : '';
+    const roll = c.roll ? `<div class="tp-roll"><span class="whatif-dim">${esc(t('keep.waiting'))}</span> ${chips(c.roll.lines, c, x)}${x.linked ? '' : `<div class="tp-buttons">${button('used', t('keep.usedNew'), c.roll.keep ? 'success' : 'outline-light')} ${button('kept', t('keep.keptCurrent'), c.roll.keep ? 'outline-light' : 'success')}</div>`}</div>`.replaceAll('data-tp=', `data-slot="${i}" data-tp=`) : '';
     if (idle) return `<div class="tp-card${now ? ' tp-now' : ''}" data-tp-card="${i}">${head}${lines}${roll}${c.now.profit > 0 ? `<div class="whatif-dim">${t('card.perDay', { gain: coin(c.now.profit, c.now.margin) })}</div>` : ''}</div>`;
     const what = `${actionName(c.action, c.item, x)}${NO_ROLL.slice(0, 2).includes(c.action) ? ` · ${many(esc(x.item(c.item.item)), c.item.count)}` : ''}${c.price > 0 ? ` · ${numberHtml(c.price)}` : ''}`;
     const after = c.after.length ? `<div class="tp-h tp-sub">${esc(t(c.action === 'upgrade' ? 'card.afterLine' : 'card.afterRoll'))}</div>${table([[esc(t('card.get'))], [esc(t('card.chance')), true], [esc(t('card.do'))]], c.after.map((r) => [rollWhat(r, x), r.chance < 0.01 ? esc(t('roll.under')) : percentHtml(Math.round(r.chance * 1000) / 10), rollDo(r, c, x)]), 'tp-after')}` : '';

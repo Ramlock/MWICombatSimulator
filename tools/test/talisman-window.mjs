@@ -1,5 +1,5 @@
 // Test: the Talisman planner window's logic and text without a page (src/talisman/model.mjs, view.mjs): the talismans read from the Tracker's export, the
-// page or typed; the request a measurement starts with and what makes a kept one too old; a waiting roll kept or refused; and the window's text in the three languages.
+// page or typed; the live link with the game page; the request a measurement starts with and what makes a kept one too old; a waiting roll kept or refused; and the window's text in the three languages.
 // Invented players only. The window itself in the built page: talisman-window-page.mjs. Usage: node tools/test/talisman-window.mjs   Exit code 0 on pass, 1 on fail.
 import { readFileSync } from 'node:fs';
 import { readData } from '../talisman/rollplan/game-data.mjs';
@@ -8,6 +8,7 @@ import { buildDtos } from '../whatif/engine.mjs';
 import { HELD, T, WITH, WITHOUT, exported, items, market, rules, scenario, wearing } from './synthetic/talisman-window.mjs';
 import { beltsOf } from '../talisman/values/wait.mjs';
 import { beltOn, importMark, isStale, measureBody, measureKey, readStore, readTalisman, roundTime, settleRoll, settledSetup, talismansOf, typedTalisman, withBelt, writeStore } from '../../src/talisman/model.mjs';
+import { FROM_GAME, TO_GAME, V, answerFor, createLive } from '../../src/talisman/live.mjs';
 import { againHtml, answerBand, beltsHtml, biggerHtml, cardsHtml, measureBand, timeText, watchHtml } from '../../src/talisman/view.mjs';
 
 let fails = 0;
@@ -39,7 +40,23 @@ const belts = beltsOf(items), sc = scenario(), [aster, briar] = sc.players, DRAG
     const roll = (...l) => typedTalisman({ rows, lock: 2, pending: [...l, none, none] });
     check(roll({ id: 'threat', grade: 1 }, { id: 'armor', grade: 2 }).talisman.pending.length === 2 && roll({ id: 'threat', grade: 1 }, { id: 'smite', grade: 2 }).error === 'shape' && typedTalisman({ rows, lock: -1, pending: [rows[0], none, none, none] }).error === 'shape', 'typed: a waiting roll has as many lines, the locked one among them');
     const held = T('armor:3 threat:1', 0, 'echo:2 armor:3');
-    check(same(settleRoll(held, true), { lines: held.pending, lock: 1 }) && same(settleRoll(held, false), T('armor:3 threat:1', 0)), 'a roll kept is the talisman now, its lock with it; one refused is gone');
+    check(same(settleRoll(held, true), { lines: held.pending, lock: 1 }) && same(settleRoll(held, false), T('armor:3 threat:1', 0)), 'a new roll used is the talisman now, its lock with it; with the current lines kept, the roll is gone');
+}
+
+// ---- the live link with the game page (src/talisman/live.mjs; the Tracker's end: userscript/test/talisman-link.test.cjs) ----
+{
+    const target = new EventTarget(), sent = [], heard = [], left = [], live = createLive({ target, heard: (m) => heard.push(m), left: (m) => left.push(m.id), now: () => 5 });
+    target.addEventListener(TO_GAME, (e) => sent.push(JSON.parse(e.detail)));
+    const tell = (m) => target.dispatchEvent(new CustomEvent(FROM_GAME, { detail: typeof m === 'string' ? m : JSON.stringify(m) })), state = { v: V, id: '7', name: WITH, sig: 'a', belt: DRAGON, talismans: [] };
+    tell('no json'); tell({ ...state, v: V + 1 }); tell({ ...state, id: 7 }); tell({ ...state, talismans: null }); tell(state); tell({ v: V, id: '7', name: WITH, bye: true });
+    check(heard.length === 1 && heard[0].sig === 'a' && same(left, ['7']), 'the game page is heard, what is no message of this version is not', JSON.stringify([heard, left]));
+    live.say('7', 'a', { state: 'working' }); live.say('7', 'a', { state: 'working' }); live.say('7', 'a', { state: 'answer' }); tell(state); live.say('7', 'a', { state: 'answer' });
+    check(same(sent.map((m) => [m.id, m.sig, m.state, m.n]), [['7', 'a', 'working', 1], ['7', 'a', 'answer', 2], ['7', 'a', 'answer', 3]]), 'the same answer goes out once, and again when the game page asks again', JSON.stringify(sent));
+    const cell = (slot, more) => ({ slot, talisman: HELD.rolling[slot], now: { profit: 10 }, action: 'focus', item: { item: '/items/focus_orb', count: 1 }, price: 8, focus: ['echo'], cost: 90, profit: 70, profitMargin: 5, ...more }), x = { limit: 180, gain: 'own' }, earns = { profit: 20, margin: 2 };
+    const keep = answerFor({ kind: 'keep', keep: true, slot: 1, earns, slots: [cell(0), cell(1, { roll: { keep: true, by: 1e6 } })] }, x), step = answerFor({ kind: 'step', step: { action: 'bind', slot: 0 }, earns, slots: [cell(0, { action: 'bind', bind: 1, focus: undefined })] }, x);
+    check(keep.useNew === true && keep.by === 1e6 && keep.slot === 1 && same(keep.step, { action: 'focus', item: '/items/focus_orb', count: 1, price: 8, focus: ['echo'] }), 'a waiting roll: which button, what the new lines are worth more, and the step after it', JSON.stringify(keep));
+    check(same([step.cost, step.profit, step.margin, step.now, step.earns, step.step.lock], [90, 70, 5, 10, 20, { id: 'armor', grade: 2 }]), 'a step: its figures and the line to lock', JSON.stringify(step));
+    check(same(answerFor({ kind: 'step', step: { action: 'belt', item: DRAGON, count: 1, price: 3 }, plan: { cost: 9, profit: 4, profitMargin: 1 } }, x), { state: 'answer', kind: 'step', ...x, step: { action: 'belt', item: DRAGON, count: 1, price: 3 }, cost: 9, profit: 4, margin: 1 }) && same(answerFor({ kind: 'wait' }, x), { state: 'answer', kind: 'wait', ...x }), 'a belt to buy, and nothing to buy');
 }
 
 // ---- the measurement ----
@@ -89,10 +106,11 @@ for (const lang of ['en', 'pt', 'zh']) {
     out.buy = plain(answerBand({ kind: 'step', step: { action: 'belt', item: '/items/talisman_belt', price: 8e6 }, plan: { cost: 5e7, profit: 5e5, profitMargin: 2e4 } }, x)); out.buyParty = plain(answerBand({ kind: 'step', step: { action: 'belt', item: '/items/talisman_belt', price: 8e7 }, plan: { cost: 5e7, profit: 5e5, profitMargin: 2e4 } }, { ...x, gain: 'party' }));
     out.buyBigger = plain(answerBand({ kind: 'step', step: { action: 'belt', item: '/items/orions_belt', price: 8e7 }, slots: [] }, { ...x, coinPerDay: 0 })); out.unpriced = plain(answerBand({ kind: 'step', step: { action: 'belt', item: '/items/orions_belt', price: 8e7 }, slots: [] }, { ...x, savings: undefined }));
     const rolling = { kind: 'step', step: { action: 'reshaping', item: '/items/reshaping_orb', count: 1, price: 1.6e6, slot: 0 }, slots: [REROLL, ADD] };
-    out.step = plain(answerBand(rolling, x)); out.cards = plain(cardsHtml({ answer: rolling, talismans: HELD.rolling, slots: 2 }, x));
+    out.step = plain(answerBand(rolling, x)); out.stepLinked = plain(answerBand(rolling, { ...x, linked: true })); out.cards = plain(cardsHtml({ answer: rolling, talismans: HELD.rolling, slots: 2 }, x));
     for (const action of ['create', 'upgrade', 'unlock', 'bind']) out[action] = plain(answerBand({ kind: 'step', step: { action, price: 0, slot: 0, ...(action === 'unlock' ? {} : { item: '/items/basic_talisman_core', count: 2 }) }, slots: [card(0, HELD.rolling[0], { action, bind: 0, focus: ['magic_damage'] })] }, x));
+    out.upgradeLinked = plain(answerBand({ kind: 'step', step: { action: 'upgrade', price: 0, slot: 0, item: '/items/basic_talisman_core', count: 2 }, slots: [card(0, HELD.rolling[0], { action: 'upgrade' })] }, { ...x, linked: true }));
     const roll = (keep) => ({ kind: 'keep', keep, slot: 0, slots: [{ ...REROLL, roll: { keep, lines: HELD.keep[0].pending } }, ADD] });
-    out.keep = plain(answerBand(roll(true), x)); out.refuse = plain(answerBand(roll(false), x)); out.keepCards = plain(cardsHtml({ answer: roll(true), talismans: HELD.keep, slots: 2 }, x));
+    out.keep = plain(answerBand(roll(true), x)); out.refuse = plain(answerBand(roll(false), x)); out.keepCards = plain(cardsHtml({ answer: roll(true), talismans: HELD.keep, slots: 2 }, x)); out.keepLinked = plain(cardsHtml({ answer: roll(true), talismans: HELD.keep, slots: 2 }, { ...x, linked: true }));
     const DONE = { kind: 'done', earns: { profit: 1.35e6, margin: 6e4 }, slots: [card(0, HELD.done[0], { action: 'stop' }), card(1, null, { action: 'leave empty' })] };
     out.done = plain(answerBand(DONE, x)); out.doneParty = plain(answerBand(DONE, { ...x, gain: 'party' })); out.doneCards = plain(cardsHtml({ answer: DONE, talismans: [HELD.done[0], null], slots: 2 }, x)); out.noTalisman = plain(answerBand({ ...DONE, kind: 'wait' }, x));
     const why = [{ kind: 'line', slot: 1, line: 3 }, { kind: 'orb', slot: 0 }, { kind: 'belt', slots: 3 }, { kind: 'talisman', slot: 1 }, { kind: 'belt', slots: 2 }], rows = why.map((w, i) => ({ item: '/items/x' + i, count: 1, today: 1e7, start: 5e6, why: w }));
@@ -106,12 +124,16 @@ for (const lang of ['en', 'pt', 'zh']) {
     check(!missing.length, `${lang}: every text of the window is there, with its figures`, [...new Set(missing)].join(', '));
     const bad = Object.entries(out).filter(([, v]) => !v || /undefined|NaN|null|\{\{|\[object/.test(v));
     check(!bad.length, `${lang}: no hole in any text`, JSON.stringify(bad));
+    check(!/import|export/i.test(out.step + out.upgrade + out.create) && !/importe|\u5bfc\u5165/.test(out.step + out.upgrade + out.create), `${lang}: no step asks for an export or an import`, out.step);
+    // The two buttons of a waiting roll are called what the game calls them (its own texts, js/i18n.js): "keep" alone means the new roll to one player and the old lines to the next.
+    const game = [...readFileSync(new URL('../../js/i18n.js', import.meta.url), 'utf8').matchAll(/"?keepCurrent"?: ("[^"]*"),\s*"?useNewRoll"?: ("[^"]*")/g)].map((m) => [JSON.parse(m[1]), JSON.parse(m[2])]);
+    check(game.some(([keep, use]) => strings.keep.keepCurrent === keep && strings.keep.useNew === use && strings.do.keepCurrent.startsWith(keep) && strings.do.useNew.startsWith(use) && strings.do.useNewStop.startsWith(use)), `${lang}: a waiting roll is named by the game's own buttons`, JSON.stringify([game, strings.keep]));
     if (lang === 'en') {
         const has = (key, ...words) => check(words.every((w) => out[key].includes(w)), `${key}: ${words.join(' | ')}`, out[key]);
         has('wait', 'Wait', 'pays back in 1,044 ± 207 days', 'Your limit is 180'); has('never', 'No plan pays back within ten years'); has('belts', 'If you bought today anyway', 'over ten years', '— —');
         has('watch', 'Start at ( 180 days)', 'margin of about 20%', 'even free, the plan needs 594 days'); has('buyParty', 'your savings and Coin per day cover it in 34 days', 'earns the party'); has('buyBigger', 'your savings do not cover it'); has('unpriced', 'It costs 80');
-        has('step', 'reshaping_orb Use it on talisman 1', 'your savings cover it', 'says Keep or Refuse'); has('cards', 'Do this first', 'After talisman 1', 'Refuse, use another reshaping_orb', 'Keep, and stop', 'echo or smite', 'under 1%', 'Add a line', 'The new line at G1 or G2');
-        has('keep', 'Keep', 'worth more than what is on it now'); has('refuse', 'Refuse', 'worth no more'); has('keepCards', 'Waiting roll:', 'magic_damage G5', 'I kept it', 'I refused it'); has('done', 'Done', 'No roll and no bigger belt', 'earn you'); has('doneCards', 'Keep', 'Leave empty', 'Empty slot');
+        has('step', 'reshaping_orb Use it on talisman 1', 'your savings cover it', 'the table on the card below says what to do', 'only once you use a new roll'); has('stepLinked', 'comes here by itself'); check(!out.stepLinked.includes('ype'), 'linked: nothing to type', out.stepLinked); has('upgrade', 'type what changed'); has('upgradeLinked', 'the next step then comes here by itself'); has('cards', 'Do this first', 'After talisman 1', 'Keep Current, then another reshaping_orb', 'Use New Roll, and stop', 'echo or smite', 'under 1%', 'Add a line', 'The new line at G1 or G2');
+        has('keep', 'Use New Roll', 'worth more than what is on it now'); has('refuse', 'Keep Current', 'worth no more'); has('keepCards', 'Waiting roll:', 'magic_damage G5', 'I used the new roll', 'I kept the current lines'); check(!out.keepLinked.includes('I used') && out.keepLinked.includes('Waiting roll:'), 'linked: no button to say what was done in the game'); has('done', 'Done', 'No roll and no bigger belt', 'earn you'); has('doneCards', 'Done', 'Leave empty', 'Empty slot');
         has('again', 'a third line on talisman 2', 'another roll of talisman 1', 'a third slot', 'more Talisman Power'); check(!out.again.includes('far'), 'a price that would have to fall to next to nothing is not named'); has('unlock', 'It is free', 'Lock magic_damage G3');
         has('m-none', 'It can take up to 1 h 35 min on this PC', 'Start'); has('m-belt', 'You wear a belt, so it stops early less often: it can take up to 1 h 35 min'); has('m-running', 'Round 2 of 5', '30 of 100 runs', 'at most 10 min left', 'Stop'); has('m-stopped', 'are kept', 'Go on');
     }

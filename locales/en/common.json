@@ -769,7 +769,9 @@
             "gainHint": "or the whole party",
             "gainHintParty": "or your share",
             "first": "Which talisman first",
-            "fill": "Fill empty slots, then one by one"
+            "fill": "Fill empty slots, then one by one",
+            "live": "live from the game",
+            "lastSeen": "last seen in the game, {{time}}"
         },
         "market": {
             "at": "market of {{time}}",
@@ -810,7 +812,7 @@
         },
         "unknown": {
             "big": "Your talismans?",
-            "text": "The page knows your lines, but not which talisman each one is on. Import your Tracker export, or type them below."
+            "text": "The page knows your lines, but not which talisman each one is on. Type them below, or keep the game open with the MWI Combat Tracker: it then fills them in by itself."
         },
         "wait": {
             "big": "Wait",
@@ -848,24 +850,26 @@
             "costsNow": "It costs {{price}}; your savings cover it.",
             "costsIn": "It costs {{price}}; your savings and Coin per day cover it in {{n}} days.",
             "costsNever": "It costs {{price}}; your savings do not cover it.",
-            "thenRoll": "Then import your export again: the page reads the waiting roll and says Keep or Refuse.",
-            "then": "Then import your export again for the next step.",
+            "thenRoll": "Roll it in the game: what to do next then comes here by itself.",
+            "then": "Do it in the game: the next step then comes here by itself.",
             "plan": "The best plan with it costs {{cost}} in all and earns you {{gain}} per day: it pays back within your {{limit}} days.",
             "planParty": "The best plan with it costs {{cost}} in all and earns the party {{gain}} per day: it pays back within your {{limit}} days.",
             "bigger": "Your talismans are done, and this belt pays back within {{limit}} days.",
             "focusOn": "Focus on: {{lines}}.",
-            "lock": "Lock {{line}}."
+            "lock": "Lock {{line}}.",
+            "typeRoll": "After the roll, the table on the card below says what to do. Type the new lines (Edit lines) only once you use a new roll.",
+            "typeThen": "Once it is done in the game, type what changed on the card below (Edit lines) for the next step."
         },
         "bigger": "{{belt}} ({{price}}) pays back within {{limit}} days too. This page finishes the talismans on your belt first.",
         "keep": {
-            "keep": "Keep",
-            "refuse": "Refuse",
             "better": "The roll waiting on {{talisman}} is worth more than what is on it now.",
             "worse": "The roll waiting on {{talisman}} is worth no more than what is on it now.",
             "next": "After that: {{step}}.",
             "waiting": "Waiting roll:",
-            "kept": "I kept it",
-            "refused": "I refused it"
+            "useNew": "Use New Roll",
+            "keepCurrent": "Keep Current",
+            "usedNew": "I used the new roll",
+            "keptCurrent": "I kept the current lines"
         },
         "done": {
             "big": "Done",
@@ -892,7 +896,6 @@
             "first": "Do this first",
             "after": "After talisman {{n}}",
             "later": "Later",
-            "keep": "Keep",
             "empty": "Leave empty",
             "emptySlot": "Empty slot",
             "unknown": "Not known",
@@ -907,7 +910,8 @@
             "afterLine": "After the new line",
             "get": "What you may get",
             "chance": "Chance",
-            "do": "Do"
+            "do": "Do",
+            "done": "Done"
         },
         "roll": {
             "nothing": "Nothing better",
@@ -924,18 +928,18 @@
             "comma": ", "
         },
         "do": {
-            "refuse": "Refuse, use another {{orb}}",
-            "keep": "Keep, then {{step}}",
-            "keepStop": "Keep, and stop",
             "stopOnly": "Stop",
-            "stop": "stop"
+            "stop": "stop",
+            "keepCurrent": "Keep Current, then another {{orb}}",
+            "useNew": "Use New Roll, then {{step}}",
+            "useNewStop": "Use New Roll, and stop"
         },
         "edit": {
             "line": "Line {{n}}",
             "grade": "Grade",
             "none": "None",
             "lock": "Locked",
-            "waiting": "A roll that waits for Keep or Refuse (leave empty if there is none)",
+            "waiting": "A new roll that still waits for your choice in the game (leave empty if there is none)",
             "save": "Save",
             "cancel": "Cancel",
             "repeat": "The same line is there twice.",

@@ -1,4 +1,5 @@
-// The Talisman planner window (#talismanModal): "what do I do next?". It reads the party from the page, the talismans from the Tracker's export or from what the player types,
+// The Talisman planner window (#talismanModal): "what do I do next?". It reads the party from the page, the talismans live from the game page
+// (live.mjs), from the Tracker's export or from what the player types,
 // has the What-if runner measure what each line is worth (tools/whatif/runner/talisman-job.mjs), keeps that in the browser, and has a worker (answerWorker.mjs)
 // work the answer out again at every new price or setting. What it draws is view.mjs's, what it reads and sends model.mjs's. Code doc: docs/codebase/talisman-planner.md, "The window".
 import { morphInto } from '../whatif/morph.mjs';
@@ -7,6 +8,7 @@ import { measureTime } from '../../tools/talisman/values/lines.mjs';
 import { beltsOf } from '../../tools/talisman/values/wait.mjs';
 import { makeRules } from '../../tools/talisman/rollplan/rules.mjs';
 import { API, SETTINGS, SETTINGS_KEY, WATCH_DAYS, beltOn, importMark, isStale, measureBody, measureKey, playerKey, readStore, settleRoll, settledSetup, talismansOf, typedTalisman, writeStore } from './model.mjs';
+import { MARKET_OLD_MS, answerFor, createLive } from './live.mjs';
 import { againHtml, answerBand, band, beltsHtml, biggerHtml, button, cardsHtml, esc, measureBand, watchHtml } from './view.mjs';
 
 const POLL_MS = 2000, TYPING_MS = 600;
@@ -19,7 +21,7 @@ const POLL_MS = 2000, TYPING_MS = 600;
 export function createTalismanWindow(deps) {
     const { t } = deps, el = (id) => document.getElementById(id), modal = el('talismanModal');
     const rules = makeRules(deps.modifiers, deps.info), belts = beltsOf(deps.items);
-    const s = { open: false, market: null, marketError: null, page: null, name: null, player: {}, belt: null, from: null, talismans: null, draft: null, turn: 0, asked: null, got: {}, job: null, starting: false, poll: null, typing: {}, message: '' };
+    const s = { open: false, market: null, marketError: null, page: null, name: null, player: {}, belt: null, from: null, talismans: null, draft: null, turn: 0, asked: null, got: {}, job: null, starting: false, poll: null, typing: {}, message: '', live: null, hand: null, linked: {}, marketAt: 0, unlock: null };
     const settings = () => ({ ...SETTINGS, ...readStore(deps.storage(), SETTINGS_KEY) });
     const keepPlayer = () => writeStore(deps.storage(), playerKey(s.name), s.player);
 
@@ -29,11 +31,13 @@ export function createTalismanWindow(deps) {
     function readPlayer() {
         const setup = JSON.parse(slotNow().json), kept = deps.kept(s.name), mark = importMark(kept, setup, belts);
         s.player = readStore(deps.storage(), playerKey(s.name));
-        const hand = s.player.hand?.mark === mark ? s.player.hand : null;
-        s.mark = mark;
-        s.belt = hand ? hand.belt : beltOn(setup, belts);
-        const slots = belts.find((b) => b.item === s.belt)?.slots ?? 0, read = talismansOf({ kept, setup, slots, rules });
-        s.beltFrom = hand && hand.belt !== beltOn(setup, belts) ? 'hand' : 'page';
+        // What the game page told stands over the export until a newer import; what is typed stands over both until either of them changes.
+        const live = s.player.live?.over === mark ? s.player.live : null, hand = s.player.hand?.mark === mark && (s.player.hand.sig ?? null) === (live?.sig ?? null) ? s.player.hand : null;
+        s.mark = mark; s.live = live; s.hand = hand;
+        const belt = live ? belts.find((b) => b.item === live.belt)?.item ?? null : beltOn(setup, belts);
+        s.belt = hand ? hand.belt : belt;
+        const slots = belts.find((b) => b.item === s.belt)?.slots ?? 0, read = talismansOf({ kept: live ? { talismanInventory: live.talismans } : kept, setup, slots, rules });
+        s.beltFrom = hand && hand.belt !== belt ? 'hand' : 'page';
         s.talismans = hand?.talismans ? Array.from({ length: slots }, (_, i) => hand.talismans[i] ?? null) : read.talismans;
         s.kept = kept;
     }
@@ -44,11 +48,13 @@ export function createTalismanWindow(deps) {
         readPlayer();
         s.key = measureKey(request(null), s.name, belts);
     }
-    function typed(change) { s.player.hand = { mark: s.mark, belt: s.belt, talismans: s.talismans, ...change }; keepPlayer(); readPlayer(); drawSettings(); solve(); }
+    function typed(change) { s.player.hand = { mark: s.mark, sig: s.live?.sig, belt: s.belt, talismans: s.talismans, ...change }; keepPlayer(); readPlayer(); drawSettings(); solve(); }
     const amount = (text) => { const v = deps.parseNumber(text); return v === null || (Number.isFinite(v) && v >= 0) ? v : NaN; };
-    const savings = () => { const v = amount(s.player.savings ?? deps.liquidCoin(s.kept)); return v === null || Number.isNaN(v) ? undefined : v; };
+    const savings = () => { const v = amount(s.player.savings ?? (Number.isFinite(s.live?.coin) ? String(s.live.coin) : deps.liquidCoin(s.kept))); return v === null || Number.isNaN(v) ? undefined : v; };
     const coinPerDay = () => { const v = s.player.coin === undefined ? null : amount(s.player.coin); return v === null || Number.isNaN(v) ? s.got.answer?.ownPerDay : v; };
-    const say = () => ({ t, item: deps.item, line: deps.line, rules, ...settings(), savings: savings(), coinPerDay: coinPerDay(), slots: belts.find((b) => b.item === s.belt)?.slots ?? 0 });
+    // Whether the game page of the player shown tells its changes by itself, and nothing typed stands over them.
+    const linked = () => !!s.live && s.linked[s.name] === s.live.id && !s.hand;
+    const say = () => ({ t, linked: linked(), item: deps.item, line: deps.line, rules, ...settings(), savings: savings(), coinPerDay: coinPerDay(), slots: belts.find((b) => b.item === s.belt)?.slots ?? 0 });
 
     // ---- the answer ----
     let worker = null;
@@ -68,8 +74,32 @@ export function createTalismanWindow(deps) {
     }
     async function readMarket() {
         s.marketError = null;
-        try { s.market = await deps.fetchMarketplace(); } catch (err) { s.marketError = String(err?.message || err); }
+        try { s.market = await deps.fetchMarketplace(); s.marketAt = Date.now(); } catch (err) { s.marketError = String(err?.message || err); }
         solve();
+    }
+
+    // ---- the live link with the game page ----
+    const live = createLive({ target: document, heard, left: (m) => { if (s.linked[m.name] === m.id) { delete s.linked[m.name]; if (s.open) { drawSettings(); draw(); } } } });
+    function heard(m) {
+        if (!s.open) return;
+        s.linked[m.name] = m.id;
+        if (m.name !== s.name) return live.say(m.id, m.sig, { state: 'other', shown: s.name });
+        const was = s.live;
+        s.player.live = { id: m.id, sig: m.sig, belt: m.belt ?? null, talismans: m.talismans, coin: m.coin, at: new Date().toISOString(), over: s.mark };
+        keepPlayer(); readPlayer();
+        const changed = was?.sig !== m.sig;
+        if (changed) { s.draft = null; s.turn++; s.asked = null; s.got = {}; } // an answer to the state before is never shown, or sent, as this one's
+        drawSettings();
+        if (changed && s.market && Date.now() - s.marketAt > MARKET_OLD_MS) { draw(); readMarket(); } else solve();
+    }
+    // What stands in the window, for the game page of its player: the answer, or why there is none.
+    function publish() {
+        if (!s.live || s.linked[s.name] !== s.live.id) return;
+        const { answer, more, error } = s.got;
+        const body = s.page.sameNames() || s.hand || s.marketError || error ? { state: 'look' }
+            : answer && !more ? { ...answerFor(answer, settings()), ...(isStale(s.player, s.key, deps.sim) ? { stale: true } : {}) }
+                : running() || more || !s.player.values ? { state: 'measure', running: running(), ...(s.job?.progress?.secondsLeft ? { left: 60 * Math.ceil(s.job.progress.secondsLeft / 60) } : {}) } : { state: 'working' };
+        live.say(s.live.id, s.live.sig, body);
     }
 
     // ---- the measurement ----
@@ -133,8 +163,8 @@ export function createTalismanWindow(deps) {
         return line(t('runner.checking'));
     }
     const maxSeconds = () => measureTime(rules, navigator.hardwareConcurrency || 4, s.player.values?.threadSeconds || undefined).seconds;
-    function draw() {
-        if (!s.page || !s.open) return;
+    function draw() { if (s.page && s.open) { drawAnswer(); publish(); } }
+    function drawAnswer() {
         const twice = s.page.sameNames(); // a player is found by name: with two of one name nothing is measured or answered
         if (twice) return morphInto(el('tpAnswer'), `<div class="tp-note" data-tp-same>${esc(twice)}</div>`);
         const x = say(), { answer, belts: back, watch, bigger, more, error } = s.got, { slots } = x, unknown = s.belt && !s.talismans;
@@ -173,9 +203,10 @@ export function createTalismanWindow(deps) {
         text('tpSavings', s.player.savings ?? coin(savings()));
         text('tpCoin', s.player.coin ?? coin(s.got.answer?.ownPerDay));
         el('tpPlayerHint').textContent = t('set.playerHint', { n: s.page.slots.length, place: s.page.place() });
-        el('tpBeltHint').textContent = t(s.beltFrom === 'hand' ? 'set.hand' : 'set.page');
+        const seen = !s.live ? null : s.linked[s.name] === s.live.id ? t('set.live') : t('set.lastSeen', { time: whenText(s.live.at) });
+        el('tpBeltHint').textContent = s.beltFrom === 'hand' ? t('set.hand') : seen ?? t('set.page');
         el('tpGainHint').textContent = t(now.gain === 'party' ? 'set.gainHintParty' : 'set.gainHint');
-        el('tpSavingsHint').textContent = t(s.player.savings !== undefined ? 'set.hand' : savings() === undefined ? 'set.savingsNone' : 'set.savingsHint');
+        el('tpSavingsHint').textContent = s.player.savings !== undefined ? t('set.hand') : savings() === undefined ? t('set.savingsNone') : Number.isFinite(s.live?.coin) ? seen : t('set.savingsHint');
         el('tpCoinHint').textContent = t(s.player.coin !== undefined ? 'set.hand' : 'set.coinHint');
         for (const part of modal.querySelectorAll('[data-tp-buying]')) part.hidden = !buying;
         for (const part of modal.querySelectorAll('[data-tp-many]')) part.hidden = slots < 2;
@@ -195,18 +226,18 @@ export function createTalismanWindow(deps) {
         next[slot] = r.talisman; s.draft = null;
         typed({ talismans: next });
     }
-    const settle = (slot, keep) => typed({ talismans: s.talismans.map((x, i) => (i === slot ? settleRoll(x, keep) : x)) });
+    const settle = (slot, useNew) => typed({ talismans: s.talismans.map((x, i) => (i === slot ? settleRoll(x, useNew) : x)) });
     modal.addEventListener('click', (event) => {
         const b = event.target.closest('[data-tp]');
         if (!b) return;
         const slot = Number(b.dataset.slot);
-        ({ start, stop, connect: () => deps.runner.connect(), market: readMarket, edit: () => openEditor(slot), save: saveEditor, cancel: () => { s.draft = null; draw(); }, kept: () => settle(slot, true), refused: () => settle(slot, false) })[b.dataset.tp]?.();
+        ({ start, stop, connect: () => deps.runner.connect(), market: readMarket, edit: () => openEditor(slot), save: saveEditor, cancel: () => { s.draft = null; draw(); }, used: () => settle(slot, true), kept: () => settle(slot, false) })[b.dataset.tp]?.();
     });
     modal.addEventListener('change', (event) => {
         const f = event.target, { tpField } = f.dataset;
         if (tpField === 'lock') { s.draft.lock = Number(f.dataset.row); return; }
         if (tpField) { s.draft[tpField][Number(f.dataset.row)][f.dataset.of] = f.value; delete s.draft.error; return; }
-        if (f.id === 'tpPlayer') { readPage(f.value); drawSettings(); s.job = null; solve(); follow(); }
+        if (f.id === 'tpPlayer') { readPage(f.value); drawSettings(); s.job = null; solve(); follow(); live.ask(); }
         else if (f.id === 'tpBelt') typed({ belt: f.value || null, talismans: s.talismans });
         else if (f.id === 'tpGain') setSetting({ gain: f.value });
     });
@@ -230,9 +261,11 @@ export function createTalismanWindow(deps) {
     modal.addEventListener('show.bs.modal', () => {
         s.open = true; s.message = '';
         readPage(); drawSettings(); draw();
-        deps.runner.open(); readMarket();
+        deps.runner.open(); readMarket(); live.ask();
+        navigator.locks?.request('talismanPlanner', { mode: 'shared' }, () => new Promise((free) => { if (s.open) s.unlock = free; else free(); })).catch(() => {}); // a page that holds a lock is not frozen while it is hidden
     });
-    modal.addEventListener('hide.bs.modal', () => { s.open = false; s.turn++; s.asked = null; clearTimeout(s.poll); for (const id of Object.values(s.typing)) clearTimeout(id); deps.runner.close(); });
+    window.addEventListener('pagehide', () => { if (s.open) live.gone(); });
+    modal.addEventListener('hide.bs.modal', () => { s.open = false; live.gone(); s.unlock?.(); s.unlock = null; s.turn++; s.asked = null; clearTimeout(s.poll); for (const id of Object.values(s.typing)) clearTimeout(id); deps.runner.close(); });
     return {
         runnerChanged() { if (s.open) { draw(); follow(); } },
         languageChanged() { if (s.open) { drawSettings(); draw(); } },
