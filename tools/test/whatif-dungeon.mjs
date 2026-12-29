@@ -195,6 +195,7 @@ const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ..
     const through = withDungeon({ failedShare: 1, failedWave: 20, waveSd50: 0.05 }, { effects: [coffee('stamina', { share: -0.4, waves: 2, loot: 1e6 }), { match: { op: 'enhance', player: 'Alice', slot: 'legs', delta: 1 }, loot: 9e6 }] });
     const on = await runSynthetic(through, { ...DEN, levers: ['drinks', 'equip'], 'max-up': 1, 'max-steps': 1 });
     check('coffees: once they get the party through, the search goes on for its goal', on.result.rankedBy.drinks !== undefined && on.result.rankedBy.result === 'profit' && on.result.steps[0]?.id === 'Alice:legs=crimson_plate_legs+5' && on.result.dungeon.failing && !on.result.dungeon.after.failing, JSON.stringify([on.result.rankedBy, on.result.steps.map((s) => s.id), on.result.dungeon.after?.failedShare]));
+    check('coffees: a Stamina Coffee beside any other is worth the same here, and the party earns nothing to measure 1 % of: the sets nobody can tell apart end as tied after 16 runs', on.result.changes.some((c) => c.why?.out === 'tied' && /drinks/.test(c.desc)) && on.runs < 5000, JSON.stringify([on.runs, on.result.changes.filter((c) => /drinks/.test(c.desc)).slice(0, 3)]));
     const food = await runSynthetic(sc, { ...only, levers: ['foods'] });
     check('foods: a failing party is searched for them too', !food.outcome.stopped && food.result.rankedBy.foods === 'wave' && names.every((p) => food.result.best.foods[p]), JSON.stringify(food.result.rankedBy));
 }

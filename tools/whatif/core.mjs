@@ -138,6 +138,7 @@ export async function main(settings, seams) {
     const options = runOptions({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), moopass: arg('moopass', false) === true, seals: parseSeals(arg('seals', null), data.setups.map((s) => s.name)), tier: Number(arg('tier', 4)), zone: zoneOf(arg('zone', '/actions/combat/infernal_abyss')), cowbells: arg('cowbells', false) === true }, pricesFile);
     // A dungeon (docs/codebase/whatif-dungeons.md): its tiers and party size are the game data's; two goals of its own; --tokens zero counts its tokens as 0.
     const dungeon = dungeonOf(gameMap('actionDetailMap')[options.zone]), dungeonName = options.zone.split('/').pop();
+    const tieRuns = Number(arg('tie-runs', dungeon ? finK : 0)); // (a dungeon) changes of one player still standing together after this many runs each count as tied (rounds.mjs tieOf; 0 = only by the tie width): the pick check has no more
     const tokens = String(arg('tokens', 'shop'));
     if (!['profit', 'exp', ...DUNGEON_GOALS].includes(goal)) throw new Error(`unknown goal ${goal}; goals: profit, exp, and in a dungeon ${DUNGEON_GOALS.join(', ')}`);
     if (!dungeon && DUNGEON_GOALS.includes(goal)) throw new Error(`--goal ${goal} is for a dungeon; ${dungeonName} is none`);
@@ -1034,7 +1035,7 @@ export async function main(settings, seams) {
         // The leaders this race's pick check left out, by ending (the round record's candidates.leftOut, the Search rounds table).
         const leftOutBy = { loss: 0, small: 0, unsure: 0 };
         const fallBack = (failed, limits) => {
-            const back = reopen(cands, failed, { goal, mult: pauseMult, byPlayer, ...limits, payLimit, nearRuns, order: players });
+            const back = reopen(cands, failed, { goal, mult: pauseMult, byPlayer, ...limits, payLimit, nearRuns, tieRuns, order: players });
             stageBack += back.length;
             console.log(`  ${stage}: ${failed.desc} left out by its pick check; ${back.length ? `back in the race: ${back.map((c) => c.desc).join(', ')}` : 'nothing it had put out comes back'}`);
             onBack?.(failed, back);
@@ -1169,7 +1170,7 @@ export async function main(settings, seams) {
             // The elimination rule (rounds.mjs eliminate): per pool, the changes and the current setup; who is out leaves the race (c.out), until what put it out has left (releaseOut).
             // The bar of each player is worked out from the base runs this round already has (no run of its own).
             const barsNow = several ? { bars: new Map(), ties: new Map(), current: false, oneBeater: true } : barsOf(base, maxK * baseMult);
-            const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, ...barsNow, payLimit: several ? 0 : payLimit, nearRuns: several ? 0 : nearRuns, order: players });
+            const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, ...barsNow, payLimit: several ? 0 : payLimit, nearRuns: several ? 0 : nearRuns, tieRuns: several ? 0 : tieRuns, order: players });
             stampOut(cands, { round: stageRound, stage, bars: barsNow.bars, barPct: minGainPct, payLimit }); // why each change that is out went out (result.changes)
             const cont = contention(active.filter((c) => !c.out), { K: leadersK, mult: pauseMult, goal, byPlayer, rank: rankFirst, order: players });
             // The progress row and the table follow the cut at once, not after the leaders' check below (which may take minutes): "In the running" and

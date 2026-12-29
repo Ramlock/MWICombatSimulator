@@ -59,6 +59,8 @@ const outOf = (list, { mult = 3, limits = bars } = {}) => { eliminate(list, { go
     check('rule: a tied pair (same true gain, ranges 3.6K wide each way, best-case gap under Bob\'s tie width, 1 % of his profit) ends on the higher one (shorter payback) and the other is tied', tie['Bob:head+1'] === undefined && tie['Bob:head+2'] === 'tied');
     const wide = outOf([cand('Bob', 'head', 1, 8000), cand('Bob', 'head', 2, 8000)]);
     check('rule: the same pair with wide ranges is not a tie (the error margins are inside the ends)', wide['Bob:head+1'] === undefined && wide['Bob:head+2'] === undefined);
+    const after = (k1, k2, tieRuns) => { const l = [cand('Bob', 'head', 1, 8000), cand('Bob', 'head', 2, 8000)]; l[0].est.seeds = Array(k1).fill(1); l[1].est.seeds = Array(k2).fill(1); eliminate(l, { goal: 'profit', mult: 3, bars, ties: new Map(), payLimit: PAY, tieRuns }); return l.map((c) => c.out ?? '-').join(); };
+    check('rule: with a run limit for ties (a dungeon) that pair is tied once both have those runs, whatever the tie width; with fewer, or with no limit, it is not', after(16, 16, 16) === '-,tied' && after(16, 15, 16) === '-,-' && after(15, 16, 16) === '-,-' && after(99, 99, 0) === '-,-', [after(16, 16, 16), after(16, 15, 16), after(99, 99, 0)].join(' '));
     const cara = outOf([cand('Cara', 'head', 1)]);
     check('rule: a player with no bar is never cut by it (Cara\'s 1K a user change stays standing)', cara['Cara:head+1'] === undefined);
     const pass = outOf([cand('Alice', 'body', 2)]);

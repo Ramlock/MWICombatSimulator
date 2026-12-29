@@ -229,15 +229,16 @@ const rawLo = (c, goal, mult) => { const lo = lowEnd(c, goal, mult); return c.mo
 // The gaps and the tie width are in the unit of rankedOf() (the buyer's net, not per coin), like the bar cut; the error margins are inside the ends, so a wide range is
 // no tie. A change of another player than A's never ties (a pool that mixes players, as the screen stage's, keeps going on it); no tie width above 0 (or an end with no
 // estimate) means no tie. The current setup takes no part.
-function tieOf(list, { goal, mult, ties }) {
+// `tieRuns` (a dungeon; 0 = none): the pool also ends once A and every other standing change have that many runs, however wide their ranges: a party that fails its
+// tier earns about nothing, so 1 % of its profit is no width to wait for, and the runs of one that often fails differ too much ever to come within it.
+function tieOf(list, { goal, mult, ties, tieRuns = 0 }) {
     const live = list.filter((c) => !c.out);
     if (live.length < 2) return;
     const A = live.reduce((a, c) => (bounds(c, goal, mult).v > bounds(a, goal, mult).v ? c : a));
-    const width = ties.get(A.player), hi = rawHi(A, goal, mult);
-    if (!(width > 0) || !Number.isFinite(hi)) return;
-    const others = live.filter((c) => c !== A);
-    const lo = rawLo(A, goal, mult);
-    if (others.every((b) => b.player === A.player && hi - rawLo(b, goal, mult) < width && rawHi(b, goal, mult) - lo < width)) for (const b of others) { b.out = 'tied'; b.tiedTo = A; }
+    const width = ties.get(A.player), hi = rawHi(A, goal, mult), lo = rawLo(A, goal, mult), others = live.filter((c) => c !== A);
+    const ran = (c) => !c.est?.look && (c.est?.seeds?.length ?? 0) >= tieRuns, long = tieRuns > 0 && live.every(ran);
+    if (!Number.isFinite(hi) || !(width > 0 || long)) return;
+    if (others.every((b) => b.player === A.player && (long || (hi - rawLo(b, goal, mult) < width && rawHi(b, goal, mult) - lo < width)))) for (const b of others) { b.out = 'tied'; b.tiedTo = A; }
 }
 // The one place that brings a change back into the race without a failed pick check: its `out` is cleared. Used by eliminate() after every cut and by the race
 // after the pick check refutes a leader. Returns the changes that came back.
@@ -315,7 +316,7 @@ export function partyLoses(c, { goal, mult }) {
 // `current` false: the current setup is no candidate (severalEnd below: whole loadouts at one level, which only another loadout can beat).
 // `oneBeater`: a change is judged against the highest lower end alone and keeps that one in `beatenBy`: who goes out is the same, and thousands of changes do
 // not each hold a list of thousands.
-export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), ties = new Map(), payLimit = 0, nearRuns = 0, order = [], current = true, oneBeater = false }) {
+export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), ties = new Map(), payLimit = 0, nearRuns = 0, tieRuns = 0, order = [], current = true, oneBeater = false }) {
     const groups = new Map();
     for (const c of cands) {
         if (c.refuted || c.timeOnly) continue;
@@ -340,7 +341,7 @@ export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(
             for (const c of list) if (!c.out) { const by = beaters(c); if (by.length) { c.out = 'beaten'; c.beatenBy = by; } }
             stopNear(list, { goal, mult, bars, nearRuns });
         } while (releaseOut(list).length);
-        tieOf(list, { goal, mult, ties });
+        tieOf(list, { goal, mult, ties, tieRuns });
         pools.push({ key, player: byPlayer ? list[0].player : null, changes: list.filter((c) => !c.out), noChange: current && !inRace().some((e) => e !== CURRENT && spanOf(e, goal, mult).lo > 0), size: list.length });
     }
     return pools;
