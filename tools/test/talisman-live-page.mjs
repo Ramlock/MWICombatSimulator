@@ -99,6 +99,8 @@ try {
     check('the game page opens: its Coin and its belt stand in the window, and it gets the step', a.kind === 'step' && a.slot === 0 && a.step.action === 'reshaping' && a.step.price === 1.6e6 && await until(async () => (await p.of('tpSavings')) === '55,000,000' && (await p.of('tpBeltHint')) === 'live from the game' && (await p.of('tpSavingsHint')) === 'live from the game'), list([a, await p.of('tpSavings')]));
     check('the window says that nothing has to be typed', (await p.text()).includes('comes here by itself') && !(await p.text()).includes('Type the new lines'), await p.text());
     check('the figures of its reason go with it, and that the values are of another party', a.profit > a.now && a.cost > 0 && a.margin > 0 && a.limit === 180 && a.stale === true, list(a));
+    check('the names go with it in every language, whatever the page\'s own', a.names?.en['/items/reshaping_orb'] === 'Reshaping Orb' && a.names.pt['/items/reshaping_orb'] === 'Orbe de Remodelação' && a.names.zh['/items/reshaping_orb'] === '重塑灵珠', list(a.names));
+    { const lines = await p.js(`['en', 'pt', 'zh'].map((l) => i18next.t('common:talismans.names.echo', { lng: l }))`); check('a line no game text names is loaded in every language too', new Set(lines).size === 3 && lines[0] === 'Echo' && lines[1] === 'Eco', list(lines)); }
     await p.shot('live-step');
 
     a = await g.answer(await g.now(HELD.keep));

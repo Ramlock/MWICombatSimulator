@@ -2603,9 +2603,144 @@
             view() { return { state, message: extra, talismans: me ? me.talismans : [], belt: me ? me.belt : null, answer: answer && me && answer.sig === me.sig ? answer : null }; },
         };
     }
+    // ---- What the game page says of the planner's answer ----
+    // Words between stars are bold. {talisman} is `here` on the talisman the box stands at, else `nth`. The two buttons are called what the game calls them.
+    const TALISMAN_TEXT = {
+        en: {
+            who: 'Combat Tracker', use: 'Use New Roll', keep: 'Keep Current', here: 'this talisman', nth: 'talisman {n}', and: ', ',
+            better: 'It is worth *{by}* more to you over {limit} days than going on from the current modifiers.', betterParty: 'It is worth *{by}* more to the party over {limit} days than going on from the current modifiers.',
+            worse: 'The new roll is worth *{by}* less to you over {limit} days than going on from the current modifiers.', worseParty: 'The new roll is worth *{by}* less to the party over {limit} days than going on from the current modifiers.',
+            same: 'The new roll is worth no more than the current modifiers.', combat: 'The game refuses *Use New Roll* while you are in combat.', combatStep: 'The game refuses this while you are in combat.',
+            after: 'After that: {step}.', roll: '*{item}* on {talisman}, {price}', upgrade: 'add a line to {talisman} with *{item}*, {price}', bind: 'lock *{line}* on {talisman} with *{item}*, {price}', unlock: 'unlock the locked line of {talisman}, for free', create: 'make {talisman} with *{item}*, {price}', belt: 'buy *{item}*, {price}', stop: '{talisman} is done',
+            free: 'Unlock', onRoll: 'Use it on *{talisman}*.', onUpgrade: 'Add a line to *{talisman}* with it.', onBind: 'Lock *{line}* on *{talisman}* with it.', onUnlock: 'Unlock the locked line of *{talisman}*. It is free.', onCreate: 'Make *{talisman}* with it.', focus: 'Focus on: *{lines}*.',
+            whyFocus: 'The grades stay, only the line types change.', whyMutation: 'Two of its lines are rolled anew, the others stay.', whyAttunement: 'The line types stay, each grade may go one up or down.', whyExchange: 'The line types stay, their grades change places.',
+            plan: 'Finishing {talisman} takes {cost} on average from here and ends at *{gain}* per day: it pays back within your {limit} days.', planParty: 'Finishing {talisman} takes {cost} on average from here and ends at *{gain}* per day for the party: it pays back within your {limit} days.',
+            belts: 'The best plan with it costs {cost} in all and earns you *{gain}* per day: it pays back within your {limit} days.', beltsParty: 'The best plan with it costs {cost} in all and earns the party *{gain}* per day: it pays back within your {limit} days.', bigger: 'Your talismans are done, and this belt pays back within {limit} days.',
+            done: 'Done', doneWhy: "No roll and no bigger belt pays back within {limit} days at today's prices.", earn: 'Your talismans earn you *{gain}* per day.', earnParty: 'Your talismans earn the party *{gain}* per day.',
+            wait: 'Wait', noBelt: "No belt pays back within {limit} days at today's prices.", noTalisman: "No talisman pays back within {limit} days at today's prices.",
+            stale: 'What each line is worth to you was measured before your setup, your party, the place or the rules changed: measure again before you buy.',
+            working: 'Working it out…', workingWhy: 'The planner is working out your next step.', closed: 'Planner page closed', closedWhy: 'Open the Talisman planner on the simulator page and leave the tab open: it works out the next step.', said: 'At {time} it said: {step}.', open: 'Open the simulator page',
+            measure: 'Not measured yet', measureWhy: 'The planner does not know yet what each line is worth to you. Click *{button}* on its page; it can take up to {time}.', more: 'The last measurement is not enough for these settings or prices. Click *{button}* on the planner page; it can take up to {time}.', start: 'Start', goOn: 'Go on', min: '{n} min', hours: '{h} h {n} min',
+            measuring: 'Measuring', measuringWhy: 'The planner is measuring what each line is worth to you. The next step then comes here by itself.', left: 'At most {time} left.', look: 'Look at the planner page', lookWhy: 'It has no answer for the talismans you have in the game now. Look there for lines you typed, prices that did not load, or two players with one name.', other: 'Another player is chosen', otherWhy: 'The planner page shows *{shown}*. Choose *{name}* there to get your next step here.',
+        },
+        pt: {
+            who: 'Combat Tracker', use: 'Usar novo resultado', keep: 'Manter atuais', here: 'este talismã', nth: 'talismã {n}', and: ', ',
+            better: 'Ele vale *{by}* a mais para você em {limit} dias do que seguir com os modificadores atuais.', betterParty: 'Ele vale *{by}* a mais para o grupo em {limit} dias do que seguir com os modificadores atuais.',
+            worse: 'O novo resultado vale *{by}* a menos para você em {limit} dias do que seguir com os modificadores atuais.', worseParty: 'O novo resultado vale *{by}* a menos para o grupo em {limit} dias do que seguir com os modificadores atuais.',
+            same: 'O novo resultado não vale mais do que os modificadores atuais.', combat: 'O jogo recusa *Usar novo resultado* enquanto você está em combate.', combatStep: 'O jogo recusa isto enquanto você está em combate.',
+            after: 'Depois disso: {step}.', roll: '*{item}* em: {talisman}, {price}', upgrade: 'adicionar um modificador com *{item}* em: {talisman}, {price}', bind: 'bloquear *{line}* com *{item}* em: {talisman}, {price}', unlock: 'desbloquear, de graça, o modificador bloqueado em: {talisman}', create: 'fazer o {talisman} com *{item}*, {price}', belt: 'comprar *{item}*, {price}', stop: '{talisman} está pronto',
+            free: 'Desbloquear', onRoll: 'Use em: *{talisman}*.', onUpgrade: 'Adicione um modificador com ele em: *{talisman}*.', onBind: 'Bloqueie *{line}* com ele em: *{talisman}*.', onUnlock: 'Desbloqueie o modificador bloqueado em: *{talisman}*. É grátis.', onCreate: 'Faça o *{talisman}* com ele.', focus: 'Foco em: *{lines}*.',
+            whyFocus: 'Os graus ficam, só mudam os tipos dos modificadores.', whyMutation: 'Dois dos modificadores são sorteados de novo, os outros ficam.', whyAttunement: 'Os tipos ficam, cada grau pode subir ou descer um.', whyExchange: 'Os tipos ficam, os graus trocam de lugar entre si.',
+            plan: 'Terminar {talisman} custa em média mais {cost} daqui em diante e chega a *{gain}* por dia: se paga dentro dos seus {limit} dias.', planParty: 'Terminar {talisman} custa em média mais {cost} daqui em diante e chega a *{gain}* por dia para o grupo: se paga dentro dos seus {limit} dias.',
+            belts: 'O melhor plano com ele custa {cost} ao todo e rende a você *{gain}* por dia: se paga dentro dos seus {limit} dias.', beltsParty: 'O melhor plano com ele custa {cost} ao todo e rende ao grupo *{gain}* por dia: se paga dentro dos seus {limit} dias.', bigger: 'Seus talismãs estão prontos, e este cinto se paga em {limit} dias.',
+            done: 'Pronto', doneWhy: 'Nenhum orbe e nenhum cinto maior se paga em {limit} dias aos preços de hoje.', earn: 'Seus talismãs rendem a você *{gain}* por dia.', earnParty: 'Seus talismãs rendem ao grupo *{gain}* por dia.',
+            wait: 'Espere', noBelt: 'Nenhum cinto se paga em {limit} dias aos preços de hoje.', noTalisman: 'Nenhum talismã se paga em {limit} dias aos preços de hoje.',
+            stale: 'O quanto cada modificador vale para você foi medido antes de mudar a sua configuração, o grupo, o lugar ou as regras: meça de novo antes de comprar.',
+            working: 'Calculando…', workingWhy: 'O planejador está calculando o seu próximo passo.', closed: 'Página do planejador fechada', closedWhy: 'Abra o Planejador de talismãs na página do simulador e deixe a aba aberta: ele calcula o próximo passo.', said: 'Última resposta dele, {time}: {step}.', open: 'Abrir a página do simulador',
+            measure: 'Ainda não medido', measureWhy: 'O planejador ainda não sabe quanto cada modificador vale para você. Clique em *{button}* na página dele; pode levar até {time}.', more: 'A última medição não basta para estas configurações ou preços. Clique em *{button}* na página do planejador; pode levar até {time}.', start: 'Iniciar', goOn: 'Continuar', min: '{n} min', hours: '{h} h {n} min',
+            measuring: 'Medindo', measuringWhy: 'O planejador está medindo quanto cada modificador vale para você. Depois, o próximo passo aparece aqui sozinho.', left: 'No máximo mais {time}.', look: 'Veja a página do planejador', lookWhy: 'Ele não tem resposta para os talismãs que você tem agora no jogo. Procure lá modificadores que você digitou, preços que não carregaram, ou dois jogadores com o mesmo nome.', other: 'Outro jogador está escolhido', otherWhy: 'A página do planejador mostra *{shown}*. Escolha *{name}* lá para ver o seu próximo passo aqui.',
+        },
+        zh: {
+            who: 'Combat Tracker', use: '使用新结果', keep: '保留当前', here: '此符石', nth: '符石 {n}', and: '、',
+            better: '与在当前词条上继续相比，它在 {limit} 天内为你多带来 *{by}*。', betterParty: '与在当前词条上继续相比，它在 {limit} 天内为队伍多带来 *{by}*。',
+            worse: '与在当前词条上继续相比，新结果在 {limit} 天内让你少得 *{by}*。', worseParty: '与在当前词条上继续相比，新结果在 {limit} 天内让队伍少得 *{by}*。',
+            same: '新结果不比当前词条更有价值。', combat: '战斗中，游戏不允许*使用新结果*。', combatStep: '战斗中，游戏不允许此操作。',
+            after: '之后：{step}。', roll: '在{talisman}上使用*{item}*，{price}', upgrade: '用*{item}*为{talisman}添加一个词条，{price}', bind: '用*{item}*锁定{talisman}上的*{line}*，{price}', unlock: '解锁{talisman}上锁定的词条，免费', create: '用*{item}*制作{talisman}，{price}', belt: '购买*{item}*，{price}', stop: '{talisman}已完成',
+            free: '解锁', onRoll: '用在*{talisman}*上。', onUpgrade: '用它为*{talisman}*添加一个词条。', onBind: '用它锁定*{talisman}*上的*{line}*。', onUnlock: '解锁*{talisman}*上锁定的词条，免费。', onCreate: '用它制作*{talisman}*。', focus: '专注：*{lines}*。',
+            whyFocus: '等级不变，只改变词条种类。', whyMutation: '重新洗练其中两个词条，其余不变。', whyAttunement: '词条种类不变，每个等级可能升降一级。', whyExchange: '词条种类不变，等级互相交换。',
+            plan: '从现在起完成{talisman}，平均还需 {cost}，最终每天 *{gain}*：能在你的 {limit} 天期限内回本。', planParty: '从现在起完成{talisman}，平均还需 {cost}，最终每天为队伍带来 *{gain}*：能在你的 {limit} 天期限内回本。',
+            belts: '配合它的最佳方案总花费 {cost}，每天为你带来 *{gain}*：能在你的 {limit} 天期限内回本。', beltsParty: '配合它的最佳方案总花费 {cost}，每天为队伍带来 *{gain}*：能在你的 {limit} 天期限内回本。', bigger: '你的符石已经完成，这条腰带能在 {limit} 天内回本。',
+            done: '完成', doneWhy: '按今天的价格，任何洗练或更大的腰带都无法在 {limit} 天内回本。', earn: '你的符石每天为你带来 *{gain}*。', earnParty: '你的符石每天为队伍带来 *{gain}*。',
+            wait: '等待', noBelt: '按今天的价格，没有腰带能在 {limit} 天内回本。', noTalisman: '按今天的价格，没有符石能在 {limit} 天内回本。',
+            stale: '每个词条对你的价值是在你的配置、队伍、地点或规则改变之前测量的：购买前请重新测量。',
+            working: '正在计算…', workingWhy: '规划器正在计算你的下一步。', closed: '规划器页面已关闭', closedWhy: '在模拟器页面打开符石规划器，并保持标签页打开：它会计算下一步。', said: '它在 {time} 给出：{step}。', open: '打开模拟器页面',
+            measure: '尚未测量', measureWhy: '规划器还不知道每个词条对你的价值。在它的页面点击*{button}*，最多需要 {time}。', more: '上次测量对现在的设置或价格不够用。在规划器页面点击*{button}*，最多需要 {time}。', start: '开始', goOn: '继续', min: '{n} 分钟', hours: '{h} 小时 {n} 分钟',
+            measuring: '正在测量', measuringWhy: '规划器正在测量每个词条对你的价值，之后下一步会自动显示在这里。', left: '最多还需 {time}。', look: '请查看规划器页面', lookWhy: '它没有适用于你游戏中现在的符石的答案。请在那里检查：你填写过的词条、未能加载的价格，或两个同名的玩家。', other: '选择了其他玩家', otherWhy: '规划器页面显示的是 *{shown}*。在那里选择 *{name}*，这里就会显示你的下一步。',
+        },
+    };
+    // Coin as the planner's page writes it (src/numberFormat.js): 9,999, then 10k to 9,999k, then 10M.
+    function shortCoin(v) {
+        const [d, unit] = [[1, ''], [1e3, 'k'], [1e6, 'M'], [1e9, 'B'], [1e12, 'T']].find(([base], i) => i === 4 || Math.round(Math.abs(v) / base) <= 9999);
+        return String(Math.round(v / d)).replace(/\B(?=(\d{3})+$)/g, ',') + unit;
+    }
+    // view: createTalismanLink's view(). o: { lang, name (the character's), fighting, slot (of the talisman the box stands at, from 0; none: every talisman is named by its
+    // number) }. Returns { tone ('good' | 'hold' | 'step' | 'off'), big, item (whose picture stands before `big`, or null), lines, open (offer the simulator page) }, or null: nothing to say.
+    function talismanSays(view, o) {
+        const lang = String(o.lang || '').toLowerCase().split('-')[0], L = TALISMAN_TEXT[Object.prototype.hasOwnProperty.call(TALISMAN_TEXT, lang) ? lang : 'en'], own = L === TALISMAN_TEXT.en ? 'en' : lang;
+        const plain = (s) => String(s).replace(/\*/g, ''), put = (key, p) => L[key].replace(/\{(\w+)\}/g, (_, k) => plain(p[k]));
+        const m = view.message || {}, box = (tone, big, lines, more) => ({ tone, big, item: null, lines: lines.filter(Boolean), open: false, ...more });
+        const span = (minutes) => { const n = Math.max(1, Math.ceil(minutes)); return n < 60 ? put('min', { n }) : put('hours', { h: Math.floor(n / 60), n: n % 60 }); };
+        const nameOf = (a, id) => (a.names && ((a.names[own] || {})[id] || (a.names.en || {})[id])) || plainName(id);
+        const gain = (v, margin) => shortCoin(v) + (margin ? ' ± ' + shortCoin(margin) : '');
+        const kindOf = (action) => (['upgrade', 'bind', 'unlock', 'create', 'belt', 'stop'].includes(action) ? action : 'roll');
+        const partsOf = (a) => { const s = a.step || {}; return { talisman: a.slot === o.slot && s.action !== 'create' ? L.here : put('nth', { n: a.slot + 1 }), item: s.item ? (s.count > 1 ? s.count + ' × ' : '') + nameOf(a, s.item) : '', price: shortCoin(s.price || 0), line: s.lock ? nameOf(a, s.lock.id) + ' G' + s.lock.grade : '' }; };
+        const stepOf = (a) => put(a.step.action === 'leave empty' ? 'stop' : kindOf(a.step.action), partsOf(a));
+        const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1), party = (a, key) => key + (a.gain === 'party' ? 'Party' : '');
+        function answerBox(a) {
+            const p = partsOf(a), { limit } = a, stale = a.stale ? L.stale : '';
+            if (a.kind === 'keep') {
+                const by = Math.abs(a.by) < 0.5 ? L.same : put(party(a, a.useNew ? 'better' : 'worse'), { by: shortCoin(Math.abs(a.by)), limit });
+                return box(a.useNew ? 'good' : 'hold', a.useNew ? L.use : L.keep, [a.useNew && o.fighting ? L.combat : '', by, L.after.split('{step}').join(stepOf(a)), stale]);
+            }
+            if (a.kind === 'step') {
+                const { action, focus } = a.step, kind = kindOf(action), plan = { talisman: p.talisman, cost: shortCoin(a.cost || 0), gain: gain(a.profit || 0, a.margin), limit };
+                if (kind === 'belt') return box('step', p.item + ' · ' + p.price, [a.cost === undefined ? put('bigger', { limit }) : put(party(a, 'belts'), plan), stale], { item: a.step.item });
+                const why = { focus: L.whyFocus, mutation: L.whyMutation, attunement: L.whyAttunement, exchange: L.whyExchange }[action];
+                return box('step', kind === 'unlock' ? L.free : p.item + ' · ' + p.price, [
+                    kind === 'upgrade' && o.fighting ? L.combatStep : '', kind === 'roll' && a.slot === o.slot ? '' : put('on' + upper(kind), p),
+                    focus && focus.length ? put('focus', { lines: focus.map((id) => nameOf(a, id)).join(L.and) }) : '', why || '', put(party(a, 'plan'), plan), stale], { item: a.step.item || null });
+            }
+            if (a.kind === 'done') return box('good', L.done, [put('doneWhy', { limit }), a.earns ? put(party(a, 'earn'), { gain: gain(a.earns, a.earnsMargin) }) : '', stale]);
+            return box('off', L.wait, [put(view.belt ? 'noTalisman' : 'noBelt', { limit }), stale]);
+        }
+        // An answer in a few words, for the line under "closed".
+        const briefly = (a) => (a.kind === 'keep' ? '*' + (a.useNew ? L.use : L.keep) + '*' : a.kind === 'step' ? stepOf(a) : '*' + (a.kind === 'done' ? L.done : L.wait) + '*');
+        const at = (t) => { const d = new Date(t), two = (n) => String(n).padStart(2, '0'), day = (x) => x.getFullYear() + '-' + two(x.getMonth() + 1) + '-' + two(x.getDate()), now = new Date(o.now === undefined ? Date.now() : o.now); return (day(d) === day(now) ? '' : day(d) + ' ') + two(d.getHours()) + ':' + two(d.getMinutes()); };
+        if (view.state === 'answer') return view.answer ? answerBox(view.answer) : null;
+        if (view.state === 'working') return box('off', L.working, [L.workingWhy]);
+        if (view.state === 'closed') { const a = view.answer; return box('off', L.closed, [L.closedWhy, a ? put('said', { time: at(a.at), step: '{step}' }).split('{step}').join(briefly(a)) : ''], { open: true }); }
+        if (view.state === 'measure') return m.running ? box('off', L.measuring, [L.measuringWhy, m.left ? put('left', { time: span(m.left / 60) }) : '']) : box('off', L.measure, [put(m.more ? 'more' : 'measureWhy', { button: m.goOn ? L.goOn : L.start, time: span((m.takes || 60) / 60) })]);
+        if (view.state === 'look') return box('off', L.look, [L.lookWhy]);
+        if (view.state === 'other') return box('off', L.other, [put('otherWhy', { shown: m.shown || '?', name: o.name || '?' })]);
+        return null;
+    }
+    // The box itself, an element of its own that stands wherever it is put: a shadow root, so the game's styles do not reach it and its own do not reach the game. It holds no
+    // button, only a link to the simulator page. show(says, sprite): says from talismanSays, null hides it; sprite: the address of the game's item pictures, or ''.
+    const TALISMAN_CSS = `:host{all:initial;display:block}:host([hidden]){display:none}
+.tk{box-sizing:border-box;border-radius:4px;border:1px solid #5b8cff;border-left-width:4px;background:#1f2747;padding:8px 12px;font:14px/1.45 Roboto,"Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;gap:4px;color:#e7e7e7;text-align:left;overflow-wrap:anywhere;color-scheme:dark}
+.top{display:flex;align-items:center;gap:8px;justify-content:space-between}.big{font-size:17px;font-weight:600;display:flex;align-items:center;gap:6px;color:#a9c2ff}.who{font-size:12px;color:#98a7e9;white-space:nowrap}
+.good{border-color:#3f9e74;background:#17362e}.good .big{color:#6fe0ae}.hold{border-color:#c98a2b;background:#3a2c17}.hold .big{color:#ffc266}.off{border-color:#5d6684;background:#232840}.off .big{color:#cfd5ea}
+svg{width:24px;height:24px;flex:none}b{font-weight:600}a{color:#a9c2ff}`;
+    function createTalismanBox(doc, url, lang) {
+        const host = doc.createElement('div'), root = host.attachShadow({ mode: 'open' }), style = doc.createElement('style');
+        const add = (parent, tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; parent.appendChild(e); return e; };
+        let shown = '', body = null;
+        host.setAttribute('data-mwics-talisman', ''); host.hidden = true;
+        style.textContent = TALISMAN_CSS; root.appendChild(style);
+        return {
+            host,
+            show(says, sprite) {
+                const L = TALISMAN_TEXT[String(lang() || '').toLowerCase().split('-')[0]] || TALISMAN_TEXT.en, key = JSON.stringify([says, sprite, L.who, L.open]);
+                if (key === shown) return;
+                shown = key; host.hidden = !says;
+                if (body) body.remove();
+                body = null;
+                if (!says) return;
+                body = add(root, 'div', 'tk ' + says.tone);
+                const top = add(body, 'div', 'top'), big = add(top, 'div', 'big');
+                if (says.item && sprite) {
+                    const NS = 'http://www.w3.org/2000/svg', svg = doc.createElementNS(NS, 'svg'), use = doc.createElementNS(NS, 'use');
+                    use.setAttribute('href', sprite + '#' + says.item.split('/').pop()); svg.setAttribute('aria-hidden', 'true'); svg.appendChild(use); big.appendChild(svg);
+                }
+                add(big, 'span', '', says.big); add(top, 'span', 'who', L.who);
+                for (const text of says.lines) { const line = add(body, 'div', 'line'); text.split('*').forEach((part, i) => { if (part) add(line, i % 2 ? 'b' : 'span', '', part); }); }
+                if (says.open) { const a = add(add(body, 'div', 'act'), 'a', '', L.open); a.href = url; a.target = '_blank'; a.rel = 'noopener'; }
+            },
+        };
+    }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { LINK, talismanLinkState, createTalismanLink, serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, sourceLines, gainLines, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
+        module.exports = { LINK, talismanLinkState, createTalismanLink, TALISMAN_TEXT, talismanSays, createTalismanBox, shortCoin, serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, sourceLines, gainLines, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
         return;
     }
 
@@ -2621,7 +2756,7 @@
     const TYPE_RE = /"type"\s*:\s*"([a-z_]+)"/;
     const SOCKET_CHARACTER_RE = /[?&]characterId=(\d+)/; // the game's socket address names the character the page plays
     function loadRecToggles() {
-        const first = { recorder: true, selfOnly: false, damagePanel: true, itemLines: true, autoReload: true };
+        const first = { recorder: true, selfOnly: false, damagePanel: true, itemLines: true, talismanBox: true, autoReload: true };
         try { return { ...first, ...(JSON.parse(GM_getValue(RECORDER_KEY, '{}')) || {}) }; } catch { return first; }
     }
     let recToggles = loadRecToggles();
@@ -2793,6 +2928,7 @@
         if (type === 'party_updated') noteParty(obj && obj.partyInfo);
         else if (type === 'actions_updated') liveActions = applyActionsUpdate(liveActions, obj && obj.endCharacterActions);
         publishSnapshot();
+        drawTalismanBox(); // a fight that begins or ends changes what the game allows
     }
     function noteBattle(obj) { const m = trimBattle(obj); if (m.length) { grp.members = m; partyNewer = false; grp.fightStart = fightStartOf(obj); saveGroup(); publishSnapshot(); } }
     function noteProfile(obj) {
@@ -2866,12 +3002,29 @@
         if (!canLink()) return;
         talismanLink = createTalismanLink({
             now: () => Date.now(), later: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
-            send: (m) => GM_setValue(LINK.GAME_KEY, JSON.stringify(m)), changed: () => {},
+            send: (m) => GM_setValue(LINK.GAME_KEY, JSON.stringify(m)), changed: drawTalismanBox,
             load: (id) => { try { return JSON.parse(GM_getValue(TALISMAN_ANSWER_PREFIX + id, 'null')); } catch { return null; } },
             save: (id, a) => GM_setValue(TALISMAN_ANSWER_PREFIX + id, JSON.stringify(a)),
         });
         GM_addValueChangeListener(LINK.PLANNER_KEY, (_key, _was, text) => { try { if (talismanLink) talismanLink.take(JSON.parse(text)); } catch (err) { console.error('[MWI Combat Tracker] ' + new Date().toISOString() + ' could not read the talisman planner', err); } });
         page.addEventListener('pagehide', () => { if (talismanLink) talismanLink.bye(); });
+    }
+    // What the planner says, shown on the game page: it only shows, nothing is pressed or sent. The switch in the settings takes it away; the link itself goes on.
+    const SIM_PAGE = 'https://ramlock.github.io/MWICombatSimulator/';
+    let talismanBox = null;
+    function fightingNow() { const f = liveFight(Date.now()); return !!f && f.kind !== 'idle' && (!f.status || f.status === 'battling'); }
+    function itemPictures() { const use = document.querySelector('use[href*="items_sprite"]'); return use ? use.getAttribute('href').split('#')[0] : ''; }
+    function drawTalismanBox() {
+        if (!talismanBox) return;
+        try {
+            const who = whoPlays();
+            talismanBox.show(talismanLink ? talismanSays(talismanLink.view(), { lang: gameLang(), name: who && who.name, fighting: fightingNow() }) : null, itemPictures());
+        } catch (err) { talismanBox.host.remove(); talismanBox = null; console.error('[MWI Combat Tracker] ' + new Date().toISOString() + ' talisman box turned off by an error; the recording goes on', err); }
+    }
+    function syncTalismanBox() {
+        const want = !!recToggles.talismanBox && !!recToggles.recorder && canLink() && typeof Element !== 'undefined' && !!Element.prototype.attachShadow;
+        if (want && !talismanBox) { talismanBox = createTalismanBox(document, SIM_PAGE, gameLang); drawTalismanBox(); }
+        if (!want && talismanBox) { talismanBox.host.remove(); talismanBox = null; }
     }
     // On the simulator page the script only passes the two directions on, between its storage and the planner window; a page without that window is told nothing.
     function startPlannerRelay() {
@@ -3247,13 +3400,13 @@
         sep.textContent = 'Combat recorder (loot, damage, healing, buffs; kept in this browser, and appended to a file by the helper)';
         sep.style.cssText = 'font-weight:bold;margin:12px 0 4px';
         box.appendChild(sep);
-        for (const [key, label] of [['recorder', 'Combat recorder'], ['sendToHelper', 'Send to the helper (the script asks the helper for its token; the menu entry Set helper token overrides it)'], ['selfOnly', 'Only my own data (leave the other party members out of the recording and of what is sent to the helper)'], ['damagePanel', 'Damage panel over the game during fights (needs the combat recorder; it shows the whole party and sends nothing)'], ['itemLines', "On an item's tooltip, what it would do to your damage (needs the combat recorder)"], ['autoReload', 'Reload the game page by itself when the recording has stopped (needs the combat recorder; at most once an hour, after a countdown you can refuse)']]) {
+        for (const [key, label] of [['recorder', 'Combat recorder'], ['sendToHelper', 'Send to the helper (the script asks the helper for its token; the menu entry Set helper token overrides it)'], ['selfOnly', 'Only my own data (leave the other party members out of the recording and of what is sent to the helper)'], ['damagePanel', 'Damage panel over the game during fights (needs the combat recorder; it shows the whole party and sends nothing)'], ['itemLines', "On an item's tooltip, what it would do to your damage (needs the combat recorder)"], ['talismanBox', 'What to do next with your talismans, from the Talisman planner of the simulator page (needs the combat recorder, and the planner open in another tab)'], ['autoReload', 'Reload the game page by itself when the recording has stopped (needs the combat recorder; at most once an hour, after a countdown you can refuse)']]) {
             const row = document.createElement('label');
             row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:4px 0;cursor:pointer';
             const cb = document.createElement('input');
             cb.type = 'checkbox';
             cb.checked = key === 'sendToHelper' ? sendToHelperOn() : !!recToggles[key];
-            cb.addEventListener('change', () => { recToggles[key] = cb.checked; GM_setValue(RECORDER_KEY, JSON.stringify(recToggles)); if (key === 'sendToHelper') markHelper(); if (key === 'sendToHelper' && cb.checked) { sink.scan(true); sink.flush(); askForToken(); } if (key === 'recorder' && cb.checked) askForToken(); if (key === 'recorder' || key === 'damagePanel' || key === 'itemLines') syncPanel(); });
+            cb.addEventListener('change', () => { recToggles[key] = cb.checked; GM_setValue(RECORDER_KEY, JSON.stringify(recToggles)); if (key === 'sendToHelper') markHelper(); if (key === 'sendToHelper' && cb.checked) { sink.scan(true); sink.flush(); askForToken(); } if (key === 'recorder' && cb.checked) askForToken(); if (key === 'recorder' || key === 'damagePanel' || key === 'itemLines') syncPanel(); if (key === 'recorder' || key === 'talismanBox') syncTalismanBox(); });
             row.appendChild(cb);
             row.appendChild(document.createTextNode(label));
             box.appendChild(row);
@@ -3731,6 +3884,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     if (!/(^|\.)milkywayidle\.com$/.test(typeof location !== 'undefined' ? location.hostname : 'www.milkywayidle.com')) { startSim(); return; }
     loadRecorded();
     startTalismanLink();
+    syncTalismanBox();
     hook();
     setInterval(() => lookForSilence(Date.now()), SILENCE.LOOK_MS);
     syncPanel();

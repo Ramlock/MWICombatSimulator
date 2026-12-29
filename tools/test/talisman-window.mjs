@@ -8,7 +8,7 @@ import { buildDtos } from '../whatif/engine.mjs';
 import { HELD, T, WITH, WITHOUT, exported, items, market, rules, scenario, wearing } from './synthetic/talisman-window.mjs';
 import { beltsOf } from '../talisman/values/wait.mjs';
 import { beltOn, importMark, isStale, measureBody, measureKey, readStore, readTalisman, roundTime, settleRoll, settledSetup, talismansOf, typedTalisman, withBelt, writeStore } from '../../src/talisman/model.mjs';
-import { FROM_GAME, TO_GAME, V, answerFor, createLive } from '../../src/talisman/live.mjs';
+import { FROM_GAME, LANGUAGES, TO_GAME, V, answerFor, createLive, namesFor } from '../../src/talisman/live.mjs';
 import { againHtml, answerBand, beltsHtml, biggerHtml, cardsHtml, measureBand, timeText, watchHtml } from '../../src/talisman/view.mjs';
 
 let fails = 0;
@@ -57,6 +57,11 @@ const belts = beltsOf(items), sc = scenario(), [aster, briar] = sc.players, DRAG
     check(keep.useNew === true && keep.by === 1e6 && keep.slot === 1 && same(keep.step, { action: 'focus', item: '/items/focus_orb', count: 1, price: 8, focus: ['echo'] }), 'a waiting roll: which button, what the new lines are worth more, and the step after it', JSON.stringify(keep));
     check(same([step.cost, step.profit, step.margin, step.now, step.earns, step.step.lock], [90, 70, 5, 10, 20, { id: 'armor', grade: 2 }]), 'a step: its figures and the line to lock', JSON.stringify(step));
     check(same(answerFor({ kind: 'step', step: { action: 'belt', item: DRAGON, count: 1, price: 3 }, plan: { cost: 9, profit: 4, profitMargin: 1 } }, x), { state: 'answer', kind: 'step', ...x, step: { action: 'belt', item: DRAGON, count: 1, price: 3 }, cost: 9, profit: 4, margin: 1 }) && same(answerFor({ kind: 'wait' }, x), { state: 'answer', kind: 'wait', ...x }), 'a belt to buy, and nothing to buy');
+}
+
+{
+    const say = { item: (hrid, lng) => lng + ' ' + hrid, line: (id, lng) => lng + ' ' + id }, { names } = namesFor({ step: { item: '/items/focus_orb', focus: ['echo'], lock: { id: 'smite', grade: 2 } } }, say);
+    check(same(Object.keys(names), LANGUAGES) && LANGUAGES.every((l) => same(names[l], { '/items/focus_orb': l + ' /items/focus_orb', echo: l + ' echo', smite: l + ' smite' })) && same(namesFor({ kind: 'wait' }, say), {}), 'an answer brings the names of its item and its lines in every language');
 }
 
 // ---- the measurement ----

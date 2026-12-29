@@ -8,12 +8,12 @@ import { measureTime } from '../../tools/talisman/values/lines.mjs';
 import { beltsOf } from '../../tools/talisman/values/wait.mjs';
 import { makeRules } from '../../tools/talisman/rollplan/rules.mjs';
 import { API, SETTINGS, SETTINGS_KEY, WATCH_DAYS, beltOn, importMark, isStale, measureBody, measureKey, playerKey, readStore, settleRoll, settledSetup, talismansOf, typedTalisman, writeStore } from './model.mjs';
-import { MARKET_OLD_MS, answerFor, createLive } from './live.mjs';
+import { MARKET_OLD_MS, answerFor, createLive, namesFor } from './live.mjs';
 import { againHtml, answerBand, band, beltsHtml, biggerHtml, button, cardsHtml, esc, measureBand, watchHtml } from './view.mjs';
 
 const POLL_MS = 2000, TYPING_MS = 600;
 
-// deps: { t(key, params) (common:talismanPlanner.*), link(key) (common:whatIf.link.*), item(hrid), line(id), items, abilities, modifiers, info (the game's records), guildLevels(setup), parseNumber,
+// deps: { t(key, params) (common:talismanPlanner.*), link(key) (common:whatIf.link.*), item(hrid, language?), line(id, language?), loadNames() (the names in every language, for the game page), items, abilities, modifiers, info (the game's records), guildLevels(setup), parseNumber,
 //   page() -> { slots: [{ id, name, json }] (one at least), current (a slot id), body(marketplace) (panel.mjs searchBody of that party), place() (the zone and tier as text),
 //     otherPlace (the page simulates a dungeon, a labyrinth or all zones), sameNames() (what to say when two of the players share a name, else '') },
 //   kept(name) (the kept character export), liquidCoin(kept) (its Coin as text, '' for none), fetchMarketplace, storage() , rules() ('live' | 'test'), sim (the simulation's version), downloadUrl,
@@ -96,10 +96,10 @@ export function createTalismanWindow(deps) {
     // What stands in the window, for the game page of its player: the answer, or why there is none.
     function publish() {
         if (!s.live || s.linked[s.name] !== s.live.id) return;
-        const { answer, more, error } = s.got;
+        const { answer, more, error } = s.got, said = answer && !more ? answerFor(answer, settings()) : null, ends = more || ['stopped', 'error'].includes(s.job?.state);
         const body = s.page.sameNames() || s.hand || s.marketError || error ? { state: 'look' }
-            : answer && !more ? { ...answerFor(answer, settings()), ...(isStale(s.player, s.key, deps.sim) ? { stale: true } : {}) }
-                : running() || more || !s.player.values ? { state: 'measure', running: running(), ...(s.job?.progress?.secondsLeft ? { left: 60 * Math.ceil(s.job.progress.secondsLeft / 60) } : {}) } : { state: 'working' };
+            : said ? { ...said, ...namesFor(said, deps), ...(isStale(s.player, s.key, deps.sim) ? { stale: true } : {}) }
+                : running() || more || !s.player.values ? { state: 'measure', running: running(), ...(s.job?.progress?.secondsLeft ? { left: 60 * Math.ceil(s.job.progress.secondsLeft / 60) } : {}), ...(running() ? {} : { takes: Math.round(maxSeconds()), ...(more ? { more: true } : {}), ...(ends ? { goOn: true } : {}) }) } : { state: 'working' };
         live.say(s.live.id, s.live.sig, body);
     }
 
@@ -263,6 +263,7 @@ export function createTalismanWindow(deps) {
         s.open = true; s.message = '';
         readPage(); drawSettings(); draw();
         deps.runner.open(); readMarket(); live.ask();
+        Promise.resolve(deps.loadNames?.()).catch(() => {}); // not loaded: the names are English
         navigator.locks?.request('talismanPlanner', { mode: 'shared' }, () => new Promise((free) => { if (s.open) s.unlock = free; else free(); })).catch(() => {}); // a page that holds a lock is not frozen while it is hidden
     });
     window.addEventListener('pagehide', () => { if (s.open) live.gone(); });

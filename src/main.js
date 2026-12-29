@@ -58,6 +58,7 @@ import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs
 import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress } from "./whatif/runnerLink.mjs";
 import { talismanViewHtml, talismanLineName } from "./talismanView.mjs";
 import { createTalismanWindow } from "./talisman/window.mjs";
+import { LANGUAGES } from "./talisman/live.mjs";
 import talismanModifierDetailMap from "./combatsimulator/data/talismanModifierDetailMap.json";
 import talismanInfo from "./combatsimulator/data/talismanInfo.json";
 import { abilityExpRows, abilityExpHtml } from "./abilityExp.mjs";
@@ -5392,7 +5393,8 @@ function initTalismanPlanner() {
             otherPlace: ['simDungeonToggle', 'simAllZoneToggle', 'simAllSoloToggle', 'simLabyrinthToggle', 'simAllLabyrinthsToggle'].some((id) => document.getElementById(id).checked), body: (marketplace) => whatIfSearchBody({ slots, players: [], goal: 'profit', levers: [], zone, tier, marketplace, ...whatIfSimOptions(slots) }) };
     };
     talismanPlanner = createTalismanWindow({
-        t: (key, params) => i18next.t('common:talismanPlanner.' + key, params), link: (key) => whatIfT('link.' + key), item: (hrid) => i18next.t('itemNames.' + hrid), line: (id) => talismanLineName(id, (key) => i18next.t(key)),
+        t: (key, params) => i18next.t('common:talismanPlanner.' + key, params), link: (key) => whatIfT('link.' + key), item: (hrid, lng) => i18next.t('itemNames.' + hrid, { lng }),
+        line: (id, lng) => talismanLineName(id, (key) => i18next.t(key, { lng })), loadNames: () => i18next.loadLanguages(LANGUAGES),
         items: itemDetailMap, abilities: abilityDetailMap, guildLevels: getImportedGuildBuffs, modifiers: talismanModifierDetailMap, info: talismanInfo, parseNumber, page, kept: whatIfKeptExport, liquidCoin: whatIfBudgetDefault,
         fetchMarketplace: () => fetchMarketplace(), storage: browserStorage, rules: currentRules, sim: __SIM_VERSION__, downloadUrl: /Linux/.test(navigator.userAgent) ? RUNNER_ZIP_URL : RUNNER_DOWNLOAD_URL,
         runner: {

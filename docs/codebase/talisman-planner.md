@@ -110,12 +110,13 @@ With the MWI Combat Tracker (`userscript/mwics-exporter.user.js`) in the same br
 |---|---|
 | The window's end | `src/talisman/live.mjs` (`createLive`, `answerFor`), `heard` and `publish` in `window.mjs` |
 | The game page's end | `createTalismanLink`, `talismanLinkState` (pure, tested in Node), wired by `startTalismanLink` and `tellTalismans` |
+| What the game page says | `talismanSays` (pure: the box's words for each state, `TALISMAN_TEXT` in three languages), `createTalismanBox` (the element, with a shadow root of its own, that stands wherever it is put), `drawTalismanBox` and `syncTalismanBox` (the switch `talismanBox` in the Tracker's settings, on by default) |
 | Between them | Two values of the script's storage, one a direction (`LINK.GAME_KEY`, `LINK.PLANNER_KEY`). On the simulator page the script passes them on as two events of the document (`startPlannerRelay`), and only to a page that has the planner window |
 
 - **Events, no poll.** Each end hears the other's value the moment it is written (`GM_addValueChangeListener`). The planner's tab is hidden while its player plays, and Chrome slows the timers of a hidden page down to one a minute after five minutes; nothing on the way from a roll to its answer waits for a timer there. The window holds a shared Web Lock while it is open, as a page with one is not frozen. Two things of a hidden window do wait up to a minute: the look whether a measurement has ended, and typed settings.
 - **What the game page tells:** character, belt, equipped talismans with a waiting roll, Coin. At the page's load, at every change, when a window opens or changes its player, and for the Coin alone at most every 30 s.
 - **`sig`** names one exact state of the talismans (belt, and each talisman's id, slot, lock, lines and waiting roll). An answer carries the `sig` it was worked out for, and the game page shows it as current only while that is its own.
-- **What the window tells:** the answer (`answerFor`: the step, its item, talisman, price and the figures of its reason; for a waiting roll which button, and `by`: how much more the new lines are worth over the limit, in Coin), or why there is none: working, measuring, "look at the page" (typed lines, no market, two players of one name), or that it shows another player.
+- **What the window tells:** the answer (`answerFor`: the step, its item, talisman, price and the figures of its reason; for a waiting roll which button, and `by`: how much more the new lines are worth over the limit, in Coin), with the game's names of its item and lines in every language (`namesFor`: the game may be in another one than the page), or why there is none: working, measuring or not measured (and how long it can take), "look at the page" (typed lines, no market, two players of one name), or that it shows another player.
 - **No reply** within 3 s, twice: no planner page is open. A planner that says it is working or measuring is asked again after 30 s.
 - **Two characters or two game pages:** each tells and takes only its own character's; the test server's carry `test:` before the id.
 - **Kept:** the newest answer of each character with its time (`mwicsTalismanAnswer.<id>` in the script's storage).
@@ -123,7 +124,8 @@ With the MWI Combat Tracker (`userscript/mwics-exporter.user.js`) in the same br
 - **Typed lines** stand only until the talismans change in the game, and are then gone for good, also when a refused roll brings the state they were typed over back.
 - **Prices** older than 30 minutes are read again when the talismans change.
 - **It only tells and shows.** Nothing is pressed in the game and nothing is sent to it. Without `GM_addValueChangeListener` or with the Tracker's recorder off there is no link, and the window works by typing.
-- **Tests:** `userscript/test/talisman-link.test.cjs`, `tools/test/talisman-window.mjs`, and `tools/test/talisman-live-page.mjs`: both pages in one browser, with `--hidden <minutes>` for the time an answer takes when the planner's tab has been hidden that long. There the script storage is a stand-in, so a script manager's own delivery is not measured.
+- **The box in the game** names the talisman by its number, or "this talisman" when it stands at the one the answer is for. In a fight it says that the game refuses Use New Roll, or an added line, and only then: Keep Current and the orbs still work there. With the planner closed it gives the last answer to these same talismans with its time.
+- **Tests:** `userscript/test/talisman-link.test.cjs`, `userscript/test/talisman-box.test.cjs` (`show` prints every box), `tools/test/talisman-window.mjs`, and `tools/test/talisman-live-page.mjs`: both pages in one browser, with `--hidden <minutes>` for the time an answer takes when the planner's tab has been hidden that long. There the script storage is a stand-in, so a script manager's own delivery is not measured.
 
 ## The job
 

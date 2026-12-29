@@ -26,6 +26,15 @@ export function createLive({ target, heard, left, now = () => Date.now() }) {
     };
 }
 
+// The game's names of what an answer speaks of, in every language: { <language>: { <item hrid or line id>: name } }. The game page may be in another language than this one,
+// and the Tracker has no names but English ones. item(hrid, language), line(id, language).
+export const LANGUAGES = ['en', 'pt', 'zh'];
+export function namesFor({ step }, { item, line }) {
+    if (!step) return {};
+    const lines = [...(step.focus ?? []), ...(step.lock ? [step.lock.id] : [])];
+    return { names: Object.fromEntries(LANGUAGES.map((lng) => [lng, Object.fromEntries([...(step.item ? [[step.item, item(step.item, lng)]] : []), ...lines.map((id) => [id, line(id, lng)])])])) };
+}
+
 // What the game page is told of an answer (tools/talisman/plan/answer.mjs): the step and the figures of its reason. limit, gain: the settings it was worked out for.
 export function answerFor(a, { limit, gain }) {
     const out = { state: 'answer', kind: a.kind, limit, gain };
