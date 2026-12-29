@@ -4774,7 +4774,12 @@ async function whatIfPoll(w) {
         if (w !== whatIf.watch) return;
         if (ok) whatIfShowStatus(body); // a state other than running ends the watch
         else { whatIfMessage(whatIfRefusal(body)); whatIfStopWatching(); }
-    } catch (err) { if (w === whatIf.watch && !whatIfTimedOut(err)) { whatIfMessage(whatIfGone(whatIf.host)); whatIfStopWatching(); } }
+    } catch (err) {
+        if (w === whatIf.watch && !whatIfTimedOut(err)) {
+            whatIfMessage(whatIfGone(whatIf.host)); whatIfStopWatching();
+            if (whatIf.host === 'runner' && whatIf.open) whatIf.retry = setTimeout(whatIfCheckRunner, RUNNER_RETRY_MS); // whether it is really gone, and its search with it
+        }
+    }
     finally { w.busy = false; }
     if (w !== whatIf.watch) return;
     const delay = w.again ? 0 : whatIfPollDelay(whatIf.status, whatIf.pressed, Date.now(), w.fastUntil);
@@ -5263,6 +5268,7 @@ async function whatIfCheckRunner(connect = false) {
     if (whatIfConnected()) {
         if (whatIf.message?.key === 'runnerGone') whatIfMessage('');
         whatIfLoadList(); whatIfLoadPlacesList();
+        if (whatIf.host === 'runner' && whatIf.state === 'running' && !whatIf.watch) whatIfWatch(whatIf.searchId, 'runner'); // it was away for a moment: its search runs on, or stopped with it
     } else if (view === 'waiting') whatIf.retry = setTimeout(whatIfCheckRunner, RUNNER_RETRY_MS);
 }
 
