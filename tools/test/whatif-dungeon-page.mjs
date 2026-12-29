@@ -109,6 +109,8 @@ try {
     await js(`(() => { for (const c of document.querySelectorAll('#whatIfPlayers .whatif-simulate')) if (!c.checked) c.click(); for (const c of document.querySelectorAll('#whatIfPlayers .whatif-search')) if (c.checked !== ['Player 1', 'Player 3'].includes(c.dataset.player)) c.click(); return true; })()`);
 
     // ---- The place ----
+    // The name in the closed Zone field, whole: its text measured in the field's own font against the room the field has before its arrow.
+    const nameFits = () => js(`(() => { const s = document.getElementById('selectWhatIfZone'), c = getComputedStyle(s), x = document.createElement('canvas').getContext('2d'); x.font = c.font; const room = s.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); return [...s.options].filter((o) => o.dataset.maxTier !== undefined && x.measureText(o.textContent).width > room).map((o) => o.textContent + ' ' + Math.round(x.measureText(o.textContent).width) + ' of ' + Math.round(room)); })()`);
     const before = await place(), [zones, dungeons] = await groups();
     check('on a planet: every tier, no goal of a dungeon, no token setting', before.tiers === '0,1,2,3,4,5' && before.tier === '5' && before.goals === 'profit,exp' && !before.tokens && !before.page.dungeon && before.page.ticks === '10100', JSON.stringify(before));
     check('the Zone list: the planets, then the five dungeons, listed though "Planets only" is on', zones.label === 'Planets' && zones.hidden > 0 && dungeons.label === 'Dungeons (party of up to 5)' && dungeons.shown.map((h) => h.split('/').pop()).join() === 'chimerical_den,sinister_circus,enchanted_fortress,pirate_cove,constellation_temple', JSON.stringify([zones, dungeons]));
@@ -132,8 +134,6 @@ try {
     await until(`document.getElementById('whatIfModal').classList.contains('show')`); await sleep(400);
     const again = await place();
     check('closed and opened again: the same dungeon, tier and goal', again.zone === DEN && again.tier === '2' && again.goal === 'runs' && again.tiers === '0,1,2', JSON.stringify(again));
-    await click('buttonWhatIfPlaces');
-    check('a run of places refuses a dungeon\'s goal and says which goal to pick', await until(`document.getElementById('whatIfMessage').textContent === ${JSON.stringify(texts.en.places.dungeonGoal)}`, 5000), await text('#whatIfMessage'));
     await set('selectWhatIfZone', before.zone);
     const back = await place();
     check('back on the planet: profit, every tier, and the page as it was, its players\' ticks too', back.goal === 'profit' && back.goals === 'profit,exp' && back.tiers === '0,1,2,3,4,5' && !back.tokens && !back.page.dungeon && back.page.zone === before.page.zone && back.page.ticks === '10100', JSON.stringify(back));
@@ -142,13 +142,19 @@ try {
         check(`${lng}: the page changes language`, await language(lng));
         const [a, b] = await groups(), tl = texts[lng].dungeon;
         check(`${lng}: the groups, the dungeons and the token setting in that language`, a.label === tl.planets && b.label === tl.dungeons.replace('{{n}}', '5') && b.names[0] === await js(`i18next.t('actionNames.${DEN}')`) && (lng === 'en' || b.names[0] !== dungeons.names[0]) && (await text('#whatIfTokensRow')).includes(tl.tokensShop), JSON.stringify([a.label, b]));
+        for (const w of [1366, 1920]) { await width(w); const cut = await nameFits(); check(`${lng}, ${w} px: every dungeon's name fits the closed Zone field`, cut.length === 0, cut.join('; ')); }
         await shot(`setup-${lng}`);
         // The list as it is when open: drawn in the page, since a picture cannot hold the browser's own drop-down.
-        await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.size = [...s.options].filter((o) => !o.hidden).length + 2; s.style.height = 'auto'; return true; })()`);
+        await js(`(() => { const s = document.getElementById('selectWhatIfZone'), body = document.querySelector('#whatIfModal .modal-body'), open = s.cloneNode(true), at = s.getBoundingClientRect(), to = body.getBoundingClientRect(); open.value = s.value; open.id = 'openList'; open.size = [...s.options].filter((o) => !o.hidden).length + 2; body.style.position = 'relative';
+            open.style.cssText = 'position:absolute;z-index:9;height:auto;width:max-content;min-width:' + at.width + 'px;background:#212529;color-scheme:dark;left:' + (at.left - to.left) + 'px;top:' + (at.bottom - to.top + body.scrollTop + 2) + 'px'; body.append(open); return true; })()`);
         await shot(`zones-${lng}`);
-        await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.removeAttribute('size'); s.style.height = ''; return true; })()`);
+        await js(`document.getElementById('openList').remove(), true`);
     }
     await language('en');
+    await set('selectWhatIfGoal', 'runs');
+    await click('buttonWhatIfPlaces');
+    check('a run of places refuses a dungeon\'s goal and says which goal to pick', await until(`document.getElementById('whatIfMessage').textContent === ${JSON.stringify(texts.en.places.dungeonGoal)}`, 5000), await text('#whatIfMessage'));
+    await set('selectWhatIfGoal', 'profit');
 
     // ---- The search ----
     const look = async (lng, when) => {
@@ -166,7 +172,7 @@ try {
     check('the search ends: the measured figures, three changes, their runs an hour and failed share', await until(`document.querySelectorAll('#whatIfResult [data-dungeon]').length === 5 && document.querySelectorAll('#whatIfResult [data-step-runs]').length === 3 && document.querySelectorAll('#whatIfResult [data-step-failed]').length === 3`), (await text('#whatIfResult')).slice(0, 600));
     const figure = (key) => js(`document.querySelector('#whatIfResult [data-dungeon="${key}"]').innerText.replace(/\\s+/g, ' ')`), rowRuns = () => js(`[...document.querySelectorAll('#whatIfResult [data-step-runs]')].map((c) => parseFloat(c.innerText))`);
     // By hand: 943.2 M Coin of tokens a day for the party, 188.6 M for one of five; 129.1 M of profit, 25.8 M each; without the tokens a loss of 162.8 M each.
-    check('the figures are one player\'s, a fifth of the party\'s; the loss without tokens in the warning colour', /25\.8/.test(await figure('profit')) && /18[89]/.test(await figure('tokens')) && /-16[23]/.test(await figure('other')) && await js(`!!document.querySelector('#whatIfResult [data-dungeon="other"] .whatif-chip-warn')`), [await figure('profit'), await figure('tokens'), await figure('other')].join(' | '));
+    check('the figures are one player\'s, a fifth of the party\'s; the loss without tokens in the warning colour', / 26M/.test(await figure('profit')) && / 189M/.test(await figure('tokens')) && / -163M/.test(await figure('other')) && await js(`!!document.querySelector('#whatIfResult [data-dungeon="other"] .whatif-chip-warn')`), [await figure('profit'), await figure('tokens'), await figure('other')].join(' | '));
     const perRow = await rowRuns();
     check('each change raises the runs an hour over the start and the row above', perRow.length === 3 && perRow.every((v, i) => v > (i ? perRow[i - 1] : RUNS - 0.03)) && Math.abs(perRow[2] - (RUNS + 0.6)) < 0.05, perRow.join());
     for (const lng of LANGS) {
