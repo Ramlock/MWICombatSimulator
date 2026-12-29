@@ -14,6 +14,7 @@ import { BASE, lineValues, statOf } from '../../tools/talisman/values/lines.mjs'
 import { beltsOf, settledWait } from '../../tools/talisman/values/wait.mjs';
 import { settledDone } from '../../tools/talisman/values/done.mjs';
 import { beltNow, createAnswerer } from '../../tools/talisman/plan/answer.mjs';
+import { settleRoll } from './model.mjs';
 
 let ctx = null, answerer = null, turn = 0;
 function setUp(rules) {
@@ -30,7 +31,7 @@ function ownPerDay({ values, belt, talismans }) {
 
 self.onmessage = async ({ data }) => {
     const mine = turn = data.turn, say = (part, body) => self.postMessage({ turn: mine, part, body });
-    const newer = async () => { await new Promise((r) => setTimeout(r)); return mine !== turn; }; // lets a newer question in
+    const newer = async () => { await new Promise((r) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); r(); }; port2.postMessage(0); }); return mine !== turn; }; // lets a newer question in; no timer: a hidden page's are slowed down
     try {
         if (await newer()) return;
         setUp(data.rules);
@@ -50,6 +51,8 @@ self.onmessage = async ({ data }) => {
         } else if (answer.kind === 'keep' || answer.step?.slot !== undefined) {
             if (await newer()) return;
             say('bigger', plan.biggerNow());
+            // The step after a roll that is to be used is worked out while the player reads that: the answerer keeps it, and has it ready when it is asked for.
+            if (answer.kind === 'keep' && answer.keep && !(await newer())) answerer.open({ ...ask, talismans: ask.talismans.map((x, i) => (i === answer.slot ? settleRoll(x, true) : x)) }).answer();
         }
         say('end');
     } catch (err) { say('error', String(err?.message || err)); }

@@ -132,6 +132,15 @@ const parts = {
         const time = measureTime(rules, 8), slow = measureTime(rules, 8, 17.4);
         check(time.runs === cells.length * ROUNDS.at(-1) && time.seconds > 4113 && near(slow.seconds, 2 * time.seconds, 1e-3), 'how long a full measurement may take, before it starts', JSON.stringify(time));
     },
+    // A solved slot is kept: asked again after other questions, everything it says is what a new answerer says, and a roll that waits costs next to nothing.
+    again() {
+        const now = [T('magic_damage:3 armor:2 threat:1'), T('threat:3 armor:2')], rolled = [{ ...now[0], pending: T('magic_damage:5 cast_speed:4 threat:1').lines }, now[1]], used = [T('magic_damage:5 cast_speed:4 threat:1'), now[1]];
+        const ask = (A, talismans) => { const p = A.open({ market: market(1), limit: 180, gain: 'own', belt: '/items/dragon_belt', talismans, lineWorth: lineWorth({ echo: 1.5e6 }) }); return JSON.stringify([p.answer(), p.biggerNow()]); };
+        const A = createAnswerer(ctx), first = ask(A, now), t0 = performance.now(), waits = ask(A, rolled), quick = performance.now() - t0, after = ask(A, used), back = ask(A, now), waitsAgain = ask(A, rolled);
+        check(back === first && waitsAgain === waits, 'the same talismans asked about again after others: the same answer, to the last figure');
+        check(ask(createAnswerer(ctx), used) === after && ask(createAnswerer(ctx), rolled) === waits, 'and the one a new answerer gives');
+        check(JSON.parse(waits)[0].kind === 'keep' && quick < 1000, 'a roll that waits is answered from the slots already solved', String(Math.round(quick)) + ' ms');
+    },
 };
 
 const only = process.argv[2];

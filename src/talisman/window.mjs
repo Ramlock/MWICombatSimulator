@@ -85,6 +85,7 @@ export function createTalismanWindow(deps) {
         s.linked[m.name] = m.id;
         if (m.name !== s.name) return live.say(m.id, m.sig, { state: 'other', shown: s.name });
         const was = s.live;
+        if (was?.sig !== m.sig) delete s.player.hand; // for good: a roll that is refused brings the lines of before back, and what was typed over them must not come with them
         s.player.live = { id: m.id, sig: m.sig, belt: m.belt ?? null, talismans: m.talismans, coin: m.coin, at: new Date().toISOString(), over: s.mark };
         keepPlayer(); readPlayer();
         const changed = was?.sig !== m.sig;

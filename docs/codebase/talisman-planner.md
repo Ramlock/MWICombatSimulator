@@ -119,6 +119,8 @@ With the MWI Combat Tracker (`userscript/mwics-exporter.user.js`) in the same br
 - **No reply** within 3 s, twice: no planner page is open. A planner that says it is working or measuring is asked again after 30 s.
 - **Two characters or two game pages:** each tells and takes only its own character's; the test server's carry `test:` before the id.
 - **Kept:** the newest answer of each character with its time (`mwicsTalismanAnswer.<id>` in the script's storage).
+- **Time of an answer:** most of it is solving the slots, some seconds for lines the belt never had. The last eight solved slots are kept (`solved` in `plan/slot.mjs`), and a waiting roll moves no other slot, so "use it or not" and the step after a refusal come at once. The step after a roll that is to be used is worked out ahead, while the player reads the answer (`answerWorker.mjs`).
+- **Typed lines** stand only until the talismans change in the game, and are then gone for good, also when a refused roll brings the state they were typed over back.
 - **Prices** older than 30 minutes are read again when the talismans change.
 - **It only tells and shows.** Nothing is pressed in the game and nothing is sent to it. Without `GM_addValueChangeListener` or with the Tracker's recorder off there is no link, and the window works by typing.
 - **Tests:** `userscript/test/talisman-link.test.cjs`, `tools/test/talisman-window.mjs`, and `tools/test/talisman-live-page.mjs`: both pages in one browser, with `--hidden <minutes>` for the time an answer takes when the planner's tab has been hidden that long. There the script storage is a stand-in, so a script manager's own delivery is not measured.

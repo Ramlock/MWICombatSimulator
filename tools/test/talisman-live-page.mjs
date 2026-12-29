@@ -117,6 +117,9 @@ try {
     check('lines typed over the game\'s: the game page is told to look at the page', await until(() => last(7).state === 'look') && (await p.text()).includes('Magic Damage G6'), list(last(7)));
     a = await g.answer(await g.now(HELD.done));
     check('the next change in the game drops them; done is told too', a.kind === 'done' && a.earns > 0 && await p.band('Done') && !(await p.text()).includes('Magic Damage G6'), list(a) + await p.text());
+    // A roll and its refusal bring the talismans back to the very state lines were typed over: those are gone all the same.
+    a = await g.answer(await g.now(HELD.rolling));
+    check('back at the lines that were typed over: the game\'s stand, and the step is back', a.kind === 'step' && (await p.text()).includes('Magic Damage G3') && !(await p.text()).includes('Magic Damage G6'), list(a) + await p.text());
     await p.set('#tpSavings', '1000'); await until(async () => (await p.of('tpSavingsHint')) === 'typed by you');
     await g.now(HELD.rolling); await p.band('Reshaping Orb');
     check('a typed Savings figure stands over the game\'s Coin', (await p.of('tpSavings')) === '1000' && (await p.text()).includes('your savings do not cover it') || (await p.text()).includes('cover it in'), await p.text());
@@ -140,17 +143,17 @@ try {
         await g.coin(77e6);
         for (const end = Date.now() + hidden * 60000; Date.now() < end;) await sleep(1000); // nothing is asked of the hidden page meanwhile
     }
-    const took = [];
+    const took = [], fresh = []; // fresh: lines this belt never had and no roll announced, so both talismans are planned from the start
     for (const [talismans, kind] of [[HELD.keep, 'keep'], [USED, 'step'], [HELD.refuse, 'keep'], [HELD.rolling, 'step'], [HELD.keep, 'keep'], [HELD.rolling, 'step'], [HELD.refuse, 'keep'], [HELD.done, 'done'], [HELD.keep, 'keep'], [HELD.rolling, 'step']]) {
         const from = await g.now(talismans), b = await g.answer(from), sig = await g.js(`JSON.parse(window.__gm.store.mwicsTalismanGame).sig`);
         if (b.kind !== kind || b.sig !== sig) check('hidden: the answer to ' + kind, false, list(b));
-        took.push(b.ms); await sleep(hidden ? 7000 : 300);
+        (kind === 'done' ? fresh : took).push(b.ms); await sleep(7000);
     }
     const gaps = await p.js(`window.__ticks.map((t, i, a) => (i ? t - a[i - 1] : 0))`), sorted = took.slice().sort((x, y) => x - y);
-    const line_ = `hidden for ${hidden} min first: from the game's message to the answer on the game page, ${took.length} rolls: ${took.join(', ')} ms (median ${sorted[Math.floor(sorted.length / 2)]}, longest ${sorted.at(-1)}); the hidden page's own one-second timer came up to ${Math.round(Math.max(0, ...gaps) / 1000)} s apart`;
+    const line_ = `hidden for ${hidden} min first: from the game's message to the answer on the game page, ${took.length} rolls waiting, used or refused: ${took.join(', ')} ms (median ${sorted[Math.floor(sorted.length / 2)]}, longest ${sorted.at(-1)}), and two talismans with all other lines: ${fresh.join(', ')} ms; the hidden page's own one-second timer came up to ${Math.round(Math.max(0, ...gaps) / 1000)} s apart`;
     console.log('     ' + line_);
     if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'hidden.txt'), line_ + '\n'); }
-    check('hidden: every roll was answered within 5 s', took.length === 10 && took.every((ms) => ms < 5000), list(took));
+    check('hidden: every roll was answered within 5 s', took.length === 9 && took.every((ms) => ms < 5000) && fresh[0] < 30000, list([took, fresh]));
     if (hidden > 5.5) { check('and the page was slowed down as a hidden one is (its timers a minute apart)', Math.max(...gaps) > 50000, list(gaps.slice(-20))); check('the Coin that changed meanwhile stands in the window', (await p.of('tpSavings')) === '77,000,000', await p.of('tpSavings')); }
     await p.page.send('Page.bringToFront');
 

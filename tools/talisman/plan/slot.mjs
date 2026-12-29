@@ -18,9 +18,11 @@ export function addedValues(values, others = []) {
 
 // The state space is most of a first answer's time. It depends only on how many lines of each group a talisman can hold, so the last few are kept, and only the
 // draw odds are worked out again when the groups' sizes move.
-const SHAPES = 3, ODDS = 4;
+// A solved slot is kept too (it answers for any talisman, and nothing asked of it changes it): a roll that waits, or is refused, moves no other slot, so its answer comes at once.
+const SHAPES = 3, ODDS = 4, SOLVED = 8;
 export function makeSlotPlanner(rules) {
     const shapes = new Map(); // shape -> { base, odds: Map(odds -> model) }, the last used at the end
+    const solved = new Map(); // what a slot is solved from -> the slot, the last used at the end
     const latest = (map, key, make, most) => { const x = map.get(key) ?? make(); map.delete(key); map.set(key, x); if (map.size > most) map.delete(map.keys().next().value); return x; };
     const modelFor = (cls) => {
         const shape = JSON.stringify([cls.classes.map((c) => [c.unique, Math.min(rules.maxLines, c.m)]), cls.focusOptions]);
@@ -35,7 +37,11 @@ export function makeSlotPlanner(rules) {
     function slot({ values, prices, limit, others = [], gone = new Set(), tol = 1e-7 }) {
         const own = addedValues(values, others);
         for (const id of gone) own[id] = own[id].map(() => 0);
-        const cls = makeClasses(rules, own, null, { tiers: 2, uniques: 1 }), model = modelFor(cls), mp = movePrices(rules, prices);
+        const mp = movePrices(rules, prices);
+        return latest(solved, JSON.stringify([own, mp, limit, tol]), () => solve(own, mp, limit, tol), SOLVED);
+    }
+    function solve(own, mp, limit, tol) {
+        const cls = makeClasses(rules, own, null, { tiers: 2, uniques: 1 }), model = modelFor(cls);
         const G = rules.maxGrade, worthOf = (id, g) => own[id]?.[g - 1] ?? 0;
         const worth = cls.classes.map((c, k) => Array.from({ length: G }, (_, g) => (k < 1 || !c.m ? 0 : c.members.reduce((a, id) => a + own[id][g], 0) / c.m)));
         const profit = Float64Array.from({ length: model.nS }, (_, s) => model.kinds[s].reduce((a, kd) => a + worth[model.classOfKind(kd)][model.gradeOfKind(kd) - 1], 0));
