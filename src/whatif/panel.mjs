@@ -990,6 +990,8 @@ function listTable(t, count, table) {
     if (count > 0) return table();
     return `<div class="whatif-dim" data-none>${esc(t('result.none'))}</div>`;
 }
+// The goal a table's gain column is headed by: the waves when they ranked every one of its rows (a mixed table keeps the search's goal, and its rows in waves say so).
+const headGoal = (rows, goal) => (rows?.length && rows.every(byWave) ? 'wave' : goal);
 const colHead = (t, goal) => [
     gainTh(t, goalKey('partyGain', goal)), gainTh(t, 'buyerGain')].join('');
 // The two gain column heads (name and tooltip): the one definition every table with these columns uses (the rounds table too).
@@ -1106,7 +1108,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (!result.steps?.length && !soFar.length) { if (!running) L.push(`<div class="text-secondary" data-no-steps="${noStepsWhy(result)}">${noStepsText(result, t)}</div>`); }
     else {
         L.push('<table class="table table-sm whatif-table"><thead><tr>' +
-            ['#', t('col.player'), t('col.change')].map((h) => `<th>${esc(h)}</th>`).join('') + colHead(t, result.goal) + stepHead(result, t) + [t('col.cost'), t('col.payback')].map((h) => `<th class="num">${esc(h)}</th>`).join('') +
+            ['#', t('col.player'), t('col.change')].map((h) => `<th>${esc(h)}</th>`).join('') + colHead(t, headGoal(result.steps?.length ? result.steps : soFar, result.goal)) + stepHead(result, t) + [t('col.cost'), t('col.payback')].map((h) => `<th class="num">${esc(h)}</th>`).join('') +
             `<th>${esc(t('col.costPath'))}</th><th></th></tr></thead><tbody>`);
         // One row of the chosen changes: a confirmed step (its number, its fresh reading, its Apply button) or a "so far" row (no number, its figure so far,
         // the "so far" mark where the Apply button stands: it can never be applied or read as final).
@@ -1207,7 +1209,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (!result.singles?.length) { if (!running) D.push(foldLine(null, esc(t('result.singles')), singlesNote) + `<div class="text-secondary">${yet ? plural(t, 'result.noSinglesYet', result.singlesNotShown, { n: num(result.singlesNotShown), need: num(readMin) }) : esc(t('result.noSingles'))}</div>`); }
     else if (running && !anySingles) { /* only the foods and drinks fillings are in so far: they are not a table */ }
     else {
-        const eachHead = '<thead><tr>' + [t('col.player'), t('col.change')].map((h) => `<th>${esc(h)}</th>`).join('') + colHead(t, result.goal) + [t('col.cost'), t('col.payback')].map((h) => `<th class="num">${esc(h)}</th>`).join('') + `<th>${esc(t('col.costPath'))}</th>` + '<th></th></tr></thead>';
+        const eachHead = '<thead><tr>' + [t('col.player'), t('col.change')].map((h) => `<th>${esc(h)}</th>`).join('') + colHead(t, headGoal(result.singles, result.goal)) + [t('col.cost'), t('col.payback')].map((h) => `<th class="num">${esc(h)}</th>`).join('') + `<th>${esc(t('col.costPath'))}</th>` + '<th></th></tr></thead>';
         // Accepted rows first; the grey rows sit in a second body, collapsed behind one toggle (N is a row count).
         const row = (s, i) => `<tr${s.accepted ? '' : ' class="whatif-weak"'}><td>${esc(s.player)}</td><td class="chg">${shown(s)}</td>` +
             gainCells(s, goalExp, t, floor) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t, false, floor)}` + pathCell(s, t) +

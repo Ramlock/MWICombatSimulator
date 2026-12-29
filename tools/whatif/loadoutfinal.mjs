@@ -214,6 +214,23 @@ export async function finalCheck({ player, setup, best, owned, listed, held, buy
     return rows.sort((a, b) => (a.payback ?? Infinity) - (b.payback ?? Infinity) || (b.gain ?? -Infinity) - (a.gain ?? -Infinity));
 }
 
+// The check of a loadout before it is bought, on runs it was not chosen on: finalCheck picks the best of several on one set of runs, and the best of several reads better there
+// than it is. Its gain on the day bought is read again by `measure` (other seeds than finalCheck's), a block at a time until its range says yes or no, and takes the place of the
+// one it was chosen by. The gains per level stay as its ladders read them. The row is then `confirmed` when it still pays back at the low end of its range, else its status says why
+// not ('unsettled' when `max` seeds cannot tell). Resolves to whether it is confirmed, or null on a stop.
+export async function confirmRow(row, { measure, limit, floor, block, max, hours }) {
+    for (let k = block; ; k += block) {
+        const got = await measure(row.ops, k, hours);
+        if (!got) return null;
+        row.samples = got.samples; row.gain = mean(Object.values(got.samples)); row.gainSe = errorOf(Object.values(got.samples)); row.seeds = k; row.hours = hours;
+        row.change = changeOf(row, { cost: row.price.cost });
+        row.status = sureOf(row, row.change, { limit, floor }).status;
+        if (row.status !== 'unsettled' || k + block > max) break;
+    }
+    row.payback = breakEven(row.change, { table: XP, maxDays: limit });
+    return row.confirmed = row.status === 'in';
+}
+
 // What to buy now of a character's checked loadouts, on the plan as it stands: { row, cost (booksChange's), change, payback }, or null. now: { abilities (the
 // plan's), xpNow, undone (changeOf), taken (the auras the other members hold), affordable(cost) }. The books the plan bought for an ability the loadout leaves out
 // are not bought after all, as for every change to a slot already changed.

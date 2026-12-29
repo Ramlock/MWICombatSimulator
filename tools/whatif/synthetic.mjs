@@ -17,6 +17,7 @@
 //   effects   [{ match: { op, player, slot|index, delta|item ... }, loot, supplies, searchBonus, noiseSd, note }]: what one op of a task changes, the first match wins, an op
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
 //             searchBonus = extra loot per day on the search seeds only (1..confirmOffset): a change that looks better in the search than on fresh seeds;
+//             lucky = { from, to, loot }: extra loot per day on those seeds only: a change that looks better on the runs it is chosen by than it is;
 //             noiseSd = extra sd (50 h) in quadrature; lootPerLevel = loot per day per level of the op's `delta` (an abilityLevel op of any size), up to
 //             kneeDelta levels when given; on an `ability` op, per level above `fromLevel` (1 when not given), below it a loss (wavesPerLevel alike, in waves). A task's ops add up (the chain stacks), the level steps of one place first joined into one (joinSteps). `when` (optional, beside `match`, the same fields): the
 //             effect counts only in a task that also holds an op it describes (a change worth something only together with another).
@@ -76,7 +77,7 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     const ops = joinSteps(task.ops), eff = ops.map((op) => effectOf(scenario, op, ops));
     const search = task.seed <= confirmOffset;
     const sdLoot50 = Math.sqrt(m.lootSd50 ** 2 + eff.reduce((a, e) => a + (e?.noiseSd ?? 0) ** 2, 0));
-    const loot = m.lootPerDay + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + (e?.lootPerLevel ?? 0) * Math.min(ops[i].delta ?? (ops[i].level === undefined ? 0 : ops[i].level - (e?.fromLevel ?? 1)), e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0), 0) + sdLoot50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h);
+    const loot = m.lootPerDay + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + (e?.lootPerLevel ?? 0) * Math.min(ops[i].delta ?? (ops[i].level === undefined ? 0 : ops[i].level - (e?.fromLevel ?? 1)), e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0) + (e?.lucky && task.seed >= e.lucky.from && task.seed <= e.lucky.to ? e.lucky.loot : 0), 0) + sdLoot50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h);
     const players = {};
     for (const n of names) {
         const delta = ops.reduce((a, op, i) => a + (op.player === n ? (eff[i]?.supplies ?? 0) : 0), 0);

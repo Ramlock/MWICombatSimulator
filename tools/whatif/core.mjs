@@ -33,7 +33,7 @@ import { upgradeCands, ownedAbilities, booksChange, LEVER_NAMES as UPGRADE_LEVER
 import { booksForPlayer, bookSlotNow, BOOKS_FIRST_HOURS } from './books.mjs'; // the books stage: ability books and switches, judged by the measuring loop
 import { searchLoadout, KEEP, MAX_RUNS, TANK_SETS, MEASURE } from './loadoutsearch.mjs'; // the loadout stage: whole ability sets
 import { searchParty, partyCheck, stepsOf, partyRows, optionsOf, LOOK as PARTY_LOOK, FILL_KEEP, RACE_HOURS, PARTY_KEEP, PARTY_SCHEDULE } from './loadoutparty.mjs'; // a dungeon's: the whole party, its auras first
-import { finalCheck, loadoutNow, batched, rowOf as loadoutRowOf } from './loadoutfinal.mjs'; // its best ones at the character's real levels, with books
+import { finalCheck, confirmRow, loadoutNow, batched, rowOf as loadoutRowOf } from './loadoutfinal.mjs'; // its best ones at the character's real levels, with books
 import { precisions } from './ladder.mjs';
 import { shrineCands, parseSteps as parseShrineSteps, parseCap as parseShrineCap } from './levers/shrines.mjs'; // guild shrines
 import { parseBudgetList, resolveBudgets, zeroSpend, affordable, pay, spendOf, NO_LIMIT_TEXT } from './budgets.mjs';
@@ -132,8 +132,9 @@ export async function main(settings, seams) {
     const confirmOffset = Number(arg('confirm-seed-offset', 10000));
     // The pick check (confirmPick): seeds above the final confirmation's block (10001..20000), blocks of SURE_BLOCK per arm, at most SURE_MAX.
     const sureOffset = confirmOffset + 10000;
+    const buyOffset = sureOffset + 20000; // the seeds a loadout is checked on before it is bought (the pick check's chose it)
     const lookOffset = sureOffset + 10000; // the seeds of the short first look's runs (shortlook.mjs), a block of their own
-    const partyOffset = lookOffset + 10000; // the seeds a dungeon's loadouts are chosen on in their final check: the pick check that follows reads its own, so a lucky choice does not confirm itself
+    const partyOffset = lookOffset + 10000; // the seeds a dungeon's loadouts are chosen on in their final check: the pick check that follows reads its own, so a lucky choice does not confirm itself (buyOffset's block too: a search has the one check or the other, never both)
     const setupsDir = settings.setupsDir, pricesFile = settings.pricesFile;
     const options = runOptions({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), moopass: arg('moopass', false) === true, seals: parseSeals(arg('seals', null), data.setups.map((s) => s.name)), tier: Number(arg('tier', 4)), zone: zoneOf(arg('zone', '/actions/combat/infernal_abyss')), cowbells: arg('cowbells', false) === true }, pricesFile);
     // A dungeon (docs/codebase/whatif-dungeons.md): its tiers and party size are the game data's; two goals of its own; --tokens zero counts its tokens as 0.
@@ -1529,14 +1530,15 @@ export async function main(settings, seams) {
             const q = (cp, p) => lootOf(cp) / n - suppliesOf(cp, p); // the buyer's net of one run (buyer.mjs)
             for (const [pi, p] of players.entries()) {
                 // The runs of a list of states [{ ops, k, h }], each with the start's on the same seeds; null on a stop.
-                const runStates = async (list, stage) => {
-                    report({ stage, candidatesLeft: 0, checking: p });
-                    return await ensure(list.flatMap(({ ops, k, h }) => sureSeeds(k).flatMap((seed) => [{ ops: startOps, seed, h, tag: 'books' }, { ops: [...startOps, ...ops], seed, h, tag: 'books' }]))) === true ? true : null;
+                const buySeeds = (k) => seedsFor(k, buyOffset);
+                const runStates = async (list, stage, seedsOf = sureSeeds) => {
+                    if (stage) report({ stage, candidatesLeft: 0, checking: p });
+                    return await ensure(list.flatMap(({ ops, k, h }) => seedsOf(k).flatMap((seed) => [{ ops: startOps, seed, h, tag: 'books' }, { ops: [...startOps, ...ops], seed, h, tag: 'books' }]))) === true ? true : null;
                 };
                 const finalStage = `loadout final ${pi + 1}`, booksStage = BOOK_LEVERS.some((l) => levers.has(l)) ? 'books' : finalStage;
-                const measureBy = (run) => async (ops, k, h) => {
+                const measureBy = (run, seedsOf = sureSeeds) => async (ops, k, h) => {
                     if (!await run({ ops, k, h })) return null;
-                    const vOps = [...startOps, ...ops], seeds = sureSeeds(k), samples = {}, usesAll = [];
+                    const vOps = [...startOps, ...ops], seeds = seedsOf(k), samples = {}, usesAll = [];
                     for (const s of seeds) { const v = cpOf(vOps, s, h); samples[s] = q(v, p) - q(cpOf(startOps, s, h), p); usesAll.push(v.players?.[p]?.abilityUsesPerDay); }
                     return { samples, uses: meanUses(usesAll) };
                 };
@@ -1559,7 +1561,8 @@ export async function main(settings, seams) {
                     if (!checked) return stop(result);
                     const shown = checked.map((r) => loadoutRowOf(p, r));
                     result.loadout[p].final = shown;
-                    loadoutPlans.set(p, { rows: checked, shown, owned, held: got.held, xpNow: {}, undone: 0, step: null });
+                    loadoutPlans.set(p, { rows: checked, shown, owned, held: got.held, xpNow: {}, undone: 0, step: null,
+                        confirm: (row) => confirmRow(row, { measure: measureBy((state) => runStates([state], null, buySeeds), buySeeds), limit: payLimit, floor, block: SURE_BLOCK, max: SURE_MAX, hours: fin.h }) });
                     for (const r of shown) console.log(`loadout: ${loadoutRowText(r)}`);
                 }
                 publish(result);
@@ -1803,9 +1806,22 @@ export async function main(settings, seams) {
             logCandidates(step + 1, res.leaders.filter((c) => !c.timeOnly).slice(0, 5));
             // The merge: the best row not yet taken against the race's pick (a lone pick, a set, or the first budget group); a pick the user
             // accepted as it is always joins. The row with the shorter payback is bought; the race runs again on top of it.
-            const rowNext = step < maxSteps && !res.accepted?.length ? nextRow() : null;
+            const racing = res.locked ? [res.locked] : res.set ?? res.groups?.[0] ?? [], versus = racing.length ? pickPayback(racing) : Infinity;
+            let rowNext = step < maxSteps && !res.accepted?.length ? nextRow() : null;
+            // A loadout is checked on runs of its own before it is bought (loadoutfinal.mjs confirmRow); with its new figures, or without it, the next row is asked for again.
+            for (let plan; rowNext?.loadout && rowNext.est.payback < versus; rowNext = nextRow()) {
+                plan = loadoutPlans.get(rowNext.player);
+                const row = plan.rows[plan.shown.indexOf(rowNext.loadout)];
+                if (row.confirmed) break;
+                checkOn(label, at, whatOf([rowNext]));
+                const sure = await plan.confirm(row);
+                if (sure === null) return stop(result);
+                Object.assign(rowNext.loadout, loadoutRowOf(rowNext.player, row));
+                console.log(`${label}: ${rowNext.desc} ${sure ? 'confirmed' : `not confirmed (${row.status})`} on fresh runs, gain ${fmt(row.gain)} ± ${fmt(row.gainSe)}`);
+                if (!sure) checkOff();
+                publish(result);
+            }
             if (rowNext) {
-                const racing = res.locked ? [res.locked] : res.set ?? res.groups?.[0] ?? [], versus = racing.length ? pickPayback(racing) : Infinity;
                 if (rowNext.est.payback < versus) {
                     rowNext.versus = versus;
                     if (rowNext.book) for (const b of bookPool) if (b !== rowNext && b.player === rowNext.player && (b.book.slot === rowNext.book.slot || b.book.ability === rowNext.book.ability)) b.book.notTaken ??= 'slotTaken';

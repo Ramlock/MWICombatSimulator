@@ -15,7 +15,7 @@ import * as panel from '../../src/whatif/panel.mjs';
 import { A, name, scenarioOf, search, tried, createCheck } from './synthetic/loadout-scenario.mjs';
 
 const { check, end } = createCheck();
-const PLAIN_CANDS = 11, PLAIN_RUNS = 1670; // counted at afd1ae34, before this was built
+const PLAIN_CANDS = 11, PLAIN_RUNS = 1670 + 32; // 1,670 counted at afd1ae34, before this was built; 32: the loadout is checked on fresh runs before the plan buys it (16 seeds, with it and without)
 const read = (f) => readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), data = (n) => JSON.parse(read('src/combatsimulator/data/' + n + '.json'));
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b), P = '/combat_trigger_';
 const term = (dep, cond, cmp, value) => ({ dependencyHrid: P + 'dependencies/' + dep, conditionHrid: P + 'conditions/' + cond, comparatorHrid: P + 'comparators/' + cmp, value });
