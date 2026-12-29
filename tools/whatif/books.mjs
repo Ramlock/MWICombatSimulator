@@ -100,7 +100,7 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
             ...base, from, to, upTo: from + r.upTo, measuredTo: from + r.measuredTo,
             cost: at ? at.cost : 0, payback: at ? payback(at, { table: XP }) : null,
             perLevel: r.perLevel, perLevelSe: r.perLevelSe, perLevelLow: r.perLevelLow, perLevelHigh: r.perLevelHigh, mark: r.mark,
-            knee: r.knee ? { from: from + r.knee.from, to: from + r.knee.to } : null, seeds: r.seeds, states: r.runs.length,
+            knee: r.knee ? { from: from + r.knee.from, to: from + r.knee.to } : null, seeds: r.seeds, hours: r.hours, states: r.runs.length,
         };
     };
 

@@ -98,6 +98,7 @@ const buy = () => 20000, limit = 365;
     check(r.books?.length === scen.players.length && a && a.to > a.from && a.payback !== null, 'search: under --levers abilitylevels every held ability has a books row; the one that gains is recommended', JSON.stringify(r.books?.map((x) => [x.player, x.from, x.to, x.mark])));
     check(!r.candidateList.some((c) => /:ability\d\+/.test(c.id)) && !r.steps.some((s) => /:ability\d\+/.test(s.id ?? '')), 'search: no books row races or joins the chain (the books stage alone judges them)');
     check(/## Ability books and switches/.test(run.markdown) && run.markdown.includes(`| ${a.player} | poke ${a.from} | to ${a.to}`), 'search: result.md lists the books rows');
+    check(a.hours === 75 && run.markdown.split('\n').find((l) => l.startsWith(`| ${a.player} | poke ${a.from} |`))?.includes(`| ${a.seeds} x 75 h, `), 'search: result.md gives a books row the hours it was read at, not the last stage\'s', String(a.hours));
     const oldScen = structuredClone(scen); delete oldScen.model.abilityUses;
     const old = await runSynthetic(oldScen, { 'max-steps': 0 });
     check(old.result.books.length === 0 && old.result.booksApart.length === scen.players.length && old.result.booksApart.every((x) => /casts a day unknown/.test(x.note)), 'search: runs without casts a day (an old record) give no books row, each listed apart with the reason');
