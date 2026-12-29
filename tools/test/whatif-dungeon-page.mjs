@@ -142,13 +142,13 @@ try {
         check(`${lng}: the page changes language`, await language(lng));
         const [a, b] = await groups(), tl = texts[lng].dungeon;
         check(`${lng}: the groups, the dungeons and the token setting in that language`, a.label === tl.planets && b.label === tl.dungeons.replace('{{n}}', '5') && b.names[0] === await js(`i18next.t('actionNames.${DEN}')`) && (lng === 'en' || b.names[0] !== dungeons.names[0]) && (await text('#whatIfTokensRow')).includes(tl.tokensShop), JSON.stringify([a.label, b]));
-        for (const w of [1366, 1920]) { await width(w); const cut = await nameFits(); check(`${lng}, ${w} px: every dungeon's name fits the closed Zone field`, cut.length === 0, cut.join('; ')); }
+        for (const w of [1366, 1920]) { await width(w); const tier = await js(`(() => { const t = document.getElementById('selectWhatIfTier'); return t.clientWidth; })()`); check(`${lng}, ${w} px: the Tier field still has room for its value and arrow`, tier >= 55, tier + ' px'); const cut = await nameFits(); check(`${lng}, ${w} px: every dungeon's name fits the closed Zone field`, cut.length === 0, cut.join('; ')); }
         await shot(`setup-${lng}`);
         // The list as it is when open: drawn in the page, since a picture cannot hold the browser's own drop-down.
         await js(`(() => { const s = document.getElementById('selectWhatIfZone'), body = document.querySelector('#whatIfModal .modal-body'), open = s.cloneNode(true), at = s.getBoundingClientRect(), to = body.getBoundingClientRect(); open.value = s.value; open.id = 'openList'; open.size = [...s.options].filter((o) => !o.hidden).length + 2; body.style.position = 'relative';
-            open.style.cssText = 'position:absolute;z-index:9;height:auto;width:max-content;min-width:' + at.width + 'px;background:#212529;color-scheme:dark;left:' + (at.left - to.left) + 'px;top:' + (at.bottom - to.top + body.scrollTop + 2) + 'px'; body.append(open); return true; })()`);
+            open.style.cssText = 'position:absolute;z-index:9;height:auto;width:max-content;min-width:' + at.width + 'px;background:#212529;color-scheme:dark;left:' + (at.left - to.left) + 'px;top:' + (at.bottom - to.top + body.scrollTop + 2) + 'px'; body.append(open); body.style.minHeight = Math.ceil(at.bottom - to.top + body.scrollTop + open.offsetHeight + 24) + 'px'; return true; })()`);
         await shot(`zones-${lng}`);
-        await js(`document.getElementById('openList').remove(), true`);
+        await js(`(() => { document.getElementById('openList').remove(); document.querySelector('#whatIfModal .modal-body').style.minHeight = ''; return true; })()`);
     }
     await language('en');
     await set('selectWhatIfGoal', 'runs');

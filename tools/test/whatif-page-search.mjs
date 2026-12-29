@@ -56,6 +56,11 @@ async function nodeSearch(body, out) {
     fs.mkdirSync(out, { recursive: true });
     const { settings, data } = pageSettings(body, os.availableParallelism(), simVersion());
     settings.pricesFile = path.join(out, 'marketplace.json');
+    // Node's workers read the party from a folder (batch.mjs readParty), the page's get it with the request: the same setups in both.
+    settings.setupsDir = path.join(out, 'setups');
+    fs.mkdirSync(settings.setupsDir);
+    fs.writeFileSync(path.join(settings.setupsDir, 'party.txt'), body.setups.map((s) => s.name).join('\n'));
+    for (const s of body.setups) fs.writeFileSync(path.join(settings.setupsDir, s.name + '.json'), JSON.stringify(s));
     settings.flags = { ...settings.flags, ahead: '0' };
     fs.writeFileSync(settings.pricesFile, JSON.stringify(marketplace));
     const nodePool = S.createNodePool(), log = console.log;

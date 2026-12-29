@@ -357,7 +357,7 @@ try {
     await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = ${JSON.stringify(windowZone)}; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('selectWhatIfTier').value = '1'; const p2 = document.getElementById('whatIfPlayer_2'); if (!p2.checked) p2.click(); return true; })()`);
     await js(`document.getElementById('whatIfPlayer_2').click(), true`);
     // Layout: five, three and one players at 1920x1080, 1500x900 and 1100x900; the budgets one cell per player side by side in the right
-    // column under the payback limit (name over field over mark), equal cells, equal section gaps, Zone and Tier on one row (two thirds and one third of
+    // column under the payback limit (name over field over mark), equal cells, equal section gaps, Zone and Tier on one row (three quarters and one quarter of
     // the left column), Goal inline like Zone and Tier, the button row inside the window, no horizontal scroll.
     const shotsLayout = shots ? path.join(shots, 'layout2') : null;
     const tickOnly = (n) => js(`(() => { for (const b of document.querySelectorAll('#whatIfPlayers .whatif-simulate')) { const want = Number(b.value) <= ${n}; if (b.checked !== want) b.click(); } return true; })()`);
@@ -385,7 +385,7 @@ try {
             inside: r(btn).bottom <= win.bottom && r(btn).bottom <= r(body).bottom && body.scrollHeight <= body.clientHeight + 1 && win.bottom <= innerHeight,
             btnBottom: Math.round(r(btn).bottom), winBottom: Math.round(win.bottom),
             gaps: gaps.map((x) => Math.round(x * 10) / 10), leftBottom: Math.round(kids[kids.length - 1].bottom), rightBottom: Math.round(rightBottom),
-            zoneTierRow: Math.abs(z.top - t.top) < 1 && left.contains(document.getElementById('selectWhatIfZone')) && Math.abs(zg.width - 2 * tg.width) <= 16 && zg.width + tg.width <= lw + 0.5 && zg.width + tg.width >= lw - 16 && tg.right <= r(left).right + 0.5,
+            zoneTierRow: Math.abs(z.top - t.top) < 1 && left.contains(document.getElementById('selectWhatIfZone')) && Math.abs(zg.width - 3 * tg.width) <= 24 && zg.width + tg.width <= lw + 0.5 && zg.width + tg.width >= lw - 16 && tg.right <= r(left).right + 0.5,
             zoneTierW: [Math.round(zg.width), Math.round(tg.width), Math.round(lw)],
             goalInline: Math.abs(gl.top - g.top) < 12 && Math.abs(zl.top - z.top) < 12 && Math.abs(tl.top - t.top) < 12 && gl.right <= g.left + 1.5 && zl.right <= z.left + 1.5 && tl.right <= t.left + 1.5 };
     })()`);
@@ -402,7 +402,7 @@ try {
             check(`${tag}: every section gap is equal`, L.gaps.length >= 3 && Math.max(...L.gaps) - Math.min(...L.gaps) < 1, JSON.stringify(L.gaps));
             check(`${tag}: the whole budget hint fits inside the field`, L.hintFits, JSON.stringify(L));
             check(`${tag}: the Goal label has the weight of Zone and Tier`, L.goalPlain);
-            check(`${tag}: Zone and Tier share one row in the left column, two thirds and one third of its width`, L.zoneTierRow, JSON.stringify(L.zoneTierW));
+            check(`${tag}: Zone and Tier share one row in the left column, three quarters and one quarter of its width`, L.zoneTierRow, JSON.stringify(L.zoneTierW));
             check(`${tag}: Goal sits inline with its label like Zone and Tier`, L.goalInline, JSON.stringify(L));
             if (n === 5 && shotsLayout) await shot('whatIfModal', `layout2/layout2-${w}x${h}.png`);
         }
