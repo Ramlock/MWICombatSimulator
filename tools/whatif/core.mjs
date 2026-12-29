@@ -32,7 +32,7 @@ import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, ownedAbilities, booksChange, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
 import { booksForPlayer, bookSlotNow, BOOKS_FIRST_HOURS } from './books.mjs'; // the books stage: ability books and switches, judged by the measuring loop
 import { searchLoadout, KEEP, MAX_RUNS, TANK_SETS, MEASURE } from './loadoutsearch.mjs'; // the loadout stage: whole ability sets
-import { searchParty, partyCheck, partyRows, optionsOf, LOOK as PARTY_LOOK, RACE_HOURS, PARTY_KEEP, PARTY_SCHEDULE } from './loadoutparty.mjs'; // a dungeon's: the whole party, its auras first
+import { searchParty, partyCheck, stepsOf, partyRows, optionsOf, LOOK as PARTY_LOOK, FILL_KEEP, RACE_HOURS, PARTY_KEEP, PARTY_SCHEDULE } from './loadoutparty.mjs'; // a dungeon's: the whole party, its auras first
 import { finalCheck, loadoutNow, batched, rowOf as loadoutRowOf } from './loadoutfinal.mjs'; // its best ones at the character's real levels, with books
 import { precisions } from './ladder.mjs';
 import { shrineCands, parseSteps as parseShrineSteps, parseCap as parseShrineCap } from './levers/shrines.mjs'; // guild shrines
@@ -104,6 +104,7 @@ export async function main(settings, seams) {
     const aheadRounds = Number(arg('ahead', 4)); // rounds run ahead of the pending decision, only by threads its own runs leave free (queue.mjs; 0 = none)
     const frontFirst = Number(arg('leaders-first', 1)) > 0; // the last decision's leaders get their next run before the other changes (rounds.mjs leadersFirst; 0 = the order the changes were built in)
     const look = lookOptions(arg, { unitH }); // the short first look before round 1 of a race that asks for one (the drinks): --look-runs (5, 0 = none) runs of --look-hours (2)
+    const fillKeep = Number(arg('fill-keep', FILL_KEEP)); // (a dungeon) the foods or coffee sets of a player that race after their short look
     const maxRounds = Number(arg('max-rounds', 0)); // rounds per race (0 = no limit: the search ends by stop, --max-minutes, or when nothing can still help)
     const finK = Number(arg('confirm-seeds', 16)); // seeds of the pick check, the foods and drinks confirmation, the final confirmation (and a trigger refinement's judgement)
     const finH = Number(arg('confirm-hours', dungeonOf(gameMap('actionDetailMap')[zoneOf(arg('zone', '/actions/combat/infernal_abyss'))]) ? 50 : 300)); // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours); 50 in a dungeon, whose runs are steadier
@@ -224,8 +225,8 @@ export async function main(settings, seams) {
     const keys = new Map(); // the ops as text -> their run key: a round asks for the key of every seed it reads, and the rounds ahead ask again
     // The one run key (runkey.mjs): the places look keys its runs the same way.
     const keyOf = (ops) => { const s = JSON.stringify(ops); let k = keys.get(s); if (k === undefined) keys.set(s, k = runKey(hash, setups0, ops, keyOptions)); return k; };
-    const BOOK_LEVERS = ['abilitylevels', 'books'], partyOn = levers.has('loadout') && !!dungeon, finalOn = levers.has('loadout') && goal === 'profit' && !partyOn, booksOn = (BOOK_LEVERS.some((l) => levers.has(l)) || finalOn) && goal === 'profit'; // the books stage and the loadouts' final check (profit goal only: their rule is the payback)
-    const allHours = [...new Set([...stages.map((s) => s.h), fin.h, ...(partyOn ? [PARTY_LOOK.hours, RACE_HOURS, ...PARTY_SCHEDULE.map((x) => x.h)] : []), ...(booksOn ? precisions({ firstHours: booksFirstH, fullHours: fin.h }).map((x) => x.h) : [])])].sort((a, b) => a - b);
+    const BOOK_LEVERS = ['abilitylevels', 'books'], partyOn = levers.has('loadout') && !!dungeon, fillsOn = !!dungeon && ['foods', 'drinks'].some((k) => levers.has(k)), finalOn = levers.has('loadout') && goal === 'profit' && !partyOn, booksOn = (BOOK_LEVERS.some((l) => levers.has(l)) || finalOn) && goal === 'profit'; // the books stage and the loadouts' final check (profit goal only: their rule is the payback)
+    const allHours = [...new Set([...stages.map((s) => s.h), fin.h, ...(partyOn || fillsOn ? [PARTY_LOOK.hours, RACE_HOURS] : []), ...(partyOn ? PARTY_SCHEDULE.map((x) => x.h) : []), ...(booksOn ? precisions({ firstHours: booksFirstH, fullHours: fin.h }).map((x) => x.h) : [])])].sort((a, b) => a - b);
     let stoppedByTime = false;
     const wallLog = [], wallSum = { h: 0, s: 0 }; // per run actually made in this invocation, and the sums of their sim. hours and wall seconds (every progress message reads them)
     // Per run the record held at the start (fromRecord) that a batch took instead of making it, counted the first time it is asked for (and again for more hours):
@@ -617,7 +618,7 @@ export async function main(settings, seams) {
     const drinkStats = {}; // player -> pruning counts of Stage D (result.drinkPruning)
     async function drinkStageCands(setups, p) {
         const { s, list } = await slotList(setups, p, 'drink');
-        const { cands, stats } = drinkFillCands(p, { items: itemDetailMap, market, baseline: list, setup: s, goal });
+        const { cands, stats } = drinkFillCands(p, { items: itemDetailMap, market, baseline: list, setup: s, goal: ownGoal });
         const r = stats.byRule;
         console.log(`${p} drinks: ${stats.style} style, ${stats.table} drinks with an ask; dropped by main stat ${r.a}, basic attack ${r.b}, profit/exp ${r.c}, dominance ${r.d}; ${stats.kept.length} kept of ${stats.types} types; ${stats.fillings} fillings`);
         drinkStats[p] = { style: stats.style, table: stats.table, dropped: stats.byRule, kept: stats.kept.length, types: stats.types, fillings: stats.fillings };
@@ -986,8 +987,8 @@ export async function main(settings, seams) {
         const it = slotItem(applyOps(setups0, base), o.player, o.slot);
         return it ? { item: it.itemHrid, level: it.enhancementLevel + o.delta } : null;
     };
-    async function race(cands, base, { stage, byPlayer, onRefute, onRound, onEnd, onBack, reopenFor = [], failedSets = new Set(), left = null, extraRows = null, asCheck = false, several = null, withLook = false }) {
-        const H = several?.hours ?? unitH, bk = keyOf(base), n = setups0.length, raceAt = ++raceNo, hoursBefore = unitH;
+    async function race(cands, base, { stage, byPlayer, onRefute, onRound, onEnd, onBack, reopenFor = [], failedSets = new Set(), left = null, extraRows = null, asCheck = false, several = null, withLook = false, hours = unitH }) {
+        const H = hours, bk = keyOf(base), n = setups0.length, raceAt = ++raceNo, hoursBefore = unitH;
         unitH = H;
         rankFor(base); // until round 1 has its runs (below)
         if (!several) { liveCands = cands; lastBase = base; } // (loadouts are no single changes: a stop's report does not list them as such)
@@ -1309,25 +1310,33 @@ export async function main(settings, seams) {
             for (const k of STAGE_FIELDS) if (!STAGE_END.includes(k)) delete progress[k];
         }
     }
-    // A dungeon's loadout race: one short run of every row first (loadoutparty.mjs LOOK), and only the best of them race. A row left out has no run of the race; `lookFigure` is what the
-    // look ranked it by. The looks' runs have the first look's own block of seeds.
-    async function lookedRace(cands, base, stage, several) {
-        const keep = several.lookKeep ?? PARTY_LOOK.keep, units = new Set(cands.map(several.unitOf)).size, h = PARTY_LOOK.hours, seed = seedsFor(1, lookOffset)[0];
-        let left = cands;
-        if (units > keep) {
-            report({ stage: 'loadout look', candidatesLeft: cands.length, runsDone: 0, runsPlanned: cands.length });
-            if (!await ensure(cands.map((c) => ({ ops: [...base, ...c.ops], seed, h, tag: 'look' })))) return null;
-            const runs = new Map(cands.map((c) => [c, cpOf([...base, ...c.ops], seed, h)])), best = new Map();
-            for (const c of cands) { const r = runsOf([runs.get(c)]), id = several.unitOf(c); if (!best.has(id) || best.get(id).wave < r.wave) best.set(id, r); }
-            rankBy(measureOf(ownGoal, [{ rows: [...best.values()], keep }]));
-            for (const c of cands) c.lookFigure = goal === 'profit' ? (c.buyers ?? [c.player]).reduce((a, p) => a + lootOf(runs.get(c)) / setups0.length - suppliesOf(runs.get(c), p), 0) : metric(runs.get(c));
+    // A dungeon's races have far more rows than long runs can be spent on, so one short run of every row comes first (loadoutparty.mjs LOOK) and only the best `keep` race: of every
+    // player's own (poolOf), counted by unitOf. What ranks them is decided there as in a race (measureOf), by the last one kept. A row left out has no run of the race (`out` 'look');
+    // `lookFigure` is what the look ranked it by. The looks' runs have the first look's own block of seeds. Resolves to the rows that go on, or null on a stop.
+    async function looked(cands, base, { stage, keep, unitOf = (c) => c.id, poolOf = () => '' }) {
+        const pools = Map.groupBy(cands, poolOf), asked = [...pools.values()].filter((list) => new Set(list.map(unitOf)).size > keep), h = PARTY_LOOK.hours, seed = seedsFor(1, lookOffset)[0];
+        if (!asked.length) return cands;
+        report({ stage, candidatesLeft: cands.length, runsDone: 0, runsPlanned: asked.reduce((a, l) => a + l.length, 0) });
+        if (!await ensure(asked.flat().map((c) => ({ ops: [...base, ...c.ops], seed, h, tag: 'look' })))) return null;
+        const runOf = (c) => cpOf([...base, ...c.ops], seed, h), ranked = asked.map((list) => {
+            const best = new Map();
+            for (const c of list) { const r = runsOf([runOf(c)]), id = unitOf(c); if (!best.has(id) || best.get(id).wave < r.wave) best.set(id, r); }
+            return { rows: [...best.values()], keep };
+        });
+        rankBy(measureOf(ownGoal, ranked));
+        for (const list of asked) {
+            for (const c of list) { const cp = runOf(c); c.lookFigure = goal === 'profit' ? (c.buyers ?? [c.player]).reduce((a, p) => a + lootOf(cp) / setups0.length - suppliesOf(cp, p), 0) : metric(cp); }
             const go = new Set();
-            for (const c of [...cands].sort((a, b) => b.lookFigure - a.lookFigure)) if (go.size < keep) go.add(several.unitOf(c));
-            left = cands.filter((c) => go.has(several.unitOf(c)));
-            for (const c of cands) if (!go.has(several.unitOf(c))) c.out = 'look';
-            console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${stage}, short look by ${goal}: ${left.length} of ${cands.length} rows left after runs of ${h} h`);
+            for (const c of [...list].sort((a, b) => b.lookFigure - a.lookFigure)) if (go.size < keep) go.add(unitOf(c));
+            for (const c of list) if (!go.has(unitOf(c))) c.out = 'look';
         }
-        return race(left, base, { stage, byPlayer: false, several: { ...several, hours: RACE_HOURS }, onEnd: () => publish(searchResult) });
+        const left = cands.filter((c) => c.out !== 'look');
+        console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${stage}, short look by ${goal}: ${left.length} of ${cands.length} rows left after runs of ${h} h`);
+        return left;
+    }
+    async function lookedRace(cands, base, stage, several) {
+        const left = await looked(cands, base, { stage: 'loadout look', keep: several.lookKeep ?? PARTY_LOOK.keep, unitOf: several.unitOf });
+        return left && race(left, base, { stage, byPlayer: false, several, hours: RACE_HOURS, onEnd: () => publish(searchResult) });
     }
     // An object keyed by player name, rebuilt in the party's own order (the order of `players`; a key that is no player after them).
     const inParty = (obj) => Object.fromEntries(partyEntries(obj));
@@ -1432,9 +1441,11 @@ export async function main(settings, seams) {
                 // (race reopenFor: what only it had put out comes back) on the same start, with only the players whose filling failed, until each one's
                 // pick passes or none is left; a player with a confirmed filling is not reopened. baseOps then holds every confirmed filling, in party order.
                 const start = baseOps, chosen = {}, freshOf = {}, asIs = new Set(), reopenFor = [];
-                let open = fc;
+                let open = dungeon ? await looked(fc, start, { stage: kind, keep: fillKeep, poolOf: (c) => c.player }) : fc;
+                if (!open) return stop(result);
+                const racing = open;
                 for (;;) {
-                    const res = await race(open, start, { stage: kind, byPlayer: true, onRefute: refute, onRound, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), withLook: kind === 'drinks' });
+                    const res = await race(open, start, { stage: kind, byPlayer: true, onRefute: refute, onRound, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), withLook: kind === 'drinks', ...(dungeon ? { hours: RACE_HOURS } : {}) });
                     if (!res) return stop(result);
                     const fpool = [...res.locked.values()];
                     // A pick the user accepted with "Accept current winner" is taken as it is: no check, not counted among the checks.
@@ -1452,7 +1463,7 @@ export async function main(settings, seams) {
                     Object.assign(chosen, got.chosen); Object.assign(freshOf, got.fresh);
                     if (!reopenFor.length) break;
                     const again = new Set(reopenFor.map((c) => c.player));
-                    open = fc.filter((c) => again.has(c.player));
+                    open = racing.filter((c) => again.has(c.player));
                 }
                 checkOff(); // every pick of the stage is taken or left out
                 baseOps = [...start, ...players.flatMap((p) => chosen[p]?.ops ?? [])];
@@ -1524,9 +1535,7 @@ export async function main(settings, seams) {
                     if (!await run({ ops, k, h })) return null;
                     const vOps = [...startOps, ...ops], seeds = sureSeeds(k), samples = {}, usesAll = [];
                     for (const s of seeds) { const v = cpOf(vOps, s, h); samples[s] = q(v, p) - q(cpOf(startOps, s, h), p); usesAll.push(v.players?.[p]?.abilityUsesPerDay); }
-                    // A run recorded before the casts were counted has no abilityUsesPerDay: the casts are then unknown (null), never 0.
-                    const uses = usesAll.every((u) => u && typeof u === 'object') ? Object.fromEntries([...new Set(usesAll.flatMap(Object.keys))].map((a) => [a, usesAll.reduce((x, u) => x + (u[a] ?? 0), 0) / usesAll.length])) : null;
-                    return { samples, uses };
+                    return { samples, uses: meanUses(usesAll) };
                 };
                 const measure = measureBy((state) => runStates([state], booksStage));
                 // A switch needs the player's learned abilities (the export): without them no switch row is made, and the player is listed as skipped.
@@ -1916,20 +1925,36 @@ export async function main(settings, seams) {
         return done(result);
     }
 
+    // One player's casts a day by ability, over its runs. A run recorded before the casts were counted has no abilityUsesPerDay: the casts are then unknown (null), never 0.
+    const meanUses = (all) => (all.every((u) => u && typeof u === 'object') ? Object.fromEntries([...new Set(all.flatMap(Object.keys))].map((a) => [a, all.reduce((x, u) => x + (u[a] ?? 0), 0) / all.length])) : null);
     // The final check of a dungeon's loadouts (loadoutparty.mjs partyCheck), then the chosen ones as one change on the pick check's own rule (sure.mjs checkSet). Resolves to { set, fresh,
     // marginals } for takeStep, null when nothing is to be taken, false on a stop. result.loadout[<player>].final has every loadout it looked at.
     async function checkParty(result, base) {
         const setups = applyOps(setups0, base), buy = (h) => pricer.buy(h, 0).cost, at = 'loadout party 1', n = setups0.length, who = players.filter((p) => result.loadout[p]?.best.length);
         if (!who.length) return null;
-        const options = Object.fromEntries(who.map((p) => {
-            const setup = setups.find((s) => s.name === p), learned = Array.isArray(exportFor(p)?.learnedAbilities) ? exportFor(p).learnedAbilities : null;
-            return [p, optionsOf(setup, result.loadout[p].best.slice(0, PARTY_KEEP), { level: result.loadout[p].level, owned: ownedAbilities(setups0.find((s) => s.name === p), learned), listed: !!learned, buy, affordable: (cost) => affordable({ player: p, cost }, budgets, null) })];
+        const level = Object.fromEntries(who.map((p) => [p, result.loadout[p].level])), rules = Object.fromEntries(who.map((p) => {
+            const learned = Array.isArray(exportFor(p)?.learnedAbilities) ? exportFor(p).learnedAbilities : null;
+            return [p, { owned: ownedAbilities(setups0.find((s) => s.name === p), learned), listed: !!learned, buy, affordable: (cost) => affordable({ player: p, cost }, budgets, null) }];
         }));
-        const got = await partyCheck({ players: who, options, limit: () => payLimit,
+        const options = Object.fromEntries(who.map((p) => [p, optionsOf(setups.find((s) => s.name === p), result.loadout[p].best.slice(0, PARTY_KEEP), { level: level[p], ...rules[p] })]));
+        const by = {
             run: async (states, k, h) => { report({ stage: at, candidatesLeft: 0 }); return await ensure(states.flatMap((ops) => seedsFor(k, partyOffset).map((seed) => ({ ops: [...base, ...ops], seed, h, tag: 'loadout' })))) === true; },
             settle: (ops, k, h) => { rankBy(measureOf(ownGoal, [{ rows: [runsOf(seedsFor(k, partyOffset).map((s) => cpOf([...base, ...ops], s, h)))], keep: 1 }])); rankedBy[at] = goal; },
-            value: (ops, p, k, h) => Object.fromEntries(seedsFor(k, partyOffset).map((s) => { const cp = cpOf([...base, ...ops], s, h); return [s, goal === 'profit' ? lootOf(cp) / n - suppliesOf(cp, p) : metric(cp) / n]; })) });
+            value: (ops, p, k, h) => Object.fromEntries(seedsFor(k, partyOffset).map((s) => { const cp = cpOf([...base, ...ops], s, h); return [s, goal === 'profit' ? lootOf(cp) / n - suppliesOf(cp, p) : metric(cp) / n]; })),
+            limit: () => payLimit };
+        const got = await partyCheck({ players: who, options, ...by });
         if (!got) return false;
+        // The levels in between for the abilities new in the chosen loadouts, and the choice once more, among the levels of each chosen loadout.
+        const steps = await stepsOf({ players: who, setups, options, choice: got.choice, level, rules, ...by, uses: (ops, p, k, h) => meanUses(seedsFor(k, partyOffset).map((s) => cpOf([...base, ...ops], s, h).players?.[p]?.abilityUsesPerDay)) });
+        if (!steps) return false;
+        if (Object.keys(steps).length) {
+            const chosen = got.choice, near = Object.fromEntries(who.map((p) => [p, chosen[p].keep ? [chosen[p]] : [...options[p].filter((o) => o.keep || (o.loadout === chosen[p].loadout && (!steps[p] || o.kind !== 'books'))), ...(steps[p] ? [steps[p]] : [])]]));
+            const again = await partyCheck({ players: who, options: near, start: chosen, ...by, settle: () => {} });
+            if (!again) return false;
+            // (levels in between that turn out to bring nothing leave the choice as it was)
+            for (const p of who) if (!chosen[p].keep && !again.choice[p].keep) got.rows[p] = [...got.rows[p].filter((r) => r.option.loadout !== chosen[p].loadout), ...again.rows[p]];
+            got.choice = Object.fromEntries(who.map((p) => [p, again.choice[p].keep ? chosen[p] : again.choice[p]]));
+        }
         const members = [];
         for (const p of who) {
             const final = result.loadout[p].final = partyRows(p, got.rows[p], { limit: payLimit }), row = final.find((r) => r.chosen);
@@ -1941,6 +1966,8 @@ export async function main(settings, seams) {
         const checked = members.length ? await checkSet(members, measureSet(base, fin, 'loadouts', at), { z, goal }) : { passed: false, set: [] };
         if (checked === null) return false;
         const taken = new Set(checked.passed ? checked.set : []);
+        // What each player's own part gives that player, with the others' in place, on the runs that confirmed it.
+        for (const m of taken) { const r = checked.marginals.get(m) ?? checked.fresh, gain = goal === 'profit' ? r.buyerNet : r.gain / n; Object.assign(m.loadout, { gain, gainSe: goal === 'profit' ? r.buyerNetSe : r.se / n, seeds: r.seeds, hours: fin.h, payback: payLimit && gain > 0 ? Math.max(m.cost.cost, 0) / gain : null }); }
         for (const p of who) for (const r of result.loadout[p].final) if (![...taken].some((m) => m.loadout === r)) r.notTaken = r.chosen ? 'notConfirmed' : r.tied ? 'tied' : ['noSeller', 'overBudget', 'unsettled'].includes(r.status) ? r.status : r.status === 'in' && members.some((m) => m.player === p) ? 'better' : 'noGain';
         checkOff();
         return checked.passed ? checked : null;

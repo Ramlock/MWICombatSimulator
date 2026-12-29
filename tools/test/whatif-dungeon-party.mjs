@@ -4,7 +4,7 @@
 // Usage: node tools/test/run-tests.mjs whatif-dungeon-party.mjs        Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import { readFileSync } from 'node:fs';
-import { auraCands, partyCheck, optionsOf, partyRows } from '../whatif/loadoutparty.mjs';
+import { auraCands, partyCheck, levelSteps } from '../whatif/loadoutparty.mjs';
 import { isAura } from '../whatif/stylefit.mjs';
 import { A, name, scenarioOf, search, createCheck } from './synthetic/loadout-scenario.mjs';
 
@@ -96,6 +96,21 @@ const HEALER = [{ ability: 'rejuvenate', share: -1, loot: 9e6 }, { ability: 'fre
     check(got.Sword?.includes('frenzy') && got.Archer?.includes('frenzy') && !Object.values(got).flat().includes('precision'), 'further: what takes a failing party further is taken, not what gives Coin', brief(r));
     check(!got.Mage && rows(r).filter((x) => x.p === 'Mage').every((x) => !x.step && x.notTaken) && (s.members ?? []).every((m) => m.marginal.gainPerUser > 4), 'further: the mage, whom nothing takes further, buys nothing: a choice is confirmed on runs it was not chosen on', brief(r));
     check(r.result.dungeon.after.failing === true && Math.abs(r.result.dungeon.after.wave.v - 30) < 0.5 && s.rankedBy === 'wave' && Math.abs(s.gainPerUser - 10) < 0.5 && s.payback == null && /still fails/.test(r.markdown), 'further: the result says it still fails, and that the change took it 10 waves further', brief(r));
+}
+
+// ---- The levels in between: an ability new to the character is bought at the level where it stops being worth more, not at 1 and not at the common 30 ----
+const levelOf = (r, p, a) => taken(r).find((x) => x.player === p)?.levels.find((l) => l.ability === A(a))?.to;
+{
+    check(levelSteps(30).join() === '1,11,21,30' && levelSteps(185).join() === '1,11,21,41,81,161,185' && levelSteps(1).join() === '1' && levelSteps(8).join() === '1,4,8', 'levels: 10 and 20 up, then twice as far, to the top', [30, 185, 1, 8].map((x) => levelSteps(x).join()).join(' | '));
+    // Rejuvenate gets the party through at level 1 and adds 300,000 a day a level up to 19; a book is cheap.
+    const uses = Object.fromEntries(Object.keys(MEMBERS).map((p) => [p, Object.fromEntries(Object.keys(abilities).map((h) => [h, 100]))]));
+    const r = await search(dungeonOf([{ ability: 'rejuvenate', share: -1, loot: 9e6, lootPerLevel: 3e5, kneeDelta: 18 }], { failedShare: 1, failedWave: 20 }, { abilityUses: uses }), DEN), l = levelOf(r, 'Mage', 'rejuvenate'), row = taken(r).find((x) => x.player === 'Mage');
+    check(l > 11 && l <= 19, 'levels: with a payback, the books stop where a level no longer pays for itself', `${l} ${brief(r)}`);
+    const cost = row && row.levels.reduce((a, x) => a + (x.known ? 0 : 1), 0) * 1000;
+    check(row && row.books > row.levels.filter((x) => !x.known).length && row.cost === row.books * 1000 && row.cost > cost && row.gain > 0 && Math.abs(row.payback - row.cost / row.gain) < 1e-9, 'levels: the player has the books, their price, the own gain and the payback', JSON.stringify(row));
+    // On a tier it still fails: 1 wave more a level up to 16.
+    const w = await search(dungeonOf([{ ability: 'rejuvenate', waves: 1, wavesPerLevel: 0.5, kneeDelta: 15 }], { failedShare: 1, failedWave: 20 }), DEN);
+    check(levelOf(w, 'Mage', 'rejuvenate') === 21 && w.result.dungeon.after.failing === true && Math.abs(w.result.dungeon.after.wave.v - 28.5) < 0.5, 'levels: with none, the lowest step that gives as much as the best', `${levelOf(w, 'Mage', 'rejuvenate')} ${brief(w)}`);
 }
 
 // Nothing helps: every ability takes a wave off.

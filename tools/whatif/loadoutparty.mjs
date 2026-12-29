@@ -3,18 +3,21 @@
 //   auras    first who holds which special ability, every way the party can split them, no aura twice
 //   pass 1   each character's loadout, on top of the ones found before it
 //   pass 2   each character's AGAIN_ROWS best rows once more, with the others' new loadouts in place
-//   check    the loadouts at the characters' real levels, as one change of the whole party: an aura that moves from one to another is only worth something as one
+//   check    (partyCheck, stepsOf) the loadouts at the characters' real levels, as one change of the whole party: an aura that moves from one to another is only worth something as one
 // Pure decisions: the core gives it the races and the runs, and buys what the check chose as one step.
 import { playerFit, poolContext, abilityPool, isAura } from './stylefit.mjs';
 import { openAbilitySlots, firstLookLevel } from './levers/loadout.mjs';
 import { loadoutTriggers, meanEnemyHp } from './triggers.mjs';
-import { booksChange } from './levers/houses.mjs';
+import { booksChange, BOOK_OF } from './levers/houses.mjs';
+import { abilityLadder, perDayOf } from './books.mjs';
+import { firstSteps } from './ladder.mjs';
 import { searchLoadout } from './loadoutsearch.mjs';
 import { gameMap } from './gameData.mjs';
 const abilityDetailMap = gameMap('abilityDetailMap');
 
 // A dungeon's own run lengths: a run through one is steady, so far shorter runs than a planet's 50 h tell loadouts apart.
 export const LOOK = { hours: 3, keep: 100 }; // the short look before a race: one run each, the best rows go on
+export const FILL_KEEP = 100; // the foods or the coffee sets of a character that go on from the same look
 export const RACE_HOURS = 12;
 export const AURA_KEEP = 30; // the splits of the auras that go on from their short look
 export const AGAIN_ROWS = 300;
@@ -84,32 +87,35 @@ export async function searchParty({ setups, players, items, monsters, learnedOf,
 const mean = (v) => v.reduce((a, x) => a + x, 0) / v.length;
 const errorOf = (v) => { const m = mean(v); return v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1) / v.length) : 0; };
 
+// One loadout of a character with each of its abilities at the level `to` names: what it costs and whether the player can pay it. kind: how the levels were chosen (optionsOf, stepsOf).
+function optionAt(setup, b, kind, to, { owned, listed, buy, affordable }) {
+    const put = b.ops.filter((o) => o.op === 'ability' && o.ability), known = (h) => owned[h]?.level ?? 0;
+    const ops = b.ops.map((o) => (o.op === 'ability' && o.ability ? { ...o, level: to[o.ability] } : o));
+    const loadout = [0, 1, 2, 3, 4].map((i) => { const o = ops.find((x) => x.op === 'ability' && x.index === i); return o ? (o.ability ? { abilityHrid: o.ability, level: o.level } : null) : setup.abilities?.[i] ?? null; });
+    const price = booksChange(setup.abilities, loadout, owned, buy);
+    if (!listed && price.known && price.cost > 0 && put.some((o) => !known(o.ability))) price.costBound = 'upper';
+    return { id: `${b.id}@${kind}`, loadout: b, kind, ops, price, levels: put.map((o) => ({ index: o.index, ability: o.ability, known: known(o.ability), to: to[o.ability], upTo: to[o.ability], mark: null, knee: null })), usable: price.known && affordable(price) };
+}
 // What a character can take: its setup as it stands ({ keep }), and each of its best loadouts at the levels it has (an ability it does not know at 1, with its
 // first book) and, where one of them is under `level` (the level the search cast every ability at), with the books up to there.
-export function optionsOf(setup, best, { level, owned, listed, buy, affordable }) {
+export function optionsOf(setup, best, { level, ...rules }) {
     const player = setup.name, out = [{ id: `${player}:keep`, keep: true, ops: [], price: { cost: 0, known: true }, usable: true }];
     for (const b of best) {
-        const put = b.ops.filter((o) => o.op === 'ability' && o.ability), known = Object.fromEntries(put.map((o) => [o.ability, owned[o.ability]?.level ?? 0]));
-        const own = Object.fromEntries(put.map((o) => [o.ability, known[o.ability] || 1])), up = Object.fromEntries(put.map((o) => [o.ability, Math.max(own[o.ability], level)]));
-        for (const [kind, to] of [['own', own], ['books', up]]) {
-            if (kind === 'books' && put.every((o) => up[o.ability] === own[o.ability])) continue;
-            const ops = b.ops.map((o) => (o.op === 'ability' && o.ability ? { ...o, level: to[o.ability] } : o));
-            const loadout = [0, 1, 2, 3, 4].map((i) => { const o = ops.find((x) => x.op === 'ability' && x.index === i); return o ? (o.ability ? { abilityHrid: o.ability, level: o.level } : null) : setup.abilities?.[i] ?? null; });
-            const price = booksChange(setup.abilities, loadout, owned, buy);
-            if (!listed && price.known && price.cost > 0 && put.some((o) => !known[o.ability])) price.costBound = 'upper';
-            out.push({ id: `${b.id}@${kind}`, loadout: b, kind, ops, price, levels: put.map((o) => ({ index: o.index, ability: o.ability, known: known[o.ability], to: to[o.ability], upTo: to[o.ability], mark: null, knee: null })), usable: price.known && affordable(price) });
-        }
+        const put = b.ops.filter((o) => o.op === 'ability' && o.ability).map((o) => o.ability);
+        const own = Object.fromEntries(put.map((h) => [h, rules.owned[h]?.level || 1])), up = Object.fromEntries(put.map((h) => [h, Math.max(own[h], level)]));
+        out.push(optionAt(setup, b, 'own', own, rules));
+        if (put.some((h) => up[h] !== own[h])) out.push(optionAt(setup, b, 'books', up, rules));
     }
     return out;
 }
 
 // The loadouts to take, as one change of the party. options: { <player>: optionsOf }. run(states [ops], k, h): null on a stop. value(ops, player, k, h): the
 // figures by seed of the player's own gain (the goal's rule). settle(ops, k, h): called once the first choice has its runs, before any figure is read (the core
-// picks the measure there). limit(): the payback limit in days, 0 for a goal that has none.
+// picks the measure there). start: the choice to begin from. limit(): the payback limit in days, 0 for a goal that has none.
 // { choice: { <player>: option }, rows: { <player>: [{ option, gain, se, seeds, hours, status, tied }] } }, or null. gain: against the character's own setup, the others
 // at their choice. status: 'in', 'out' (its high end is under 0), 'unsettled', 'noSeller', 'overBudget'. tied: this check cannot tell it from the one chosen.
-export async function partyCheck({ players, options, run, value, settle = () => {}, limit = () => 0, schedule = PARTY_SCHEDULE }) {
-    const choice = Object.fromEntries(players.map((p) => { const list = options[p].filter((o) => o.usable && !o.keep); return [p, list.find((o) => o.loadout === list[0].loadout && o.kind === 'books') ?? list[0] ?? options[p][0]]; }));
+export async function partyCheck({ players, options, run, value, settle = () => {}, limit = () => 0, schedule = PARTY_SCHEDULE, start = null }) {
+    const choice = start ? { ...start } : Object.fromEntries(players.map((p) => { const list = options[p].filter((o) => o.usable && !o.keep); return [p, list.find((o) => o.loadout === list[0].loadout && o.kind === 'books') ?? list[0] ?? options[p][0]]; }));
     const stateOf = (p, o) => players.flatMap((q) => (q === p ? o.ops : choice[q].ops));
     let rows = {}, settled = false;
     for (let round = 0; round < ROUNDS; round++) {
@@ -149,6 +155,58 @@ export async function partyCheck({ players, options, run, value, settle = () => 
         if (players.every((p) => was[p] === choice[p])) break;
     }
     return { choice, rows };
+}
+
+// The levels in between for the abilities that are new in the chosen loadouts: optionsOf has them at level 1 and at the search's common level only, and the best buy is often neither.
+//   with a payback    each new ability's ladder from level 1, as the planet search walks it (books.mjs abilityLadder): a level is bought while it pays back by itself
+//   without one       the lowest level of levelSteps that cannot be told from the best of them, one ability after the other, up to the common level
+// The party stays at `choice` but for the ability read. uses(ops, player, k, h): that player's casts a day by ability, null when not known. Returns { <player>: option } (kind 'steps') for
+// those whose levels are other than the options they have, or null on a stop; the caller lets partyCheck choose between them and those.
+export async function stepsOf({ players, setups, options, choice, level, rules, run, value, uses, limit, schedule = PARTY_SCHEDULE }) {
+    const out = {}, first = schedule[0], last = schedule.at(-1);
+    for (const p of players) {
+        const now = choice[p], fresh = now.keep ? [] : now.levels.filter((l) => !l.known && level[p] > 1).map((l) => l.ability);
+        if (!fresh.length) continue;
+        const setup = setups.find((s) => s.name === p), at = Object.fromEntries(now.levels.map((l) => [l.ability, l.to]));
+        const stateOf = (to) => players.flatMap((q) => (q === p ? now.ops.map((o) => (o.op === 'ability' && o.ability ? { ...o, level: to[o.ability] } : o)) : choice[q].ops));
+        const less = (a, b, k, h) => { const x = value(a, p, k, h), y = value(b, p, k, h); return Object.fromEntries(Object.keys(x).map((s) => [s, x[s] - y[s]])); };
+        if (limit()) {
+            for (const h of fresh) at[h] = 1;
+            const base = stateOf(at);
+            if (!await run([base], first.k, first.h)) return null;
+            const casts = uses(base, p, first.k, first.h);
+            if (!casts) continue; // (the runs carry no casts a day: no level can be judged by its payback)
+            const to = { ...at };
+            for (const ability of fresh) {
+                const got = await abilityLadder({ ability, from: 1, xp: 0, unit: BOOK_OF[ability] ? rules[p].buy(BOOK_OF[ability].hrid) : Infinity, perDay: perDayOf(casts, ability), limit: limit(), schedule, measure: async (levels, k, h) => {
+                    const up = stateOf({ ...at, [ability]: 1 + levels });
+                    return await run([base, up], k, h) ? { samples: less(up, base, k, h), uses: uses(up, p, k, h) } : null;
+                } });
+                if (!got) return null;
+                to[ability] = 1 + got.r.levels;
+            }
+            Object.assign(at, to);
+        } else for (const ability of fresh) {
+            const steps = levelSteps(level[p]), stateAt = (l) => stateOf({ ...at, [ability]: l });
+            if (!await run(steps.map(stateAt), first.k, first.h)) return null;
+            const of = (l) => mean(Object.values(value(stateAt(l), p, first.k, first.h))), best = steps.reduce((a, l) => (of(l) > of(a) ? l : a));
+            const told = (l, { k, h }) => { const d = Object.values(less(stateAt(best), stateAt(l), k, h)); return mean(d) > MARGIN * errorOf(d); };
+            let take = best;
+            for (const l of steps.filter((x) => x < best && !told(x, first))) {
+                if (!await run([stateAt(l), stateAt(best)], last.k, last.h)) return null; // (a first look may miss a difference: asked again on the longest runs)
+                if (!told(l, last)) { take = l; break; }
+            }
+            at[ability] = take;
+        }
+        if (!options[p].some((o) => o.loadout === now.loadout && o.levels.every((l) => l.to === at[l.ability]))) out[p] = optionAt(setup, now.loadout, 'steps', at, rules[p]);
+    }
+    return out;
+}
+// The levels asked about, as the ladder steps: 1, 10 and 20 above it, twice as far each time, and the top.
+export function levelSteps(top) {
+    const up = firstSteps(top - 1);
+    while (up.length && up.at(-1) * 2 < top - 1) up.push(up.at(-1) * 2);
+    return [...new Set([1, ...up.map((x) => 1 + x), top])];
 }
 
 // The rows as the result carries them (result.loadout[<player>].final): one per loadout, the chosen kind of levels, else the better one; the best first.

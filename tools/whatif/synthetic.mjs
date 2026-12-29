@@ -18,7 +18,7 @@
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
 //             searchBonus = extra loot per day on the search seeds only (1..confirmOffset): a change that looks better in the search than on fresh seeds;
 //             noiseSd = extra sd (50 h) in quadrature; lootPerLevel = loot per day per level of the op's `delta` (an abilityLevel op of any size), up to
-//             kneeDelta levels when given; on an `ability` op, per level above `fromLevel` (1 when not given), below it a loss. A task's ops add up (the chain stacks), the level steps of one place first joined into one (joinSteps). `when` (optional, beside `match`, the same fields): the
+//             kneeDelta levels when given; on an `ability` op, per level above `fromLevel` (1 when not given), below it a loss (wavesPerLevel alike, in waves). A task's ops add up (the chain stacks), the level steps of one place first joined into one (joinSteps). `when` (optional, beside `match`, the same fields): the
 //             effect counts only in a task that also holds an op it describes (a change worth something only together with another).
 //   model.abilityUses (optional) { <player>: { <ability hrid>: casts per day } }: each player's abilityUsesPerDay in every checkpoint; without it the
 //             checkpoints carry none (a run recorded before the casts were counted).
@@ -89,7 +89,7 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     const { completedPerHour, runsSd50 = 0, tokenValuePerDay = 0, failedWave = 25, waveSd50 = 0 } = m.dungeon, lastWave = 50, failedShare = Math.min(1, Math.max(0, m.dungeon.failedShare + eff.reduce((a, e) => a + (e?.share ?? 0), 0)));
     const perHour = failedShare === 1 ? 0 : Math.max(0, completedPerHour + eff.reduce((a, e) => a + (e?.runs ?? 0), 0) + runsSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|runs`, h));
     const completed = Math.round(perHour * h), failed = failedShare < 1 ? Math.round(completed * failedShare / (1 - failedShare)) : Math.round(h), ended = completed + failed;
-    const wave = ended ? Math.min(lastWave + 1, Math.max(1, (completed * (lastWave + 1) + failed * failedWave) / ended + eff.reduce((a, e) => a + (e?.waves ?? 0), 0) + waveSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|wave`, h))) : null;
+    const wave = ended ? Math.min(lastWave + 1, Math.max(1, (completed * (lastWave + 1) + failed * failedWave) / ended + eff.reduce((a, e, i) => a + (e?.waves ?? 0) + (e?.wavesPerLevel ?? 0) * Math.min((ops[i].level ?? 1) - (e?.fromLevel ?? 1), e?.kneeDelta ?? Infinity), 0) + waveSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|wave`, h))) : null;
     cp.party.tokenValuePerDay = tokenValuePerDay;
     for (const p of Object.values(players)) p.tokenValuePerDay = tokenValuePerDay / names.length;
     cp.dungeon = { completed, failed, failedShare: ended ? failed / ended : null, wave, lastWave, completedPerHour: perHour, perRun: perRunOf(m) };

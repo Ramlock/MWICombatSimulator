@@ -183,6 +183,22 @@ const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ..
     check('tokens at 0 needs no new run of the party as it stands, and its base profit is lower by the tokens\' share', zero.result.options.tokens === 'zero' && close(profit.result.basePerUser - zero.result.basePerUser, 300000, 1e-6), `${profit.result.basePerUser} ${zero.result.basePerUser}`);
 }
 {
+    // Coffees for a party that never finishes. Two slots each: a Stamina Coffee takes it 2 waves further, a Defense Coffee 1.5, a Critical Coffee 1; Lucky Coffee only gives Coin.
+    const coffee = (n, e) => ({ match: { op: 'drink', item: `/items/${n}_coffee` }, ...e }), effects = [coffee('stamina', { waves: 2 }), coffee('defense', { waves: 1.5 }), coffee('critical', { waves: 1 }), coffee('lucky', { loot: 9e6 })];
+    const sc = withDungeon({ failedShare: 1, failedWave: 20, waveSd50: 0.05 }, { effects }), only = { zone: DEN.zone, tier: 0, levers: ['drinks'], 'max-steps': 0 }, names = scenario.players.map((p) => p.name);
+    const set = (r, p) => r.result.best.drinks[p].items.map((x) => (x?.item ?? x)?.split('/').pop()).sort().join(), best = 'defense_coffee,stamina_coffee';
+    const all = await runSynthetic(sc, only), cut = await runSynthetic(sc, { ...only, fillKeep: 10 });
+    check('coffees: a failing party has them first, every player, by the waves and not by the Coin', names.length === 3 && names.every((p) => set(all, p) === best) && all.result.rankedBy.drinks === 'wave' && Math.abs(all.result.dungeon.after.wave.v - 30.5) < 0.3 && all.result.dungeon.after.failing, JSON.stringify([names.map((p) => all.result.best.drinks[p]), all.result.rankedBy, all.result.dungeon.after?.wave]));
+    const long = (r) => new Set(r.records.filter((x) => x.tag === 'variant').map((x) => x.key)).size, looks = cut.records.filter((x) => x.tag === 'look').length;
+    check('coffees: with a short look the same sets come out, and only the 10 best of each player have longer runs', names.every((p) => set(cut, p) === best) && looks === new Set(cut.records.filter((x) => x.tag === 'look').map((x) => x.key)).size && looks > 60 && long(cut) <= 30 && long(all) === looks && cut.runs < all.runs, JSON.stringify([looks, long(cut), long(all), cut.runs, all.runs, names.map((p) => set(cut, p))]));
+    // With one more coffee the party gets through: from there on the search goes for its goal.
+    const through = withDungeon({ failedShare: 1, failedWave: 20, waveSd50: 0.05 }, { effects: [coffee('stamina', { share: -0.4, waves: 2, loot: 1e6 }), { match: { op: 'enhance', player: 'Alice', slot: 'legs', delta: 1 }, loot: 9e6 }] });
+    const on = await runSynthetic(through, { ...DEN, levers: ['drinks', 'equip'], 'max-up': 1, 'max-steps': 1 });
+    check('coffees: once they get the party through, the search goes on for its goal', on.result.rankedBy.drinks !== undefined && on.result.rankedBy.result === 'profit' && on.result.steps[0]?.id === 'Alice:legs=crimson_plate_legs+5' && on.result.dungeon.failing && !on.result.dungeon.after.failing, JSON.stringify([on.result.rankedBy, on.result.steps.map((s) => s.id), on.result.dungeon.after?.failedShare]));
+    const food = await runSynthetic(sc, { ...only, levers: ['foods'] });
+    check('foods: a failing party is searched for them too', !food.outcome.stopped && food.result.rankedBy.foods === 'wave' && names.every((p) => food.result.best.foods[p]), JSON.stringify(food.result.rankedBy));
+}
+{
     const r = await runSynthetic(withDungeon({ tokensUnpriced: ['/items/constellation_token'], tokenValuePerDay: 0 }), { ...DEN, goal: 'tokens' });
     check('goal tokens with no known shop trade is not searched, and names the token', r.result.refused?.reason === 'no-token-price' && /constellation_token has no known shop trade/.test(r.markdown), JSON.stringify(r.result.refused));
     const old = await runSynthetic(withDungeon({ completedPerHour: 0 }), DEN);
