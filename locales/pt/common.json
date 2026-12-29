@@ -742,6 +742,7 @@
             "waves": "ondas",
             "confirmedWaves": "Confirmado em execuções novas, quanto a mais o grupo avança",
             "fails": {"title": "O grupo falha neste nível.", "now": "Como está, {{share}} das masmorras falham e chegam em média à onda {{wave}} de {{last}}.", "still": "Com as mudanças abaixo ainda falha: {{share}} falham, em média na onda {{wave}} de {{last}}.", "passes": "Com as mudanças abaixo ele passa: {{share}} falham.", "none": "Nenhuma mudança encontrada leva o grupo mais longe.", "rule": "Um nível conta como superado quando {{limit}} das masmorras ou menos falham. Enquanto quase nenhuma é concluída, as mudanças são ordenadas por quantas ondas a mais o grupo avança."},
+            "finished": "concluída",
             "shut": "Deixado fechado, porque a chave custa mais do que o baú contém: {{items}}.",
             "unpriced": "Sem preço conhecido: {{items}}.",
             "col": {
@@ -749,7 +750,7 @@
                 "runsTip": "Masmorras concluídas por hora com esta mudança e todas as de cima.",
                 "failed": "Falhadas",
                 "wave": "Onda",
-                "waveTip": "A onda média que o grupo alcança com esta mudança e todas as de cima."
+                "waveTip": "A onda média que o grupo alcança com esta mudança e todas as de cima. Uma masmorra concluída conta como a última onda."
             },
             "refused": {
                 "title": "Nenhuma mudança foi buscada.",

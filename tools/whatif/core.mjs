@@ -55,7 +55,7 @@ import { createRunQueue } from './queue.mjs';
 import { lootOf, suppliesOf, barsFrom, diffStat as diffStatBy, buyerNet, acceptBoth, scoreOf, rankEst, rankAcceptedFirst } from './buyer.mjs';
 import { makeArg, list } from './options.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs'; // the run key, shared with the places look (look.mjs)
-import { dungeonOf, dungeonFigures, runFigures, refusalOf, keysRefusal, keysAgainstChests, tokensAtZero, goalFigure, TOKEN_VALUES, DUNGEON_GOALS, FAILED_RUNS_LIMIT, measureOf, runsOf } from '../../src/whatif/dungeon.mjs'; // a dungeon run's value, its goals and the failed-runs rule
+import { dungeonOf, dungeonFigures, runFigures, refusalOf, keysRefusal, keysAgainstChests, tokensAtZero, goalFigure, TOKEN_VALUES, DUNGEON_GOALS, FAILED_RUNS_LIMIT, measureOf, runsOf, waveShown } from '../../src/whatif/dungeon.mjs'; // a dungeon run's value, its goals and the failed-runs rule
 import { zoneOf } from './zone-arg.mjs'; // --zone checked against the game's combat zones (Git Bash path conversion undone)
 import { gameMap, RULES } from './gameData.mjs'; // the game maps of the set the rules setting picks
 import abilitySlotsLevelRequirementList from '../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
@@ -1931,7 +1931,7 @@ export async function main(settings, seams) {
             if (!await ensure([...fs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: baseOps, seed: i, h: fin.h, tag: 'confirm' }))], { more: true })) return stop(result);
             const v = vs.map((i) => val(baseOps, i, fin.h)), b = fs.map((i) => val([], i, fin.h)), bSame = vs.map((i) => val([], i, fin.h));
             let { gain, se } = diffStat(v, b, bSame); // the search's one rule (buyer.mjs diffStat)
-            if (dungeon) result.basePerUser = b.reduce((a, x) => a + x, 0) / b.length / setups0.length; // (by the measure the result is told in)
+            if (dungeon) Object.assign(result, baseFigure(b)); // (by the measure the result is told in)
             const total = Object.values(spent).reduce((a, x) => a + x, 0);
             const vcp = vs.map((i) => cpOf(baseOps, i, fin.h)), bcp = fs.map((i) => cpOf([], i, fin.h)), bcpSame = vs.map((i) => cpOf([], i, fin.h));
             const shared = diffStat(vcp.map(lootOf), bcp.map(lootOf), bcpSame.map(lootOf)), n = setups0.length;
@@ -2088,7 +2088,7 @@ export async function main(settings, seams) {
         const r = d.perRun, L = !d.seeds ? ['## The dungeon', '', `${dungeonName} T${options.tier}, ${setups0.length} players. Nothing was simulated.`, ''] : ['## The dungeon, with the party as it stands', '', `${dungeonName} T${options.tier}, ${setups0.length} players, ${d.seeds} seeds, ${Math.round(d.simHours)} simulated hours; ranges at ${(d.coverage * 100).toFixed(0)}% coverage. Party totals.`, '',
             '| Completed runs per hour | Failed runs | Profit per day | Profit per day, tokens at 0 | Token value per day | EXP per hour |', '|---|---|---|---|---|---|',
             `| ${m(d.completedPerHour)} | ${m(d.failedShare, pct)} | ${m(d.profitPerDay)} | ${m(d.profitTokensZeroPerDay)} | ${m(d.tokenValuePerDay)} | ${m(d.expPerHour)} |`, ''];
-        const waves = (f) => (f.wave ? `mean wave ${m(f.wave, (x) => x.toFixed(1))} of ${f.lastWave}` : 'no run ended'), fails = (f) => `${m(f.failedShare, pct)} of its runs fail, ${waves(f)}`;
+        const waves = (f) => { const w = waveShown(f); return !w ? 'no run ended' : w.finished ? 'every run finished' : `mean wave ${m(w, (x) => x.toFixed(1))} of ${f.lastWave}`; }, fails = (f) => `${m(f.failedShare, pct)} of its runs fail, ${waves(f)}`;
         if (d.failing) L.push(`**The party fails this tier as it stands:** ${fails(d)}; it passes at ${pct(d.failedLimit)} or fewer.${!d.after ? (result.steps?.length ? '' : ' No change was found that takes it further.') : d.after.failing ? ` With the changes below it still fails: ${fails(d.after)}.` : ` With the changes below it passes: ${fails(d.after)}.`}`, '');
         const byWave = Object.entries(result.rankedBy ?? {}).filter(([k, g]) => g === 'wave' && k !== 'result').map(([k]) => k);
         if (byWave.length) L.push(`Ranked by the mean wave the party reaches, since hardly a run was finished: ${byWave.join(', ')}.`, '');

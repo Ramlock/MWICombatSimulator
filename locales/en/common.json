@@ -744,6 +744,7 @@
             "waves": "waves",
             "confirmedWaves": "Confirmed on fresh runs, how much further the party gets",
             "fails": {"title": "The party fails this tier.", "now": "As it stands, {{share}} of its runs fail and they reach wave {{wave}} of {{last}} on average.", "still": "With the changes below it still fails: {{share}} fail, at wave {{wave}} of {{last}} on average.", "passes": "With the changes below it passes: {{share}} fail.", "none": "No change was found that takes it further.", "rule": "A tier counts as passed when {{limit}} of the runs or fewer fail. While hardly any run is completed, changes are ranked by how many waves further they take the party."},
+            "finished": "finished",
             "shut": "Left shut, because the key costs more than the chest holds: {{items}}.",
             "unpriced": "No known price: {{items}}.",
             "col": {
@@ -751,7 +752,7 @@
                 "runsTip": "Completed runs per hour with this change and every change above it.",
                 "failed": "Failed",
                 "wave": "Wave",
-                "waveTip": "The mean wave the runs reach with this change and every change above it."
+                "waveTip": "The mean wave the runs reach with this change and every change above it. A completed run counts as the last wave."
             },
             "refused": {
                 "title": "No change was searched.",

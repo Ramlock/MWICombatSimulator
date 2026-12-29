@@ -266,6 +266,8 @@ try {
             check(`${lng}, T${tier}: the party fails as it stands, all its runs, at wave 20; what ranks the changes`, f.text.includes(tl.dungeon.fails.title) && /100\s?%/.test(f.text) && /\b20(?!\d)/.test(f.text) && f.text.includes(tl.dungeon.fails.rule.split('}}').at(-1).trim().slice(-20)) && !/\{\{|NaN|undefined/.test(whole), f.text);
             // Written above: at T1 two of five take Frenzy, 5 waves further each; at T2 the gains are Coin.
             check(`${lng}, T${tier}: the tables are in ${waves ? 'waves' : 'Coin'}, each loadout not taken says why`, head.includes(tl.col.partyGainWaves) === waves && head.includes(tl.loadout.col.gain) === !waves && Object.values(tl.loadout.why).some((w) => table.includes(w)) && table.includes(tl.loadout.inPlan) && (!waves || /\b[45]\.\d+ ± 0\.\d+/.test(table)), head + ' | ' + table.slice(0, 400));
+            const cells = await js(`[...document.querySelectorAll('#whatIfResult [data-step-wave]')].map((c) => c.innerText.trim())`), last = cells.at(-1);
+            check(`${lng}, T${tier}: no wave past the last, ${tier === 2 ? 'a word once every run is completed' : 'a figure while runs fail'}; no line on losing money at base`, cells.every((c) => c === tl.dungeon.finished || parseFloat(c.replace(',', '.')) <= 50) && (last === tl.dungeon.finished) === (tier === 2) && !whole.includes(tl.result.baseLoses), cells.join(' | '));
             await lookParty(lng, `T${tier} done`);
             await shot(`failed-${state}-${lng}`);
         }

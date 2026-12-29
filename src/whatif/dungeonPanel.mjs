@@ -4,7 +4,7 @@
 // panel.mjs and this file import each other: only inside functions, so the order they load in does not matter.
 import { esc, num, chip, help, plainFig, fit } from './panel.mjs';
 import { fixedHtml, percentHtml } from '../numberFormat.js';
-import { DUNGEON_GOALS, dungeonOf, keysAgainstChests } from './dungeon.mjs';
+import { DUNGEON_GOALS, dungeonOf, keysAgainstChests, waveShown } from './dungeon.mjs';
 
 // ---- The setup ----
 // Only profit has a buyer's gain and a payback; EXP, completed runs and tokens are the whole party's.
@@ -64,14 +64,14 @@ export function dungeonChips(result, t, names = null) {
     ];
 }
 
-// The mean wave the runs reached, as finely as its margin tells; a dash when no run ended.
-const waveHtml = runsHtml;
+// The mean wave the runs reached (dungeon.mjs waveShown), as finely as its margin tells: a word when every run is completed, a dash when none ended.
+const waveHtml = (f, t) => { const w = waveShown(f); return w?.finished ? esc(t('dungeon.finished')) : runsHtml(w); };
 // A tier the party fails as it stands (result.dungeon.failing): how badly, what the changes were ranked by, and whether the found ones get it through
 // (dungeon.after, once the search has confirmed them). '' for a tier it passes, and for any other place.
 export function failingBlock(result, t, running = false) {
     const d = result?.dungeon;
     if (!d?.failing || !d.seeds) return '';
-    const words = (f) => ({ share: shareHtml(f.failedShare), wave: waveHtml(f.wave), last: num(f.lastWave), limit: percentHtml(100 * d.failedLimit) }), after = d.after;
+    const words = (f) => ({ share: shareHtml(f.failedShare), wave: waveHtml(f, t), last: num(f.lastWave), limit: percentHtml(100 * d.failedLimit) }), after = d.after;
     const then = after ? t(after.failing ? 'dungeon.fails.still' : 'dungeon.fails.passes', words(after)) : running || result.steps?.length ? '' : esc(t('dungeon.fails.none'));
     return `<div class="mb-2 whatif-callout${after && !after.failing ? '' : ' whatif-warn'}" data-failing="${after ? (after.failing ? 'still' : 'passes') : 'now'}"><b>${esc(t('dungeon.fails.title'))}</b> ${t('dungeon.fails.now', words(d))}${then ? ` <b data-failing-after>${then}</b>` : ''} <span class="whatif-dim">${t('dungeon.fails.rule', words(d))}</span></div>`;
 }
@@ -89,7 +89,7 @@ export function runLine(result, t, names = null) {
 
 // The columns of the chosen changes in a dungeon: the party with that change and all above it (the wave it reaches, on a tier it fails as it stands). '' for any other place.
 export const stepHead = (result, t) => (result?.dungeon ? `<th class="num">${esc(t('dungeon.col.runs'))}${help(esc(t('dungeon.col.runsTip')))}</th><th class="num">${esc(t('dungeon.col.failed'))}</th>${result.dungeon.failing ? `<th class="num">${esc(t('dungeon.col.wave'))}${help(esc(t('dungeon.col.waveTip')))}</th>` : ''}` : '');
-export const stepCells = (result, step) => (result?.dungeon ? `<td class="num" data-step-runs>${runsHtml(step.dungeon?.completedPerHour)}</td><td class="num" data-step-failed>${shareHtml(step.dungeon?.failedShare)}</td>${result.dungeon.failing ? `<td class="num" data-step-wave>${waveHtml(step.dungeon?.wave)}</td>` : ''}` : '');
+export const stepCells = (result, step, t) => (result?.dungeon ? `<td class="num" data-step-runs>${runsHtml(step.dungeon?.completedPerHour)}</td><td class="num" data-step-failed>${shareHtml(step.dungeon?.failedShare)}</td>${result.dungeon.failing ? `<td class="num" data-step-wave>${waveHtml(step.dungeon, t)}</td>` : ''}` : '');
 
 // Why no change was searched (result.refused), or '' for a search that was made.
 export function refusedBlock(result, t, names = null) {

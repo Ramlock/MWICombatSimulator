@@ -104,6 +104,14 @@ export function runFigures(cps, tOf) {
     return { completedPerHour: figOf(cps.map((cp) => cp.dungeon.completedPerHour), tOf), failedShare: ofRuns((cp) => cp.dungeon.failedShare), wave: ofRuns((cp) => cp.dungeon.wave), lastWave: cps[0].dungeon.lastWave };
 }
 
+// The mean wave of runFigures as a player reads it: a completed run reached the last wave, not the one past it that the ranking counts, so the figure never
+// names a wave the dungeon does not have. { v, pm, finished (every run completed) }, null when no run ended. The margin is the ranking's, a little wide here.
+export function waveShown(f) {
+    if (!f?.wave) return null;
+    const done = 1 - (f.failedShare?.v ?? 1);
+    return { v: Math.min(f.lastWave ?? Infinity, f.wave.v - done), pm: f.wave.pm, finished: done === 1 };
+}
+
 // The figures of a dungeon from its base runs, one checkpoint per seed: each { v, pm } (figOf).
 export function dungeonFigures(cps, tOf) {
     const fig = (xs) => figOf(xs, tOf);
