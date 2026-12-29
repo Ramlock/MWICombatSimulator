@@ -63,7 +63,7 @@ async function plannerTab() {
     tab.set = (sel, value) => js(`(() => { const e = document.querySelector(${list(sel)}); e.value = ${list(value)}; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); return true; })()`);
     tab.open = async () => { await js(`document.getElementById('buttonTalismanPlanner').click(), true`); return until(() => js(`document.getElementById('talismanModal').classList.contains('show')`)); };
     tab.shut = async () => { await js(`document.querySelector('#talismanModal .btn-close').click(), true`); return until(() => js(`!document.getElementById('talismanModal').classList.contains('show')`)); };
-    tab.shot = async (name) => { if (!shots) return; fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from((await tab.page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); };
+    tab.shot = async (name) => { if (!shots) return; await tab.page.send('Page.bringToFront'); fs.mkdirSync(shots, { recursive: true }); /* a tab behind another is never drawn */ fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from((await tab.page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); };
     return tab;
 }
 
