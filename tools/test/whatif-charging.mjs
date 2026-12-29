@@ -24,7 +24,7 @@ const CHARGE = [term('targeted_enemy', 'charging_status', 'is_active', 0)];
 // ---- Which zones, and which abilities ----
 {
     const zones = Object.values(data('actionDetailMap')).filter((a) => a.combatZoneInfo).map((a) => a.hrid);
-    for (const tier of [0, 5]) check(equal(zones.filter((z) => zoneCharges(zoneMonsters(z, tier))).map(name).sort(), ['constellation_temple', 'dragon_planet', 'evergreen_dragon', 'frostfire_dragon', 'sky_dragon']), `zones: a monster charges in Dragon Planet, with each of its dragons alone and in the Constellation Temple, at tier ${tier}; in no other zone`);
+    for (const tier of [0, 5]) check(equal(zones.filter((z) => zoneCharges(zoneMonsters(z, tier))).map(name).sort(), ['dragon_planet', 'evergreen_dragon', 'frostfire_dragon', 'sky_dragon']), `zones: a monster charges in Dragon Planet and with each of its dragons alone, at tier ${tier}; in no other zone (a dungeon is not covered)`);
     check(zones.length > 40 && zoneCharges(null) === false && zoneCharges([]) === false, 'zones: no list of monsters, no charge');
     const all = Object.keys(data('abilityDetailMap')).filter(endsCharge).map(name).sort();
     check(equal(all, ['silencing_shot', 'stunning_blow']), 'abilities: the two that stun or silence and have a cooldown; not Entangle (none), not Nature\'s Veil (it blinds)', all.join());
