@@ -15,7 +15,7 @@ import * as panel from '../../src/whatif/panel.mjs';
 import { A, name, scenarioOf, search, tried, createCheck } from './synthetic/loadout-scenario.mjs';
 
 const { check, end } = createCheck();
-const PLAIN_CANDS = 11, PLAIN_RUNS = 1670; // counted at afd1ae34, before this was built
+const PLAIN_CANDS = 11, PLAIN_RUNS = 1670 + 32; // 1,670 counted at afd1ae34, before this was built; 32: the loadout is checked on fresh runs before the plan buys it (16 seeds, with it and without)
 const read = (f) => readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), data = (n) => JSON.parse(read('src/combatsimulator/data/' + n + '.json'));
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b), P = '/combat_trigger_';
 const term = (dep, cond, cmp, value) => ({ dependencyHrid: P + 'dependencies/' + dep, conditionHrid: P + 'conditions/' + cond, comparatorHrid: P + 'comparators/' + cmp, value });
@@ -24,7 +24,7 @@ const CHARGE = [term('targeted_enemy', 'charging_status', 'is_active', 0)];
 // ---- Which zones, and which abilities ----
 {
     const zones = Object.values(data('actionDetailMap')).filter((a) => a.combatZoneInfo).map((a) => a.hrid);
-    for (const tier of [0, 5]) check(equal(zones.filter((z) => zoneCharges(zoneMonsters(z, tier))).map(name).sort(), ['dragon_planet', 'evergreen_dragon', 'frostfire_dragon', 'sky_dragon']), `zones: a monster charges in Dragon Planet and with each of its dragons alone, at tier ${tier}; in no other zone (a dungeon is not covered)`);
+    for (const tier of [0, 5]) check(equal(zones.filter((z) => zoneCharges(zoneMonsters(z, tier))).map(name).sort(), ['constellation_temple', 'dragon_planet', 'evergreen_dragon', 'frostfire_dragon', 'sky_dragon']), `zones: a monster charges in Dragon Planet, with each of its dragons alone and in the Constellation Temple, at tier ${tier}; in no other zone`);
     check(zones.length > 40 && zoneCharges(null) === false && zoneCharges([]) === false, 'zones: no list of monsters, no charge');
     const all = Object.keys(data('abilityDetailMap')).filter(endsCharge).map(name).sort();
     check(equal(all, ['silencing_shot', 'stunning_blow']), 'abilities: the two that stun or silence and have a cooldown; not Entangle (none), not Nature\'s Veil (it blinds)', all.join());
