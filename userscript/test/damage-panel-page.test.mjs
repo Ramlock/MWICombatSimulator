@@ -274,9 +274,9 @@ try {
         const seen = `return { line: T.shown('.late') ? T.q('.late').textContent : null, time: T.q('.ft span').textContent, cut: T.cut() }`;
         for (const [lang, one, many] of [['en', 'Read late', 'Fights read late: 7'], ['pt', 'Lida com atraso', 'Lutas lidas com atraso: 7'], ['zh', '读取延迟', '读取延迟的战斗：7']]) {
             await size(1600, 900, 1.5); await open({}, lang); await run(play + 'for (let f = 0; f < 2; f++) fight(20); fight(1); await T.wait(650)');
-            let r = await run(seen); assert.equal(r.line, null, 'on time: no line'); assert.equal(r.time, '51 s');
+            let r = await run(seen); assert.equal(r.line, null, 'on time: no line'); assert.equal(r.time, '51\u202fs');
             await open({}, lang); await run(play + 'for (let f = 0; f < 9; f++) fight(20); fight(1); await T.wait(650)');
-            r = await run(seen); assert.ok(r.line.startsWith(one), r.line); assert.equal(r.time, '51 s'); assert.deepEqual(r.cut, []); if (lang === 'en') await shot('late-fight.png');
+            r = await run(seen); assert.ok(r.line.startsWith(one), r.line); assert.equal(r.time, '51\u202fs'); assert.deepEqual(r.cut, []); if (lang === 'en') await shot('late-fight.png');
             await click(SESSION); await run('await T.wait(50)'); r = await run(seen); assert.ok(r.line.startsWith(many), r.line); assert.deepEqual(r.cut, []); if (lang === 'en') await shot('late-session.png');
             await size(420, 800, 2); await run('await T.wait(50)'); r = await run(seen); assert.deepEqual(r.cut, []); await shot('late-session-420-' + lang + '.png');
         }
