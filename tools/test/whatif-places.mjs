@@ -40,7 +40,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const g = P.figureOf([0, 2, 0, 2].map((d) => cp(10, d)), 'profit', 2);
     check(near(g.deathsPerPlayerHour, 0.5, 1e-12) && near(g.deathsLo, 0.5 - 1.6861, 1e-3) && near(g.deathsHi, 0.5 + 1.6861, 1e-3), 'deaths: the 99 % t range of the runs\' deaths per player-hour', JSON.stringify(g));
     check(P.deathsMeasurable(f) && !P.deathsMeasurable(g) && !P.deathsMeasurable(P.figureOf([10, 12].map((v) => cp(v, 0)), 'profit', 2)), 'deaths measurable: only when the 99 % range excludes 0 (none at all, or a range taking in 0, is not)');
-    // His rule, 2026-12-11: no placeholder anywhere; the deaths limit is a setting, empty (no limit) by default.
+    // No placeholder anywhere; the deaths limit is a setting, empty (no limit) by default.
     const rec0 = P.newRecord({ id: 'z', goal: 'profit', players: 2, places: [{ zone: 'A', tier: 0 }], levers: ['equip'] });
     check(!Object.keys(P).some((x) => /placeholder/i.test(x)) && !/placeholder/i.test(JSON.stringify(rec0)), 'no placeholder: no export named so, no record field', Object.keys(P).join());
     check(rec0.deathsLimit === null && !('threshold' in rec0) && P.newRecord({ id: 'z', goal: 'profit', players: 2, places: [], levers: [], deathsLimit: 0.3 }).deathsLimit === 0.3, 'deaths limit: none by default; the run keeps the one set', JSON.stringify(rec0));
@@ -114,7 +114,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(s.kind === 'search' && s.role === 'search' && s.ops.length === 1, 'survival fixed: the closing look survives and can still win, so the full search follows on the survival result');
 }
 {
-    // His rule, 2026-12-11, at the default (no deaths limit). A home; M: deaths 0.3, measurable (0.1 to 0.5); N: deaths 2, not measurable (-1 to 5).
+    // The deaths rule at the default (no deaths limit). A home; M: deaths 0.3, measurable (0.1 to 0.5); N: deaths 2, not measurable (-1 to 5).
     const fig = (value, deaths = 0, dHalf = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths - dHalf, deathsHi: deaths + dHalf });
     let r = P.newRecord({ id: 'w', goal: 'profit', players: 1, places: ['A', 'M', 'N'].map((zone) => ({ zone, tier: 0 })), levers: ['equip'] });
     r = P.foldStep(r, P.nextStep(r), { 'A#0': fig(10), 'M#0': fig(9), 'N#0': fig(8) });
@@ -133,7 +133,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(s.kind === 'search' && s.role === 'search' && s.place === 'N#0' && !r.rows['N#0'].survival, 'default: a place with no measurable deaths (2, its range taking in 0) gets no survival search', JSON.stringify(s));
 }
 {
-    // MWI Manager's ruling 1 (T1035): the deaths limit applies to every place, not only after a survival search. Limit 0.5; N: deaths 0.8, not
+    // The deaths limit applies to every place, not only after a survival search. Limit 0.5; N: deaths 0.8, not
     // measurable (-1.2 to 2.8), so no survival search, yet at or over the limit: dies. U: deaths 0.4, not measurable, under it: searched.
     const fig = (value, deaths = 0, dHalf = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths - dHalf, deathsHi: deaths + dHalf });
     let r = P.newRecord({ id: 'u', goal: 'profit', players: 1, places: ['A', 'N', 'U'].map((zone) => ({ zone, tier: 0 })), levers: ['equip'], deathsLimit: 0.5 });
@@ -148,7 +148,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(s.kind === 'search' && s.role === 'search' && s.place === 'U#0', 'limit set: a place under it (0.4 < 0.5) with no survival search is searched', JSON.stringify(s));
 }
 {
-    // Ruling 2 (T1035, his pick, turn 3d65e808): with a deaths limit set, home is the best first-look place under it; with every place at or over
+    // With a deaths limit set, home is the best first-look place under it; with every place at or over
     // it, home is the best as before; with no limit, or on an old record, nothing changes.
     const fig = (value, deaths = 0) => ({ value, se: 0.3, lo: value - 1, hi: value + 1, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths, deathsHi: deaths });
     const home = (limit, looks, old = false) => {
@@ -184,7 +184,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 }
 
 {
-    // Only the 5 best other places by the second look are searched (his pick B, turn b4bb1a45). Up to 9 places: H home, then P1 (best second look) to P8.
+    // Only the 5 best other places by the second look are searched. Up to 9 places: H home, then P1 (best second look) to P8.
     const { renderPlacesRun, placesProgress, placesSplit } = await mod('src/whatif/placesPanel.mjs');
     const fig = (value, deaths = 0, half = 1) => ({ value, se: 0.3, lo: value - half, hi: value + half, n: 4, deathsPerPlayerHour: deaths, deathsLo: deaths, deathsHi: deaths });
     const N = (n) => Array.from({ length: n }, (_, i) => 'P' + (i + 1));
@@ -240,7 +240,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const html = renderPlacesRun({ ...d8.r, state: 'done' }, (key) => key, (z) => z);
     const row = (z) => html.split('<tr ').find((x) => x.includes(`data-place-row="${z}#0"`)) ?? '';
     check(row('P6').includes('places.st.notBest') && row('P6').includes('data-place-anyway="P6#0"') && row('P6').includes('85') && !row('P6').includes('places.st.dropped') && !row('P5').includes('notBest'), 'top 5: the table shows the reason, the look figure and Search anyway on a place outside the 5', row('P6'));
-    // The table shows home and the 5 best; the rest sit behind one closed fold with their count (his words, turn 6b14f7a1).
+    // The table shows home and the 5 best; the rest sit behind one closed fold with their count.
     const split = (r) => { const s = placesSplit ? placesSplit(r) : { shown: [], rest: [] }; return [s.shown, s.rest].map((l) => l.map((x) => x.slice(0, -2)).join()).join(' | '); };
     const unseen = html.slice(html.indexOf('id="whatIfPlacesRest"'));
     check(split(d8.r) === 'H,P1,P2,P3,P4,P5 | P6,P7,P8' && /<tbody id="whatIfPlacesRest"[^>]* hidden>/.test(html) && unseen.includes('data-place-row="P6#0"') && !unseen.includes('data-place-row="P5#0"') && html.includes('data-whatif-more="whatIfPlacesRest"') && html.includes('data-num="3"'), 'fold: home and the 5 best shown, the other 3 behind a closed fold with their count', split(d8.r));

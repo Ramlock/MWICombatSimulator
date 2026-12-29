@@ -13,8 +13,8 @@
 // it), or else at leaving the later slots empty (0): never at the optimistic estimate, so every value is backed by a plan that can
 // really be played and the expected profit and Coin carried with the values hold (value = H x profit - Coin with no income).
 //
-// What the belt solve is, by default (picked 2026-12-10: "A (Recommended): exact for every end the test runs reach; rare ends borrow
-// the nearest"): each talisman's own roll plan exact over Coin on hand; the later talismans exact at every end the plan's runs
+// What the belt solve is, by default (exact for every end the test runs reach; rare ends borrow
+// the nearest): each talisman's own roll plan exact over Coin on hand; the later talismans exact at every end the plan's runs
 // reach at least reachTol of the time (2 % of 2,000 runs); a rarer end plays the nearest solved plan with more used, or leaves the
 // later slots empty. What it is not: the exact belt. On the test belt it is 0.70 % below the exact belt at the top level; at 4M of
 // savings, 0.12 % below option (d) at the top. Its values are still exact for the plan it gives (a plan that can be played).

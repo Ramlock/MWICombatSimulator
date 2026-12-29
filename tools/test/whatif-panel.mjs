@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const imp = (p) => import(pathToFileURL(path.join(root, p)).href);
 const panel = await imp('src/whatif/panel.mjs');
+const { whyLeftOut } = await imp('src/whatif/leftOutWhy.mjs');
 const { applyOps } = await imp('src/whatif/applyOps.mjs');
 const variants = await imp('tools/whatif/variants.mjs');
 const M = await imp('src/marketplace.mjs');
@@ -913,9 +914,52 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     // The swaps to another style's gear (result.otherStyle): the same fold, its own count line and toggle.
     const other = [{ ...skipped[0], bound: { styles: ['melee'], elements: [] }, wants: { style: 'ranged', element: null } }, { ...skipped[1], bound: { styles: ['magic'], elements: ['fire'] }, wants: { style: 'magic', element: 'water' } }];
     const osEn = h('en', { ...result, otherStyle: other }), osPt = panel.renderResult({ ...result, otherStyle: other }, tPt, undefined, N.pt);
-    check('other style: one line with the count, the list closed behind its own toggle, names like the other lists', osEn.includes('<span class="fw-bold">Other style or element</span><span class="whatif-chip whatif-chip-n"><span data-num="2"') && foldOf(osEn, 'whatIfOtherStyle').includes("data-tip=\"2 changes left out (another combat style or element)\"") && /<table[^>]*id="whatIfOtherStyle" hidden>/.test(osEn) && (osEn.match(/data-whatif-more="whatIfOtherStyle"/g) || []).length === 1 && osEn.includes('<tr><td>Alpha</td><td><span class="whatif-from">Feet Pathseeker Boots ★ +12</span><span class="whatif-arrow">→</span><span class="whatif-to">Cotton Boots +0</span></td></tr>') && !osEn.includes('id="whatIfDominated"'));
+    check('other style: one line with the count, the list closed behind its own toggle, names like the other lists', osEn.includes('<span class="fw-bold">Other style or element</span><span class="whatif-chip whatif-chip-n"><span data-num="2"') && foldOf(osEn, 'whatIfOtherStyle').includes("data-tip=\"2 changes left out (another combat style or element)\"") && /<table[^>]*id="whatIfOtherStyle" hidden>/.test(osEn) && (osEn.match(/data-whatif-more="whatIfOtherStyle"/g) || []).length === 1 && osEn.includes('<tr><td>Alpha</td><td><span class="whatif-from">Feet Pathseeker Boots ★ +12</span><span class="whatif-arrow">→</span><span class="whatif-to">Cotton Boots +0</span></td>') && !osEn.includes('id="whatIfDominated"'));
     check('other style: singular, pt, none when absent or empty', txtTips(panel.renderResult({ ...result, otherStyle: [other[0]] }, t)).includes("1 change left out (another combat style or element)") && osPt.includes(locales.pt.result.otherStyle.replace('{{n}}', '2')) && !h('en', result).includes("only another style's") && !h('en', { ...result, otherStyle: [] }).includes('whatIfOtherStyle'));
     check('other style: the strings exist in en, pt, zh and take the count', ['otherStyle', 'otherStyleOne'].every((k) => ['en', 'pt', 'zh'].every((l) => typeof locales[l].result[k] === 'string' && locales[l].result[k].includes('{{n}}'))) && locales.pt.result.otherStyle !== locales.en.result.otherStyle && locales.zh.result.otherStyle !== locales.en.result.otherStyle);
+    // Each left-out change says why (leftOutWhy.mjs), from what the search saved with it (`bound` and `wants`), in the game's words; a result with neither has a dash.
+    {
+        const cx = context.__bundles, fire = { style: 'magic', element: 'fire', kind: 'magic' }, sword = { style: 'melee', element: null, kind: 'slash' }, bow = { style: 'ranged', element: null, kind: 'ranged' }, none = { styles: [], elements: [] };
+        const cases = [
+            [{ ...none, penalty: ['magicAccuracy'] }, fire, 'lowers magic accuracy', 'reduz precisão mágica', '降低魔法精准度'],
+            [{ styles: ['magic'], elements: ['water'] }, fire, 'water only; Alice deals fire', 'só água; Alice causa dano de fogo', '仅限水系；Alice 造成火系伤害'],
+            [{ styles: ['ranged'], elements: [] }, sword, "ranged only; Alice's style is slash", 'só à distância; o estilo de Alice é corte', '仅限远程；Alice 的战斗风格是斩击'],
+            [{ styles: ['melee', 'ranged'], elements: [] }, fire, "melee, ranged only; Alice's style is magic", 'só corpo a corpo, à distância; o estilo de Alice é magia', '仅限近战、远程；Alice 的战斗风格是魔法'],
+            [{ styles: ['stab'], elements: [] }, sword, "stab only; Alice's style is slash", 'só perfuração; o estilo de Alice é corte', '仅限刺击；Alice 的战斗风格是斩击'],
+            [{ ...none, defenseOnly: true }, bow, 'made for Defense, no ranged stat', 'feito para Defesa, sem ajuda a ataques à distância', '为防御设计，没有远程属性'],
+            [{ ...none, buffs: ['physical_amplify'] }, fire, 'raises only physical amplify, which Alice does not use', 'só aumenta amplificação física, que Alice não usa', '只提升物理增幅，Alice 用不上'],
+            [{ ...none, heal: true }, bow, 'heals; only mages are offered heals', 'cura; só magos recebem técnicas de cura', '治疗技能；只向法师提供'],
+            [{ ...none, tank: ['threat'] }, bow, 'a tank buff (threat); Alice uses none', 'bônus de tanque (ameaça); Alice não usa nenhum', '坦克增益（威胁）；Alice 没有使用这类技能'],
+        ];
+        const tl = (l) => (key, params = {}) => { const v = lookup(locales[l], key); return typeof v === 'string' ? v.replace(/\{\{(\w+)\}\}/g, (_, k) => String(params[k])) : '#' + key; };
+        const wrong = cases.flatMap(([bound, wants, ...said]) => ['en', 'pt', 'zh'].map((l, i) => [whyLeftOut({ player: 'Alice', bound, wants }, l === 'en' ? t : tl(l), panel.namesFrom(cx[l], cx.en)), said[i]]).filter(([a, b]) => a !== b));
+        check('left out: each reason reads in the game words of en, pt and zh', wrong.length === 0, JSON.stringify(wrong));
+        check('left out: an entry saved with no reason has a dash', whyLeftOut({ player: 'Alice' }, t) === '—' && whyLeftOut({ player: 'Alice', bound: none, wants: fire }, t) === '—');
+        const rows = listRows(osEn, 'whatIfOtherStyle');
+        check('left out: the list has the column "Why it was left out", one reason a row', headsOf(listTb(osEn, 'whatIfOtherStyle')).join() === 'Player,Change,Why it was left out' && rows.length === 2 && rows[0][2] === "melee only; Alpha's style is ranged" && rows[1][2] === 'fire only; Beta deals water', JSON.stringify(rows));
+    }
+    // A step that holds a set: a line per change under its player, each with how it is bought, each player with their own cost, the set's own figures once beside them.
+    {
+        const m = (player, desc, cost, costPath = 'buy, sell old') => ({ id: desc, player, desc: `${player} ${desc}`, kind: 'equip', cost, costPath, note: '', marginal: { gainPerUser: 1000, sePerUser: 100 } });
+        const set = { id: 'set', player: null, kind: 'set', desc: 'x', gainPerUser: 128000, sePerUser: 8000, buyerNet: 128000, buyerNetSe: 8000, sharedGainPerUser: 128000, cost: 840000, payback: 6.6, paybackOwn: 6.6, costPath: 'buy, sell old + buy, sell old + market', note: '', accepted: true, ops: [],
+            members: [m('Alpha', 'feet cotton_boots +0 -> +3', 300000), m('Beta', 'ring ring_of_rare_find +0 -> +1', 140000, 'market'), m('Alpha', 'body cotton_robe_top +0 -> +5', 400000)], buyers: { Alpha: { buyerNet: 9000, payback: 6.6 }, Beta: { buyerNet: 5000, payback: 2 } } };
+        const draw = (step) => { const html = panel.renderResult({ ...result, steps: [step] }, t, undefined, N.en); return html.slice(html.indexOf(locales.en.result.steps)).match(/<tbody>([^]*?)<\/tbody>/)[1]; };
+        const body = draw(set), trs = [...body.matchAll(/<tr[^>]*>([^]*?)<\/tr>/g)].map((x) => [...x[1].matchAll(/<td([^>]*)>([^]*?)<\/td>/g)].map((c) => ({ span: Number((c[1].match(/rowspan="(\d+)"/) || [])[1] ?? 1), tip: (c[1].match(/title="([^"]*)"/) || [])[1] ?? '', text: txt(c[2]) })));
+        const said = trs.map((r) => r.map((c) => c.text));
+        check('a set: one line per change, the changes of a player together under one name', trs.length === 3 && said[0][1] === 'Alpha' && trs[0][1].span === 2 && said[0][2] === 'Feet Cotton Boots +0 → +3' && said[1][0] === 'Body Cotton Robe Top +0 → +5' && said[2][0] === 'Beta' && trs[2][0].span === 1, JSON.stringify(said));
+        check('a set: each player has their own cost, the cost of the whole step on hover', said[0][5] === '700000' && trs[0][5].span === 2 && said[2][2] === '140000' && trs[0][5].tip.includes('840') && trs[2][2].tip === trs[0][5].tip, JSON.stringify(trs));
+        check('a set: each change says how it is bought', said[0][7] === 'buy, sell old' && said[1][1] === 'buy, sell old' && said[2][3] === 'buy', JSON.stringify(said));
+        check('a set: its number, gains, payback and button stand once, over all its lines', [0, 3, 4, 6, 8].every((k) => trs[0][k].span === 3) && (body.match(/data-whatif-apply/g) || []).length === 1 && said[0][8] === 'Apply', JSON.stringify(said[0]));
+        check('a set: on hover of a change, the own gain of each and the payback of each buyer', trs[1][0].tip.includes(locales.en.result.setMarginals) && trs[1][0].tip.includes('Beta: ') && trs[1][0].tip.includes('repaid in'), trs[1][0].tip);
+        const one = draw({ ...set, members: [set.members[0], set.members[2]], player: 'Alpha', buyers: null, cost: 700000 });
+        check('a set of one player: his name and cost once, a line per change, no second sum', (one.match(/>Alpha</g) || []).length === 1 && (one.match(/<tr/g) || []).length === 2 && !one.includes('Cost of the whole step'), one);
+        const old = draw({ ...set, members: set.members.map(({ cost, costPath, ...x }) => x) });
+        check('a set saved with no cost of its own per change: the cost and the price path of the step, once', (old.match(/<tr/g) || []).length === 3 && txt(old).includes('840000') && (old.match(/buy, sell old/g) || []).length === 2, txt(old));
+        const merged = draw({ ...set, members: undefined, player: 'Alpha', desc: 'Alpha feet cotton_boots +0 -> +3', costPath: 'buy, sell old', mergedFrom: [1, 3], pending: true });
+        check('a row bought once over several steps says which steps, and that its gain is still their sum', txtTips(merged).includes('in its steps 1, 3') && txtTips(merged).includes(locales.en.result.pendingTip), txtTips(merged));
+        const other = draw({ ...set, members: undefined, player: 'Alpha', desc: 'Alpha feet cotton_boots +0 -> +3', costPath: 'buy, sell old' });
+        check('a plain row has no such note', !txtTips(other).includes('Bought once') && !other.includes('rowspan'));
+    }
     check('skipped swaps: the group sits after the over-budget list and before the unknown-cost list',domEn.indexOf(locales.en.result.overBudget) < domEn.indexOf('swaps skipped') && domEn.indexOf('swaps skipped') < domEn.indexOf(locales.en.result.apart));
 
     // The over-budget list folds.
@@ -1103,7 +1147,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const keys = ['overPayback', 'overPaybackNote', 'overPaybackShow', 'overPaybackHide', 'overPaybackDays', 'overPaybackNever', 'bestGainExp', 'notConfirmed', 'notConfirmedNote', 'notConfirmedShow', 'notConfirmedHide', 'notConfirmedItem', 'notConfirmedItemExp'];
     check('fresh: the pt and zh strings exist for every new key, differ from en and keep the placeholders; no locale string says seeds or sementes', keys.every((k) => ['pt', 'zh'].every((l) => typeof locales[l].result[k] === 'string' && locales[l].result[k] !== locales.en.result[k] && (locales[l].result[k].match(/\{\{\w+\}\}/g) || []).sort().join() === (locales.en.result[k].match(/\{\{\w+\}\}/g) || []).sort().join())) && !['en', 'pt', 'zh'].some((l) => Object.entries(locales[l].result).some(([k, v]) => /\{\{seeds\}\}/.test(v) || (k !== 'notConfirmed' && k !== 'fewSeeds' && /\bseeds\b|sementes|种子/.test(v)))));
 }
-// The live report (his go 2026-11-11: the whole report unfolds as the search goes): the same renderer, with a running mark; a partial
+// The live report (the whole report unfolds as the search goes): the same renderer, with a running mark; a partial
 // result with only the foods, then with steps, then the final one. The foods and drinks carry their own fresh line.
 {
     const plain = (s) => arrows(nums(tipsIn(s))).replace(/<[^>]+>/g, '');
@@ -1149,7 +1193,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('poll wait: 1 s with nothing pressed, 250 ms before fastUntil', POLL_MS === 1000 && FAST_POLL_MS === 250 && pollDelay(st('running'), null, 100, 0) === POLL_MS && pollDelay(st('running'), null, 100, 200) === FAST_POLL_MS && pollDelay(null, null, 100, 200) === FAST_POLL_MS);
     check('poll wait: fast while the pressed part runs, normal once it is done, or for a part not in the progress', pollDelay(st('running'), pressed, 100, 0) === FAST_POLL_MS && pollDelay(st('done'), pressed, 100, 0) === POLL_MS && pollDelay(st('running'), { key: 'foods:0', mode: 'skip' }, 100, 0) === POLL_MS && pollDelay({ state: 'running', progress: {} }, pressed, 100, 0) === POLL_MS);
 }
-// The payback limit (his picks 2026-11-11): the list of changes left out for paying back too slowly, closed by default after the
+// The payback limit: the list of changes left out for paying back too slowly, closed by default after the
 // over-budget list, in the one list renderer; and the field in the request.
 {
     const plain = (s) => arrows(nums(tipsIn(s))).replace(/<[^>]+>/g, '');
@@ -1164,7 +1208,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const body = (maxPayback) => panel.searchBody({ slots: [{ id: '1', name: 'Alpha', json: '{}' }], goal: 'profit', budgets: { Alpha: 1 }, levers: ['equip'], maxPayback });
     check('request: the payback limit goes in the body as a number (0 = no limit), and is left out when the window sends none', body('365').maxPayback === 365 && body(0).maxPayback === 0 && body('0').maxPayback === 0 && !('maxPayback' in body(undefined)) && !('maxPayback' in body('')));
 }
-// The price path (TODO row 99, his pick "B: each row names how it was priced"): one helper names how a row was priced in every list with a cost,
+// The price path (each row names how it was priced): one helper names how a row was priced in every list with a cost,
 // from the core's fields (prices.mjs from / to / toListed, core.mjs priceFields); a plain market buy names nothing in a list line.
 {
     const plain = (s) => nums(s).replace(/<[^>]+>/g, '');
@@ -1221,7 +1265,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
         check('so far: the mark and its tooltip in ' + l, x.includes('>' + locales[l].result.soFar + '<') && typeof locales[l].result.soFarRowTip === 'string' && x.includes(locales[l].result.soFarRowTip.slice(0, 8)));
     }
     const main = read('src/main.js');
-    check('so far: main.js draws them from the latest round record and the progress, redraws the report when they change, and none for a report from Earlier searches', /whatIfSoFarSteps\(whatIf\.round, whatIf\.status\?\.progress, result\?\.steps\)/.test(main) && /running === true && !whatIf\.resultLoaded/.test(main) && /whatIfSoFarKey\(whatIfSoFarOf\(whatIf\.result, true\)\) !== whatIf\.soFarKey\) whatIfShowResult\(whatIf\.result, true\)/.test(main) && /whatIfRenderResult\(result, whatIfT, Date\.now\(\), whatIfNames\(\), running, soFar\)/.test(main));
+    check('so far: main.js draws them from the latest round record and the progress, redraws the report when they change, and none for a report from Earlier searches', /whatIfSoFarSteps\(whatIf\.round, whatIf\.status\?\.progress, result\?\.searchSteps \?\? result\?\.steps\)/.test(main) && /running === true && !whatIf\.resultLoaded/.test(main) && /whatIfSoFarKey\(whatIfSoFarOf\(whatIf\.result, true\)\) !== whatIf\.soFarKey\) whatIfShowResult\(whatIf\.result, true\)/.test(main) && /whatIfRenderResult\(result, whatIfT, Date\.now\(\), whatIfNames\(\), running, soFar\)/.test(main));
 }
 // The check's four endings in the result (result.notConfirmed[].ending and .range, core.mjs checkOf): a "Why" chip with the range on every left-out
 // change; one the check could not tell is listed apart ("Too small to tell"), never with the loss and too-small ones; the strings in en, pt and zh.

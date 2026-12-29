@@ -3,8 +3,8 @@
 // - Buy +N: the +N ask. A +N with no ask is "no seller", never priced from the bid.
 // - Sell +M: the +M bid less 4% tax. No bid means "no buyer": the old item is kept and its value is not counted.
 // - Upgrade own +M to +N: buy +N and sell +M.
-// - The Philosopher's Mirror is not priced, for now: his words, 2026-11-14, "drop philo mirrors entirely _for now_" and "we include
-//   philo-mirrors if/when we include self-enhancing". A level nobody sells has no price, so it is never offered.
+// - The Philosopher's Mirror is not priced, for now: it comes back if self-enhancing is
+//   ever included. A level nobody sells has no price, so it is never offered.
 
 import { isUntaxed } from '../../src/unitPrice.mjs';
 
@@ -74,7 +74,7 @@ export function makePricer(market) {
 // ---- One purchase per slot ----
 // The changes of one search are bought together, so a later change to a slot already changed replaces the earlier one: the earlier item is never
 // bought, never resold, and the slot is one purchase from the item the player owns to the last item picked.
-// A purchase: { from: { item, level } | null (the item owned; null = an empty slot), to: { item, level }, cost (buy `to`, sell `from`) }.
+// A purchase: { from: { item, level } | null (the item owned; null = an empty slot), to: { item, level }, cost (buy `to`, sell `from`), path, note (the price path) }.
 // The search keeps one per changed slot, by '<player>:<slot>' (bookPurchases).
 
 // The price of putting `to` in a slot that now shows `worn` (null = empty). `bought`: the slot's purchase so far, none when the worn item is one the
@@ -86,9 +86,16 @@ export function makePricer(market) {
 export function slotPrice(pricer, bought, worn, to) {
     const from = bought ? bought.from : worn, back = from && from.item === to.item && from.level === to.level;
     const whole = back ? { cost: 0, path: 'owned', to: to.level, known: true } : pricer.swap(from?.item ?? null, from?.level ?? 0, to.item, to.level);
-    const purchase = { from, to, cost: whole.cost };
+    const purchase = { from, to, cost: whole.cost, path: whole.path, note: whole.note ?? '' };
     if (!bought) return { ...whole, purchase };
     return { ...whole, cost: whole.cost - bought.cost, spend: Math.max(whole.cost, 0) - Math.max(bought.cost, 0), purchase, insteadOf: [{ ...bought.to, cost: bought.cost }] };
+}
+
+// The levels of one other item offered for one slot, as changes with their price: every one that costs Coin, and of those that cost nothing or free Coin the
+// highest alone. A lower level of the same item never gains more, and the search ranks free changes by their gain, never by the Coin they free.
+export function highestFree(swaps) {
+    const level = (c) => c.ops[0].level, top = Math.max(...swaps.filter((c) => c.cost.cost <= 0).map(level));
+    return swaps.filter((c) => c.cost.cost > 0 || level(c) === top);
 }
 
 // The price of wearing an item the player already owns in the slots `keys`: nothing to buy, and what the search bought for those slots is not bought
@@ -108,7 +115,7 @@ export function bookPurchases(purchases, m) {
     return out;
 }
 
-// His words, 2026-11-14: "I think this limitation needs to go away, try every level. Most will fail fast on cost anyway." With no
+// Every level is tried: most leave fast on their cost. With no
 // --max-up and no --swap-levels, the levels offered are the levels the market sells.
 
 // The levels an owned +from is offered at as an upgrade: +from+1 to +from+maxUp (one with no ask has no price and is listed apart as

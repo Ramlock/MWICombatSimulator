@@ -42,6 +42,7 @@ import { workerErrorReport, windowErrorReport } from "./errorReport.mjs";
 import { createXpChartView } from "./xpChartView.js";
 import { splitGroupImport, applyGroupSelection } from "./groupSelection.mjs";
 import { withSlotName, shownNames, uniqueSlotNames } from "./slotNames.mjs";
+import { importedNames, showImportNote } from "./importNote.mjs";
 import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
 import { renameOldItems } from "./renamedItems.mjs";
 import { setupInRules } from "./setupInRules.mjs";
@@ -59,6 +60,9 @@ import { talismanViewHtml, talismanLineName } from "./talismanView.mjs";
 import { createTalismanWindow } from "./talisman/window.mjs";
 import talismanModifierDetailMap from "./combatsimulator/data/talismanModifierDetailMap.json";
 import talismanInfo from "./combatsimulator/data/talismanInfo.json";
+import { abilityExpRows, abilityExpHtml } from "./abilityExp.mjs";
+import { damageRows } from "./damageRows.mjs";
+import levelExperienceTable from "../tools/whatif/levelExperienceTable.json";
 import { importedTalismans } from "./combatsimulator/talismans";
 import { morphInto as whatIfMorphInto } from "./whatif/morph.mjs";
 import { attachTips as whatIfAttachTips } from "./whatif/tip.mjs";
@@ -2443,7 +2447,18 @@ function showExperienceGained(simResult, playerToDisplay) {
         newChildren.push(experienceRow);
     });
 
+    newChildren.push(createElement("div", "ability-exp-box", abilityExperienceHtml(simResult, playerToDisplay)));
+
     resultDiv.replaceChildren(...newChildren);
+}
+
+// The abilities' part of the list (src/abilityExp.mjs). The days read the player's own kept Tracker export, under the name the player's tab shows.
+function abilityExperienceHtml(simResult, playerToDisplay) {
+    const name = whatIfPlayerNames()[Number(playerToDisplay.replace("player", "")) - 1];
+    return abilityExpHtml(abilityExpRows({
+        uses: simResult.abilityUses?.[playerToDisplay], levels: simResult.abilityLevels?.[playerToDisplay], learned: whatIfKeptExport(name)?.learnedAbilities,
+        hours: simResult.simulatedTime / ONE_HOUR, table: levelExperienceTable.table,
+    }), (hrid) => abilityDetailMap[hrid]?.name ?? hrid);
 }
 
 function showHpSpent(simResult, playerToDisplay) {
@@ -2708,13 +2723,7 @@ function showDamageDone(simResult, playerToDisplay) {
         const i = simResult.timeSpentAlive.findIndex(e => e.name === target);
         let aliveSecondsSimulated = simResult.timeSpentAlive[i].timeSpentAlive / ONE_SECOND;
 
-        for (const [ability, abilityCasts] of Object.entries(abilities)) {
-            let casts = Object.values(abilityCasts).reduce((prev, cur) => prev + cur, 0);
-            let misses = abilityCasts["miss"] ?? 0;
-            let damage = Object.entries(abilityCasts)
-                .filter((entry) => entry[0] != "miss")
-                .reduce((prev, cur) => prev + Number(cur[0]) * cur[1], 0);
-
+        for (const [ability, { casts, misses, damage }] of Object.entries(damageRows(abilities, simResult.talismanHits?.[playerToDisplay]?.[target]))) {
             targetDamageDone[ability] = {
                 casts,
                 misses,
@@ -2899,13 +2908,21 @@ function createDamageTable(resultDiv, damageDone, secondsSimulated) {
                 abilityText = "Blaze";
                 abilityFullHrid = "combatStats.blaze";
                 break;
+            case "echo": // Echo's repeats and Overkill's carried damage, taken out of their ability (src/damageRows.mjs)
+                abilityText = "Echo";
+                abilityFullHrid = "common:talismans.names.echo";
+                break;
+            case "overkill":
+                abilityText = "Overkill";
+                abilityFullHrid = "common:talismans.names.overkill";
+                break;
             default:
                 abilityText = abilityDetailMap[ability].name;
                 abilityFullHrid = "abilityNames." + ability;
                 break;
         }
 
-        let hitChance = percentHtml((100 * (damageInfo.casts - damageInfo.misses)) / damageInfo.casts);
+        let hitChance = damageInfo.casts > 0 ? percentHtml((100 * (damageInfo.casts - damageInfo.misses)) / damageInfo.casts) : ""; // Overkill's row is no attack of its own
         let damagePerSecond = numberHtml(damageInfo.damage / secondsSimulated);
         let percentage = percentHtml((100 * damageInfo.damage) / totalDamage);
 
@@ -4534,7 +4551,7 @@ function whatIfNames() {
 // `loaded`: the report was put on show from "Earlier searches" (whatIfLoadResult), not by the search the window watches.
 // The "so far" rows of a running report (panel soFarSteps): from the latest round record and the stage the progress names; none for a report put on show
 // from "Earlier searches", a stopped one or a finished one. The key tells a poll whether they changed (the report is redrawn only then).
-function whatIfSoFarOf(result, running) { return running === true && !whatIf.resultLoaded ? whatIfSoFarSteps(whatIf.round, whatIf.status?.progress, result?.steps) : []; }
+function whatIfSoFarOf(result, running) { return running === true && !whatIf.resultLoaded ? whatIfSoFarSteps(whatIf.round, whatIf.status?.progress, result?.searchSteps ?? result?.steps) : []; }
 function whatIfSoFarKey(rows) { return JSON.stringify(rows.map((r) => [r.desc, r.gainPerUser, r.sePerUser, r.buyerNet, r.buyerNetSe])); }
 function whatIfShowResult(result, running = false, loaded = false) {
     const box = document.getElementById('whatIfResult');
@@ -5401,11 +5418,12 @@ function initImportExportModal() {
     let importSetButton = document.getElementById("buttonImportSet");
     importSetButton.addEventListener("click", (event) => {
         const activeTab = document.querySelector('#importTab .nav-link.active');
-        let ownExports = {};
+        let ownExports = {}, slots = [];
         if (activeTab.id === 'group-combat-tab') {
-            ownExports = doGroupImport();
+            ({ exports: ownExports, slots } = doGroupImport());
         } else if (activeTab.id === 'solo-tab') {
             doSoloImport();
+            slots = [currentPlayerTabId];
         }
         applySlotNames();
         updateState();
@@ -5415,6 +5433,8 @@ function initImportExportModal() {
         resetImportInputs();
         // A successful import closes the popup (a failed one threw above: the popup stays open with the error and the pasted text).
         bootstrap.Modal.getOrCreateInstance(document.getElementById("importExportModal")).hide();
+        const names = importedNames(slots, PLAYER_SLOT_IDS.map((id) => playerDataMap[id]), [...document.querySelectorAll('#playerTab .nav-link')].map((tab) => tab.textContent));
+        showImportNote(document.getElementById("importNote"), names.length ? i18next.t("common:controls.imported", { names: names.join(", ") }) : "");
     });
 }
 
@@ -5576,7 +5596,7 @@ function groupFromPlayerBoxes() {
     return importMap;
 }
 
-// Returns the character exports the import carried (slot id -> export), from the all-players field or the per-player fields alike.
+// Returns { exports: the character exports the import carried (slot id -> export), slots: the slot ids it wrote }, from the all-players field or the per-player fields alike.
 function doGroupImport() {
     const value = document.getElementById("inputSetGroupCombatAll")?.value || "";
     // `selected` (slot numbers to tick) and `fight` (zone, tier, kind) travel next to the slots in the all-players field; they are not players
@@ -5588,7 +5608,7 @@ function doGroupImport() {
     if (value.trim() && Object.keys(importMap).length) emptySlots(PLAYER_SLOT_IDS.filter((id) => !(id in importMap)));
     const applied = applyGroupSelection(document, { selected, fight });
     if (applied.skipped.length) console.info("Group import: left as it is (the page does not offer it): " + applied.skipped.join(", "));
-    return exports;
+    return { exports, slots: Object.keys(importMap) };
 }
 
 // The character exports an import carried (slot id -> export, from doGroupImport: the all-players field or a per-player field) go to the What-if window's kept exports,

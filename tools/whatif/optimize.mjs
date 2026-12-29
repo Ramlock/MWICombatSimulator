@@ -44,17 +44,18 @@
 //   --error unpaired|paired      default unpaired (design revision 6). paired: se of per-seed differences, base on the variant's seed count (3.3 up to
 //                                revision 5); unpaired: sqrt(sv^2/kv + sb^2/kb) with the base on --base-mult x seeds, each new
 //                                run on the next seed its setup never ran (delta 4, with his point of 23:14 BRT); the unpaired
-//                                GAIN is the variant against the base on the variant's own seeds (his pick "Compare on the same seeds")
+//                                GAIN is the variant against the base on the variant's own seeds
 //   --base-mult <n>              base seeds per variant seed (they feed the error); default 1 when paired, 4 when unpaired
 //   --z 2                        profit goal: the party's shared loot gain or the buyer's net is above 0 by z errors, and the other is not below -(z/2) errors (acceptBoth)
 //   --max-up <n>                 enhance levers +1..+n per slot; not given: every level above the worn one the market sells (+1..+3 with no ask listed apart)
 //   --swaps / --no-swaps         market swaps of each slot's item (same equipment type, level requirement met)
 //   --swap-levels <list>         levels a swapped-in item is bought at, e.g. 0,same ("same" = the current item's level); not given: every level the market sells
-//   --sell-down                  also keep swaps that free gold (dropped by default, design 4.3 item 2)
+//   --sell-down                  accepted and ignored: a swap to another item that frees gold is always tried, and the same item is never sold down a level
 //   --slots ring,neck            restrict the open slots
 //   --only-candidates a,b        restrict to these candidate ids (a pilot)
 //   --max-steps 20  --jobs <n>  --max-minutes <n> (stop issuing runs after n minutes; rerun resumes)
 //   --ahead 4                    rounds a race runs ahead of the round it decides, on threads that round leaves free (queue.mjs; 0 = none); decisions are the same at any value
+//   --look-runs 5 --look-hours 2 the coffee stage's short first look: that many runs of that many sim hours per set before round 1 (shortlook.mjs; 0 runs = none)
 //   --confirm-seed-offset 10000  --setups <dir>  --prices <marketplace.json>
 //   --synthetic <scenario.json>  test tooling: runs come from the scenario (tools/whatif/synthetic.mjs), not the engine; give it the scenario's setups and prices
 //   --cache-from <runs.jsonl,...> earlier searches' run caches, read only (runs are keyed by setup, so any match counts)

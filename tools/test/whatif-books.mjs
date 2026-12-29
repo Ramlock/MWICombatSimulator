@@ -56,6 +56,11 @@ const buy = () => 20000, limit = 365;
     } else check(false, 'books: some switch pays back in the fake model');
     check(calls[0].k === 16 && calls[0].h === 75 && calls.every((c) => c.h <= 300 && c.k <= 64), 'books: the first block is 16 seeds of the first hours; nothing past the pick check\'s hours and seed ceiling');
 
+    // An export that lists an ability with its level and no XP (a teammate's) reads as one that does not list it: the start of the level, an upper bound.
+    const [noXp, noList] = [[{ abilityHrid: '/abilities/poke', level: 10 }], []].map((l) => booksForPlayer({ player: name, setup: p, learned: l, buy, limit, measure: fakeMeasure({ player: name }), firstHours: 75, fullHours: 300 }));
+    const rowsOf = async (g) => JSON.stringify((await g).rows), noXpRows = await rowsOf(noXp);
+    check(noXpRows === await rowsOf(noList) && JSON.parse(noXpRows).find((r) => r.ability === '/abilities/poke').costBound === 'upper' && JSON.parse(noXpRows).some((r) => r.kind === 'switch'), 'books: an ability listed with no XP counts from the start of its level, as an upper bound, and the switches end', noXpRows.slice(0, 300));
+
     // A switch that loses far more on day one than its levels can win back: settled out on its first block (day one, +10, +20), no switch.
     const lose = await booksForPlayer({ player: name, setup: p, learned, buy, limit, measure: fakeMeasure({ player: name, dayOne: () => -5e6 }), firstHours: 75, fullHours: 300 });
     const out = lose.rows.filter((r) => r.kind === 'switch');

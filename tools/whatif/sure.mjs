@@ -1,5 +1,5 @@
-// The pick check of the greedy chain (his go 2026-11-11: "Confirm the run, reduce the noise, don't recommend what you can't ensure
-// enough"). Pure decisions, no runs: optimize.mjs supplies `measure(k)`, the reading of k fresh seeds per arm.
+// The pick check of the greedy chain (a change is recommended only once a fresh reading
+// confirms it). Pure decisions, no runs: optimize.mjs supplies `measure(k)`, the reading of k fresh seeds per arm.
 //
 // A reading: { accepted, gain, se, buyerNet?, buyerNetSe?, floor? } (accepted = the search's own accept rule on that measurement:
 // acceptBoth on the profit goal, the party test on another). The deciding figure is the buyer's net on the profit goal, the party gain

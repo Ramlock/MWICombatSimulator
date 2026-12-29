@@ -1,4 +1,5 @@
 import CombatSimulator from "./combatsimulator/combatSimulator";
+import { abilityLevelsOf } from "./abilityExp.mjs";
 import { applyRuleSettings, buildExtraBuffs, createZoneAndLabyrinth, createSimPlayer } from "./simSetup";
 
 onmessage = async function (event) {
@@ -29,7 +30,7 @@ onmessage = async function (event) {
                 });
 
                 let simResult = await combatSimulator.simulate(simulationTimeLimit);
-                this.postMessage({ type: "simulation_result", simResult: simResult });
+                this.postMessage({ type: "simulation_result", simResult: Object.assign(simResult, { abilityLevels: abilityLevelsOf(playersData) }) });
             } catch (e) {
                 console.log(e);
                 this.postMessage({ type: "simulation_error", error: e });

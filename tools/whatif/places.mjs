@@ -67,7 +67,7 @@ export const allowanceOf = (gain) => 2 * Math.max(0, Number(gain) || 0);
 export const cutOf = (fig, bestLo, allowance) => (bestLo != null && fig.hi + allowance < bestLo ? { hi: fig.hi, allowance, bestLo } : null);
 
 // The home place: the best first-look figure (the first in list order on a tie). With a deaths limit set (a record of this rule, version 2 or later), the
-// best first look under it; when no place is under it, the best as without one (his pick, turn 3d65e808). An old record picks as it did.
+// best first look under it; when no place is under it, the best as without one. An old record picks as it did.
 export function pickHome(record) {
     const best = (keep) => {
         let b = null;

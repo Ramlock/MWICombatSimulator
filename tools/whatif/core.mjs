@@ -17,14 +17,17 @@
 //            answers only plain numbers, so a page worker can run it); the core awaits every call that simulates (zoneMonsters runs none and answers at once); enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
 // Resolves with { stopped } (stopped: the search ended early, every finished run is in the store, the same call resumes).
 import { applyOps } from '../../src/whatif/applyOps.mjs';
-import { makePricer, TAX_LABEL, upgradeLevels, swapLevelsOf, slotPrice, ownedInstead, bookPurchases } from './prices.mjs';
+import { makePricer, TAX_LABEL, upgradeLevels, swapLevelsOf, slotPrice, highestFree, ownedInstead, bookPurchases } from './prices.mjs';
 import { consumableType } from './consumables.mjs';
 import { foodFillCands } from './foodfill.mjs';
 import { hideSettingAlternatives } from './alternatives.mjs';
 import { drinkFillCands } from './drinkfill.mjs';
 import { dropChainStates } from './pools.mjs';
+import { rowsOf, rowOps, resultRows } from './oneperslot.mjs';
+import { nearPickOf, reachesLimit } from './nearpick.mjs';
 import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf, stampOut, changeEntry, leadersFirst, severalEnd, severalBest } from './rounds.mjs';
-import { mergeProbes, triggerCands, localCands, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
+import { mergeProbes, triggerCands, localCands, zoneCharges, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
+import { chargeNote } from '../../src/whatif/trigger-words.mjs';
 import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, ownedAbilities, booksChange, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
 import { booksForPlayer, bookSlotNow, BOOKS_FIRST_HOURS } from './books.mjs'; // the books stage: ability books and switches, judged by the measuring loop
@@ -32,12 +35,13 @@ import { searchLoadout, KEEP, MAX_RUNS, TANK_SETS, MEASURE } from './loadoutsear
 import { finalCheck, loadoutNow, batched, rowOf as loadoutRowOf } from './loadoutfinal.mjs'; // its best ones at the character's real levels, with books
 import { precisions } from './ladder.mjs';
 import { shrineCands, parseSteps as parseShrineSteps, parseCap as parseShrineCap } from './levers/shrines.mjs'; // guild shrines
-import { parseBudgetList, resolveBudgets, zeroSpend, affordable, pay, NO_LIMIT_TEXT } from './budgets.mjs';
+import { parseBudgetList, resolveBudgets, zeroSpend, affordable, pay, spendOf, NO_LIMIT_TEXT } from './budgets.mjs';
 import { isDominatedSwap } from './dominated.mjs';
 import { enhanceBar } from './bestinslot.mjs';
 import { defaultPlayer } from '../calibration/default-player.mjs';
 import { isAura, playerFit, misfit, abilityMisfit } from './stylefit.mjs';
 import { createParts } from './progress.mjs';
+import { lookOptions, shortLook } from './shortlook.mjs'; // the short first look of the coffee stage
 import { MIN_GAIN_PCT } from '../../src/whatif/minGain.mjs';
 import { parseSeals } from '../../src/whatif/seals.mjs';
 import { SURE_BLOCK, SURE_MAX, verdict, rangeOf, checkPick, firstConfirmed, confirmFillings, checkSet } from './sure.mjs';
@@ -69,12 +73,12 @@ export async function main(settings, seams) {
     stopSignal.press = (mode) => { stopSignal.done = mode; dropRuns?.(); };
     // The stage-button presses this search took (presses.json in its own folder, beside its runs): one entry per press at the point it took effect,
     // { mode: 'accept' | 'skip', stage, race (the race's number in the search, from 1: a stage that races again after a failed pick check is a new race),
-    // round (the stage's round), phase: 'search' | 'reading' (it ended that phase's runs in flight) | 'end' (read once the round was in) }. A resume (the same
+    // round (the stage's round), phase: 'look' | 'search' | 'reading' (it ended that phase's runs in flight) | 'end' (read once the round was in) }. A resume (the same
     // search's folder) replays each one at the same point through stop.press, the live press's own path; a new search has its own folder and reads none.
     const presses = (await runStore.readAux?.('presses.json')) ?? [];
 
     const goal = arg('goal', 'profit');
-    const errorRule = arg('error', 'unpaired'); // design revision 6 (main c2ed824), his pick 23:27 BRT
+    const errorRule = arg('error', 'unpaired'); // design revision 6
     const baseMult = Number(arg('base-mult', errorRule === 'unpaired' ? 4 : 1));
     const z = Number(arg('z', 2));
     // The smallest gain worth showing (sure.mjs): a change whose best case is under it leaves the race (barsOf), and a check stops on 'too small to matter' once its whole range is under this % of the buyer's own profit
@@ -96,11 +100,12 @@ export async function main(settings, seams) {
     const lockRule = String(arg('lock-rule', 'both')); // 'both': the elimination rule's last candidate standing whose reading seeds pass the pick check; 'reading': the pick check only
     const aheadRounds = Number(arg('ahead', 4)); // rounds run ahead of the pending decision, only by threads its own runs leave free (queue.mjs; 0 = none)
     const frontFirst = Number(arg('leaders-first', 1)) > 0; // the last decision's leaders get their next run before the other changes (rounds.mjs leadersFirst; 0 = the order the changes were built in)
+    const look = lookOptions(arg, { unitH }); // the short first look before round 1 of a race that asks for one (the drinks): --look-runs (5, 0 = none) runs of --look-hours (2)
     const maxRounds = Number(arg('max-rounds', 0)); // rounds per race (0 = no limit: the search ends by stop, --max-minutes, or when nothing can still help)
     const finK = Number(arg('confirm-seeds', 16)); // seeds of the pick check, the foods and drinks confirmation, the final confirmation (and a trigger refinement's judgement)
     const finH = Number(arg('confirm-hours', 300)); // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours)
     if (!(firstK >= 2 && roundSeeds >= 1 && leadersK >= 1 && pauseMult > 0 && coverage > 0 && coverage < 1 && readStep >= 0 && nearRuns >= 0 && aheadRounds >= 0 && ['both', 'reading'].includes(lockRule))) throw new Error('rounds options: --first-seeds >= 2, --round-seeds >= 1, --leaders >= 1, --pause-mult > 0, 0 < --coverage < 1, --reading-step >= 0, --ahead >= 0, --lock-rule both|reading');
-    if (errorRule === 'unpaired' && firstK < 2) throw new Error('unpaired rule: at least 2 runs per variant (his pick, relaxed from 4)');
+    if (errorRule === 'unpaired' && firstK < 2) throw new Error('unpaired rule: at least 2 runs per variant');
     const stages = [{ k: firstK, h: unitH }]; // the one fixed stage left: round 1, today's screen
     const fin = { k: finK, h: finH }; // the measurement of the pick checks, the confirmation and the trigger refinement
     const booksFirstH = Number(arg('books-first-hours', BOOKS_FIRST_HOURS)); // the books stage's first block: hours per seed (books.mjs; more only where a row is unsettled, up to --confirm-hours)
@@ -116,7 +121,6 @@ export async function main(settings, seams) {
     const swapLevels = list(arg('swap-levels', '0,same'));
     const swapAllListed = arg('swap-levels', null) == null;
     const onlySlots = list(arg('slots', null));
-    const sellDown = arg('sell-down', false) === true;
     const onlyCands = list(arg('only-candidates', null));
     const maxSteps = Number(arg('max-steps', 20));
     const jobs = settings.jobs;
@@ -124,6 +128,7 @@ export async function main(settings, seams) {
     const confirmOffset = Number(arg('confirm-seed-offset', 10000));
     // The pick check (confirmPick): seeds above the final confirmation's block (10001..20000), blocks of SURE_BLOCK per arm, at most SURE_MAX.
     const sureOffset = confirmOffset + 10000;
+    const lookOffset = sureOffset + 10000; // the seeds of the short first look's runs (shortlook.mjs), a block of their own
     const setupsDir = settings.setupsDir, pricesFile = settings.pricesFile;
     const options = runOptions({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), moopass: arg('moopass', false) === true, seals: parseSeals(arg('seals', null), data.setups.map((s) => s.name)), tier: Number(arg('tier', 4)), zone: zoneOf(arg('zone', '/actions/combat/infernal_abyss')), cowbells: arg('cowbells', false) === true }, pricesFile);
     const LEVERS = ['equip', 'foods', 'drinks', 'owned', 'abilities', 'order', 'triggers', 'skills', ...UPGRADE_LEVERS, 'shrines', 'loadout'];
@@ -155,7 +160,7 @@ export async function main(settings, seams) {
     if (!(maxPayback >= 0)) throw new Error('--max-payback: a number of days, 0 for no limit');
 
     const [probeK, probeH] = String(arg('probe', '1x50')).split('x').map(Number);
-    const trigOpts = { owners: list(arg('trigger-owners', null)), fixed: list(arg('trigger-fixed', null)) };
+    const trigOpts = { owners: list(arg('trigger-owners', null)), fixed: list(arg('trigger-fixed', null)), charging: levers.has('triggers') && zoneCharges(loadoutMonsters ?? zoneMonsters(options.zone, options.tier)) };
     const userTrig = data.userTrig ?? {};
     let probeStore = null; // set by probeBase() before candidates are built
     let needStore = null; // set by needBase() before candidates are built: the party's food need per player (foodfill.mjs)
@@ -253,7 +258,7 @@ export async function main(settings, seams) {
     const madeAhead = new Set(); // the runs made ahead and not asked for yet
     const aheadLog = { done: 0, ended: 0, furthest: 0 }; // the race's runs made ahead of the pending round, those ended or dropped because their change left, the furthest round run
     let onLanded = null; // ensure's `onRun`, while it waits
-    const taskOf = (key, r) => ({ variant: key, ops: r.ops, seed: r.seed, options, setupsDir, tag: r.tag, h: r.h, checkpoints: allHours.filter((x) => x <= r.h) });
+    const taskOf = (key, r) => ({ variant: key, ops: r.ops, seed: r.seed, options, setupsDir, tag: r.tag, h: r.h, checkpoints: allHours.includes(r.h) ? allHours.filter((x) => x <= r.h) : [r.h] });
     // A store that answers a promise (the page's) is written while the threads go on; ensure() and the search's end wait until every run so far is stored, and a
     // failed write ends the search with its error, as a failed write of the Node store does.
     const saving = new Set();
@@ -369,7 +374,7 @@ export async function main(settings, seams) {
     // seeds (the error) are requested separately.
     const reqPair = (baseOps, vOps, h, k, tag, fresh = false, view = null) => { const v = req(vOps, h, k, tag, fresh, view); return [...v, ...v.map((r) => ({ ops: baseOps, seed: r.seed, h, tag: 'base' }))]; };
 
-    // ---- The pick check (his go 2026-11-11: confirm each pick before it joins the chain) ----
+    // ---- The pick check (each pick is confirmed before it joins the chain) ----
     // A pick is re-measured on fresh seeds (sureOffset + 1..) against the chain's state at that moment: the arm "chain so far" (baseOps)
     // and the arm "chain + this pick", the same seeds on both. The same seeds block serves every step, so one step's "chain + pick" arm
     // is the next step's "chain so far" arm and the run cache gives it for free.
@@ -534,10 +539,12 @@ export async function main(settings, seams) {
             const was = it ? `${name} +${it.enhancementLevel}` : 'empty';
             for (const item of Object.values(itemDetailMap)) {
                 if (item.hrid === it?.itemHrid || item.equipmentDetail?.type !== type || !meetsReq(s, item)) continue;
+                const swaps = [];
                 for (const L of swapLevelsOf(pricer, item.hrid, it ? it.enhancementLevel : null, swapLevels, swapAllListed)) {
                     const alone = pricer.swap(it?.itemHrid ?? null, it?.enhancementLevel ?? 0, item.hrid, L); // against the item the slot shows, also one picked earlier: which swaps are offered does not depend on the slot's purchases
                     if (!alone.known) continue; // no seller at this level: not a market swap
-                    if (alone.cost <= 0 && !sellDown) continue; // frees gold: a sell-down, dropped (design 4.3 item 2)
+                    const owned = purchases[`${p}:${slot}`]?.from;
+                    if (owned?.item === item.hrid && L < owned.level) continue; // the item the player owns, sold down a level: never offered (a cheaper swap to another item is, as a free change)
                     const c = priceOf(item.hrid, L);
                     const id = `${p}:${slot}=${item.hrid.split('/').pop()}+${L}`, desc = `${p} ${slot} ${was} -> ${item.hrid.split('/').pop()} +${L}`;
                     if (styleDrop(fit, item, { id, player: p, kind: 'equip', slot, desc, from: it ? { item: it.itemHrid, level: it.enhancementLevel } : null, to: { item: item.hrid, level: L } })) continue;
@@ -545,8 +552,9 @@ export async function main(settings, seams) {
                         if (!dominatedKeys.has(desc)) { dominatedKeys.add(desc); dominated.push({ id, player: p, kind: 'equip', slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: item.hrid, level: L } }); }
                         continue;
                     }
-                    out.push({ id, kind: 'equip', groups: [`${p}:${slot}`], player: p, slot, monotone: false, desc, ops: [{ op: 'equip', player: p, slot, item: item.hrid, level: L }], cost: c });
+                    swaps.push({ id, kind: 'equip', groups: [`${p}:${slot}`], player: p, slot, monotone: false, desc, ops: [{ op: 'equip', player: p, slot, item: item.hrid, level: L }], cost: c });
                 }
+                out.push(...highestFree(swaps));
             }
         }
         return out;
@@ -957,7 +965,7 @@ export async function main(settings, seams) {
         const it = slotItem(applyOps(setups0, base), o.player, o.slot);
         return it ? { item: it.itemHrid, level: it.enhancementLevel + o.delta } : null;
     };
-    async function race(cands, base, { stage, byPlayer, onRefute, onRound, onEnd, onBack, reopenFor = [], failedSets = new Set(), left = null, extraRows = null, asCheck = false, several = null }) {
+    async function race(cands, base, { stage, byPlayer, onRefute, onRound, onEnd, onBack, reopenFor = [], failedSets = new Set(), left = null, extraRows = null, asCheck = false, several = null, withLook = false }) {
         const H = unitH, bk = keyOf(base), n = setups0.length, raceAt = ++raceNo;
         if (!several) { liveCands = cands; lastBase = base; } // (loadouts are no single changes: a stop's report does not list them as such)
         const mayRun = (c, more = 0) => !several || c.k + more < several.maxRuns, runsTo = (k) => (several ? Math.min(k, several.maxRuns) : k); // a race with several left gives no one more than maxRuns runs
@@ -1067,11 +1075,30 @@ export async function main(settings, seams) {
                 },
             };
         };
+        // The short first look (shortlook.mjs) before round 1: every candidate this race has not measured yet, on short runs; those clearly behind leave. True, or what ended it (ensure's answer).
+        const lookFirst = async (stageRound) => {
+            const opsOf = (c) => (c ? [...base, ...c.ops] : base), owners = new Map(cands.map((c) => [keyOf(opsOf(c)), c.id]));
+            const got = await shortLook(cands, { ...look, dungeon: !!gameMap('actionDetailMap')[options.zone]?.combatZoneInfo?.isDungeon, baseKey: bk, baseMult, breathe, seeds: (k) => seedsFor(k, lookOffset), longSeeds: seedsFor(firstK), longHours: H,
+                has: (c, seed, h) => !!cache.get(keyOf(opsOf(c)) + '#' + seed)?.byHours[h],
+                ask: (list, more) => ensure(list.map(({ c, seed }) => ({ ops: opsOf(c), seed, h: look.hours, tag: 'look' })), { skippable: true, owners, more }),
+                baseRuns: (seeds) => seeds.map((s) => cpOf(base, s, look.hours)), estimate: (c, vs, bs) => estimateOn(base, c, look.hours, vs, bs),
+                limits: (cps) => ({ goal, mult: pauseMult, byPlayer, order: players, payLimit, bars: barsFrom(cps, { players, n, goal, metric, fraction: minGainPct / 100 }) }),
+                stamp: { round: stageRound, stage, barPct: minGainPct } });
+            if ('ended' in got) return got.ended;
+            if (got.tried) console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${stage}, short first look: ${got.left} of ${got.tried} left after ${got.runs} runs of ${got.hours} h`);
+            return true;
+        };
         let readers = []; // the leaders whose check had no verdict at the last decision, with the reading seeds each has
         try {
         for (;;) {
             roundNo++;
             const stageRound = roundNo - sinceStart; // the round's number inside its own stage: a stage's first round is round 1 (roundNo runs across the stages)
+            if (withLook && stageRound === 1) {
+                report({ stage, round: stageRound, phase: 'search', candidatesLeft: cands.filter((c) => !c.refuted && !c.out).length });
+                const looked = replay(stageRound, 'look') ? BY_USER : await lookFirst(stageRound);
+                if (looked === BY_USER) return await userEnd(stageRound, 'look');
+                if (!looked) return null;
+            }
             const active = cands.filter((c) => !c.refuted && !c.out && !(byPlayer && lockedBy.has(c.player)));
             const todo = active.filter((c) => c.status !== 'paused' && mayRun(c));
             for (const c of todo) c.k = c.k ? runsTo(c.k + roundSeeds) : firstK;
@@ -1118,7 +1145,7 @@ export async function main(settings, seams) {
             report();
             if (first) outSink.round(firstLook(cands, base, byPlayer, stage, stageRound));
             // A pool's last candidate standing is read even when it is not among the K best by rank (it is the one that can be locked).
-            const leaders = [...new Set([...cont.pools.flatMap((p) => p.leaders), ...standing.filter((p) => !p.noChange && p.changes.length === 1).map((p) => p.changes[0])])];
+            const leaders = [...new Set([...cont.pools.flatMap((p) => p.leaders), ...standing.filter((p) => !p.noChange && p.changes.length === 1 && !p.changes[0].est?.look).map((p) => p.changes[0])])]; // (one back from the short look has its long runs first)
             front = leaders;
             // The reading phase runs only for the leaders that need it (needsReading); a round where none does has no reading phase (no wait, no phase shown).
             const reading = readStep > 0 && !several ? leaders.filter((c) => needsReading(base, c, H)) : [];
@@ -1297,12 +1324,14 @@ export async function main(settings, seams) {
     }
 
     // ---- Search ----
+    const taken = []; // the steps as they were taken (oneperslot.mjs)
+    let planRows = null; // the rows of the result as the steps stand, once the steps can come
     let searchResult = null; // the report search() builds, for a stop that comes inside its long work (breathe)
     async function search() {
         const result = { args: settings.argsText, goal, errorRule, baseMult, z, stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: TAX_LABEL, players, partySize: setups0.length, options: { ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: SURE_BLOCK, maxSeeds: SURE_MAX, firstSeed: sureOffset + 1, minGainPct } };
         notConfirmedList = result.notConfirmed;
         searchResult = result;
-        result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, nearRuns, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
+        result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, nearRuns, lookRuns: look.runs, lookHours: look.hours, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
         let baseOps = [], spent = zeroSpend(budgets);
         const kinds = ['foods', 'drinks'].filter((k) => levers.has(k)); // the ticked ones, foods first
         partsTracker = createParts({ stages, keep, candidates: null, maxSteps, kinds, loadouts: levers.has('loadout') ? players.length : 0, loadoutPlayers: players, loadoutFinal: finalOn });
@@ -1337,7 +1366,7 @@ export async function main(settings, seams) {
                 const start = baseOps, chosen = {}, freshOf = {}, asIs = new Set(), reopenFor = [];
                 let open = fc;
                 for (;;) {
-                    const res = await race(open, start, { stage: kind, byPlayer: true, onRefute: refute, onRound, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0) });
+                    const res = await race(open, start, { stage: kind, byPlayer: true, onRefute: refute, onRound, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), withLook: kind === 'drinks' });
                     if (!res) return stop(result);
                     const fpool = [...res.locked.values()];
                     // A pick the user accepted with "Accept current winner" is taken as it is: no check, not counted among the checks.
@@ -1552,15 +1581,49 @@ export async function main(settings, seams) {
             tooFew: false, few: false, status: 'books', screen: b.est.net, reading: null, low: null, high: null, buyerNet: b.est.net, netLow: b.est.net - 2 * b.est.netSe, netHigh: b.est.net + 2 * b.est.netSe,
             payback: b.est.payback, paybackLow: null, paybackHigh: null, ...(b.book ? { book: { mark: b.book.mark, knee: b.book.knee, to: b.book.to, upTo: b.book.upTo } } : { loadout: true }) })));
         const pickPayback = (list) => { const cost = list.reduce((a, m) => a + m.cost.cost, 0); return cost <= 0 ? 0 : paybackDays(cost, list.reduce((a, m) => a + (m.est?.net ?? 0), 0)) ?? Infinity; };
+        // One row per slot (oneperslot.mjs): what the result shows and applies. `taken`: the steps as they were taken; `readAgain`: the readings of the rows
+        // whose setup underneath is not the one they were measured on, made once, before the confirmation. The search itself reads neither.
+        const readAgain = new Map(), memberOf = (m, reading) => ({ id: m.id, desc: m.desc, player: m.player, kind: m.kind, owner: m.owner, ops: m.ops, cost: m.cost.cost, spend: spendOf(m), costPath: m.cost.path, note: m.cost.note || '', ...(m.cost.costBound ? { costBound: m.cost.costBound } : {}), ...(m.cost.split ? { shrineSplit: m.cost.split } : {}), reading });
+        const estReading = (m) => ({ gain: m.est.gain, se: m.est.se, ...(m.est.net !== undefined ? { buyerNet: m.est.net, buyerNetSe: m.est.netSe } : {}) });
+        planRows = () => {
+            const start = result.baselineOps ?? [], rows = rowsOf(taken, applyOps(setups0, start), applyOps), under = [];
+            let ops = start;
+            for (const r of rows) { under.push(ops); ops = [...ops, ...rowOps(r)]; }
+            // A books or loadout row was measured against the start, not on top of the rows before it: never stale.
+            const stale = rows.map((r, i) => r.merged || (!result.steps[r.step].book && !result.steps[r.step].loadout && keyOf(under[i]) !== keyOf(taken[r.step].under)));
+            const steps = resultRows(rows, result.steps, { n: setups0.length, zero: zeroSpend(budgets), paybackDays: (cost, net) => (cost > 0 && net > 0 ? paybackDays(cost, net) : null), stale: (i) => stale[i], readingOf: (i) => readAgain.get(keyOf([...under[i], ...rowOps(rows[i])]) + under[i].length) ?? null });
+            return { rows, steps, under, stale };
+        };
+        // Measures the stale rows again: each on top of the rows above it as they now are, on as many seeds as the longest check of its steps (16 at least); a row of several
+        // changes also without each of them in turn. One that is no sure gain any more stays, with its new figure. false: a stop or the time limit.
+        const measureRowsAgain = async () => {
+            const { rows, under, stale } = planRows(), jobs = [];
+            rows.forEach((r, i) => {
+                if (!stale[i]) return;
+                const k = Math.max(SURE_BLOCK, ...r.steps.map((s) => result.steps[s].fresh?.seeds ?? 0)), changes = r.parts.flatMap((p) => p.changes), whole = rowOps(r);
+                const arms = [{ base: under[i], ops: whole, changes }, ...(changes.length > 1 ? changes.map((c) => ({ base: [...under[i], ...changes.filter((x) => x !== c).flatMap((x) => x.ops)], ops: c.ops, changes: [c] })) : [])];
+                jobs.push({ id: keyOf([...under[i], ...whole]) + under[i].length, k, arms });
+            });
+            if (!jobs.length) return true;
+            console.log(`${nOf(jobs.length, 'row')} measured again, one row per slot`);
+            if (!await ensure(jobs.flatMap(({ k, arms }) => arms.flatMap((a) => sureReqs(a.base, { ops: a.ops }, k, fin.h))))) return false;
+            for (const { id, k, arms } of jobs) {
+                const read = (a, player) => freshRead(a.base, { ops: a.ops, player }, k, fin.h), [whole, ...single] = arms, buyers = [...new Set(whole.changes.map((c) => c.player))], by = buyers.map((p) => [p, read(whole, p)]);
+                const weakest = by.reduce((a, x) => (goal === 'profit' && a && a[1].buyerNet / (a[1].buyerNetSe || 1) <= x[1].buyerNet / (x[1].buyerNetSe || 1) ? a : x), null)[1];
+                readAgain.set(id, { ...weakest, accepted: by.every(([, r]) => r.accepted), ...(goal === 'profit' && buyers.length > 1 ? { buyers: Object.fromEntries(by.map(([p, r]) => [p, { buyerNet: r.buyerNet, buyerNetSe: r.buyerNetSe }])) } : {}), ...(single.length ? { marginals: single.map((a) => read(a, a.changes[0].player)) } : {}) });
+            }
+            return true;
+        };
         let step = 0;
         const REBUILT = new Set(['equip', 'owned', 'house', 'shrine', 'order']);
         const takeStep = async (members, fresh, asIs, marginals, orig = members[0]) => {
             checkOff(); // the pick is taken: its row is done
             for (const m of members) { spent = pay(spent, m); purchases = bookPurchases(purchases, m); }
+            taken.push({ ops: setOps(members), under: baseOps, purchases, members: members.map((m) => memberOf(m, members.length > 1 ? marginals?.get(m) ?? estReading(m) : fresh ?? estReading(m))) });
             baseOps = [...baseOps, ...setOps(members)];
             chain.add(keyOf(baseOps));
-            const taken = new Set([orig.id, ...members.map((m) => m.id)]);
-            result.overPayback = result.overPayback.filter((x) => !taken.has(x.id)); // refused as too late at an earlier step, taken now: no longer left out
+            const inPlan = new Set([orig.id, ...members.map((m) => m.id)]);
+            result.overPayback = result.overPayback.filter((x) => !inPlan.has(x.id)); // refused as too late at an earlier step, taken now: no longer left out
             const running = { runningCost: Object.values(spent).reduce((a, x) => a + x, 0), runningSpend: { ...spent } };
             if (members.length === 1) {
                 const best = members[0];
@@ -1625,7 +1688,8 @@ export async function main(settings, seams) {
             // From here until its pick is taken (takeStep) or left out (the next race), the Change's work is its check on its row (checkOn): the original base the
             // first step's single rows need, a trigger pick's refinement and its measurement, a budget-group race, the pick check itself. A race that picked
             // nothing, the race after the last step and a pick taken as it is ("Accept current winner") have no check: the row is done.
-            const toCheck = step >= maxSteps ? null : res.groups ? [...new Set(res.groups.flat())] : res.set ? res.set : res.locked && !res.accepted.includes(res.locked) ? [res.locked] : null;
+            const nearPick = step < maxSteps && !res.locked && !res.set && !res.groups && !nextRow() ? nearPickOf(cur, rank) : null; // nothing left but changes stopped at the run limit: the best of them is checked
+            const toCheck = step >= maxSteps ? null : nearPick ? [nearPick] : res.groups ? [...new Set(res.groups.flat())] : res.set ? res.set : res.locked && !res.accepted.includes(res.locked) ? [res.locked] : null;
             if (toCheck) checkOn(label, at, whatOf(toCheck));
             if (!singlesDone) {
                 singlesDone = true;
@@ -1695,6 +1759,17 @@ export async function main(settings, seams) {
                 await takeStep(got.set, got.fresh, false, got.marginals);
                 continue;
             }
+            if (nearPick) {
+                const got = await checkPickAt(nearPick);
+                if (got === null) return stop(result);
+                got.passed &&= reachesLimit(got.fresh, { z, goal });
+                console.log(`${label}: ${got.cand.desc}, the best of the changes about at the limit, ${got.passed ? 'passes' : 'does not pass'} its check on fresh seeds`);
+                if (!got.passed) break; // it stays listed as about at the limit, and the search ends as it did
+                nearPick.out = undefined;
+                changeLog.set(nearPick.id, changeEntry(nearPick, { goal, n: setups0.length, coverage, leaders: new Set([nearPick]) }));
+                await takeStep([got.cand], got.fresh, false, null, nearPick);
+                continue;
+            }
             if (!ok.length) break;
             // A pick the user accepted with "Accept current winner" joins as it is: no refinement, no pick check, no fresh reading (result.steps[].acceptedAsIs).
             const asIs = ok.length > 0 && res.accepted.includes(res.locked);
@@ -1732,9 +1807,11 @@ export async function main(settings, seams) {
         // accepted step), so the combined gain is shown.
         if (baseOps.length) {
             report({ stage: 'confirmation', candidatesLeft: 0 });
+            if (!await measureRowsAgain()) return stop(result);
+            publish(result); // the rows with their final figures, before the confirmation
             const fs = pick([], fin.h, fin.k * baseMult, true), vs = pick(baseOps, fin.h, fin.k, true);
             // The gain's base is the original base on the result's own seeds (vs); the other base seeds of fs feed the error.
-            if (!await ensure([...fs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: baseOps, seed: i, h: fin.h, tag: 'confirm' }))])) return stop(result);
+            if (!await ensure([...fs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: [], seed: i, h: fin.h, tag: 'confirm' })), ...vs.map((i) => ({ ops: baseOps, seed: i, h: fin.h, tag: 'confirm' }))], { more: true })) return stop(result);
             const v = vs.map((i) => val(baseOps, i, fin.h)), b = fs.map((i) => val([], i, fin.h)), bSame = vs.map((i) => val([], i, fin.h));
             let { gain, se } = diffStat(v, b, bSame); // the search's one rule (buyer.mjs diffStat)
             const total = Object.values(spent).reduce((a, x) => a + x, 0);
@@ -1781,12 +1858,21 @@ export async function main(settings, seams) {
         hideSettingAlternatives(mine, (r) => estOf.get(r));
         return { rows: [...mine, ...rest], notShown };
     }
-    // The report as it stands (his go 2026-11-11: the whole report unfolds live): one function builds it, the live snapshots and the final
+    // The report as it stands (the whole report unfolds live): one function builds it, the live snapshots and the final
     // result both come from it (the final result is the last snapshot plus the parts only the end has: the confirmation, the skills
     // report, the timing). A copy of the arrays the search still appends to; `timeOnly` is the search's own working list, never reported.
     function snapshot(result) {
         const { timeOnly, ...rest } = result;
-        return { ...rest, ...(changeLog.size ? { changes: [...changeLog.values()] } : {}), steps: [...result.steps], notConfirmed: [...result.notConfirmed], overPayback: [...result.overPayback], skippedNoExport: skippedGroup() };
+        return { ...rest, ...(changeLog.size ? { changes: [...changeLog.values()] } : {}), ...shownRows(result), notConfirmed: [...result.notConfirmed], overPayback: [...result.overPayback], skippedNoExport: skippedGroup() };
+    }
+    // The chosen changes as the report has them, one row per slot (oneperslot.mjs), and the steps as the search took them (`searchSteps`) when a row stands for more than one.
+    // The step a books or loadout row names is then its row's number.
+    function shownRows(result) {
+        const view = result.steps.length && planRows ? planRows() : null;
+        if (!view?.stale.some(Boolean)) return { steps: [...result.steps] };
+        const at = (s) => view.rows.findIndex((r) => r.step === s - 1) + 1, renumber = (r) => (r.step ? { ...r, step: at(r.step) } : r);
+        return { steps: view.steps, searchSteps: [...result.steps], ...(result.books ? { books: result.books.map(renumber) } : {}),
+            ...(result.loadout ? { loadout: Object.fromEntries(Object.entries(result.loadout).map(([p, l]) => [p, l.final ? { ...l, final: l.final.map(renumber) } : l])) } : {}) };
     }
     // Hands the snapshot to the sink (the Node shell sends it to the runner when there is an IPC channel).
     function publish(result) {
@@ -1804,8 +1890,8 @@ export async function main(settings, seams) {
         ? `${r.player} ${r.was ? `${short(r.was.ability)} ${r.was.level}` : '—'} -> ${short(r.ability)}${r.to >= 1 ? ` ${r.to}` : ''}`
         : `${r.player} ${short(r.ability)}${r.from != null ? ` ${r.from}` : ''}${r.to > r.from ? ` -> ${r.to}` : ''}`);
     // A checked loadout's desc and its line in the log: the special and the other abilities in cast order, each with its level.
-    const loadoutDesc = (r) => `${r.player} loadout ${[r.special, ...r.abilities].filter(Boolean).map((h) => `${short(h)} ${r.levels.find((l) => l.ability === h).to}`).join(', ')}`;
-    const loadoutRowText = (r) => (r.levels ? `${loadoutDesc(r)}: gain on the day bought ${fmt(r.gain)} ± ${fmt(r.gainSe)}, ${r.books} books, cost ${fmt(r.cost)}, ${backWords(r.payback)}, ${r.status}` : `${r.id}: ${r.status}`);
+    const loadoutDesc = (r) => `${r.player} loadout ${[r.special, ...r.abilities].filter(Boolean).map((h) => `${short(h)} ${r.levels.find((l) => l.ability === h).to}`).join(', ')}${chargeNote(r)}`;
+    const loadoutRowText = (r) => (r.levels ? `${loadoutDesc(r)}: gain on the day bought ${fmt(r.gain)} ± ${fmt(r.gainSe)}, ${r.books} books, cost ${fmt(r.cost)}, ${backWords(r.payback)}, ${r.status}${r.quick ? ', quick check' : ''}` : `${r.id}: ${r.status}`);
     const backWords = (days) => (days === null ? 'does not pay back' : days === 0 ? 'better today' : `pays back in ${paybackWords(days)}`);
     const NOT_TAKEN_MD = { unsettled: 'not taken: no level settled in', noPayback: 'not taken: no level pays back in time', slotTaken: 'not taken: another change to this ability was bought', overBudget: 'not taken: over the budget left', stepLimit: 'not taken: the plan reached its step limit',
         small: 'not taken: too small a gain to matter', better: 'not taken: another loadout is better', aura: 'not taken: another member brings its aura', noSeller: 'not checked: nothing sells a book it needs', castsUnknown: 'not checked: casts a day unknown' };
@@ -1868,25 +1954,26 @@ export async function main(settings, seams) {
                 L.push(`## Ability loadouts of ${p}: the best ${l.final.length} of ${l.loadouts}, at the character's own levels`, '', '| Cast order | Levels to buy | Gain on the day bought | Books | Cost | Pays back in | In the plan |', '|---|---|---|---|---|---|---|');
                 for (const r of l.final) {
                     const up = (r.levels || []).filter((x) => x.to > x.known).map((x) => `${abilityName(x.ability)} ${x.known} -> ${x.to}`).join(', ');
-                    L.push(`| ${[r.special, ...r.abilities].filter(Boolean).map(abilityName).join(', ')} | ${r.levels ? up || 'none' : '-'} | ${r.levels ? `${fmt(r.gain)} ± ${fmt(r.gainSe)}` : '-'} | ${r.books ?? '-'} | ${r.levels ? `${r.costBound === 'upper' ? '≤ ' : ''}${fmt(r.cost)}` : '-'} | ${!r.levels || r.payback === null ? '-' : r.payback === 0 ? 'better today' : paybackWords(r.payback)} | ${r.step ? `step ${r.step}` : NOT_TAKEN_MD[r.notTaken] ?? '-'} |`);
+                    L.push(`| ${[r.special, ...r.abilities].filter(Boolean).map(abilityName).join(', ')}${r.quick ? ' (quick check)' : ''}${chargeNote(r)} | ${r.levels ? up || 'none' : '-'} | ${r.levels ? `${fmt(r.gain)} ± ${fmt(r.gainSe)}` : '-'} | ${r.books ?? '-'} | ${r.levels ? `${r.costBound === 'upper' ? '≤ ' : ''}${fmt(r.cost)}` : '-'} | ${!r.levels || r.payback === null ? '-' : r.payback === 0 ? 'better today' : paybackWords(r.payback)} | ${r.step ? `step ${r.step}` : NOT_TAKEN_MD[r.notTaken] ?? '-'} |`);
                 }
-                L.push('', 'Each is one change against the setup after foods and drinks: the books, the gain on the day bought (the levels bought in it), the levels casting brings later, and the growth of the abilities it gives up. It is bought when it pays back even at the low end of its range.', '');
+                L.push('', 'Each is one change against the setup after foods and drinks: the books, the gain on the day bought (the levels bought in it), the levels casting brings later, and the growth of the abilities it gives up. It is bought when it pays back even at the low end of its range. "Quick check": it could not become the best one, so it was measured on the short first runs only, and its books and gain are less sure.', '');
                 continue;
             }
             L.push(`## Ability loadouts of ${p}: the best ${l.best.length} of ${l.loadouts}`, '', `First look only: every ability at level ${l.level}, no book priced, best first.`, '');
-            l.best.forEach((b, i) => L.push(`${i + 1}. ${[b.special, ...b.abilities].filter(Boolean).map(abilityName).join(', ')}`));
+            l.best.forEach((b, i) => L.push(`${i + 1}. ${[b.special, ...b.abilities].filter(Boolean).map(abilityName).join(', ')}${chargeNote(b)}`));
             L.push('');
         }
         for (const [stage, n] of Object.entries(endedByUser)) if (stage !== 'foods' && stage !== 'drinks') L.push(`The ${stage} stage was ${endedMd(n, endedBySkip[stage])}.`, '');
+        const rows = shownRows(result).steps;
         L.push('## Changes, in order', '','| # | Change | Party gain per user | Buyer\'s gain per day | Cost | Payback | Running cost | Cost path |', '|---|---|---|---|---|---|---|---|');
-        result.steps.forEach((s, i) => {
-            L.push(`| ${i + 1} | ${s.desc}${s.acceptedAsIs ? ' (accepted as is)' : ''}${s.members ? ' (accepted together)' : ''}${s.book || s.loadout ? ` (${s.book ? 'books' : 'ability loadout'}: before the race's pick${s.versus != null ? `, ${paybackWords(s.versus)}` : ''})` : ''} | ${s.book || s.loadout ? '-' : gainMd(s.gainPerUser, s.sePerUser)} | ${buyerMd(s)} | ${s.costBound === 'upper' ? '≤ ' : ''}${fmt(s.cost)} | ${paybackMd(s)} | ${fmt(s.runningCost)} | ${pathMd(s)} |`);
+        rows.forEach((s, i) => {
+            L.push(`| ${i + 1} | ${s.desc}${s.mergedFrom?.length > 1 ? ` (one purchase: steps ${s.mergedFrom.join(', ')} of the search)` : ''}${s.acceptedAsIs ? ' (accepted as is)' : ''}${s.members ? ' (accepted together)' : ''}${s.book || s.loadout ? ` (${s.book ? 'books' : 'ability loadout'}: before the race's pick${s.versus != null ? `, ${paybackWords(s.versus)}` : ''})` : ''} | ${s.book || s.loadout ? '-' : gainMd(s.gainPerUser, s.sePerUser)} | ${buyerMd(s)} | ${s.costBound === 'upper' ? '≤ ' : ''}${fmt(s.cost)} | ${paybackMd(s)} | ${fmt(s.runningCost)} | ${pathMd(s)} |`);
             // A set accepted together: one indented line per member, with its own gain (the set against the set without it, same seeds).
             for (const m of s.members || []) L.push(`|  | ↳ ${m.desc} (own gain ${m.marginal ? gainMd(m.marginal.gainPerUser, m.marginal.sePerUser) : '—'}) |  |  | ${fmt(m.cost)} |  |  |  |`);
             // A set of two or more buyers: one line per buyer, his own net and payback on his own cost (the row shows the longest, s.payer's).
             if (s.buyers && Object.keys(s.buyers).length > 1) for (const [p, b] of Object.entries(s.buyers)) L.push(`|  | ↳ ${p} pays ${fmt(b.cost)} |  | ${gainMd(b.buyerNet, b.buyerNetSe)} | ${fmt(b.cost)} | ${paybackWords(b.payback)} |  |  |`);
         });
-        if (result.steps.some((s) => s.book || s.loadout)) L.push('', "A books, switch or ability loadout step is measured once against the baseline after foods and drinks, not on top of the steps before it, and only its settled-in levels are bought; the race's picks are measured on top of the plan so far. Its gain is the buyer's on the day bought.");
+        if (rows.some((s) => s.book || s.loadout)) L.push('', "A books, switch or ability loadout step is measured once against the baseline after foods and drinks, not on top of the steps before it, and only its settled-in levels are bought; the race's picks are measured on top of the plan so far. Its gain is the buyer's on the day bought.");
         L.push('', "Party gain: the change in the group's shared loot per player per day, before anyone's food and drink. Buyer's gain: that player's share of it plus the change in what they spend on their own food and drink, so a free change can show no party gain and still pay the player by saving food and drink.");
         if (result.confirmation) {
             const c = result.confirmation;

@@ -42,7 +42,9 @@ const levels = (op, field, to, per) => Array.from({ length: to }, (_, i) => ({ m
     const effects = [{ match: { ...put, level: 4 }, loot: 100_000 }, { match: { ...put, level: 5 }, loot: 150_000 }, { match: up, when: put, loot: 50_000 }, { match: up, loot: -10_000, searchBonus: 140_000 }];
     const r = await runSynthetic(one({}, effects, market), { levers: 'equip', slots: 'head', swaps: true, 'max-up': 1, 'max-steps': 3 });
     check('equipment: the worn helmet\'s next level is refused at its check', r.result.notConfirmed.some((x) => /crimson_helmet \+4 -> \+5$/.test(x.desc)), JSON.stringify(r.result.notConfirmed.map((x) => x.desc)));
-    check('equipment: the new helmet\'s next level is offered all the same, and taken', r.result.steps.length === 2 && /-> rainbow_helmet \+4$/.test(r.result.steps[0].desc) && /rainbow_helmet \+4 -> \+5$/.test(r.result.steps[1].desc), descs(r));
+    const took = r.result.searchSteps ?? []; // the steps as taken: the result shows one purchase per slot (oneperslot.mjs)
+    check('equipment: the new helmet\'s next level is offered all the same, and taken', took.length === 2 && /-> rainbow_helmet \+4$/.test(took[0].desc) && /rainbow_helmet \+4 -> \+5$/.test(took[1].desc), took.map((s) => s.desc).join(' | '));
+    check('equipment: the two are one purchase in the result', r.result.steps.length === 1 && /crimson_helmet \+4 -> rainbow_helmet \+5$/.test(r.result.steps[0].desc), descs(r));
 }
 {
     // Slots 2 and 3 exchanged fails its check; then a learned ability goes into slot 2, and the exchange, another order now, is worth it.

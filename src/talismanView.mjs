@@ -24,8 +24,9 @@ export const TALISMAN_NAME_KEYS = {
 
 // The unique modifiers the engine simulates from their in-game text, not checked against fights (src/combatsimulator/talismans.js):
 // their lines carry a mark, and the block one note under the list (common:talismans.fromText); Consistency's effect is upstream's formula, also
-// not checked against fights, so it carries the mark too. Echo is checked against a recording: no mark.
-export const FROM_TEXT_MODIFIERS = ['smite', 'shatter', 'fortify', 'overkill', 'consistency'];
+// not checked against fights, so it carries the mark too. Echo is checked against a recording, and the basic rule of Shatter and Overkill against recorded
+// fights (docs/codebase/talismans.md, "Shatter and Overkill against fights"): no mark.
+export const FROM_TEXT_MODIFIERS = ['smite', 'fortify', 'consistency'];
 
 // A line's name in the page's language. t: the page's translation (i18next.t).
 export const talismanLineName = (id, t) => t(TALISMAN_NAME_KEYS[id] ?? 'common:talismans.names.' + id);

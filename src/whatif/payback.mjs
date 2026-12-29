@@ -11,6 +11,8 @@
 
 // XP one cast of an ability gives that ability.
 export const ABILITY_XP_PER_USE = 0.1;
+// The XP a number of casts gives (a run's, an hour's, a day's): the one place the rule is applied; the results' ability list reads it too (src/abilityExp.mjs).
+export const abilityXp = (casts) => casts * ABILITY_XP_PER_USE;
 
 // The horizon (design section 5): "no limit" on the Payback limit is a cap of 5 years; past it market prices alone will have moved
 // too far for a payback to mean anything.
@@ -29,7 +31,7 @@ export function levelAt(xp, table) {
 }
 
 // A clock: XP now and XP gained per day. The two ways the game gives XP to what the payback follows.
-export const abilityClock = (xp, usesPerDay) => ({ xp, perDay: usesPerDay * ABILITY_XP_PER_USE });
+export const abilityClock = (xp, usesPerDay) => ({ xp, perDay: abilityXp(usesPerDay) });
 export const skillClock = (xp, xpPerHour) => ({ xp, perDay: xpPerHour * 24 });
 
 // The whole level of a clock `day` days from now (a day may be fractional).
@@ -37,9 +39,16 @@ export const levelOn = (clock, day, table) => levelAt(clock.xp + clock.perDay * 
 export const abilityLevelOn = (xp, usesPerDay, day, table) => levelOn(abilityClock(xp, usesPerDay), day, table);
 export const skillLevelOn = (xp, xpPerHour, day, table) => levelOn(skillClock(xp, xpPerHour), day, table);
 
+// The days until a clock reaches its next whole level, from now; null when it never does (no XP coming in, or the top level reached).
+export function daysToNextLevel(clock, table) {
+    const lv = levelAt(clock.xp, table);
+    return clock.perDay > 0 && lv < table.length ? (table[lv] - clock.xp) / clock.perDay : null;
+}
+
 // The first whole day index after `day` on which the clock's level, read at the middle of that day, differs from its level at the
 // middle of `day`; Infinity when it never moves again (no XP coming in, or the top level reached).
 function nextMove(clock, day, table) {
+    if (!Number.isFinite(clock.xp)) throw new Error('payback: a clock without its XP'); // (the search below would never end)
     const lv = levelOn(clock, day + 0.5, table);
     if (!(clock.perDay > 0) || lv >= table.length) return Infinity;
     let d = Math.max(day + 1, Math.ceil((table[lv] - clock.xp) / clock.perDay - 0.5));

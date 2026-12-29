@@ -67,7 +67,7 @@
         .whatif-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
         .whatif-table th.num { text-align: right; }
         .whatif-table td.whatif-span { text-align: center; }
-        .whatif-table th.num + th:not(.num), .whatif-table td.num + td:not(.num) { padding-left: 16px; }
+        .whatif-table th.num + th:not(.num), .whatif-table td.num + td:not(.num), .whatif-table tr.whatif-set > td.wrap { padding-left: 16px; }
         .whatif-rounds .whatif-table { table-layout: fixed; width: 100%; }
         .whatif-rounds .whatif-table th.c-cost { width: 6em; }
         .whatif-rounds .whatif-table th.c-hours { width: 7em; }
@@ -78,6 +78,7 @@
         .whatif-table td.wrap { white-space: normal; overflow-wrap: anywhere; min-width: 11em; }
         .whatif-table td.wrap .whatif-chip { white-space: normal; display: inline-block; }
         .whatif-table td.chg { white-space: normal; overflow-wrap: anywhere; min-width: 14em; }
+        .whatif-table td.whatif-line { border-bottom-width: 0; } /* the changes of one player in a set: one line each, no rule between them */
         .whatif-each td.chg { width: 50em; }
         .whatif-table th { white-space: normal; vertical-align: bottom; }
         .whatif-weak td { color: #999 !important; }
@@ -88,6 +89,22 @@
         .whatif-chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .15rem; }
         .whatif-chart-box { position: relative; width: 100%; background-color: #16181c; border: 1px solid #343a40; border-radius: 4px; }
         .whatif-table tr.whatif-hot td { background-color: rgba(255, 226, 122, 0.14); }
+        .ability-exp { width: 100%; margin-top: .25rem; }
+        .ability-exp :is(th, td) { padding: 0 0 0 .75rem; vertical-align: baseline; }
+        .ability-exp :is(th, td):first-child { padding-left: 0; }
+        .ability-exp th:not(:first-child) { font-weight: 400; font-size: .85em; color: #aaa; }
+        .ability-exp-xp { color: #4fc38a; }
+        .ability-exp-note { color: #aaa; font-size: .85em; }
+        .ability-exp-level { white-space: nowrap; }
+        /* A narrow column (a window under about 1800 px): the name takes a line of its own, its three figures the line under it. */
+        .ability-exp-box { container-type: inline-size; }
+        @container (max-width: 280px) {
+            .ability-exp { display: grid; grid-template-columns: repeat(3, auto); }
+            .ability-exp :is(thead, tbody, tr) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+            .ability-exp th { overflow-wrap: anywhere; } /* the figures keep their width, the headings take what is left */
+            .ability-exp :is(th, td) { padding-left: .25rem; }
+            .ability-exp :is(th, td):first-child { grid-column: 1 / -1; }
+        }
         .talisman-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding-top: calc(0.375rem + 1px); }
         .talisman-grade { color: #aaa; }
         .talisman-power { color: #aaa; }
@@ -135,6 +152,8 @@
         .whatif-pcell .whatif-chip { white-space: normal; align-self: flex-start; font-size: .75rem; }
         body.dark-mode #whatIfBudgets input.form-control.is-invalid { border-color: #dc3545; }
         body.dark-mode .whatif-warn { color: #f0c060; }
+        /* A switch that is off, on the whole page: dark, with a light edge and knob. On is blue, and greyed out is Bootstrap's own half opacity. */
+        body.dark-mode .form-switch .form-check-input:not(:checked) { background-color: #212529; border-color: #adb5bd; background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23adb5bd'/%3e%3c/svg%3e"); }
         body.dark-mode .whatif-progress { background-color: #1e2125; border: 1px solid #6c757d; }
         body.dark-mode .whatif-progress .progress-bar { background-color: #3d8bfd; }
         .whatif-parts-table td.whatif-part-label { white-space: normal; overflow-wrap: anywhere; }
@@ -247,6 +266,7 @@
         .whatif-stage-done.whatif-pending:disabled { opacity: 1; color: #f0c060; border-color: #b07800; }
         body.dark-mode #whatIfModal .whatif-table > thead th { background: #2b3035; }
         body.dark-mode #whatIfModal .whatif-table > tbody > tr:nth-child(even) > td { background-color: rgba(255, 255, 255, .03); }
+        body.dark-mode #whatIfModal .whatif-table > tbody > tr.whatif-set > td { background-color: transparent; } /* a set's lines are one row: one background */
         #whatIfModal .whatif-table td.num, .whatif-fig-v { font-variant-numeric: tabular-nums; }
         #whatIfModal .whatif-best .whatif-best-table, #whatIfModal .whatif-rounds .whatif-table { margin-bottom: .75rem; }
         .whatif-parts-table tr.whatif-part-running .whatif-part-mark { color: #6ea8fe; }
@@ -1047,6 +1067,10 @@
                                     data-bs-toggle="modal" data-bs-target="#talismanModal" data-i18n="common:talismanPlanner.title">
                                     Talisman planner
                                 </button>
+                            </div>
+                            <div class="col-md-auto px-0 position-relative">
+                                <!-- Out of the flow: the row and the switches beside it never move when it comes and goes. -->
+                                <span id="importNote" class="position-absolute text-nowrap text-success fw-semibold py-2" role="status" hidden></span>
                             </div>
                         </div>
                         <div class="row mb-2 pt-3">

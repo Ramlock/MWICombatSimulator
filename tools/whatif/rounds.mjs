@@ -195,7 +195,7 @@ export function acceptTakes(live, gainOf, { byPlayer, players, locked, cmp }) {
     return takes;
 }
 
-// ---- Elimination (the owner, 2026-11-12) ----
+// ---- Elimination ----
 // "A candidate stops being a valid candidate when its high end is below another candidate's low end. A leader is locked by being the last
 // candidate standing." Per pool, the candidates are the changes plus the CURRENT setup, one candidate like the others: a point at gain 0 (the
 // race's gains are paired against the unchanged setup, so its range is [0, 0]). A change is out when
@@ -220,7 +220,7 @@ const rawHi = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) retu
 // The lower end in the same unit (a monotone lever floored at 0 as in bounds()); -Infinity with no usable estimate.
 const lowEnd = (c, goal, mult) => { const r = rankedOf(c.est, goal); return r ? r.q - halfOf(r, mult) : -Infinity; }; // not floored
 const rawLo = (c, goal, mult) => { const lo = lowEnd(c, goal, mult); return c.monotone && Number.isFinite(lo) ? Math.max(lo, 0) : lo; };
-// The tie rule (the owner, 2026-11-12: "your proposal seems fair", "Build it with no time limit"; changed with his approval on 2026-11-14). In a pool with two
+// The tie rule (it has no time limit). In a pool with two
 // or more changes still standing, the higher one A (the pool's own order, bounds().v) and each other standing change B are tied when the best-case gap is below
 // the tie width of A's player (`ties`: 1% of his own profit per day, whatever the bar of the cut above is) in both directions: A's upper end minus B's lower end, and B's upper end minus A's lower end. A change far
 // above A in raw gain (A leads per coin, B gains much more) is no tie. The pool ends when every other standing change is tied with A: they go out as 'tied', each
@@ -242,9 +242,9 @@ function tieOf(list, { goal, mult, ties }) {
 // The one place that brings a change back into the race without a failed pick check: its `out` is cleared. Used by eliminate() after every cut and by the race
 // after the pick check refutes a leader. Returns the changes that came back.
 //  - 'tied': it comes back when its A has gone out (any `out`) or been refuted.
-//  - 'beaten' (the owner's pick, 2026-11-27: "Knocked-out changes come back": when a change leaves the race, under the bar, over the payback limit or beaten, the
-//    changes only it had knocked out come back and are judged again on the current figures; the rule "every combination that only the winner had put out comes
-//    back", of the failed pick check below, approved by the owner, 2026-11-14, applied to every exit): it keeps the changes that put it out (`beatenBy`, every one that beat it when it went out)
+//  - 'beaten' (when a change leaves the race, under the bar, over the payback limit or beaten, the
+//    changes only it had knocked out come back and are judged again on the current figures: the rule of the
+//    failed pick check below, applied to every exit): it keeps the changes that put it out (`beatenBy`, every one that beat it when it went out)
 //    and comes back when all of them have left the race. While one of them still stands (or is set aside as tied: it has not left) it stays out, and the
 //    current setup, which never leaves, keeps out what it beats. A change that comes back is judged again by eliminate() on the estimates as they stand, so
 //    another change that beats it now puts it back out; its contention status is cleared, as in reopen().
@@ -273,14 +273,14 @@ export function roundsToSeparate(a, b, rounds, cap = 999) {
 export function nearestSeparation(pools, { goal, mult, rounds, cap = 999 }) {
     let best = null;
     for (const p of pools) {
-        if (p.changes.length < 2 || p.changes.length > 3) continue;
+        if (p.changes.length < 2 || p.changes.length > 3 || p.changes.some((c) => c.est?.look)) continue; // (short runs say nothing about how many rounds of long ones are needed)
         const [a, b] = [...p.changes].sort((x, y) => bounds(y, goal, mult).v - bounds(x, goal, mult).v), ra = rankedOf(a.est, goal), rb = rankedOf(b.est, goal);
         const n = ra && rb ? roundsToSeparate({ mean: ra.q, margin: halfOf(ra, mult) }, { mean: rb.q, margin: halfOf(rb, mult) }, rounds, cap) : null;
         if (best === null || (n !== null && (best.rounds === null || n < best.rounds))) best = { rounds: n };
     }
     return best;
 }
-// The run limit ("about at the bar", approved by the owner, 2026-12-26): a change still standing after `nearRuns` runs (0 = no limit) whose range is on both
+// The run limit ("about at the bar"): a change still standing after `nearRuns` runs (0 = no limit) whose range is on both
 // sides of its player's bar stops being measured ('near'): more runs of this length would not tell it from the bar. It is not picked and not ruled out, and it
 // has left the race: it beats no other change, and what only it had beaten comes back (releaseOut). Judged on the same ends as the bar cut. A player
 // whose own profit is not above 0 has a bar of 0 or less, which counts as 0 here: else nothing would end the measuring of a change of his whose gain is about 0 (a monotone lever's lower end is read before its floor at 0, which would never be under that bar). This is the one place that can leave a pool with no change standing for being undecided.
@@ -288,7 +288,7 @@ const nearBar = (bars, player) => { const bar = bars.get(player); return Number.
 function stopNear(list, { goal, mult, bars, nearRuns }) {
     if (!(nearRuns > 0)) return;
     for (const c of list) {
-        if (c.out || !((c.est?.seeds?.length ?? 0) >= nearRuns)) continue;
+        if (c.out || c.est?.look || !((c.est?.seeds?.length ?? 0) >= nearRuns)) continue; // (a short run is no run of the race: shortlook.mjs)
         const bar = nearBar(bars, c.player);
         if (bar !== null && lowEnd(c, goal, mult) < bar && rawHi(c, goal, mult) >= bar) c.out = 'near';
     }
@@ -357,9 +357,7 @@ export function severalBest(standing, { keep, pickOf }, cmp) {
     return standing.filter((c) => c.est).sort(cmp).filter((c) => { const id = pickOf(c); if (seen.has(id)) return false; seen.add(id); return true; }).slice(0, keep);
 }
 
-// ---- A failed pick check (approved by the owner, 2026-11-14: "When a winner fails its check, every combination that only the winner had put out comes back, and
-// the race goes on without it, until one passes or none is left." "Combinations cut for being worse than the current setup stay out." "Same rule for every
-// stage") ----
+// ---- A failed pick check (the same rule for every stage) ----
 // `failed` has just failed its pick check (in the race, or after its lock) and is refuted by the caller. Every change of its pool (poolKey) cut as 'beaten'
 // or 'tied' has its cut lifted and the pool is judged again by eliminate() on the estimates as they stand, without `failed`: what only `failed` had put
 // out stands again; what another change, or the current setup, still beats goes back out ('beaten'); a cut by the bar or the payback limit, and a stop at the run limit, is never
@@ -378,16 +376,15 @@ export function reopen(cands, failed, opts) {
     return back;
 }
 
-// ---- Accept together (design: the private repo's docs/proposals/what-if-accept-together.md, approved 2026-11-14) ----
-// The owner: "Maybe we should have a mode where all leading changes are tested together and then accepted together when the tool can't decide between
-// them?" A race that picks one change per step ends with a set when, this round, (1) two or more changes stand (eliminate()'s pools, every pool together)
+// ---- Accept together (design: the private repo's docs/proposals/what-if-accept-together.md) ----
+// All the leading changes are tested together and accepted together when the search cannot decide between them. A race that picks one change per step ends with a set when, this round, (1) two or more changes stand (eliminate()'s pools, every pool together)
 // and every one of them is a clear gain (`clear(c)`: a leader whose reading seeds pass the pick check, as the lock's own sure()); (2) changes of one slot
 // (overlapping `groups`) are resolved at once: two levels of one item take the higher level, two items the larger estimate (rankedOf()'s mean, not per
 // coin); (3) the search cannot decide: for every pair of one pool (the race compares changes only inside a pool: a free and a paid change never separate,
 // so such a pair counts as undecided) the rounds the race still needs to separate them, in its own unit (per coin, bounds() at `mult` errors) and
 // uncapped, are more than the `rounds` it has run; equal means never separate. A set whose member ids are in `failed` (its check failed in this race) is
 // not offered again. `levelOf(c)` -> { item, level } or null: the item a change puts in its slot and its level.
-// A trigger change counts as not clear (the owner's pick, 2026-11-14: "keep trigger changes out of sets"): its pick is refined before its check, which a set does not do.
+// A trigger change counts as not clear: its pick is refined before its check, which a set does not do.
 // Pure: estimates and the caller's cached readings only, so a replay of the stored runs takes the same decision.
 // Returns null (the race goes on as today) or { set: the changes in id order, slotLosers: the changes dropped by the slot rule }. A set of one is the slot
 // rule leaving one change: it is that pool's pick, as a lone lock is.
@@ -409,7 +406,7 @@ export function undecided(a, b, { goal, mult, rounds }) {
 }
 export function togetherOf(pools, { goal, mult, rounds, clear, levelOf, failed = new Set() }) {
     const standing = pools.flatMap((p) => p.changes);
-    if (standing.length < 2 || !standing.every((c) => c.kind !== 'trigger' && clear(c))) return null; // a trigger change is never in a set (the owner, 2026-11-14): while one stands, the race goes on as today
+    if (standing.length < 2 || !standing.every((c) => c.kind !== 'trigger' && clear(c))) return null; // a trigger change is never in a set: while one stands, the race goes on as today
     let set = [...standing].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const slotLosers = [];
     for (let again = true; again;) {
@@ -430,7 +427,7 @@ export function togetherOf(pools, { goal, mult, rounds, clear, levelOf, failed =
 // The groups when a set does not fit the budgets (design section 4). Budgets are per player: for each player whose members do not all fit what he has
 // left (`left(player)`), his maximal fitting subsets; with two or more players short, the products of each one's; the other players' members join every
 // group. A group dominated by another (summed gain no higher and cost no lower, `gainOf(c)` the estimate's mean) falls out; the rest are ranked by summed
-// gain (the owner's same-slot rule carried over: the larger total gain) and cut at `max` (4). Returns [] when every member fits (no groups needed), else the
+// gain (the same-slot rule carried over: the larger total gain) and cut at `max` (4). Returns [] when every member fits (no groups needed), else the
 // groups, each a list of members; one group left wins without a race.
 export function budgetGroups(set, { left, gainOf, max = 4 }) {
     const cost = spendOf, sum = (g, f) => g.reduce((a, c) => a + f(c), 0);
@@ -455,7 +452,7 @@ export function budgetGroups(set, { left, gainOf, max = 4 }) {
     return kept.sort((a, b) => g(b) - g(a) || k(a) - k(b)).slice(0, max);
 }
 
-// ---- Why a change went out (result.changes; the owner, 2026-12-12: "the search saves each change's last figure and its reason") ----
+// ---- Why a change went out (result.changes: each change's last figure and its reason) ----
 // stampOut keeps, on each change that is out, the round and stage it went out in and what it was measured against (`outAt`: the player's bar for 'bar' and the
 // share it is, `pct` in %, absent in a result from before the field was the limit, when it was 1; the payback limit for 'payback', the bar and the runs it had for 'near'; who beat it or what it is tied to is read live from beatenBy / tiedTo), the first time it is seen out; a change no longer out
 // loses it, so one that comes back carries no reason. Run after every eliminate() of a round.
@@ -468,7 +465,7 @@ export function stampOut(cands, { round, stage, bars = new Map(), barPct, payLim
 }
 // The one saved entry of a change: its latest figure (the party gain per user `party` and, on the profit goal, the buyer's net `buyer`, each { v, pm } with pm
 // the 99 % half-width: Student's t at the estimate's own df times its error, df and netDf from diffStat (buyer.mjs; seeds - 1 when an estimate has none); null under 2 seeds), the payback (cost / buyer's net, { v, lo: the best case from the high end,
-// hi: from the low end, null when it never pays back }), its seeds, its state (refuted, near (about at the bar), out, leader (`leaders`), paused, contending) and, when out, `why`.
+// hi: from the low end, null when it never pays back }), its seeds (with `runHours`, the hours of one, when they are the short first look's: shortlook.mjs), its state (refuted, near (about at the bar), out, leader (`leaders`), paused, contending) and, when out, `why`.
 const idOf = (e) => (e === CURRENT ? 'current' : e.id);
 export function changeEntry(c, { goal, n, coverage = 0.99, leaders = null }) {
     const e = c.est, k = e?.seeds?.length ?? c.k ?? 0;
@@ -479,5 +476,5 @@ export function changeEntry(c, { goal, n, coverage = 0.99, leaders = null }) {
     const state = c.refuted ? 'refuted' : c.out === 'near' ? 'near' : c.out ? 'out' : leaders?.has(c) ? 'leader' : c.status === 'paused' ? 'paused' : 'contending';
     const by = c.out === 'beaten' ? c.beatenBy?.map(idOf) : c.out === 'tied' && c.tiedTo ? [idOf(c.tiedTo)] : null;
     const why = c.out ? { ...(c.outAt ?? { out: c.out }), ...(by ? { by } : {}) } : null;
-    return { id: c.id, desc: c.desc, player: c.player ?? null, kind: c.kind ?? null, cost, seeds: k, party, buyer, payback, state, why };
+    return { id: c.id, desc: c.desc, player: c.player ?? null, kind: c.kind ?? null, cost, seeds: k, ...(e?.look ? { runHours: e.look } : {}), party, buyer, payback, state, why };
 }

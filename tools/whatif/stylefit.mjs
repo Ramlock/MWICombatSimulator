@@ -25,15 +25,14 @@
 //      a stab or smash ability). An ability with no damage effect (heals, auras, buffs) is never failed by D.
 //   B. a self buff with no damage effect, every boost of which helps only damage the player never deals. What a boost type
 //      helps: `physical_amplify` physical damage, `<element>_amplify` that element's damage, `attack_speed` auto attacks
-//      (a mage never auto attacks: the owner's 2026-11-10 ruling, the same one drinkfill.mjs rule b reads); any other boost
+//      (a mage never auto attacks: drinkfill.mjs rule b); any other boost
 //      helps everyone. What the player deals: his weapon's damage type, the damage type of every ability D keeps for him,
 //      and auto attacks unless he is a mage. So a mage drops a physical amplify or attack speed buff, a melee player an
 //      elemental amplify buff, and a ranged player keeps it (his style's abilities deal elemental damage).
-//   H. a heal (a heal effect and no damage effect), for a player who is not a mage (the owner's pick, 2026-11-17: "Drop both").
+//   H. a heal (a heal effect and no damage effect), for a player who is not a mage.
 //   T. a tank buff (a self buff with no damage effect, every boost of which is threat, thorns, retaliation, evasion or
 //      expose: Provoke's, on the enemies that attack the caster, as strong as his own resistances), for a
-//      player who holds none now (`fit.tank`: the owner's "for a damage dealer", read as holding no tank buff; inferred, the
-//      same pick). A buff with another boost (armor, resistances) is no tank buff here.
+//      player who holds none now (`fit.tank`: a damage dealer is read as holding no tank buff; inferred). A buff with another boost (armor, resistances) is no tank buff here.
 //
 // The loadout search's own pool (abilityPool) and cast-order places (orderPlace) are at the end of this file.
 //
@@ -295,6 +294,10 @@ export function triggerBasis(hrid) {
     if (damageEffects(det).length) return isNoCooldown(det) ? null : hitsSeveral(det) ? 'enemies' : 'hit';
     return effectsOf(det).some((e) => short(e.effectType) === 'heal' && e.targetType !== 'lowestHpAlly') ? 'heal' : null;
 }
+
+// Whether an ability can be kept for an enemy's charge: it stuns or silences the enemy it is cast at, which ends the charge (combatSimulator.js
+// interruptCharge), and it has a cooldown. One without a cooldown is ready at any moment, so there is nothing to keep.
+export const endsCharge = (hrid) => abilityDetailMap[hrid]?.cooldownDuration > 0 && effectsOf(abilityDetailMap[hrid]).some((e) => ['enemy', 'allEnemies'].includes(e.targetType) && (e.stunChance > 0 || e.silenceChance > 0));
 
 // ctx of one party member from the party's setups. monsters: the zone's (engine.mjs zoneMonsters); learned: the export's learned abilities, when there is one.
 export function poolContext(setups, name, items, { monsters = null, learned = [] } = {}) {

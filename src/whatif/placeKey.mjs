@@ -2,17 +2,17 @@
 // (tools/whatif/places.mjs, which re-exports them) and the What-if window (src/whatif/placesPanel.mjs), so the key the window sends and reads is
 // the runner's own. Code doc: docs/codebase/whatif-places.md.
 export const TIERS = [0, 1, 2, 3, 4, 5];
-// The levers of a survival search (his answer, turn 8bc73166: "Those, plus food").
+// The levers of a survival search.
 export const SURVIVAL_LEVERS = ['abilities', 'order', 'triggers', 'foods'];
 export const placeKey = (p) => `${p.zone}#${p.tier}`;
 export const placeOf = (key) => { const i = key.lastIndexOf('#'); return { zone: key.slice(0, i), tier: Number(key.slice(i + 1)) }; };
 
-// The deaths rule (his picks, 2026-12-11). Deaths alone never drop a place: its goal figure decides. A place whose deaths are measurable (the
+// The deaths rule. Deaths alone never drop a place: its goal figure decides. A place whose deaths are measurable (the
 // look's 99 % range of deaths per player-hour excludes 0) gets a survival search first; one with none measurable gets none. The window's deaths
 // limit (deaths per player-hour that count as dying) is empty by default, no limit; set, any place whose latest look (its survival search's closing look, else its
 // second look) is at or over it is dropped (status dies). A record made before this rule (version 1: `threshold`, no `deathsLimit`) goes on by its own rule: a survival
 // search at or over its threshold, dies when still at or over it after.
-// Only the SEARCHED_PLACES best other places by the second look are searched (his pick, turn b4bb1a45), besides the home place; a record made before
+// Only the SEARCHED_PLACES best other places by the second look are searched, besides the home place; a record made before
 // that rule (version 1 or 2) goes on by its own: every place that can still win.
 export const RECORD_VERSION = 3;
 export const SEARCHED_PLACES = 5;
