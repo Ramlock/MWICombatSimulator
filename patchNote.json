@@ -22,6 +22,8 @@
             "What-if: pressing Apply twice no longer adds the levels twice, and the next level of a room or shrine is offered again after each step",
             "What-if: an owned one-hand item is no longer added beside a two-hand weapon, and a slot changed twice is paid for once",
             "What-if: the setup warning also checks guild shrines, the chart keeps every race of a stage, the unknown cost list names the player, and the Details text is no longer cut off",
+            "What-if: the button no longer stays on Stop after the runner closes during a search",
+            "What-if: the chart of a running search keeps its first rounds after you open an earlier search",
             "Results: the experience list now shows each ability's casts, experience and days to its next level",
             "Results: Echo and Overkill now have their own rows in the damage table, and Shatter and Overkill lose their star, as they are now checked against real fights",
             "Results: correct damage per second for each enemy; a dash instead of a wrong profit until you get prices; a price you type no longer breaks the profit; no more long decimals in the drops tables",
