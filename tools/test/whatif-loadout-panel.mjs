@@ -67,7 +67,7 @@ const level = (a, known, to) => ({ ability: A(a), known, to });
 const FINAL = [
     { player: 'Ann', id: 'a', special: A('critical_aura'), abilities: ['toxic_pollen', 'natures_veil', 'entangle'].map(A), status: 'in', levels: [level('critical_aura', 40, 40), level('toxic_pollen', 50, 50)], books: 0, cost: 0, gain: 1900000, gainSe: 300000, payback: 0, seeds: 16, notTaken: 'better' },
     { player: 'Ann', id: 'b', special: A('speed_aura'), abilities: ['toxic_pollen', 'rejuvenate', 'entangle'].map(A), status: 'in', levels: [level('rejuvenate', 0, 34), level('entangle', 12, 30)], books: 212, cost: 64000000, costBound: 'upper', gain: -800000, gainSe: 300000, payback: 41.2, seeds: 16, step: 1 },
-    { player: 'Ann', id: 'c', special: A('critical_aura'), abilities: ['precision', 'entangle'].map(A), status: 'out', levels: [level('precision', 0, 1)], books: 1, cost: 100000, gain: -500000, gainSe: 100000, payback: null, seeds: 16, notTaken: 'noPayback' },
+    { player: 'Ann', id: 'c', special: A('critical_aura'), abilities: ['precision', 'entangle'].map(A), status: 'out', levels: [level('precision', 0, 1)], books: 1, cost: 100000, gain: -500000, gainSe: 100000, payback: null, seeds: 16, notTaken: 'noPayback', quick: true },
     { player: 'Ann', id: 'd', special: null, abilities: ['precision'].map(A), status: 'noSeller', missing: A('precision'), notTaken: 'noSeller' },
     { player: 'Ann', id: 'e', special: null, abilities: ['entangle'].map(A), status: 'castsUnknown', notTaken: 'castsUnknown' },
 ];
@@ -80,6 +80,7 @@ const result = { goal: 'profit', players: ['Ann', 'Bob'], setups: [{ name: 'Ann'
     check('one with books: levels from 1 when it is not known, the upper figure, the days; the one in the plan has the one chip', rows[1]?.[1] === 'Speed Aura · Toxic Pollen, Rejuvenate, Entangle in the plan' && rows[1][2] === 'Rejuvenate 1 → 34, Entangle 12 → 30' && /^≤ /.test(rows[1][5]) && /^4[12] days$/.test(rows[1][6]) && (table.match(/in the plan/g) || []).length === 1, JSON.stringify(rows[1]));
     check('one that does not pay back: a dash; a first book alone reads 0 → 1', rows[2]?.[6] === '—' && rows[2][2] === 'Precision 0 → 1', JSON.stringify(rows[2]));
     check('one not measured says why, with no figure', /nothing sells the book of Precision/.test(rows[3]?.[2]) && rows[3].length === 3 && /casts a day unknown/.test(rows[4]?.[2]), JSON.stringify(rows.slice(3)));
+    check('one read on the short first runs only says so, with a help mark; the others do not', /quick check/.test(rows[2]?.[1]) && (table.match(/data-quick/g) || []).length === 1 && table.includes('its books and gain are less sure'), JSON.stringify(rows.map((r) => r[1])));
     check('a tank in a party: one line under its table says a rare set can be missed', (h.match(/data-two-passes/g) || []).length === 1);
     check('a player whose final check has not come yet has no table (the first stages\' gains are no figure)', !/data-loadouts="Bob"/.test(h));
     check('the chosen change: the abilities by name with their levels, and how it was bought', /Speed Aura 40, Toxic Pollen 50, Rejuvenate 34, Entangle 30/.test(plain(h)) && h.includes('Ability loadout: bought before the race'), plain(h).slice(0, 600));

@@ -142,9 +142,52 @@ const GOOD = WORTH({ precision: { day1: 20000, per: 6000 }, maim: { day1: 10000,
     check(JSON.stringify(l?.ops) !== JSON.stringify(first?.ops) || Math.abs(spent - first.cost) < 1, 'books and a loadout: the books bought first are taken off the loadout\'s price', JSON.stringify([spent, first?.cost]));
 }
 
+const brief = (r) => (r ? `${r.id} ${r.status} depth ${r.depth}: ` + r.levels.map((l) => `${name(l.ability)} ${l.to}${l.knee ? ' knee ' + l.knee.from : ''}`).join(', ') : 'none');
+const noise = (text) => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return (((h ^ (h >>> 16)) >>> 0) / 2 ** 32 - 0.5) * Math.sqrt(12); };
+// ---- One precision at a time: every loadout at the first only, then the one to recommend and those that could still take its place at one more, and again ----
+{
+    const { sc, known } = partyOf(GOOD), setup = sc.players[0], now = HELD.reduce((t, a) => t + at(GOOD[a], 30), 0), uses = Object.fromEntries(Object.keys(GOOD).map((a) => [A(a), CASTS]));
+    const SETS = [['berserk', 'cleave', 'precision', 'maim'], ['berserk', 'precision', 'maim', 'frenzy'], ['berserk', 'crippling_slash', 'scratch', 'cleave']], LAST = 2; // the last one loses 200,000 a day and more
+    const best = SETS.map((s, i) => ({ id: String(i), special: A('speed_aura'), abilities: s.map(A), triggers: {}, ops: ['speed_aura', ...s].map((a, index) => ({ op: 'ability', player: 'Sword', index, ability: A(a), level: 30 })) }));
+    // One pair of readings in twenty looks uneven by noise alone, at any length, and one such at 150 hours would confirm the planted one: this salt has none there.
+    const SALT = 1;
+    // planted: at 75 hours a run with Precision at level 21 reads as one at level 11, so its gain seems to stop there; the longer runs read it right.
+    const check2 = async ({ planted = false, amount = 100, salt = SALT, schedule = precisions({ firstHours: 75, fullHours: 300 }) }) => {
+        const runs = [];
+        const measure = async (ops, k, h) => {
+            runs.push({ last: ops.some((o) => o.ability === A('scratch')), set: String(SETS.findIndex((s) => s.every((a) => ops.some((o) => o.ability === A(a))))), k, h, id: JSON.stringify([ops, k, h]) });
+            const level = (o) => (planted && h === 75 && o.ability === A('precision') && o.level === 21 ? 11 : o.level);
+            const day = ops[0].op === 'abilityLevel' ? GOOD[HELD[ops[0].index]].per * ops[0].delta : ops.reduce((t, o) => t + at(GOOD[name(o.ability)], level(o)), 0) - now;
+            return { uses, samples: Object.fromEntries(Array.from({ length: k }, (_, s) => [s + 1, day / N + amount * Math.sqrt(75 / h) * noise(JSON.stringify([salt, ops, h, s]))])) };
+        };
+        const rows = await finalCheck({
+            player: 'Sword', setup, best, owned: ownedAbilities(setup, Object.entries(known).map(([a, level]) => ({ abilityHrid: A(a), level, experience: XP[level - 1] }))), listed: true,
+            held: HELD.map((a, slot) => ({ slot, ability: A(a), xp: XP[29], perDay: CASTS * 0.1, perLevel: GOOD[a].per / N, samples: {}, last: 0, bookXp: 0 })),
+            buy: () => PRICE, affordable: () => true, limit: 1825, floor: 0, schedule, measure,
+        });
+        return { rows, runs, to: (id, a) => rows.find((r) => r.id === id).levels.find((l) => l.ability === A(a)).to };
+    };
+    const right = await check2({}), wrong = await check2({ planted: true }), short = await check2({ planted: true, schedule: precisions({ firstHours: 75, fullHours: 300 }).slice(0, 1) });
+    const pick = (x) => bestOf(x.rows.filter((r) => r.status === 'in'), 1825), id = pick(right)?.id;
+    check(id && short.to(id, 'precision') < right.to(id, 'precision') / 2, 'two passes: the planted reading does give too few books at the first precision', JSON.stringify([short.to(id, 'precision'), right.to(id, 'precision')]));
+    check(pick(wrong)?.id === id && !pick(wrong).quick && JSON.stringify(pick(wrong).levels.map((l) => [l.ability, l.to])) === JSON.stringify(pick(right).levels.map((l) => [l.ability, l.to])), 'two passes: the second pass puts the number of books right', [pick(wrong), pick(right)].map(brief).join(' | '));
+    // Noisy readings: the books of every ability stay unsettled at the first precision, and only a loadout that can win is read past it.
+    const noisy = await check2({ amount: 6000 }), last = noisy.rows.find((r) => r.id === String(LAST)), past = (x) => x.k > 16 || x.h > 75, count = (list) => new Set(list.map((x) => x.id)).size;
+    check(last.quick && last.levels && last.status === 'out' && !noisy.runs.some((x) => x.last && past(x)) && noisy.runs.some((x) => !x.last && past(x)), 'two passes: a loadout that cannot win has no run past the first precision; the others have', JSON.stringify([last.quick, last.status, count(noisy.runs.filter((x) => x.last && past(x)))]));
+    check(!pick(noisy)?.quick, 'two passes: the one to recommend is never a quick reading');
+    // One precision at a time: with these noises the second loadout is read past the first precision and left before the last, with no run beyond the one it was left at.
+    const steps = precisions({ firstHours: 75, fullHours: 300 }), between = [];
+    for (const [amount, salt] of [[3500, 1], [2000, 3], [4500, 3]]) {
+        const x = await check2({ amount, salt }), r = x.rows.find((y) => y.id === '1'), end = steps[r.depth - 1], its = x.runs.filter((y) => y.set === r.id);
+        between.push({ depth: r.depth, ok: r.quick && r.depth > 1 && r.depth < steps.length && its.some(past) && !its.some((y) => y.k > end.k || y.h > end.h) && !pick(x).quick });
+    }
+    check(between.every((x) => x.ok), 'one precision at a time: a loadout that falls behind on the way is read no further', JSON.stringify(between));
+    say('  ', `left on the way after ${between.map((x) => x.depth).join(', ')} of ${steps.length} precisions`);
+    say('  ', 'states read, the loadout that cannot win: ' + count(noisy.runs.filter((x) => x.last)) + ' (' + count(noisy.runs.filter((x) => x.last && past(x))) + ' past the first precision); the others: ' + count(noisy.runs.filter((x) => !x.last)) + ' (' + count(noisy.runs.filter((x) => !x.last && past(x))) + ')', noisy.rows.map((r) => r.id + ' ' + r.status + (r.quick ? ' quick' : '')).join(', '));
+}
+
 // ---- finalCheck alone, every run with a noise of its own: each row against the simulation ----
 {
-    const noise = (text) => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return (((h ^ (h >>> 16)) >>> 0) / 2 ** 32 - 0.5) * Math.sqrt(12); };
     const SETS = [['berserk', 'cleave', 'precision', 'maim'], ['berserk', 'cleave', 'precision', 'frenzy'], ['berserk', 'cleave', 'maim', 'frenzy'], ['berserk', 'precision', 'maim', 'frenzy'], ['cleave', 'precision', 'maim', 'frenzy'], ['precision', 'maim', 'berserk', 'cleave']];
     for (const [title, learned, price] of [['cheap books', {}, 5000], ['dear books, one ability known', { precision: 25 }, 200000], ['two known', { precision: 40, maim: 35 }, 20000]]) {
         const { sc, known } = partyOf(GOOD, { learned, price }), setup = sc.players[0], now = HELD.reduce((t, a) => t + at(GOOD[a], 30), 0), uses = Object.fromEntries(Object.keys(GOOD).map((a) => [A(a), CASTS]));
@@ -159,7 +202,7 @@ const GOOD = WORTH({ precision: { day1: 20000, per: 6000 }, maim: { day1: 10000,
             buy: () => price, affordable: () => true, limit: 1825, floor: 0, schedule: precisions({ firstHours: 75, fullHours: 300 }), measure,
         });
         const off = rows.map((x) => [x, truth(GOOD, known, x, { price })]).filter(([x, t]) => x.books !== t.books || x.price.cost !== t.cost || !near(x.gain, t.gain, 200) || !(t.back === null ? x.payback === null : near(x.payback, t.back, 0.03 * t.back + 0.1)));
-        check(rows.length === SETS.length && !off.length, `rows against the simulation, ${title}`, JSON.stringify(off.slice(0, 2).map(([x, t]) => [x.levels, x.books, x.price.cost, x.gain, x.payback, t])));
+        check(rows.length === SETS.length && !off.length, `rows against the simulation, ${title}`, off.slice(0, 2).map(([x, t]) => brief(x) + ' ' + JSON.stringify([x.books, x.price.cost, x.gain, x.payback, t])).join(' | '));
         say('  ', rows.map((x) => [x.id, x.status, x.levels.map((l) => l.to).join('/'), x.price.cost, Math.round(x.gain), x.payback?.toFixed(1)].join(' ')).join('; '));
     }
 }

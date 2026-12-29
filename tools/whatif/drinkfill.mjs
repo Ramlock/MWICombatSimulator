@@ -66,7 +66,7 @@ export function drinkBeats(g, f) {
     return strict;
 }
 
-// The pruning. Rule b is the owner's, 2026-11-10: "all magic casters use a basic attack ability, which is one that has zero cooldown. so in practice, magic users never auto attack, they are always ability casting, so any bonuses to auto attack don't actually help them at all. non-magic users don't benefit from cast speed for the inverted reason. They only cast sometimes, and even when they do, their cast time is super short, so reducing it wouldn't help, cooldown is their bottleneck, and they fill it with auto attacks."
+// The pruning. Rule b: a mage holds an ability with no cooldown, so it always casts and never auto attacks: a bonus to auto attacks does nothing for it. Any other player gains nothing from cast speed: it casts only now and then, its casts are short, its bottleneck is the cooldowns, and it fills them with auto attacks.
 // `goal`: 'profit' | 'exp'. `current`: the player's drink hrids (never dropped by d). Returns the kept drinks and, per
 // rule, the hrids it dropped (a drink is counted by the first rule that drops it).
 export function pruneDrinks({ table, style, goal, current = [] }) {

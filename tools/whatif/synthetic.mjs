@@ -1,8 +1,8 @@
 // Synthetic simulation for the what-if search (test tooling; the core's code path stays one). A scenario file (tools/test/synthetic/*.json) holds a small
 // generic party, a generic price snapshot and, for the changes the core will build from them, each one's known true gain, cost and noise. The core gets
-// the real seams everywhere (data, store, sink, hash, buildDtos, Trigger) except two, which this file fakes:
+// the real seams everywhere (data, store, sink, hash, buildDtos) except two, which this file fakes:
 //   pool  createSyntheticPool(scenario): run(task) answers { variant, seed, wallSeconds, checkpoints } computed from the scenario instead of an engine run
-//   sim   syntheticSim(realSim, scenario): measureNeed answers the scenario's food need, measureAbility one made-up mean hit and heal; runParty throws (only the trigger probe calls it, and the trigger lever is off)
+//   sim   syntheticSim(realSim, scenario): measureNeed answers the scenario's food need, measureAbility one made-up mean hit and heal; probeRun throws (the trigger lever is off)
 // The core does not know it is fake. Nothing here imports the core, the engine or any file API but readFileSync (loadScenario).
 //
 // Scenario:
@@ -28,8 +28,8 @@ import { createHash } from 'node:crypto';
 export const loadScenario = (file) => JSON.parse(readFileSync(file, 'utf8'));
 export const scenarioHash = (scenario) => createHash('sha1').update(JSON.stringify(scenario)).digest('hex').slice(0, 12);
 
-// The ops of a task that `match` describes: every field of the match equals the op's (a list, an ability order's, by its entries).
-export const opMatches = (op, match) => Object.entries(match).every(([k, v]) => op[k] === v || (Array.isArray(v) && Array.isArray(op[k]) && v.join() === op[k].join()));
+// The ops of a task that `match` describes: every field of the match equals the op's (a list, an ability order's or a trigger's, by its entries).
+export const opMatches = (op, match) => Object.entries(match).every(([k, v]) => op[k] === v || (Array.isArray(v) && Array.isArray(op[k]) && JSON.stringify(v) === JSON.stringify(op[k])));
 export const effectOf = (scenario, op, ops = [op]) => scenario.effects.find((e) => opMatches(op, e.match) && (!e.when || ops.some((o) => opMatches(o, e.when)))) ?? null;
 
 // The ops with the level steps of one place joined: +1 then +1 on a slot (or an ability, a room, a shrine) is the +2 it amounts to, as long as nothing else was put there in
@@ -121,7 +121,7 @@ export function createSyntheticPool(scenario, { confirmOffset = 10000, msOf = nu
     };
 }
 
-// The sim seam: the real buildDtos and Trigger, the scenario's food need, no engine run.
+// The sim seam: the real buildDtos, the scenario's food need, no engine run.
 export function syntheticSim(realSim, scenario) {
     return {
         ...realSim,
@@ -131,7 +131,7 @@ export function syntheticSim(realSim, scenario) {
             return { hours, seeds, perSeed: [], mean: structuredClone(scenario.model.need), sources: { hp: [], mp: [] } };
         },
         async measureAbility({ ability }) { return { ability, hit: { mean: 400, n: 1000 }, heal: { mean: 200, n: 1000 } }; },
-        async runParty() { throw new Error('synthetic scenario: runParty is not available (the trigger lever must be off)'); },
+        async probeRun() { throw new Error('synthetic scenario: probeRun is not available (the trigger lever must be off)'); },
     };
 }
 
@@ -158,10 +158,9 @@ export function flagsFromRequest(req, extra = {}) {
 
 // The whole search on a scenario, in this process, without a page: the real core on the real seams except the pool and measureNeed (above) and an in-memory store
 // and sink. `extra` flags win over the scenario's request; `onRound(record, stop)` can press the stage buttons (stop.press('accept' | 'skip'), the core's own press) or stop.requested = true.
-// `records` primes the store with earlier runs (a run that reaches the pool is a store miss, counted in `runs`). `aux` primes the small files (need.json, probe.json, progress.json) with an earlier run's. Resolves { outcome, result, markdown, rounds, partials, lastProgress, runs, records, aux, stop, seen }.
-export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, records: prior = [], aux: priorAux = null, poolWrap = (p) => p, onStart, breathe, msOf = null } = {}) {
+// `records` primes the store with earlier runs (a run that reaches the pool is a store miss, counted in `runs`). `aux` primes the small files (need.json, probe.json, progress.json) with an earlier run's. `storeWrap` replaces the store's calls (a store that answers promises). Resolves { outcome, result, markdown, rounds, partials, lastProgress, runs, records, aux, stop, seen }.
+export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, records: prior = [], aux: priorAux = null, poolWrap = (p) => p, storeWrap = (s) => s, onStart, breathe, msOf = null } = {}) {
     const E = await import('./engine.mjs'); // registers the loader hooks: the core is imported after it
-    const { default: Trigger } = await import(new URL('../../src/combatsimulator/trigger.js', import.meta.url));
     const { main } = await import('./core.mjs');
     const flags = flagsFromRequest(scenario.request, { budgets: Object.entries(scenario.budgets).map(([p, v]) => `${p}=${v}`).join(','), jobs: 8, players: scenario.players.map((p) => p.name), ...extra });
     const records = [...prior], aux = new Map(priorAux ?? []), rounds = [], partials = [];
@@ -173,7 +172,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
     const counted = poolWrap({ run: async (t) => { runs++; return pool.run(t); }, drop: pool.drop, kill: pool.kill });
     const seams = {
         data: { setups: structuredClone(scenario.players), market: scenario.market.marketData, pricesTimestamp: scenario.market.timestamp, exportData: scenario.exports ?? null, userTrig: {} },
-        store: { *load() { yield* records; }, put(r) { records.push(r); }, readAux: (n) => aux.get(n) ?? null, writeAux: (n, v) => { aux.set(n, JSON.parse(JSON.stringify(v))); } },
+        store: storeWrap({ *load() { yield* records; }, put(r) { records.push(r); }, readAux: (n) => aux.get(n) ?? null, writeAux: (n, v) => { aux.set(n, JSON.parse(JSON.stringify(v))); } }),
         // The run key without the rules version (runkey.mjs keyOptionsOf): a run's noise is seeded by its key, and its figures come from the scenario,
         // not from the engine, so a new version of the game's rules leaves every draw as it was.
         pool: counted, stop, hash: (t) => createHash('sha1').update(t.replace(`,"rulesVersion":"${RULES_VERSION}"`, '')).digest('hex'),
@@ -191,7 +190,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
             stopped(s) { result = s; },
             final(s, md) { result = s; markdown = md; return 'memory'; },
         },
-        sim: syntheticSim({ runParty: E.runParty, measureNeed: E.measureNeed, zoneMonsters: E.zoneMonsters, buildDtos: E.buildDtos, runValue: (hrid, tier, { cowbells }) => E.dungeonRun(hrid, tier, E.loadPrices(undefined, { cowbells })).perRun, Trigger }, scenario),
+        sim: syntheticSim({ probeRun: E.probeRun, measureNeed: E.measureNeed, zoneMonsters: E.zoneMonsters, buildDtos: E.buildDtos, runValue: (hrid, tier, { cowbells }) => E.dungeonRun(hrid, tier, E.loadPrices(undefined, { cowbells })).perRun }, scenario),
     };
     const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic', simVersion: null };
     const outcome = await main(settings, seams);

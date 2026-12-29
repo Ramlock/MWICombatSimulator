@@ -7,12 +7,14 @@
 //             (simversion.cjs, in the run keys and in the result; null when a scenario answers the runs)
 //   seams     { data, store, pool, sink, stop, hash, sim }:
 //     data   { setups, market, pricesTimestamp, exportData, userTrig }: the party, the price snapshot, the exporter JSON, the user's trigger candidates
-//     store  load() yields every saved run record; put(record) saves one; readAux(name) / writeAux(name, value) keep need.json, probe.json and presses.json
+//     store  load() yields every saved run record (a sync or an async iterable); put(record) saves one; readAux(name) / writeAux(name, value) keep need.json, probe.json and presses.json;
+//            each may answer a value or a promise of it: the core awaits every call (the Node store is synchronous, the page's IndexedDB store is not)
 //     pool   run(task) resolves with the run's result { variant, seed, wallSeconds, checkpoints }, or null once drop() (the runs in flight) or kill() (the pool) ended it
 //     sink   progress(p), partial(snapshot), round(r), stopped(snapshot, { replay }) (replay: this call made no run of its own, so a report already there says more and stays), final(snapshot, markdown) -> where the markdown went
 //     stop   { requested, done }: requested is true once the user asked to stop; done is 'accept' or 'skip' once he pressed one of the two stage buttons (the race stage running now ends at once, its runs in flight ended: Accept with its pick taken as it is; Skip with a pool that has no lock left unchanged); press(mode) is the core's (set by main()): the shell calls it on a press, never sets done itself; breathe(), optional, lets the shell's messages in (a 'stop' is only read between two pieces of work): the core awaits it inside its long work
 //     hash   sha1 hex of a text (the run keys)
-//     sim    { runParty, measureNeed, measureAbility, zoneMonsters, buildDtos, runValue, Trigger }: the engine's own functions and Trigger class; runValue(zone, tier, { cowbells }): one finished dungeon run's value at the search's prices (engine.mjs dungeonRun's perRun; asked for a dungeon only); enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
+//     sim    { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, runValue }: the engine's own functions (probeRun: the trigger counter's run, tools/whatif/probe.mjs; it
+//            answers only plain numbers, so a page worker can run it); the core awaits every call that simulates (zoneMonsters and runValue run none and answer at once); runValue(zone, tier, { cowbells }): one finished dungeon run's value at the search's prices (dungeonRun's perRun, engine-pure.mjs; asked for a dungeon only); enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
 // Resolves with { stopped } (stopped: the search ended early, every finished run is in the store, the same call resumes).
 import { applyOps } from '../../src/whatif/applyOps.mjs';
 import { makePricer, MARKET_TAX, TAX_LABEL, upgradeLevels, swapLevelsOf, slotPrice, highestFree, ownedInstead, bookPurchases } from './prices.mjs';
@@ -24,7 +26,8 @@ import { dropChainStates } from './pools.mjs';
 import { rowsOf, rowOps, resultRows } from './oneperslot.mjs';
 import { nearPickOf, reachesLimit } from './nearpick.mjs';
 import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf, stampOut, changeEntry, leadersFirst, severalEnd, severalBest } from './rounds.mjs';
-import { installProbe, summarize, mergeProbes, triggerCands, localCands, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
+import { mergeProbes, triggerCands, localCands, zoneCharges, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
+import { chargeNote } from '../../src/whatif/trigger-words.mjs';
 import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, ownedAbilities, booksChange, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
 import { booksForPlayer, bookSlotNow, BOOKS_FIRST_HOURS } from './books.mjs'; // the books stage: ability books and switches, judged by the measuring loop
@@ -35,7 +38,7 @@ import { shrineCands, parseSteps as parseShrineSteps, parseCap as parseShrineCap
 import { parseBudgetList, resolveBudgets, zeroSpend, affordable, pay, spendOf, NO_LIMIT_TEXT } from './budgets.mjs';
 import { isDominatedSwap } from './dominated.mjs';
 import { enhanceBar } from './bestinslot.mjs';
-import { defaultPlayer } from '../calibration/party.mjs';
+import { defaultPlayer } from '../calibration/default-player.mjs';
 import { isAura, playerFit, misfit, abilityMisfit } from './stylefit.mjs';
 import { createParts } from './progress.mjs';
 import { lookOptions, shortLook } from './shortlook.mjs'; // the short first look of the coffee stage
@@ -59,7 +62,7 @@ const itemDetailMap = gameMap('itemDetailMap'), abilityDetailMap = gameMap('abil
 
 export async function main(settings, seams) {
     const { data, store: runStore, pool: runPool, sink: outSink, stop: stopSignal, hash, sim } = seams;
-    const { runParty, measureNeed, measureAbility, zoneMonsters, buildDtos, Trigger, enhanceBar: barOf = enhanceBar } = sim;
+    const { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, enhanceBar: barOf = enhanceBar } = sim;
     const arg = makeArg(settings.flags);
     // A press of a stage button (the shell calls stop.press(mode) on the runner's { done } message): stop.done takes the mode, and a race batch that
     // runs now has its runs in flight ended at once (dropRuns, set by ensure() while such a batch runs: the pool's drop()).
@@ -73,10 +76,10 @@ export async function main(settings, seams) {
     // { mode: 'accept' | 'skip', stage, race (the race's number in the search, from 1: a stage that races again after a failed pick check is a new race),
     // round (the stage's round), phase: 'look' | 'search' | 'reading' (it ended that phase's runs in flight) | 'end' (read once the round was in) }. A resume (the same
     // search's folder) replays each one at the same point through stop.press, the live press's own path; a new search has its own folder and reads none.
-    const presses = runStore.readAux?.('presses.json') ?? [];
+    const presses = (await runStore.readAux?.('presses.json')) ?? [];
 
     const goal = arg('goal', 'profit');
-    const errorRule = arg('error', 'unpaired'); // design revision 6 (main c2ed824), his pick 23:27 BRT
+    const errorRule = arg('error', 'unpaired'); // design revision 6
     const baseMult = Number(arg('base-mult', errorRule === 'unpaired' ? 4 : 1));
     const z = Number(arg('z', 2));
     // The smallest gain worth showing (sure.mjs): a change whose best case is under it leaves the race (barsOf), and a check stops on 'too small to matter' once its whole range is under this % of the buyer's own profit
@@ -103,7 +106,7 @@ export async function main(settings, seams) {
     const finK = Number(arg('confirm-seeds', 16)); // seeds of the pick check, the foods and drinks confirmation, the final confirmation (and a trigger refinement's judgement)
     const finH = Number(arg('confirm-hours', 300)); // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours)
     if (!(firstK >= 2 && roundSeeds >= 1 && leadersK >= 1 && pauseMult > 0 && coverage > 0 && coverage < 1 && readStep >= 0 && nearRuns >= 0 && aheadRounds >= 0 && ['both', 'reading'].includes(lockRule))) throw new Error('rounds options: --first-seeds >= 2, --round-seeds >= 1, --leaders >= 1, --pause-mult > 0, 0 < --coverage < 1, --reading-step >= 0, --ahead >= 0, --lock-rule both|reading');
-    if (errorRule === 'unpaired' && firstK < 2) throw new Error('unpaired rule: at least 2 runs per variant (his pick, relaxed from 4)');
+    if (errorRule === 'unpaired' && firstK < 2) throw new Error('unpaired rule: at least 2 runs per variant');
     const stages = [{ k: firstK, h: unitH }]; // the one fixed stage left: round 1, today's screen
     const fin = { k: finK, h: finH }; // the measurement of the pick checks, the confirmation and the trigger refinement
     const booksFirstH = Number(arg('books-first-hours', BOOKS_FIRST_HOURS)); // the books stage's first block: hours per seed (books.mjs; more only where a row is unsettled, up to --confirm-hours)
@@ -167,7 +170,7 @@ export async function main(settings, seams) {
     if (!(maxPayback >= 0)) throw new Error('--max-payback: a number of days, 0 for no limit');
 
     const [probeK, probeH] = String(arg('probe', '1x50')).split('x').map(Number);
-    const trigOpts = { owners: list(arg('trigger-owners', null)), fixed: list(arg('trigger-fixed', null)) };
+    const trigOpts = { owners: list(arg('trigger-owners', null)), fixed: list(arg('trigger-fixed', null)), charging: levers.has('triggers') && zoneCharges(loadoutMonsters ?? zoneMonsters(options.zone, options.tier)) };
     const userTrig = data.userTrig ?? {};
     let probeStore = null; // set by probeBase() before candidates are built
     let needStore = null; // set by needBase() before candidates are built: the party's food need per player (foodfill.mjs)
@@ -187,11 +190,11 @@ export async function main(settings, seams) {
     const cache = new Map(); // key#seed -> { wallSeconds, hours, byHours: {h: metricsCheckpoint} }
     // --cache-from a.jsonl,b.jsonl: earlier runs.jsonl files read as well (never written), so a new search reuses
     // another search's runs of the same setups without copying them.
-    for (const r of runStore.load()) { put(r); if (r.shared) show(r.key, r.seed); }
+    for await (const r of runStore.load()) { put(r); if (r.shared) show(r.key, r.seed); }
     // The runs the record held when this process started (a resume's runs kept from before the stop): ensure() counts the ones a batch asks for (progress.runsKept).
     const fromRecord = new Set(cache.keys());
     // A resumed search's elapsed time goes on from where it stopped: the time the search's folder recorded (its last progress.json) plus this process's own.
-    const elapsedBefore = Number(runStore.readAux?.('progress.json')?.elapsedSeconds) || 0;
+    const elapsedBefore = Number((await runStore.readAux?.('progress.json'))?.elapsedSeconds) || 0;
     function put(r) {
         const id = r.key + '#' + r.seed;
         const prev = cache.get(id);
@@ -269,6 +272,17 @@ export async function main(settings, seams) {
     const aheadLog = { done: 0, ended: 0, furthest: 0 }; // the race's runs made ahead of the pending round, those ended or dropped because their change left, the furthest round run
     let onLanded = null; // ensure's `onRun`, while it waits
     const taskOf = (key, r) => ({ variant: key, ops: r.ops, seed: r.seed, options, setupsDir, tag: r.tag, h: r.h, checkpoints: allHours.includes(r.h) ? allHours.filter((x) => x <= r.h) : [r.h] });
+    // A store that answers a promise (the page's) is written while the threads go on; ensure() and the search's end wait until every run so far is stored, and a
+    // failed write ends the search with its error, as a failed write of the Node store does.
+    const saving = new Set();
+    let saveError = null;
+    function save(rec) {
+        const w = runStore.put(rec);
+        if (typeof w?.then !== 'function') return;
+        const p = w.then(() => {}, (e) => { saveError ??= e; }).then(() => saving.delete(p));
+        saving.add(p);
+    }
+    async function saved() { while (saving.size) await Promise.all(saving); if (saveError) throw saveError; }
     // The one queue every run goes through (queue.mjs): the runs a decision waits for first, then the rounds ahead.
     const queue = createRunQueue({
         run: (t) => runPool.run(t), drop: (test) => runPool.drop(test), jobs,
@@ -281,7 +295,7 @@ export async function main(settings, seams) {
             flightRuns--; if ((flightKeys.get(t.variant) || 0) <= 1) flightKeys.delete(t.variant); else flightKeys.set(t.variant, flightKeys.get(t.variant) - 1);
             if (res === null) return; // the run was ended (a stop request killed the pool, a stage button dropped the runs in flight, or its change left): not stored
             const rec = { key: res.variant, seed: res.seed, hours: t.h, tag: t.tag, wallSeconds: res.wallSeconds, checkpoints: res.checkpoints }, id = t.variant + '#' + t.seed;
-            runStore.put(rec);
+            save(rec);
             put(rec);
             if (asked.has(id)) show(t.variant, t.seed); else madeAhead.add(id);
             wallLog.push({ tag: t.tag, h: t.h, wallSeconds: res.wallSeconds }); wallSum.h += t.h; wallSum.s += res.wallSeconds;
@@ -331,6 +345,7 @@ export async function main(settings, seams) {
         let got;
         try { got = await queue.until(tasks, () => byUser() || stopSignal.requested || late()); }
         finally { onLanded = null; if (skippable) dropRuns = null; }
+        await saved();
         // A stop kills the runs in flight, and the time limit leaves runs not started: this batch is incomplete, the search ends (as it does for a stop asked during it).
         if (stopSignal.requested || (got.left && !byUser())) stoppedByTime = true;
         if (stoppedByTime) return false;
@@ -372,7 +387,7 @@ export async function main(settings, seams) {
     // seeds (the error) are requested separately.
     const reqPair = (baseOps, vOps, h, k, tag, fresh = false, view = null) => { const v = req(vOps, h, k, tag, fresh, view); return [...v, ...v.map((r) => ({ ops: baseOps, seed: r.seed, h, tag: 'base' }))]; };
 
-    // ---- The pick check (his go 2026-11-11: confirm each pick before it joins the chain) ----
+    // ---- The pick check (each pick is confirmed before it joins the chain) ----
     // A pick is re-measured on fresh seeds (sureOffset + 1..) against the chain's state at that moment: the arm "chain so far" (baseOps)
     // and the arm "chain + this pick", the same seeds on both. The same seeds block serves every step, so one step's "chain + pick" arm
     // is the next step's "chain so far" arm and the run cache gives it for free.
@@ -572,28 +587,28 @@ export async function main(settings, seams) {
     const FOODS = Object.values(itemDetailMap).filter((it) => it.categoryHrid === '/item_categories/food' && combatUse(it) && hasAsk(it.hrid)).map((it) => it.hrid);
     const DRINKS = Object.values(itemDetailMap).filter((it) => it.categoryHrid === '/item_categories/drink' && combatUse(it) && hasAsk(it.hrid)).map((it) => it.hrid);
     // Open food and drink slots, as setupDto.mjs gates them (the pouch): fill every slot and count what the DTO keeps.
-    function consumableSlots(setups, p) {
+    async function consumableSlots(setups, p) {
         const t = structuredClone(setups), i = t.findIndex((x) => x.name === p);
         t[i].food = { '/action_types/combat': FOODS.slice(0, 3).map((h) => ({ itemHrid: h })) };
         t[i].drinks = { '/action_types/combat': DRINKS.slice(0, 3).map((h) => ({ itemHrid: h })) };
-        const d = buildDtos(t)[i];
+        const d = (await buildDtos(t))[i];
         return { food: d.food.filter(Boolean).length, drink: d.drinks.filter(Boolean).length };
     }
     // Foods and drinks are decided before the rest of the search (Stage F, Stage D in main()), each as whole fillings of every open
     // slot of a player: foods from the party's measured need (foodfill.mjs), drinks from the pruned drink pool (drinkfill.mjs). The
     // rest of the search has no food or drink candidates. `setups` are the setups the filling is built on (the baseline so far).
     const typeOf = (h) => consumableType(itemDetailMap[h]);
-    const slotList = (setups, p, kind) => {
-        const s = setups.find((x) => x.name === p), n = consumableSlots(setups, p)[kind === 'food' ? 'food' : 'drink'];
+    const slotList = async (setups, p, kind) => {
+        const s = setups.find((x) => x.name === p), n = (await consumableSlots(setups, p))[kind === 'food' ? 'food' : 'drink'];
         return { s, list: Array.from({ length: n }, (_, i) => s[kind === 'food' ? 'food' : 'drinks']['/action_types/combat']?.[i]?.itemHrid || null) };
     };
-    function foodStageCands(setups, p) {
-        const { s, list } = slotList(setups, p, 'food');
+    async function foodStageCands(setups, p) {
+        const { s, list } = await slotList(setups, p, 'food');
         return foodCands(s, p, list);
     }
     const drinkStats = {}; // player -> pruning counts of Stage D (result.drinkPruning)
-    function drinkStageCands(setups, p) {
-        const { s, list } = slotList(setups, p, 'drink');
+    async function drinkStageCands(setups, p) {
+        const { s, list } = await slotList(setups, p, 'drink');
         const { cands, stats } = drinkFillCands(p, { items: itemDetailMap, market, baseline: list, setup: s, goal });
         const r = stats.byRule;
         console.log(`${p} drinks: ${stats.style} style, ${stats.table} drinks with an ask; dropped by main stat ${r.a}, basic attack ${r.b}, profit/exp ${r.c}, dominance ${r.d}; ${stats.kept.length} kept of ${stats.types} types; ${stats.fillings} fillings`);
@@ -613,12 +628,12 @@ export async function main(settings, seams) {
     // this base and these seeds, like probe.json.
     const NEED_SEEDS = seedsFor(3), NEED_HOURS = 20;
     async function needBase() {
-        const key = keyOf([]), n0 = runStore.readAux('need.json');
+        const key = keyOf([]), n0 = await runStore.readAux('need.json');
         if (n0) { const n = n0; if (n.key === key && n.hours === NEED_HOURS && JSON.stringify(n.seeds) === JSON.stringify(NEED_SEEDS)) return n; }
         const t1 = Date.now(), m = await measureNeed({ ...options, setups: setups0, seeds: NEED_SEEDS, hours: NEED_HOURS, breathe });
         console.log(`need: ${NEED_SEEDS.length} seeds x ${NEED_HOURS} h, ${((Date.now() - t1) / 1000).toFixed(0)} s`);
         const n = { key, ...m };
-        runStore.writeAux('need.json', n);
+        await runStore.writeAux('need.json', n);
         return n;
     }
     // Swaps to an item in the exporter's inventory: no gold cost; selling it instead is its only price (after tax).
@@ -704,7 +719,7 @@ export async function main(settings, seams) {
     // Every player's candidates, in party order (`of`: one player's).
     async function candsOfAll(of) {
         const out = [];
-        for (const p of players) { out.push(...of(p)); await breathe(); }
+        for (const p of players) { out.push(...await of(p)); await breathe(); }
         return out;
     }
 
@@ -713,20 +728,19 @@ export async function main(settings, seams) {
     // for this baseline. Each probe run must equal the plain run of the same seed (the probe only observes): it is checked
     // against the cached plain run when there is one (tools/test/whatif-triggers.mjs checks it on a generic party).
     async function probeBase(baseOps) {
-        const key = keyOf(baseOps), setupsB = applyOps(setups0, baseOps), p0 = runStore.readAux('probe.json');
+        const key = keyOf(baseOps), setupsB = applyOps(setups0, baseOps), p0 = await runStore.readAux('probe.json');
         if (p0) { const p = p0; if (p.key === key && p.k === probeK && p.h === probeH) return p.store; }
         const stores = [];
         for (const seed of seedsFor(probeK)) {
-            let st;
             const t1 = Date.now();
-            const res = await runParty({ ...options, setups: setupsB, seed, checkpoints: [probeH], breathe, onPlayers: (pls, names) => { st = installProbe(pls, names, players, Trigger); } });
+            const res = await probeRun({ ...options, setups: setupsB, seed, checkpoints: [probeH], breathe, players });
             const cached = cache.get(key + '#' + seed)?.byHours[probeH];
             if (cached && JSON.stringify(cached) !== JSON.stringify(asRead(res.checkpoints[0]))) throw new Error(`probe changed the run of seed ${seed}: the counter must only observe`);
             console.log(`probe seed ${seed} ${probeH} h: ${((Date.now() - t1) / 1000).toFixed(0)} s, ${cached ? 'equal to the cached plain run' : 'no cached plain run to compare'}`);
-            stores.push(summarize(st));
+            stores.push(res.probe);
         }
         const store = mergeProbes(stores);
-        runStore.writeAux('probe.json', { key, k: probeK, h: probeH, store });
+        await runStore.writeAux('probe.json', { key, k: probeK, h: probeH, store });
         return store;
     }
     const openSlots = onlySlots || COMBAT_SLOTS;
@@ -973,7 +987,7 @@ export async function main(settings, seams) {
         // the same code ends the stage); took() stores a press the moment it takes effect (once: a replayed press is already stored).
         const pressAt = (stageRound, phase) => presses.find((p) => p.race === raceAt && p.stage === stage && p.round === stageRound && p.phase === phase);
         const replay = (stageRound, phase) => { const p = pressAt(stageRound, phase); if (p) stopSignal.press(p.mode); return !!p; };
-        const took = (stageRound, phase, mode) => { if (!pressAt(stageRound, phase)) { presses.push({ mode, stage, race: raceAt, round: stageRound, phase }); runStore.writeAux?.('presses.json', presses); } };
+        const took = async (stageRound, phase, mode) => { if (!pressAt(stageRound, phase)) { presses.push({ mode, stage, race: raceAt, round: stageRound, phase }); await runStore.writeAux?.('presses.json', presses); } };
         for (const c of cands) if (c.raceBase !== bk) { c.raceBase = bk; c.k = 0; c.status = undefined; c.refuted = false; c.out = undefined; }
         const lockedBy = new Map(); // player (or '*') -> candidate
         stopSignal.done = false; // a press before this stage's first round belongs to no stage that ran: dropped
@@ -1027,10 +1041,10 @@ export async function main(settings, seams) {
         // (prevTakes: the window offers Accept from the last finished round's figures).
         // A replayed press of this kind (phase 'search' or 'reading') skips the batch: the runs it had ended were never stored, and the ones it asked for
         // may since be in the store from a later stage, which would let the batch finish and move the end.
-        const userEnd = (stageRound, phase) => {
+        const userEnd = async (stageRound, phase) => {
             const mode = stopSignal.done;
             stopSignal.done = false;
-            took(stageRound, phase, mode);
+            await took(stageRound, phase, mode);
             endedByUser[stage] = stageRound - 1;
             if (mode === 'skip') endedBySkip[stage] = true;
             const accepted = mode === 'accept' ? prevTakes : new Map();
@@ -1128,7 +1142,7 @@ export async function main(settings, seams) {
             if (first) look(true);
             const owners = new Map(cands.map((c) => [keyOf([...base, ...c.ops]), c.id])); // the variant each candidate's runs are of: progress.inFlight.ids
             const searched = replay(stageRound, 'search') ? BY_USER : await ensure(searchReqs, { onRun, skippable: true, owners, ahead: aheadOf(stageRound, active, todo, searchReqs, readers, true) });
-            if (searched === BY_USER) return userEnd(stageRound, 'search');
+            if (searched === BY_USER) return await userEnd(stageRound, 'search'); // awaited inside the try: its finally clears stageCtx, which endStage reads after userEnd's first await
             if (!searched) return null;
             for (const c of todo) { await breathe(); c.est = estimate(base, c, { k: c.k, h: H }, c.k * baseMult); c.history = [c.est]; }
             // The elimination rule (rounds.mjs eliminate): per pool, the changes and the current setup; who is out leaves the race (c.out), until what put it out has left (releaseOut).
@@ -1153,7 +1167,7 @@ export async function main(settings, seams) {
                 const reqs = reading.flatMap((c) => { const n = readCount(base, c, H) + readStep; readTaken.set(readKey(base, c, H), n); return readReqs(c, n); });
                 askFor(reqs);
                 const read1 = replay(stageRound, 'reading') ? BY_USER : await ensure(reqs, { skippable: true, owners, more: true, ahead: aheadOf(stageRound, active.filter((c) => !c.out), todo.filter((c) => c.status !== 'paused'), searchReqs, reading.map((c) => ({ c, n: readCountAsked(base, c, H) })), false) });
-                if (read1 === BY_USER) return userEnd(stageRound, 'reading');
+                if (read1 === BY_USER) return await userEnd(stageRound, 'reading'); // awaited inside the try: its finally clears stageCtx, which endStage reads after userEnd's first await
                 if (!read1) return null;
             }
             // Readings, the pick check on them, the refuted, the locks.
@@ -1253,7 +1267,7 @@ export async function main(settings, seams) {
             // that has no lock (takes, above). A stage that ends this way without the search's own lock is marked in the report (result.endedByUser).
             replay(stageRound, 'end');
             const mode = stopSignal.done, byUser = !!mode;
-            if (byUser) { stopSignal.done = false; took(stageRound, 'end', mode); }
+            if (byUser) { stopSignal.done = false; await took(stageRound, 'end', mode); }
             if (byUser && !settled) endedByUser[stage] = roundNo - sinceStart; // a Skip that lands at the end of a round is still a Skip (the round in flight is the next one)
             if (byUser && !settled && mode === 'skip') endedBySkip[stage] = true;
             const accepted = mode === 'accept' && !together && !groupsOut ? takes : new Map();
@@ -1418,16 +1432,16 @@ export async function main(settings, seams) {
                     setups: setupsL, player: p, index: i + 1, items: itemDetailMap, monsters: loadoutMonsters, learned: exportFor(p)?.learnedAbilities ?? null, rule: loadoutRule, log: (s) => console.log(s),
                     // One ability's mean hit and heal for its trigger value, kept in <out>/loadout-inputs.json as need.json is.
                     measure: async (run) => {
-                        const kept = runStore.readAux('loadout-inputs.json') ?? {}, id = [keyOf([...baseOps, ...run.ops]), p, run.ability, MEASURE.seeds.join(','), MEASURE.hours].join('|');
+                        const kept = (await runStore.readAux('loadout-inputs.json')) ?? {}, id = [keyOf([...baseOps, ...run.ops]), p, run.ability, MEASURE.seeds.join(','), MEASURE.hours].join('|');
                         if (kept[id]) return kept[id];
                         report({ stage: 'loadout inputs', candidatesLeft: 0 });
                         const m = await measureAbility({ ...options, setups: applyOps(setupsL, run.ops), name: p, ability: run.ability, ...MEASURE, breathe });
-                        runStore.writeAux('loadout-inputs.json', { ...kept, [id]: m });
+                        await runStore.writeAux('loadout-inputs.json', { ...kept, [id]: m });
                         return m;
                     },
                     race: (cands, stage, several) => race(cands, baseOps, { stage, byPlayer: false, several, onEnd: () => publish(result) }),
                     // Every loadout tried and what beat it, in <out>/loadouts.json: up to thousands of rows, so not in the result.
-                    save: (stage, rows, kept) => { progress.loadoutKept = { ...progress.loadoutKept, [stage]: kept }; runStore.writeAux('loadouts.json', { ...(runStore.readAux('loadouts.json') ?? {}), [stage]: { player: p, rows } }); },
+                    save: async (stage, rows, kept) => { progress.loadoutKept = { ...progress.loadoutKept, [stage]: kept }; await runStore.writeAux('loadouts.json', { ...((await runStore.readAux('loadouts.json')) ?? {}), [stage]: { player: p, rows } }); },
                 });
                 if (!got) return stop(result);
                 result.loadout[p] = got;
@@ -1869,7 +1883,7 @@ export async function main(settings, seams) {
         hideSettingAlternatives(mine, (r) => estOf.get(r));
         return { rows: [...mine, ...rest], notShown };
     }
-    // The report as it stands (his go 2026-11-11: the whole report unfolds live): one function builds it, the live snapshots and the final
+    // The report as it stands (the whole report unfolds live): one function builds it, the live snapshots and the final
     // result both come from it (the final result is the last snapshot plus the parts only the end has: the confirmation, the skills
     // report, the timing). A copy of the arrays the search still appends to; `timeOnly` is the search's own working list, never reported.
     function snapshot(result) {
@@ -1901,8 +1915,8 @@ export async function main(settings, seams) {
         ? `${r.player} ${r.was ? `${short(r.was.ability)} ${r.was.level}` : '—'} -> ${short(r.ability)}${r.to >= 1 ? ` ${r.to}` : ''}`
         : `${r.player} ${short(r.ability)}${r.from != null ? ` ${r.from}` : ''}${r.to > r.from ? ` -> ${r.to}` : ''}`);
     // A checked loadout's desc and its line in the log: the special and the other abilities in cast order, each with its level.
-    const loadoutDesc = (r) => `${r.player} loadout ${[r.special, ...r.abilities].filter(Boolean).map((h) => `${short(h)} ${r.levels.find((l) => l.ability === h).to}`).join(', ')}`;
-    const loadoutRowText = (r) => (r.levels ? `${loadoutDesc(r)}: gain on the day bought ${fmt(r.gain)} ± ${fmt(r.gainSe)}, ${r.books} books, cost ${fmt(r.cost)}, ${backWords(r.payback)}, ${r.status}` : `${r.id}: ${r.status}`);
+    const loadoutDesc = (r) => `${r.player} loadout ${[r.special, ...r.abilities].filter(Boolean).map((h) => `${short(h)} ${r.levels.find((l) => l.ability === h).to}`).join(', ')}${chargeNote(r)}`;
+    const loadoutRowText = (r) => (r.levels ? `${loadoutDesc(r)}: gain on the day bought ${fmt(r.gain)} ± ${fmt(r.gainSe)}, ${r.books} books, cost ${fmt(r.cost)}, ${backWords(r.payback)}, ${r.status}${r.quick ? ', quick check' : ''}` : `${r.id}: ${r.status}`);
     const backWords = (days) => (days === null ? 'does not pay back' : days === 0 ? 'better today' : `pays back in ${paybackWords(days)}`);
     const NOT_TAKEN_MD = { unsettled: 'not taken: no level settled in', noPayback: 'not taken: no level pays back in time', slotTaken: 'not taken: another change to this ability was bought', overBudget: 'not taken: over the budget left', stepLimit: 'not taken: the plan reached its step limit',
         small: 'not taken: too small a gain to matter', better: 'not taken: another loadout is better', aura: 'not taken: another member brings its aura', noSeller: 'not checked: nothing sells a book it needs', castsUnknown: 'not checked: casts a day unknown' };
@@ -2000,13 +2014,13 @@ export async function main(settings, seams) {
                 L.push(`## Ability loadouts of ${p}: the best ${l.final.length} of ${l.loadouts}, at the character's own levels`, '', '| Cast order | Levels to buy | Gain on the day bought | Books | Cost | Pays back in | In the plan |', '|---|---|---|---|---|---|---|');
                 for (const r of l.final) {
                     const up = (r.levels || []).filter((x) => x.to > x.known).map((x) => `${abilityName(x.ability)} ${x.known} -> ${x.to}`).join(', ');
-                    L.push(`| ${[r.special, ...r.abilities].filter(Boolean).map(abilityName).join(', ')} | ${r.levels ? up || 'none' : '-'} | ${r.levels ? `${fmt(r.gain)} ± ${fmt(r.gainSe)}` : '-'} | ${r.books ?? '-'} | ${r.levels ? `${r.costBound === 'upper' ? '≤ ' : ''}${fmt(r.cost)}` : '-'} | ${!r.levels || r.payback === null ? '-' : r.payback === 0 ? 'better today' : paybackWords(r.payback)} | ${r.step ? `step ${r.step}` : NOT_TAKEN_MD[r.notTaken] ?? '-'} |`);
+                    L.push(`| ${[r.special, ...r.abilities].filter(Boolean).map(abilityName).join(', ')}${r.quick ? ' (quick check)' : ''}${chargeNote(r)} | ${r.levels ? up || 'none' : '-'} | ${r.levels ? `${fmt(r.gain)} ± ${fmt(r.gainSe)}` : '-'} | ${r.books ?? '-'} | ${r.levels ? `${r.costBound === 'upper' ? '≤ ' : ''}${fmt(r.cost)}` : '-'} | ${!r.levels || r.payback === null ? '-' : r.payback === 0 ? 'better today' : paybackWords(r.payback)} | ${r.step ? `step ${r.step}` : NOT_TAKEN_MD[r.notTaken] ?? '-'} |`);
                 }
-                L.push('', 'Each is one change against the setup after foods and drinks: the books, the gain on the day bought (the levels bought in it), the levels casting brings later, and the growth of the abilities it gives up. It is bought when it pays back even at the low end of its range.', '');
+                L.push('', 'Each is one change against the setup after foods and drinks: the books, the gain on the day bought (the levels bought in it), the levels casting brings later, and the growth of the abilities it gives up. It is bought when it pays back even at the low end of its range. "Quick check": it could not become the best one, so it was measured on the short first runs only, and its books and gain are less sure.', '');
                 continue;
             }
             L.push(`## Ability loadouts of ${p}: the best ${l.best.length} of ${l.loadouts}`, '', `First look only: every ability at level ${l.level}, no book priced, best first.`, '');
-            l.best.forEach((b, i) => L.push(`${i + 1}. ${[b.special, ...b.abilities].filter(Boolean).map(abilityName).join(', ')}`));
+            l.best.forEach((b, i) => L.push(`${i + 1}. ${[b.special, ...b.abilities].filter(Boolean).map(abilityName).join(', ')}${chargeNote(b)}`));
             L.push('');
         }
         for (const [stage, n] of Object.entries(endedByUser)) if (stage !== 'foods' && stage !== 'drinks') L.push(`The ${stage} stage was ${endedMd(n, endedBySkip[stage])}.`, '');
@@ -2046,5 +2060,5 @@ export async function main(settings, seams) {
         return { stopped: false };
     }
 
-    try { return await search(); } catch (e) { if (e !== STOPPED) throw e; return stop(searchResult); }
+    try { return await search(); } catch (e) { if (e !== STOPPED) throw e; return stop(searchResult); } finally { await saved(); }
 }

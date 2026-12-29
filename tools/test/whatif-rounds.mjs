@@ -185,7 +185,7 @@ const goal = 'profit';
     const takes = R.acceptTakes(set, (c) => c.est.net, { byPlayer: false, players: ['A'], locked: new Map(), cmp: (a, b) => b.est.net - a.est.net });
     check(takes.get('*')?.id === 'l', 'tie: Accept current winner skips the tied change and takes the one still in');
 }
-// The tie rule in both directions (the owner, 2026-11-14): A and B are tied only when A's upper end minus B's lower end AND B's upper end minus A's lower
+// The tie rule in both directions: A and B are tied only when A's upper end minus B's lower end AND B's upper end minus A's lower
 // end are both below the bar; a tied change keeps its A (tiedTo) and comes back when that A goes out for any reason or is refuted (releaseOut).
 {
     const E = (cands, bars = new Map([['A', 10]]), extra = {}) => R.eliminate(cands, { goal, mult: 3, bars, ties: bars, ...extra });
@@ -221,7 +221,7 @@ const goal = 'profit';
     [l, t] = pair(); set = [t, l]; E(set); l.refuted = true; r = E(set);
     check(!t.out && ids(r[0]) === 't', 'tie returns: the elimination after a refuted A has the tied change standing', JSON.stringify(set.map((c) => c.out)));
 }
-// A knocked-out change comes back when the change that knocked it out leaves the race (the owner's pick, 2026-11-27: "Knocked-out changes come back"): by the
+// A knocked-out change comes back when the change that knocked it out leaves the race: by the
 // bar, by the payback limit or beaten by a third one; only when no other change that had put it out still stands; along the chain; never what the current setup beats.
 {
     const E = (cands, bars = new Map([['A', 10]]), extra = {}) => R.eliminate(cands, { goal, mult: 3, bars, ties: bars, ...extra });

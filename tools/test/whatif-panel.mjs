@@ -1147,7 +1147,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const keys = ['overPayback', 'overPaybackNote', 'overPaybackShow', 'overPaybackHide', 'overPaybackDays', 'overPaybackNever', 'bestGainExp', 'notConfirmed', 'notConfirmedNote', 'notConfirmedShow', 'notConfirmedHide', 'notConfirmedItem', 'notConfirmedItemExp'];
     check('fresh: the pt and zh strings exist for every new key, differ from en and keep the placeholders; no locale string says seeds or sementes', keys.every((k) => ['pt', 'zh'].every((l) => typeof locales[l].result[k] === 'string' && locales[l].result[k] !== locales.en.result[k] && (locales[l].result[k].match(/\{\{\w+\}\}/g) || []).sort().join() === (locales.en.result[k].match(/\{\{\w+\}\}/g) || []).sort().join())) && !['en', 'pt', 'zh'].some((l) => Object.entries(locales[l].result).some(([k, v]) => /\{\{seeds\}\}/.test(v) || (k !== 'notConfirmed' && k !== 'fewSeeds' && /\bseeds\b|sementes|种子/.test(v)))));
 }
-// The live report (his go 2026-11-11: the whole report unfolds as the search goes): the same renderer, with a running mark; a partial
+// The live report (the whole report unfolds as the search goes): the same renderer, with a running mark; a partial
 // result with only the foods, then with steps, then the final one. The foods and drinks carry their own fresh line.
 {
     const plain = (s) => arrows(nums(tipsIn(s))).replace(/<[^>]+>/g, '');
@@ -1193,7 +1193,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('poll wait: 1 s with nothing pressed, 250 ms before fastUntil', POLL_MS === 1000 && FAST_POLL_MS === 250 && pollDelay(st('running'), null, 100, 0) === POLL_MS && pollDelay(st('running'), null, 100, 200) === FAST_POLL_MS && pollDelay(null, null, 100, 200) === FAST_POLL_MS);
     check('poll wait: fast while the pressed part runs, normal once it is done, or for a part not in the progress', pollDelay(st('running'), pressed, 100, 0) === FAST_POLL_MS && pollDelay(st('done'), pressed, 100, 0) === POLL_MS && pollDelay(st('running'), { key: 'foods:0', mode: 'skip' }, 100, 0) === POLL_MS && pollDelay({ state: 'running', progress: {} }, pressed, 100, 0) === POLL_MS);
 }
-// The payback limit (his picks 2026-11-11): the list of changes left out for paying back too slowly, closed by default after the
+// The payback limit: the list of changes left out for paying back too slowly, closed by default after the
 // over-budget list, in the one list renderer; and the field in the request.
 {
     const plain = (s) => arrows(nums(tipsIn(s))).replace(/<[^>]+>/g, '');
@@ -1208,7 +1208,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const body = (maxPayback) => panel.searchBody({ slots: [{ id: '1', name: 'Alpha', json: '{}' }], goal: 'profit', budgets: { Alpha: 1 }, levers: ['equip'], maxPayback });
     check('request: the payback limit goes in the body as a number (0 = no limit), and is left out when the window sends none', body('365').maxPayback === 365 && body(0).maxPayback === 0 && body('0').maxPayback === 0 && !('maxPayback' in body(undefined)) && !('maxPayback' in body('')));
 }
-// The price path (TODO row 99, his pick "B: each row names how it was priced"): one helper names how a row was priced in every list with a cost,
+// The price path (each row names how it was priced): one helper names how a row was priced in every list with a cost,
 // from the core's fields (prices.mjs from / to / toListed, core.mjs priceFields); a plain market buy names nothing in a list line.
 {
     const plain = (s) => nums(s).replace(/<[^>]+>/g, '');
@@ -1294,7 +1294,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('setting: the field reads a share (empty = the default, a decimal comma, 0), and refuses a negative or a word', mg.parseMinGain('') === 0.12 && mg.parseMinGain(' 0,5 ') === 0.5 && mg.parseMinGain('0') === 0 && mg.parseMinGain('-1') === null && mg.parseMinGain('abc') === null);
     const sb = (minGainPct) => panel.searchBody({ slots, goal: 'profit', budgets: {}, levers: ['equip'], zone: '/actions/combat/x', tier: '4', minGainPct });
     check('setting: the request carries minGainPct only when it is not the default (an older runner still takes a default search)', sb(0.5).minGainPct === 0.5 && sb(0).minGainPct === 0 && !('minGainPct' in sb(0.12)) && !('minGainPct' in sb(undefined)));
-    const html = read('index.html'), main = read('src/main.js'), server = read('tools/whatif/runner/server.mjs');
+    const html = read('index.html'), main = read('src/main.js'), server = read('tools/whatif/runner/server.mjs') + read('src/whatif/request.mjs'); // the runner reads the request with request.mjs (its PASS list)
     check('setting: the window has the field with its label and help mark, main.js fills the default from minGain.mjs and refuses a bad value, the runner passes --min-gain-pct', /<input id="inputWhatIfMinGain" type="text" inputmode="decimal" value=""/.test(html) && html.includes('data-i18n="common:whatIf.minGainPct"') && html.includes('data-whatif-tip="minGainPctTip"') && /g\.value = String\(WHATIF_MIN_GAIN_PCT\)/.test(main) && /parseMinGain\(document\.getElementById\('inputWhatIfMinGain'\)\.value\)/.test(main) && main.includes("whatIfSaid('badMinGain')") && /'max-payback', 'min-gain-pct',/.test(server));
 }
 // Window fixes of the twelfth release: a set's price chip in the page's language, no lone "so far" line, live stage buttons that look live.

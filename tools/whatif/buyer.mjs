@@ -17,8 +17,8 @@ export function barsFrom(cps, { players, n, goal, metric, fraction }) {
 
 // The change (variant minus base), its error and the error's degrees of freedom `df`, by the search's error rule on one series:
 // paired = the mean of the per-seed differences, sd(differences) / sqrt(n), n - 1. Unpaired: the gain is mean(variant) -
-// mean(base on the variant's own seeds): `bsSame`, the base's values on exactly the seeds the variant ran (the owner's pick "Compare
-// on the same seeds"); with no `bsSame` it is mean(bs). The error is that of this gain: the base's mean is over the variant's kv seeds,
+// mean(base on the variant's own seeds): `bsSame`, the base's values on exactly the seeds the variant ran;
+// with no `bsSame` it is mean(bs). The error is that of this gain: the base's mean is over the variant's kv seeds,
 // so its variance is sb^2 / kv, with sb taken over all the base's seeds `bs` (more seeds, a steadier sb): sqrt(sv^2/kv + sb^2/kv);
 // with no `bsSame` it is sqrt(sv^2/kv + sb^2/kb). (Until 2026-12 the same-seed gain kept sb^2/kb, which made the error too narrow:
 // the stored runs show almost no per-seed correlation between a variant and its base, TODO row 169.) `df` is Welch-Satterthwaite

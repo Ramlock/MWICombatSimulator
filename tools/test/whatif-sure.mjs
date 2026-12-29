@@ -146,7 +146,7 @@ check('optimizer: eleven snapshot points (a measured dungeon, foods and drinks, 
 check('optimizer: the progress counts distinct runs once, a cached run done at once, picksPlanned and picksDone in the progress', /sure\.counted\.has\(id\)/.test(opt) && /if \(cache\.get\(id\)\?\.byHours\[r\.h\]\) sureDone\(id\)/.test(opt) && /id = t\.variant \+ '#' \+ t\.seed;/.test(opt) && /\{ batch\.hoursLeft -= t\.h; sureDone\(id\); report\(\{ runsDone: progress\.runsDone \+ 1 \}\); \}/.test(opt) && /if \(sure\.counted\.has\(id\) && !sure\.doneIds\.has\(id\)\) \{ sure\.doneIds\.add\(id\); sure\.done\+\+; \}/.test(opt) && /progress\.picksPlanned = sure\.planned/.test(opt));
 check('optimizer: the final confirmation block is unchanged (original base, seeds 10001.., tag confirm)', /pick\(\[\], fin\.h, fin\.k \* baseMult, true\), vs = pick\(baseOps, fin\.h, fin\.k, true\)/.test(opt));
 
-// The payback limit (his picks 2026-11-11: 365 days by default, 0 = none): a fresh reading over it fails the pick like any other failure.
+// The payback limit (365 days by default, 0 = none): a fresh reading over it fails the pick like any other failure.
 {
     const { paybackDays, overPaybackLimit } = await import(pathToFileURL(path.join(root, 'src/whatif/payback.mjs')).href);
     check('payback: cost over the buyer\'s gain per day; none for a free change or a gain that is not above 0', paybackDays(3000, 10) === 300 && paybackDays(0, 10) === null && paybackDays(3000, 0) === null && paybackDays(3000, -4) === null && paybackDays(3000, undefined) === null);

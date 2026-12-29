@@ -177,7 +177,7 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
 export const placesEntry = (r, t, zoneName) => [whenText(r.updated), t('goal.' + (r.goal === 'exp' ? 'exp' : 'profit')), r.home ? placeName(r.home, zoneName) : '', t('stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[r.state] || 'idle'))].filter(Boolean).join(' · ');
 
 // What an Apply on a place sets: the place's whole change from the party as it stood (home, survival, its own: the record's `ops`), and the
-// window's and the page's Zone and Tier (his answer to question 3). null for a place not searched.
+// window's and the page's Zone and Tier. null for a place not searched.
 export function placeApply(rec, key) {
     const row = rec?.rows?.[key];
     if (!row || row.status !== 'searched') return null;

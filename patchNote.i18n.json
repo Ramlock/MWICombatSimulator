@@ -755,6 +755,85 @@
             ]
         }
     },
+    "2026-12-29": {
+        "from": "en",
+        "zh": {
+            "title": "2026年12月29日",
+            "notes": [
+                "假设分析：搜索现在直接在本页面中运行，无需安装任何东西。只有在后台以低优先级搜索，以及按地点搜索时，才需要运行器",
+                "假设分析：以星球利润为目标时，新的“技能组合”选项会尝试你的职业可用的所有完整技能组合，再尝试施放顺序，最后按你的实际等级检验最佳的十个，并计入能回本的技能书。此时它取代原来的技能、技能顺序和新技能三个选项",
+                "假设分析：技能书和新技能现已纳入方案：搜索会算出能回本的等级数，并在其回本快于下一个最佳改动时购买。所有回本时间现以天、月或年显示，不带小数",
+                "假设分析：在有怪物会蓄力攻击的地方，搜索也会尝试把你的眩晕或沉默留到那一刻",
+                "假设分析：每位玩家一行，带“模拟”和“搜索”两个开关，因此玩家可以参与战斗，而不为其尝试改动",
+                "假设分析：本页面现在会自动找到你电脑上的运行器；只需点击一次“连接”并在浏览器中允许。旧版运行器需要重新下载",
+                "假设分析：搜索从头到尾都让所有线程保持工作，不再等待每轮中最慢的一次运行",
+                "假设分析：最佳饮品阶段所需时间大幅缩短，搜索也不再花几个小时尝试让队伍亏金币的食物和咖啡",
+                "假设分析：每个装备栏位一行，显示每位玩家各自的花费，以及某项改动未被采用的原因",
+                "假设分析：现在只有你填写的“值得显示的最小收益”（不改则为 0.12%）会排除改动，不再是隐藏的 1%，因此小而便宜的升级会留在搜索中；查看详情会说明是哪个界限",
+                "假设分析：运行 8 次后仍与你的界限太接近、无法判断的改动不再继续测量；它仍会列出，标为“接近你的界限”",
+                "假设分析：没有选中任何改动时，对你当前配置的最后一次测量现在在“搜索进度”中有自己的一行，不再是几分钟屏幕上毫无显示",
+                "假设分析：表格和图表现在从第一次运行起就显示每个改动；不足 4 次运行的数值为灰色，图上为空心标记；每行说明该改动是等待中、测量中、领先还是已搁置；已结束阶段的图表可从“搜索进度”中的对应行打开",
+                "假设分析：图表上方的标签显示你设定的值得显示的最小收益相当于每天多少金币，以及测量中、接近你的界限和已排除的改动各有多少；图表用一条线画出你的界限，付费改动的图表可显示买家收益或回本时间",
+                "假设分析：搜索现在会计入你在模拟器中勾选的卷轴、你的社区增益和哞卡",
+                "假设分析：重复点击“应用”不再重复增加等级；每一步之后会继续提供房屋房间或神龛的下一级",
+                "假设分析：已拥有的单手装备不再与双手武器同时装备；同一栏位更改两次只计一次费用",
+                "假设分析：配置不同的提示现在也会检查公会神龛；图表会保留同一阶段的每一轮比较；未知成本列表会显示玩家；“详情”文字不再被截断",
+                "结果：经验列表现在会显示每个技能的施放次数、经验和升级所需天数",
+                "结果：回响和过量伤害现在在伤害表中有各自的行；破甲和过量伤害已与真实战斗核对，不再带星号",
+                "结果：每个敌人的每秒伤害现已正确；获取价格前显示横线，而不是错误的利润；输入价格不再导致利润出错；掉落表中不再出现过长的小数",
+                "战斗：在攻击中死亡的玩家或怪物不再继续攻击；被眩晕者在眩晕结束前不再开始攻击；被招架反击杀死的怪物只计一次击杀，不再计两次",
+                "战斗：装备带来的受到伤害效果和生效中的诅咒在重生或复活后仍然有效",
+                "地下城：死亡时处于眩晕、沉默或失明状态的玩家，下一次地下城不再带着该状态开始；升变的兵不再使秘法要塞的模拟出错中断",
+                "规则：龙息的命中率及其蓄力时的施法速度已由记录的战斗确认，不再列入未验证的规则；“蓄力期间被眩晕或沉默会消耗冷却”现在可以正常关闭",
+                "价格设置：新增开关，可将散装牛铃计为金币，默认关闭；假设分析也遵循此设置",
+                "价格设置：更改消耗品价格或掉落物价格后，结果现在会立即更新",
+                "导入：页面会说明导入了谁；导入时保留其未包含的迷宫升级和触发条件",
+                "模拟器：装备方案会保存符石；关闭的哞卡在刷新后保持关闭；触发条件的修改仅在保存后生效；迷宫模拟不再使用食物和饮料",
+                "模拟器：未勾选区域时，批量模拟会提示勾选；无法开始的模拟会显示错误；深色模式下的提示和关闭的开关现在清晰可读",
+                "Combat Tracker 0.17：物品提示会显示该物品对你伤害的影响，已装备时则显示它在你伤害中的占比；玩家详情会显示伤害的来源",
+                "Combat Tracker 0.17：当战斗记录停止时，游戏页面会自动刷新，每小时最多一次，刷新前有 30 秒倒计时，可以取消。可在设置中关闭",
+                "Combat Tracker 0.17：同一场战斗中多次食用的食物现在每次都会计入；一次无法读取的战斗开始不再使记录停止"
+            ]
+        },
+        "pt": {
+            "title": "29/12/2026",
+            "notes": [
+                "E se: a busca agora roda nesta página, sem instalar nada. O executor só é necessário para buscar em segundo plano com baixa prioridade e para a Busca por locais",
+                "E se: para lucro em um planeta, a nova opção Loadout de técnicas testa todos os conjuntos completos de técnicas que sua classe pode usar, depois as ordens de uso, e confere os dez melhores nos seus níveis, com os livros que se pagam. Ali ela substitui Técnicas, Ordem das técnicas e Novas técnicas",
+                "E se: livros de técnica e novas técnicas agora fazem parte do plano: a busca descobre quantos níveis se pagam e os compra quando se pagam mais rápido que a próxima melhor mudança. Todo retorno agora aparece em dias, meses ou anos, sem decimais",
+                "E se: onde um monstro carrega um ataque, a busca também testa guardar seu atordoamento ou silêncio para esse momento",
+                "E se: cada jogador tem uma linha com duas opções, Simular e Buscar, então um jogador pode lutar junto sem que mudanças sejam testadas para ele",
+                "E se: esta página agora encontra sozinha o executor no seu PC; clique em Conectar uma vez e permita no navegador. Um executor antigo precisa ser baixado de novo",
+                "E se: a busca mantém todas as suas threads ocupadas do início ao fim, em vez de esperar a execução mais lenta de cada rodada",
+                "E se: a etapa Melhores bebidas leva muito menos tempo, e a busca não gasta mais horas com comidas e cafés que custam Moedas ao grupo",
+                "E se: uma linha por slot, o custo de cada jogador e por que uma mudança ficou de fora",
+                "E se: agora só o seu campo Menor ganho que vale mostrar (0,12% se você não mudar) descarta uma mudança, e não mais um limite oculto de 1%, então melhorias pequenas e baratas continuam na busca; Ver detalhes diz qual foi o limite",
+                "E se: uma mudança que depois de 8 execuções ainda está perto demais do seu limite para decidir não é mais medida; ela continua na lista como bem perto do seu limite",
+                "E se: quando nada é escolhido, a última medição da sua configuração atual agora tem sua própria linha em Progresso da busca, em vez de minutos sem nada na tela",
+                "E se: as tabelas e o gráfico mostram cada mudança desde a primeira execução; um valor com menos de 4 execuções aparece em cinza, com marca vazada, e cada linha diz se a mudança está esperando, sendo medida, na liderança ou deixada de lado; o gráfico de uma etapa concluída abre pela linha dela em Progresso da busca",
+                "E se: etiquetas acima do gráfico mostram o seu menor ganho que vale mostrar em moedas por dia, e quantas mudanças estão sendo medidas, bem perto do seu limite e descartadas; o gráfico desenha o seu limite como uma linha, e o das mudanças pagas pode mostrar o ganho do comprador ou o tempo de retorno",
+                "E se: a busca agora conta os pergaminhos que você marcou no simulador, os seus bônus da comunidade e o seu Moo Pass",
+                "E se: clicar duas vezes em Aplicar não soma mais os níveis duas vezes, e o próximo nível de um cômodo da casa ou santuário volta a ser oferecido após cada passo",
+                "E se: um item de uma mão que você já tem não é mais somado a uma arma de duas mãos, e um slot mudado duas vezes é pago uma vez só",
+                "E se: o aviso de configuração diferente também confere os santuários da guilda, o gráfico mantém todas as disputas de uma etapa, a lista de custo desconhecido mostra o jogador, e o texto de Detalhes não aparece mais cortado",
+                "Resultados: a lista de experiência agora mostra os usos, a experiência e os dias para o próximo nível de cada técnica",
+                "Resultados: Eco e Dano excedente agora têm linhas próprias na tabela de dano, e Estilhaçar e Dano excedente perdem o asterisco, pois já foram conferidos com lutas reais",
+                "Resultados: dano por segundo correto para cada inimigo; um traço no lugar de um lucro errado até você buscar os preços; um preço digitado não quebra mais o lucro; sem decimais longos nas tabelas de itens",
+                "Combate: um jogador ou monstro que morre enquanto ataca não continua mais atacando, um atordoado não começa mais um ataque antes de o atordoamento acabar, e um monstro morto por um aparar conta como uma morte, não duas",
+                "Combate: o Dano recebido do equipamento e uma Maldição ativa continuam contando depois de renascer ou ser revivido",
+                "Masmorras: um jogador que morreu atordoado, silenciado ou cego não começa mais a próxima masmorra assim; um peão promovido não interrompe mais a Fortaleza Encantada com um erro",
+                "Regras: a chance de acerto do Sopro de Dragão e a velocidade de uso na sua carga foram confirmadas por lutas gravadas e saíram da lista de regras não verificadas; \"Atordoar ou silenciar durante uma carga gasta a recarga\" agora funciona quando desligada",
+                "Configurações de preço: uma opção para contar os Sinos soltos como Moedas, desligada por padrão; a E se segue a escolha",
+                "Configurações de preço: mudar Preços dos consumíveis ou Preços dos itens agora atualiza os resultados na hora",
+                "Importação: a página diz quem foi importado, e uma importação mantém as melhorias do Labirinto e os gatilhos que não traz",
+                "Simulador: os conjuntos de equipamento guardam os talismãs, o Moo Pass continua desligado depois de recarregar, mudanças nos gatilhos só valem depois de Salvar, e simulações do Labirinto não usam mais comida e bebida",
+                "Simulador: Todas as zonas pede uma zona quando nenhuma está marcada, uma simulação que não consegue começar mostra o erro, e dicas e opções desligadas ficam legíveis no modo escuro",
+                "Combat Tracker 0.17: a dica de um item diz o que ele faria com o seu dano, ou a parte dele no seu dano quando você o usa, e os detalhes de um jogador mostram de onde vem o dano",
+                "Combat Tracker 0.17: quando a gravação para, a página do jogo recarrega sozinha, no máximo uma vez por hora, depois de uma contagem de 30 s que você pode recusar. Dá para desligar nas configurações",
+                "Combat Tracker 0.17: uma comida usada mais de uma vez em uma luta é contada todas as vezes, e um início de batalha ilegível não para mais a gravação"
+            ]
+        }
+    },
     "2026-12-26": {
         "from": "en",
         "zh": {
@@ -766,14 +845,7 @@
                 "假设分析：佩戴的符石腰带现在计入每次运行；所选规则中不存在的导入物品不再使搜索中断",
                 "地下城：队伍在清完一波后立即全灭时，模拟不再中断",
                 "成就：已加入本次更新新增的七个成就；精英阶级的 +2% 伤害现在还需要其中三个新成就，完成后请重新导入",
-                "增益：玩家死亡时身上的增益，在复活后现在会按时结束",
-                "假设分析：现在只有你填写的“值得显示的最小收益”（不改则为 0.12%）会排除改动，不再是隐藏的 1%，因此小而便宜的升级会留在搜索中；查看详情会说明是哪个界限",
-                "假设分析：运行 8 次后仍与你的界限太接近、无法判断的改动不再继续测量；它仍会列出，标为“接近你的界限”",
-                "假设分析：没有选中任何改动时，对你当前配置的最后一次测量现在在“搜索进度”中有自己的一行，不再是几分钟屏幕上毫无显示",
-                "假设分析：表格和图表现在从第一次运行起就显示每个改动；不足 4 次运行的数值为灰色，图上为空心标记；每行说明该改动是等待中、测量中、领先还是已搁置；已结束阶段的图表可从“搜索进度”中的对应行打开",
-                "假设分析：图表上方的标签显示你设定的值得显示的最小收益相当于每天多少金币，以及测量中、接近你的界限和已排除的改动各有多少；图表用一条线画出你的界限，付费改动的图表可显示买家收益或回本时间",
-                "价格设置：新增开关，可将散装牛铃计为金币，默认关闭；假设分析也遵循此设置",
-                "价格设置：更改消耗品价格或掉落物价格后，结果现在会立即更新"
+                "增益：玩家死亡时身上的增益，在复活后现在会按时结束"
             ]
         },
         "pt": {
@@ -785,14 +857,7 @@
                 "Análise hipotética: um cinto de talismãs equipado agora conta em todas as simulações, e um item importado que as regras escolhidas não conhecem não interrompe mais a busca",
                 "Masmorras: um grupo derrotado logo depois de limpar uma onda não interrompe mais a simulação",
                 "Conquistas: as sete que a atualização trouxe já estão incluídas; os +2% de dano do nível Elite agora exigem também as três novas dele, então importe de novo quando as tiver",
-                "Bônus: um bônus em um jogador que morre agora termina na hora certa depois que ele revive",
-                "Análise hipotética: agora só o seu campo Menor ganho que vale mostrar (0,12% se você não mudar) descarta uma mudança, e não mais um limite oculto de 1%, então melhorias pequenas e baratas continuam na busca; Ver detalhes diz qual foi o limite",
-                "Análise hipotética: uma mudança que depois de 8 execuções ainda está perto demais do seu limite para decidir não é mais medida; ela continua na lista como bem perto do seu limite",
-                "Análise hipotética: quando nada é escolhido, a última medição da sua configuração atual agora tem sua própria linha em Progresso da busca, em vez de minutos sem nada na tela",
-                "Análise hipotética: as tabelas e o gráfico mostram cada mudança desde a primeira execução; um valor com menos de 4 execuções aparece em cinza, com marca vazada, e cada linha diz se a mudança está esperando, sendo medida, na liderança ou deixada de lado; o gráfico de uma etapa concluída abre pela linha dela em Progresso da busca",
-                "Análise hipotética: etiquetas acima do gráfico mostram o seu menor ganho que vale mostrar em moedas por dia, e quantas mudanças estão sendo medidas, bem perto do seu limite e descartadas; o gráfico desenha o seu limite como uma linha, e o das mudanças pagas pode mostrar o ganho do comprador ou o tempo de retorno",
-                "Configurações de preço: uma opção para contar os Sinos soltos como Moedas, desligada por padrão; a Análise hipotética segue a escolha",
-                "Configurações de preço: mudar Preços dos consumíveis ou Preços dos itens agora atualiza os resultados na hora"
+                "Bônus: um bônus em um jogador que morre agora termina na hora certa depois que ele revive"
             ]
         }
     },

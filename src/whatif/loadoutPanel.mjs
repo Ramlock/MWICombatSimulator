@@ -2,6 +2,7 @@
 // rounds and its results table. DOM-free, as panel.mjs is: it computes no figure, every number is a field of the result or of the progress.
 // panel.mjs and this file import each other: only inside functions, so the order they load in does not matter.
 import { esc, num, chip, help, gainCell, paybackText, exportHolds, localizeDesc } from './panel.mjs';
+import { chargeTexts } from './trigger-words.mjs';
 
 // Whether the box starts ticked: the one place its default is set.
 export const LOADOUT_BOX_TICKED = true;
@@ -61,7 +62,7 @@ export function renderLoadouts(result, t, names = null, floor = null) {
     };
     const paysBack = (r) => (r.payback === 0 ? `<td class="num whatif-gain">${esc(t('loadout.betterToday'))}</td>` : `<td class="num">${r.payback === null ? '—' : paybackText(r.payback, t)}</td>`);
     const row = (r, i) => {
-        const first = `<tr data-loadout="${esc(r.id)}" data-status="${esc(r.status)}"><td>${i + 1}</td><td class="chg">${order(r)}${r.step ? ' ' + chip(esc(t('loadout.inPlan')), 'whatif-st-done') : ''}</td>`;
+        const first = `<tr data-loadout="${esc(r.id)}" data-status="${esc(r.status)}"><td>${i + 1}</td><td class="chg">${order(r)}${r.step ? ' ' + chip(esc(t('loadout.inPlan')), 'whatif-st-done') : ''}${r.quick ? ` <span class="small whatif-dim" data-quick>${esc(t('loadout.quick'))}</span>${help(esc(t('loadout.quickTip')))}` : ''}${chargeTexts(r).map((x) => `<div class="small whatif-dim" data-charge>${esc(localizeDesc(x, names))}</div>`).join('')}</td>`;
         // Not measured: the reason in place of its figures.
         if (!r.levels) return `${first}<td colspan="5" class="whatif-dim">${t('loadout.' + r.status, { ability: r.missing ? word(r.missing) : '' })}</td></tr>`;
         return `${first}${fresh(r)}${gainCell(r.gain, r.gainSe, t, floor)}<td class="num">${num(r.books)}</td><td class="num">${r.costBound === 'upper' ? '≤ ' : ''}${num(r.cost)}</td>${paysBack(r)}</tr>`;

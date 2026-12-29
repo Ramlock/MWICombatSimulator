@@ -25,7 +25,7 @@ check(melee.style === 'melee' && ranger.style === 'ranged' && fire.style === 'ma
 check(S.playerFit(setupOf(null), items).style === 'melee' && S.playerFit(setupOf(null), items).element === null && ranger.element === null, 'no weapon is melee; only a mage has an element');
 
 const corsair = byName('Corsair Helmet'), hood = byName('Acrobatic Hood');
-check(S.misfit(corsair, ranger) !== null, 'a melee helmet on a ranger is dropped (the owner\'s example: Corsair Helmet)');
+check(S.misfit(corsair, ranger) !== null, 'a melee helmet on a ranger is dropped (Corsair Helmet)');
 check(S.misfit(hood, ranger) === null, 'a ranged hood on a ranger is kept');
 check(S.misfit(corsair, melee) === null && S.misfit(hood, melee) !== null, 'the same two on a melee player: the other way round');
 check(S.misfit(corsair, fire) !== null && S.misfit(hood, fire) !== null, 'both are dropped for a mage');
@@ -90,7 +90,7 @@ const everyone = [melee, sword, spear, bare, ranger, fire, water, nature];
 const neutralAbilities = ['revive', 'toughness', 'precision', 'vampirism', 'insanity', 'invincible', 'fierce_aura', 'mystic_aura', 'speed_aura', 'guardian_aura', 'critical_aura'].filter((n) => abilities[A(n)]);
 check(neutralAbilities.length >= 10 && neutralAbilities.every((n) => everyone.every((f) => S.abilityMisfit(A(n), f) === null)), 'auras and buffs with no damage, no heal and not a tank buff stay for everyone (' + neutralAbilities.length + '): Toughness and Invincible included');
 
-// Rule H: a heal with no damage is for a mage only (the owner's pick "Drop both", 2026-11-17).
+// Rule H: a heal with no damage is for a mage only.
 const heals = Object.keys(abilities).filter((h) => abilities[h].abilityEffects?.some((e) => e.effectType.endsWith('/heal')) && !abilities[h].abilityEffects.some((e) => e.effectType.endsWith('/damage'))).map((h) => h.split('/').pop()).sort();
 check(heals.join() === 'heal,minor_heal,quick_aid,rejuvenate', 'the heals, read from the data: ' + heals.join());
 check(heals.every((n) => [melee, sword, spear, bare, ranger].every((f) => S.abilityMisfit(A(n), f)?.heal === true)), 'a melee or ranged player is not offered a heal');

@@ -9,7 +9,7 @@
 // Skip leaves a stage out: what stood before it goes on (nothing, for the first). Accept takes the best as they stand.
 import { playerFit, poolContext, abilityPool } from './stylefit.mjs';
 import { loadoutsOf, allowedOrders, firstLookLevel, measureRuns, loadoutCands } from './levers/loadout.mjs';
-import { meanEnemyHp } from './triggers.mjs';
+import { meanEnemyHp, zoneCharges } from './triggers.mjs';
 
 export const KEEP = 10, MAX_RUNS = 4, TANK_SETS = 20;
 export const TANK_ALONE_TWO_PASSES = true; // a tank playing alone gets the two passes of a tank in a party (sets, then specials); false: the full count in one stage
@@ -18,7 +18,7 @@ export const MEASURE = { seeds: [1], hours: 20 }; // the runs that measure an ab
 const setOf = (c) => [...c.abilities].sort().join(), loadoutOf = (c) => `${c.special}|${setOf(c)}`;
 
 // Resolves with result.loadout[player], or null when a stop ended a race. `race(cands, stage, several)`: core.mjs race(); `measure({ ability, ops })`: the
-// ability's mean hit and heal; `save(stage, rows, { kept, of })`: every loadout a stage tried, and how many go on.
+// ability's mean hit and heal; `save(stage, rows, { kept, of })`: every loadout a stage tried, and how many go on; it may answer a promise (the page's store).
 export async function searchLoadout({ setups, player, index, items, monsters, learned, rule, race, measure, save = () => {}, log = () => {} }) {
     const setup = setups.find((s) => s.name === player), fit = playerFit(setup, items);
     const pool = abilityPool(fit, poolContext(setups, player, items, { monsters, learned: learned ?? [] })), all = loadoutsOf(setup, pool), level = firstLookLevel(setup);
@@ -26,7 +26,7 @@ export async function searchLoadout({ setups, player, index, items, monsters, le
     if (!all.length) return out;
     const measured = {};
     for (const run of measureRuns(setup, pool, level)) measured[run.ability] = await measure(run);
-    const inputs = { enemyHp: meanEnemyHp(monsters), measured, partySize: setups.length };
+    const inputs = { enemyHp: meanEnemyHp(monsters), measured, partySize: setups.length, ...(zoneCharges(monsters) ? { charging: true } : {}) };
     out.inputs = inputs;
     const candsOf = (list) => loadoutCands(setup, list, { level, inputs });
 
@@ -36,7 +36,7 @@ export async function searchLoadout({ setups, player, index, items, monsters, le
         if (!res) return null;
         const best = res.skipped ? before : res.best;
         out.stages.push({ stage: name, rows: cands.length, loadouts: new Set(cands.map(unitOf)).size, out: cands.filter((c) => c.out).length, runs: cands.reduce((a, c) => a + (c.k || 0), 0), kept: best.length, ...(res.skipped ? { skipped: true } : {}) });
-        save(label, cands.map((c) => ({ id: c.id, runs: c.k || 0, net: c.est?.net ?? c.est?.gain ?? null, se: c.est?.netSe ?? c.est?.se ?? null, ...(c.out ? { beatenBy: c.beatenBy?.[0]?.id ?? null } : {}) })), { kept: best.length, of: out.stages.at(-1).loadouts });
+        await save(label, cands.map((c) => ({ id: c.id, runs: c.k || 0, net: c.est?.net ?? c.est?.gain ?? null, se: c.est?.netSe ?? c.est?.se ?? null, ...(c.out ? { beatenBy: c.beatenBy?.[0]?.id ?? null } : {}) })), { kept: best.length, of: out.stages.at(-1).loadouts });
         log(`${player} loadout ${name}: ${cands.length} rows, ${best.length} go on`);
         return best;
     }

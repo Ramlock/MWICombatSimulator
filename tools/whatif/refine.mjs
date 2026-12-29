@@ -1,4 +1,4 @@
-// A trigger step is shown final (his go 2026-11-11: "trigger steps are merged as the chain builds, not at the end"). When the greedy
+// A trigger step is shown final (merged as the chain builds, not at the end). When the greedy
 // step picks a trigger change, the owner's trigger is refined first, before the pick is checked and joins: the owner's local
 // candidates (coordinate-wise rounds, triggers.mjs localCands) are measured against the chain with the trigger as it stands, the best
 // accepted one is taken, and again, until none is accepted. The row is then one step, the owner's trigger from its value in the chain

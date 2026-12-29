@@ -47,7 +47,7 @@
 //   --error unpaired|paired      default unpaired (design revision 6). paired: se of per-seed differences, base on the variant's seed count (3.3 up to
 //                                revision 5); unpaired: sqrt(sv^2/kv + sb^2/kb) with the base on --base-mult x seeds, each new
 //                                run on the next seed its setup never ran (delta 4, with his point of 23:14 BRT); the unpaired
-//                                GAIN is the variant against the base on the variant's own seeds (his pick "Compare on the same seeds")
+//                                GAIN is the variant against the base on the variant's own seeds
 //   --base-mult <n>              base seeds per variant seed (they feed the error); default 1 when paired, 4 when unpaired
 //   --z 2                        profit goal: the party's shared loot gain or the buyer's net is above 0 by z errors, and the other is not below -(z/2) errors (acceptBoth)
 //   --max-up <n>                 enhance levers +1..+n per slot; not given: every level above the worn one the market sells (+1..+3 with no ask listed apart)
@@ -88,10 +88,9 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { readParty } from './variants.mjs';
-import { DEFAULT_PRICES, root, measureNeed, measureAbility, zoneMonsters, runParty, buildDtos, dungeonRun, loadPrices } from './engine.mjs'; // registers the loader hooks: the core is imported after it
+import { DEFAULT_PRICES, root, measureNeed, measureAbility, zoneMonsters, probeRun, buildDtos, dungeonRun, loadPrices } from './engine.mjs'; // registers the loader hooks: the core is imported after it
 import { parseFlags, makeArg } from './options.mjs';
 import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, createBreather, listenToRunner, sha1 } from './node-shell.mjs';
-const { default: Trigger } = await import(new URL('../../src/combatsimulator/trigger.js', import.meta.url));
 const { main } = await import('./core.mjs');
 import { loadScenario, createSyntheticPool, syntheticSim } from './synthetic.mjs';
 import { simVersion } from './simversion.cjs';
@@ -125,7 +124,7 @@ const seams = {
     store: createNodeStore(OUT, arg('cache-from', null)),
     pool, stop, hash: sha1,
     sink: createNodeSink(OUT),
-    sim: scenario ? syntheticSim({ runParty, measureNeed, zoneMonsters, buildDtos, runValue, Trigger }, scenario) : { runParty, measureNeed, measureAbility, zoneMonsters, buildDtos, runValue, Trigger },
+    sim: scenario ? syntheticSim({ probeRun, measureNeed, zoneMonsters, buildDtos, runValue }, scenario) : { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, runValue },
 };
 const outcome = await main(settings, seams);
 console.log(pool.summary());
