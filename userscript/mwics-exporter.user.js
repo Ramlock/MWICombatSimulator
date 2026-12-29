@@ -3712,9 +3712,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     let damage = null, items = null, lines = null;
     const turnedOff = (what, drop) => (err) => { console.error('[MWI Combat Tracker] ' + new Date().toISOString() + ' ' + what + ' turned off by an error; the recording goes on', err); drop(); };
     const damageWatch = {
-        start: (msg, t, self) => { if (items) items.start(msg, t, self); damage.watch.start(msg, t, self); if (panel) panel.schedule(); },
+        start: (msg, t, self, late) => { if (items) items.start(msg, t, self); damage.watch.start(msg, t, self, late); if (panel) panel.schedule(); },
         cast: (c) => { if (items) items.cast(c); damage.watch.cast(c); }, gain: (g) => damage.watch.gain(g), life: (c) => damage.watch.life(c), hit: (h) => damage.watch.hit(h),
-        update: (t) => { if (items) items.update(t); damage.watch.update(t); if (panel) panel.schedule(); },
+        update: (t, late) => { if (items) items.update(t); damage.watch.update(t, late); if (panel) panel.schedule(); },
         failed: turnedOff('damage panel', () => { dropPanel(); dropLines(); }),
     };
     function syncPanel() {
