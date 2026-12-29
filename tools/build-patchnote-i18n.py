@@ -9,8 +9,10 @@ src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
     "2026-12-29": [
+        "假设分析：搜索现在直接在本页面中运行，无需安装任何东西。只有在后台以低优先级搜索，以及按地点搜索时，才需要运行器",
         "假设分析：以星球利润为目标时，新的“技能组合”选项会尝试你的职业可用的所有完整技能组合，再尝试施放顺序，最后按你的实际等级检验最佳的十个，并计入能回本的技能书。此时它取代原来的技能、技能顺序和新技能三个选项",
         "假设分析：技能书和新技能现已纳入方案：搜索会算出能回本的等级数，并在其回本快于下一个最佳改动时购买。所有回本时间现以天、月或年显示，不带小数",
+        "假设分析：在有怪物会蓄力攻击的地方，搜索也会尝试把你的眩晕或沉默留到那一刻",
         "假设分析：每位玩家一行，带“模拟”和“搜索”两个开关，因此玩家可以参与战斗，而不为其尝试改动",
         "假设分析：本页面现在会自动找到你电脑上的运行器；只需点击一次“连接”并在浏览器中允许。旧版运行器需要重新下载",
         "假设分析：搜索从头到尾都让所有线程保持工作，不再等待每轮中最慢的一次运行",
@@ -349,8 +351,10 @@ EN = [
 
 PT = [
     [
+        "E se: a busca agora roda nesta página, sem instalar nada. O executor só é necessário para buscar em segundo plano com baixa prioridade e para a Busca por locais",
         "E se: para lucro em um planeta, a nova opção Loadout de técnicas testa todos os conjuntos completos de técnicas que sua classe pode usar, depois as ordens de uso, e confere os dez melhores nos seus níveis, com os livros que se pagam. Ali ela substitui Técnicas, Ordem das técnicas e Novas técnicas",
         "E se: livros de técnica e novas técnicas agora fazem parte do plano: a busca descobre quantos níveis se pagam e os compra quando se pagam mais rápido que a próxima melhor mudança. Todo retorno agora aparece em dias, meses ou anos, sem decimais",
+        "E se: onde um monstro carrega um ataque, a busca também testa guardar seu atordoamento ou silêncio para esse momento",
         "E se: cada jogador tem uma linha com duas opções, Simular e Buscar, então um jogador pode lutar junto sem que mudanças sejam testadas para ele",
         "E se: esta página agora encontra sozinha o executor no seu PC; clique em Conectar uma vez e permita no navegador. Um executor antigo precisa ser baixado de novo",
         "E se: a busca mantém todas as suas threads ocupadas do início ao fim, em vez de esperar a execução mais lenta de cada rodada",

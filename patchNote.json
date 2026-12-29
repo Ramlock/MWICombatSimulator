@@ -4,8 +4,10 @@
         "fork": "Ramlock",
         "notes":
         [
+            "What-if: the search now runs in this page, with nothing to install. The runner is only needed to search in the background at low priority, and for Search over places",
             "What-if: for profit on a planet, a new Ability loadout box tries every full set of abilities your class can use, then their cast orders, and checks the ten best at your own levels with the books that pay back. It replaces Abilities, Ability order and New abilities there",
             "What-if: ability books and new abilities are now part of the plan: the search finds how many levels pay back and buys them when they pay back sooner than the next best change. Every payback now reads in days, months or years, with no decimals",
+            "What-if: where a monster charges up an attack, the search also tries keeping your stun or silence for that moment",
             "What-if: each player has a line with two switches, Simulate and Search, so a player can fight along without changes being tried for them",
             "What-if: this page now finds a runner on your PC by itself; click Connect once and allow it in your browser. An older runner has to be downloaded again",
             "What-if: the search keeps all its threads busy from start to end, instead of waiting for the slowest run of each round",
