@@ -54,7 +54,7 @@ import { createRunQueue } from './queue.mjs';
 import { lootOf, suppliesOf, barsFrom, diffStat as diffStatBy, buyerNet, acceptBoth, scoreOf, rankEst, rankAcceptedFirst } from './buyer.mjs';
 import { makeArg, list } from './options.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs'; // the run key, shared with the places look (look.mjs)
-import { dungeonOf, dungeonFigures, refusalOf, keysRefusal, keysAgainstChests, tokensAtZero, goalFigure, TOKEN_VALUES, DUNGEON_GOALS, FAILED_RUNS_LIMIT } from '../../src/whatif/dungeon.mjs'; // a dungeon run's value, its goals and the failed-runs rule
+import { dungeonOf, dungeonFigures, runFigures, refusalOf, keysRefusal, keysAgainstChests, tokensAtZero, goalFigure, TOKEN_VALUES, DUNGEON_GOALS, FAILED_RUNS_LIMIT } from '../../src/whatif/dungeon.mjs'; // a dungeon run's value, its goals and the failed-runs rule
 import { zoneOf } from './zone-arg.mjs'; // --zone checked against the game's combat zones (Git Bash path conversion undone)
 import { gameMap, RULES } from './gameData.mjs'; // the game maps of the set the rules setting picks
 import abilitySlotsLevelRequirementList from '../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
@@ -1893,10 +1893,19 @@ export async function main(settings, seams) {
     // The step a books or loadout row names is then its row's number.
     function shownRows(result) {
         const view = result.steps.length && planRows ? planRows() : null;
-        if (!view?.stale.some(Boolean)) return { steps: [...result.steps] };
+        if (!view?.stale.some(Boolean)) return { steps: withRuns(result.steps, view) };
         const at = (s) => view.rows.findIndex((r) => r.step === s - 1) + 1, renumber = (r) => (r.step ? { ...r, step: at(r.step) } : r);
-        return { steps: view.steps, searchSteps: [...result.steps], ...(result.books ? { books: result.books.map(renumber) } : {}),
+        return { steps: withRuns(view.steps, view), searchSteps: [...result.steps], ...(result.books ? { books: result.books.map(renumber) } : {}),
             ...(result.loadout ? { loadout: Object.fromEntries(Object.entries(result.loadout).map(([p, l]) => [p, l.final ? { ...l, final: l.final.map(renumber) } : l])) } : {}) };
+    }
+    // In a dungeon each chosen change carries how the party's runs go with it and every change above it (`dungeon`: runFigures), from the check runs already
+    // made of that setup. A row whose setup was never run as a whole (a books row is measured alone against the start) carries none; nothing is run for it.
+    function withRuns(steps, view) {
+        if (!dungeon || !view) return [...steps];
+        return steps.map((s, i) => {
+            const id = keyOf([...view.under[i], ...rowOps(view.rows[i])]) + '#', cps = sureSeeds(SURE_MAX).map((seed) => cache.get(id + seed)?.byHours[fin.h]).filter(Boolean);
+            return cps.length ? { ...s, dungeon: runFigures(cps, (df) => tMult(coverage, df)) } : s;
+        });
     }
     // Hands the snapshot to the sink (the Node shell sends it to the runner when there is an IPC channel).
     function publish(result) {

@@ -5,7 +5,7 @@
 // The optimizer's flags a request may set (camelCase or dashed). --out, --setups, --export and --prices are set by the shell itself;
 // --cache-from is not offered (it reads arbitrary files).
 // The rounds options (unit-hours ... confirm-seeds, confirm-hours) are the search's named options; `stages` and `keep` are still accepted and ignored by the search.
-export const PASS = ['unit-hours', 'first-seeds', 'round-seeds', 'leaders', 'pause-mult', 'coverage', 'reading-step', 'reading-min', 'near-runs', 'lock-rule', 'max-rounds', 'confirm-seeds', 'confirm-hours', 'players', 'levers', 'goal', 'stages', 'keep', 'error', 'base-mult', 'z', 'max-up', 'swaps', 'swap-levels', 'sell-down', 'slots', 'only-candidates', 'max-steps', 'max-payback', 'min-gain-pct', 'jobs', 'max-minutes', 'confirm-seed-offset', 'skill-up', 'skill-left', 'charms', 'house-rooms', 'house-up', 'ability-steps', 'book-levels', 'shrine-cap', 'shrine-steps', 'probe', 'trigger-owners', 'trigger-fixed', 'budget', 'comdrop', 'comexp', 'moopass', 'seals', 'cowbells', 'tier', 'zone', 'rules'];
+export const PASS = ['unit-hours', 'first-seeds', 'round-seeds', 'leaders', 'pause-mult', 'coverage', 'reading-step', 'reading-min', 'near-runs', 'lock-rule', 'max-rounds', 'confirm-seeds', 'confirm-hours', 'players', 'levers', 'goal', 'stages', 'keep', 'error', 'base-mult', 'z', 'max-up', 'swaps', 'swap-levels', 'sell-down', 'slots', 'only-candidates', 'max-steps', 'max-payback', 'min-gain-pct', 'jobs', 'max-minutes', 'confirm-seed-offset', 'skill-up', 'skill-left', 'charms', 'house-rooms', 'house-up', 'ability-steps', 'book-levels', 'shrine-cap', 'shrine-steps', 'probe', 'trigger-owners', 'trigger-fixed', 'budget', 'comdrop', 'comexp', 'moopass', 'seals', 'cowbells', 'tokens', 'tier', 'zone', 'rules'];
 const dashed = (k) => k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
 const RESERVED = new Set(['synthetic', 'setups', 'options', 'budgets', 'export', 'prices', 'marketplace', 'triggerCands', 'trigger-cands']);
 export const SAFE_NAME = /^[^\\/:*?"<>|\r\n]+$/;
@@ -20,9 +20,9 @@ export const searchIdWith = (sha1, body, version = null) => sha1(searchText(body
 
 // The settings of a request the window's summary bar shows (goal, zone and tier, budgets, payback limit, levers): its own fields, never the setups,
 // prices or exports. The status of a search and a saved report served by /api/results/<id> carry it as `request` (from the search's stored request, on the runner and in the page alike).
-// simulatedOnly: the party's players the search was told not to search, only when there are any.
+// simulatedOnly: the party's players the search was told not to search, only when there are any. tokens: 'zero' when a dungeon's tokens were counted as 0, else left out.
 const simulatedOnlyOf = (body) => (Array.isArray(body?.players) && Array.isArray(body?.setups) ? body.setups.map((s) => s?.name).filter((n) => !body.players.includes(n)) : []);
-export const requestShown = (body) => ({ goal: body?.goal ?? null, zone: body?.options?.zone ?? null, tier: body?.options?.tier ?? null, budgets: body?.budgets ?? {}, players: body?.players ?? Object.keys(body?.budgets ?? {}), levers: body?.levers ?? [], maxPayback: body?.maxPayback ?? null, ...(simulatedOnlyOf(body).length ? { simulatedOnly: simulatedOnlyOf(body) } : {}) });
+export const requestShown = (body) => ({ goal: body?.goal ?? null, zone: body?.options?.zone ?? null, tier: body?.options?.tier ?? null, budgets: body?.budgets ?? {}, players: body?.players ?? Object.keys(body?.budgets ?? {}), levers: body?.levers ?? [], maxPayback: body?.maxPayback ?? null, ...(body?.options?.tokens === 'zero' ? { tokens: 'zero' } : {}), ...(simulatedOnlyOf(body).length ? { simulatedOnly: simulatedOnlyOf(body) } : {}) });
 
 // The check on a party's setups (a search's, and a run of places').
 export function checkSetups(setups) {

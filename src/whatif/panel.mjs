@@ -13,6 +13,7 @@ import { guildLevels } from '../guildLevels.mjs';
 import { paybackDays, paybackUnit, HORIZON_DAYS } from './payback.mjs';
 import { FIGURE_MIN_SEEDS, figureSeeds, hasFigure, isRough } from './figure.mjs';
 import { LOADOUT_BOX_TICKED, isLoadoutStage, isLoadoutPart, loadoutStageLabel, partLabel, partTip, partBits, loadoutText, renderLoadoutRounds, renderLoadouts } from './loadoutPanel.mjs'; // the ability loadout search's blocks
+import { hasBuyer, goalKey, dungeonChips, runLine, stepHead, stepCells, refusedBlock } from './dungeonPanel.mjs'; // a dungeon's parts of the result
 
 // The optimizer's levers (tools/whatif/optimize.mjs LEVERS), in the order the window lists them. Seals and the
 // Labyrinth are not levers. Ability books are two boxes: `abilitylevels` (books on the abilities held) and `books` (a new ability in a slot,
@@ -103,6 +104,7 @@ function figCell(html, t, seeds = null) {
 }
 const pmCell = (v, half, t, seeds = null) => figCell(pm(v, half), t, seeds);
 // A rough figure (figure.mjs isRough): the number and its ± as they are, never "≈ 0" (nearly every range reaches 0 that early), with no gain or loss colour; its row is greyed (whatif-rough).
+export const plainFig = (v, half) => roughFig(v, half); // the same for a figure that is no gain (dungeonPanel.mjs)
 const roughFig = (v, half) => (!Number.isFinite(v) ? '—' : half > 0 ? num(fit(v, half)) + ' ± ' + marginHtml(fit(v, half), half) : num(v));
 const roughCell = (html) => `<td class="num">${html}</td>`;
 // One figure in a line of text: "no change", or "<value> ± <error>".
@@ -185,8 +187,9 @@ export function noAbilityList(searched, tick) {
 // comDrop, comExp (levels, 0 = off) and mooPass: the page's community buffs and MooPass, as its own simulation uses them (getSimExtra). Sent only where they
 // differ from what a search runs with when it is told nothing (COMMUNITY_LEVEL, no MooPass), so a request at those values is the one it always was: same id, same runs.
 // seals: the seals ticked on the page (seals.mjs sealsOf), sent only when at least one is.
+// tokens: how a dungeon's tokens are counted, sent only when they count as 0 ('zero').
 export const COMMUNITY_LEVEL = 20;
-export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass, seals, cowbells }) {
+export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass, seals, cowbells, tokens }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
@@ -201,6 +204,7 @@ export function searchBody({ slots, players, goal, budgets, levers, zone, tier, 
     if (seals) options.seals = seals;
     // The page's Cowbell setting (Price Settings): sent only when on, so a request with it off, and its search id, is the one it was before the setting.
     if (cowbells === true) options.cowbells = true;
+    if (tokens === 'zero') options.tokens = 'zero';
     const searched = setups.map((s) => s.name).filter((n) => !players || players.includes(n));
     const ofSearched = (map) => Object.fromEntries(Object.entries(map || {}).filter(([n]) => searched.includes(n)));
     const body = { setups, options, goal, budgets: ofSearched(budgets), levers, players: searched };
@@ -362,7 +366,7 @@ export function renderProgress(status, t, pressed = null, stopping = false, name
     const p = status.progress || {};
     if (Array.isArray(p.parts) && p.parts.length) return renderParts(status, t, pressed, stopping, names, charts);
     const parts = [`<b>${esc(t('state.' + status.state))}</b>`];
-    if (p.stage) parts.push(esc(t('progress.stage')) + ' ' + esc(p.stage));
+    if (p.stage) parts.push(p.stage === 'dungeon' ? esc(t('dungeon.stage')) : esc(t('progress.stage')) + ' ' + esc(p.stage));
     if (p.candidatesLeft !== undefined) parts.push(esc(t('progress.candidatesLeft')) + ' ' + num(p.candidatesLeft));
     if (p.runsPlanned !== undefined) parts.push(esc(t('progress.runs')) + ' ' + num(p.runsDone) + ' / ' + num(p.runsPlanned));
     if (p.secondsPerRun !== undefined) parts.push(esc(t('progress.secondsPerRun')) + ' ' + num(p.secondsPerRun));
@@ -546,7 +550,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export function renderRoundChips(round, t, live = false) {
     if (!round || !Array.isArray(round.pools)) return '';
-    const c = round.candidates || {}, limit = round.limit, unit = round.goal === 'profit' ? 'rounds.limitDay' : 'rounds.limitHour';
+    const c = round.candidates || {}, limit = round.limit, unit = { profit: 'rounds.limitDay', tokens: 'rounds.limitDay', runs: 'rounds.limitRuns' }[round.goal] ?? 'rounds.limitHour';
     const one = (name, k, v, cls = '', tip = '') => `<span data-round-chip="${name}">${chip(`<span class="whatif-chip-k">${esc(k)}</span> <b>${v}</b>`, cls, esc(tip))}</span>`;
     const chips = [];
     if (Number.isFinite(limit?.pct)) {
@@ -591,7 +595,7 @@ export function renderRounds(round, t, names = null) {
         const width = Number.isFinite(p.rangeWidth) ? ' · ' + (Number.isFinite(p.rangeWidthPrev) ? t('rounds.rangeWidthWas', { now: plainNum(p.rangeWidth), before: plainNum(p.rangeWidthPrev) }) : t('rounds.rangeWidth', { now: plainNum(p.rangeWidth) })) : '';
         const counts = prov ? plural(t, 'rounds.poolSize', p.size, { n: p.size }) : t('rounds.poolCounts', { contending: p.contending, paused: p.paused });
         // A pool the core has not sorted yet (no row has enough runs for a figure; `sortedBy` null, the column it will sort by in `sortPending`) keeps the build order.
-        const colName = (c) => t(c === 'reading' ? 'col.partyGain' : c === 'buyerNet' ? 'col.buyerGain' : 'rounds.col.' + c);
+        const colName = (c) => t(c === 'reading' ? goalKey('col.partyGain', round.goal) : c === 'buyerNet' ? 'col.buyerGain' : 'rounds.col.' + c);
         const order = p.sortedBy ? ' · ' + t('rounds.sortedBy', { col: colName(p.sortedBy) }) : p.sortPending ? ' · ' + t('rounds.sortedByLater', { col: colName(p.sortPending) }) : '';
         const title = `${esc(t('rounds.pool.' + kind))}</b> ${owner ? chip(esc(who(owner))) : ''}${prov ? chip(esc(counts)) : chip(`<span class="whatif-chip-k">${esc(t('progress.col.contending'))}</span> ${num(p.contending)}`) + chip(`<span class="whatif-chip-k">${esc(t('progress.col.paused'))}</span> ${num(p.paused)}`) + (p.near ? chip(`<span class="whatif-chip-k">${esc(t('rounds.near'))}</span> ${num(p.near)}`) : '')}${order ? chip(esc(order.replace(/^ · /, ''))) : ''}${help(esc(width.replace(/^ · /, '')))}<b>`;
         // A candidate ruled out is not listed (the heading counts it).
@@ -627,7 +631,7 @@ export function renderRounds(round, t, names = null) {
             const hours = Number.isFinite(l.hours) ? `<td class="num" title="${esc(t('rounds.hoursTitle', { search: formatNumber(l.searchHours), fresh: formatNumber(l.readHours) }))}">${num(l.hours)}</td>` : '<td class="num">—</td>';
             return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${rough || !hasFigure(l) ? ' class="whatif-rough"' : l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${figures}<td data-row-state="${state}">${chip(esc(status), 'whatif-st-' + state, esc(statusTip))}</td></tr>`;
         }).join('');
-        const head2 = `<th class="num c-cost">${esc(t('rounds.col.cost'))}</th><th class="num c-hours">${esc(t('rounds.col.hours'))}</th>${gainTh(t, 'partyGain', ' c-gain')}${gainTh(t, 'buyerGain', ' c-gain')}<th class="num c-pay">${esc(t('rounds.col.payback'))}</th><th class="c-status">${esc(t('rounds.col.status'))}</th>`;
+        const head2 = `<th class="num c-cost">${esc(t('rounds.col.cost'))}</th><th class="num c-hours">${esc(t('rounds.col.hours'))}</th>${gainTh(t, goalKey('partyGain', round.goal), ' c-gain')}${gainTh(t, 'buyerGain', ' c-gain')}<th class="num c-pay">${esc(t('rounds.col.payback'))}</th><th class="c-status">${esc(t('rounds.col.status'))}</th>`;
         const thead = bySlot ? `<tr>${titleTh}${head2.replace(/<th /g, '<th rowspan="2" ')}</tr><tr>${slotHead}</tr>` : `<tr>${titleTh}${head2}</tr>`;
         return `<div class="whatif-sec">${listTable(t, leaders.length, () => `<table class="whatif-table"><thead>${thead}</thead><tbody>${rows}</tbody></table>`)}</div>`;
     }).filter((h, i, all) => !(i > 0 && h.includes('data-none') && all[i - 1].includes('data-none'))).join(''); // a run of empty pools is ONE "None." line, not one per pool
@@ -898,7 +902,7 @@ export function bestBlock(result, t, names = null, running = false, floor = null
             const plainPm = (v, half) => (Number.isFinite(v) ? formatNumber(fit(v, half)) +(half > 0 ? ' ± ' + (Math.abs(v) <= half ? formatNumber(fit(half, half)) : marginText(fit(v, half), half)) : '') : '—');
             const tip = !unclear ? '' : e.loses ? t('rounds.status.losesTip') : t('rounds.status.bestTip', {
                 items: (e.candidate || []).map((x) => names?.get('itemNames', slugOf(x.item)) ?? slugOf(x.item)).join(', ') || '—',
-                figures: e.tooFew ? t('rounds.tooFew') : `${t('col.partyGain')} ${plainPm(e.gainPerUser, halfOf(e.low, e.high))}; ${t('col.buyerGain')} ${plainPm(e.buyerNet, halfOf(e.netLow, e.netHigh))}`,
+                figures: e.tooFew ? t('rounds.tooFew') : `${t(goalKey('col.partyGain', result.goal))} ${plainPm(e.gainPerUser, halfOf(e.low, e.high))}; ${t('col.buyerGain')} ${plainPm(e.buyerNet, halfOf(e.netLow, e.netHigh))}`,
                 n: e.readingSeeds ?? 0 });
             const few = unclear ? `<br><span class="whatif-dim small" data-best-status="${e.loses ? 'loses' : 'zero'}" title="${esc(tip)}">${esc(t(e.loses ? 'rounds.status.loses' : 'rounds.status.zero'))}</span>` : '';
             let nums, note = '';
@@ -926,7 +930,7 @@ export function bestBlock(result, t, names = null, running = false, floor = null
         const soFar = (endedRound === undefined && who.some((p) => per[p].soFar) ? chip(esc(t('result.soFar')), 'whatif-st-running', esc(t(running === 'stopped' ? 'result.stoppedMark' : 'result.running'))) : '')
             + (endedRound !== undefined ? `<span data-ended="${kind}">${chip(esc(t('progress.st.ended')))}${help(esc(endedText(t, endedRound, result.endedBySkip?.[kind])))}</span>` : '');
         if (!who.length) return `<div class="whatif-h whatif-chips" data-best="${kind}" data-best-none><span>${esc(label)}</span>${chip(esc(t('result.noChange')))}${soFar}</div>`;
-        const head = `<th>${esc(t('col.player'))}</th>` + Array.from({ length: slots }, (_, i) => `<th>${esc(t('result.slot', { n: i + 1 }))}</th>`).join('') + colHead(t) + '<th></th>';
+        const head = `<th>${esc(t('col.player'))}</th>` + Array.from({ length: slots }, (_, i) => `<th>${esc(t('result.slot', { n: i + 1 }))}</th>`).join('') + colHead(t, result.goal) + '<th></th>';
         // The search picks on its own runs and the rounds table orders by the fresh ones: when a player's pick is not the table's first row, one line says so.
         const pickNote = who.some((p) => per[p].soFar && per[p].notFirst) ? `<div class="small text-secondary" data-best-note="${kind}">${esc(t('result.pickNote'))}</div>` : '';
         return `<div class="whatif-h whatif-chips"><span>${esc(label)}</span>${soFar}</div><table class="table table-sm whatif-table whatif-best-table" data-best="${kind}"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>${pickNote}`;
@@ -957,7 +961,7 @@ function foldLine(id, heading, note, show, hide, n = null) {
 // rangeOf, the buyer's gain per day on the profit goal, per user on another), as HTML. One function for the result's lists and the progress row's tip.
 function endingText(a, t, goal) {
     const r = a.range || {}, nums = { low: num(r.low), high: num(r.high), floor: num(r.floor) };
-    if (a.ending === 'small') return t(goal === 'exp' ? 'result.ending.smallExp' : 'result.ending.small', nums);
+    if (a.ending === 'small') return t(hasBuyer(goal) ? 'result.ending.small' : 'result.ending.smallExp', nums);
     return a.ending === 'loss' || a.ending === 'unsure' ? t('result.ending.' + a.ending, nums) : a.ending === 'slow' ? esc(t('result.ending.slow')) : '—';
 }
 // The same as a chip with its tooltip (the result's "Why" column); an older result with no ending shows a dash.
@@ -982,8 +986,8 @@ function listTable(t, count, table) {
     if (count > 0) return table();
     return `<div class="whatif-dim" data-none>${esc(t('result.none'))}</div>`;
 }
-const colHead = (t) => [
-    gainTh(t, 'partyGain'), gainTh(t, 'buyerGain')].join('');
+const colHead = (t, goal) => [
+    gainTh(t, goalKey('partyGain', goal)), gainTh(t, 'buyerGain')].join('');
 // The two gain column heads (name and tooltip): the one definition every table with these columns uses (the rounds table too).
 function gainTh(t, key, cls = '') { return `<th class="num${cls}">${esc(t('col.' + key))}${help(esc(t('col.' + key + 'Tip')))}</th>`; }
 
@@ -1039,7 +1043,7 @@ function changesBlock(result, t, shown, td) {
         if (!w) return esc(t('result.ch.state.' + e.state));
         const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
         const by = (w.by || []).map(name).join(', ');
-        const main = w.out === 'bar' ? t(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', { bar: num(w.bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by });
+        const main = w.out === 'bar' ? t(goalKey(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', result.goal), { bar: num(w.bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by });
         return main + ' · ' + at;
     };
     const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];
@@ -1066,13 +1070,20 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     const shown = (row) => arrowed(esc(localizeDesc(row.desc, names, row.player ? [row.player, ...known] : known, row.player)));
     // Goal and zone show once, in the summary bar over the result (or in the open setup form); the result's own row keeps the base profit.
     const base = zoneBase(result);
-    if (base !== null) topChips.push(chip(`<span class="whatif-chip-k">${esc(t('result.baseProfit'))}</span> ${num(base)}`, '', esc(t('result.baseProfitTip'))));
+    const inDungeon = dungeonChips(result, t, names);
+    if (inDungeon.length) topChips.push(...inDungeon);
+    else if (base !== null) topChips.push(chip(`<span class="whatif-chip-k">${esc(t('result.baseProfit'))}</span> ${num(base)}`, '', esc(t('result.baseProfitTip'))));
     if (result.options?.cowbells === true) topChips.push(cowbellsChip(t));
     const topAt = L.length;
-    if (result.goal !== 'exp' && Number.isFinite(result.basePerUser) && result.basePerUser < 0) L.push(`<div class="mb-2 whatif-warn whatif-callout">${esc(t('result.baseLoses'))}</div>`);
+    if (hasBuyer(result.goal) && Number.isFinite(result.basePerUser) && result.basePerUser < 0) L.push(`<div class="mb-2 whatif-warn whatif-callout">${esc(t('result.baseLoses'))}</div>`);
     const prices = pricesLine(result, t, now);
     const pricesChip = prices ? `<span data-prices-stale>${chip(esc(t('result.pricesChip')), 'whatif-chip-warn', esc(prices.replace(/<[^>]+>/g, '')))}</span>` : '';
-    const goalExp = result.goal === 'exp';
+    const goalExp = !hasBuyer(result.goal); // EXP and a dungeon's own goals: no buyer's gain, no payback
+    // A dungeon the search did not go into: the reason, the figures it has and what a run is worth, and nothing of a search.
+    if (result.refused) {
+        if (pricesChip) topChips.push(pricesChip);
+        return (topChips.length ? `<div class="mb-2 whatif-chips whatif-context">${topChips.join('')}</div>` : '') + refusedBlock(result, t, names) + runLine(result, t, names);
+    }
     // The size floor of the "no change" rule, worked out once here and passed down to every figure with an error.
     const floor = Number.isFinite(result.basePerUser) ? result.basePerUser / 10000 : null;
     const bestAt = L.length;
@@ -1089,7 +1100,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (!result.steps?.length && !soFar.length) { if (!running) L.push(`<div class="text-secondary" data-no-steps="${noStepsWhy(result)}">${noStepsText(result, t)}</div>`); }
     else {
         L.push('<table class="table table-sm whatif-table"><thead><tr>' +
-            ['#', t('col.player'), t('col.change')].map((h) => `<th>${esc(h)}</th>`).join('') + colHead(t) + [t('col.cost'), t('col.payback')].map((h) => `<th class="num">${esc(h)}</th>`).join('') +
+            ['#', t('col.player'), t('col.change')].map((h) => `<th>${esc(h)}</th>`).join('') + colHead(t, result.goal) + stepHead(result, t) + [t('col.cost'), t('col.payback')].map((h) => `<th class="num">${esc(h)}</th>`).join('') +
             `<th>${esc(t('col.costPath'))}</th><th></th></tr></thead><tbody>`);
         // One row of the chosen changes: a confirmed step (its number, its fresh reading, its Apply button) or a "so far" row (no number, its figure so far,
         // the "so far" mark where the Apply button stands: it can never be applied or read as final).
@@ -1105,9 +1116,10 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
             const num1 = `<td>${s.soFar ? '' : i + 1}</td>`, marks = `${s.acceptedAsIs ? asIsMark(t) : ''}${bookStep(s)}${mergedNote(s)}`;
             const gains = s.rough ? roughCell(roughFig(s.gainPerUser, s.sePerUser)) + roughCell(goalExp ? '—' : roughFig(s.buyerNet, s.buyerNetSe)) : gainCells(s, goalExp, t, floor, true);
+            const runs = stepCells(result, s);
             const pays = s.rough ? roughCell(paybackCell(s, t)) : paybackTd(s, goalExp, t, true, floor);
-            if (Array.isArray(s.members) && s.members.length > 1) return setRows(s, { cls, num1, marks, gains, pays, end });
-            return `<tr${cls}>${num1}<td>${esc(s.player)}</td><td class="chg">${shown(s)}${marks}</td>${gains}<td class="num">${costCell(s)}</td>${pays}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
+            if (Array.isArray(s.members) && s.members.length > 1) return setRows(s, { cls, num1, marks, gains: gains + runs, pays, end });
+            return `<tr${cls}>${num1}<td>${esc(s.player)}</td><td class="chg">${shown(s)}${marks}</td>${gains}${runs}<td class="num">${costCell(s)}</td>${pays}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
         };
         // A step that holds a set accepted together: one line per change under its player, each change with how it is bought and each player with their own cost (the
         // sum on hover); what is the whole set's (its number, gains, payback and button) stands once beside the lines. On hover of a change: each member's own gain
@@ -1134,13 +1146,14 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         soFar.forEach((s, i) => L.push(stepRow(s, i)));
         L.push('</tbody></table>');
     }
+    L.push(runLine(result, t, names));
     const confAt = L.length;
     const c = result.confirmation;
     if (c) {
         // With the per-player lines the party payback is dropped (each line has its own buyer's payback); an older result keeps it.
         const perPlayer = !goalExp && !!c.buyerByPlayer;
         const bound = (result.steps || []).some(upper) ? 'upper' : undefined;
-        if (!perPlayer) L.push(`<div class="mb-2">${esc(t(goalExp ? 'result.confirmed' : 'result.confirmedParty'))}: <b>${figure(c.gainPerUser, c.sePerUser, t, floor)}</b> ${esc(t('result.perUserDay'))}, ` +
+        if (!perPlayer) L.push(`<div class="mb-2">${esc(t(goalExp ? 'result.confirmed' : 'result.confirmedParty'))}: <b>${figure(c.gainPerUser, c.sePerUser, t, floor)}</b> ${esc(t(result.goal === 'runs' ? 'result.perHour' : 'result.perUserDay'))}, ` +
             `${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}, ${esc(t('col.payback'))} ${paybackCell({ payback: confirmedPayback(c.payback), costBound: bound, cost: c.cost }, t, [c.gainPerUser, c.sePerUser], floor)}</div>`);
         if (perPlayer) {
             // One table: Player, the buyer's gain per day and its error, the days he takes to pay back (a player who bought nothing, his running
@@ -1188,7 +1201,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (!result.singles?.length) { if (!running) D.push(foldLine(null, esc(t('result.singles')), singlesNote) + `<div class="text-secondary">${yet ? plural(t, 'result.noSinglesYet', result.singlesNotShown, { n: num(result.singlesNotShown), need: num(readMin) }) : esc(t('result.noSingles'))}</div>`); }
     else if (running && !anySingles) { /* only the foods and drinks fillings are in so far: they are not a table */ }
     else {
-        const eachHead = '<thead><tr>' + [t('col.player'), t('col.change')].map((h) => `<th>${esc(h)}</th>`).join('') + colHead(t) + [t('col.cost'), t('col.payback')].map((h) => `<th class="num">${esc(h)}</th>`).join('') + `<th>${esc(t('col.costPath'))}</th>` + '<th></th></tr></thead>';
+        const eachHead = '<thead><tr>' + [t('col.player'), t('col.change')].map((h) => `<th>${esc(h)}</th>`).join('') + colHead(t, result.goal) + [t('col.cost'), t('col.payback')].map((h) => `<th class="num">${esc(h)}</th>`).join('') + `<th>${esc(t('col.costPath'))}</th>` + '<th></th></tr></thead>';
         // Accepted rows first; the grey rows sit in a second body, collapsed behind one toggle (N is a row count).
         const row = (s, i) => `<tr${s.accepted ? '' : ' class="whatif-weak"'}><td>${esc(s.player)}</td><td class="chg">${shown(s)}</td>` +
             gainCells(s, goalExp, t, floor) + `<td class="num">${costCell(s)}</td>${paybackTd(s, goalExp, t, false, floor)}` + pathCell(s, t) +
@@ -1246,7 +1259,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
             const buyer = Number.isFinite(f.buyerNet) && !goalExp ? figure(f.buyerNet, f.buyerNetSe, t, floor) : '—';
             return `<tr>${td(esc(a.player))}${td(shown(a))}${td(chip(at, '', esc(t('result.' + key + 'Tip'))))}${td(why)}${td(figure(f.gainPerUser, f.sePerUser, t, floor), true)}${td(buyer, true)}</tr>`;
         };
-        const ncHead = [H.player, H.change, [t('progress.col.stage')], [t('result.endingCol')], [t('col.partyGain'), true], [t('col.buyerGain'), true]];
+        const ncHead = [H.player, H.change, [t('progress.col.stage')], [t('result.endingCol')], [t(goalKey('col.partyGain', result.goal)), true], [t('col.buyerGain'), true]];
         // A change its check could not tell (ending 'unsure') was not refuted: it is listed apart, never with the loss and too-small ones.
         const told = result.notConfirmed.filter((a) => a.ending !== 'unsure'), unsure = result.notConfirmed.filter((a) => a.ending === 'unsure');
         const inRace = told.filter((a) => a.inRace), confirmed = told.filter((a) => !a.inRace);
@@ -1271,11 +1284,11 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
 }
 
 // The party base profit per user the search compared against (result.basePerUser, already per user; profit goal only), for the
-// base-profit chip; null when the result holds no zone (an older result), the goal is exp, or the figure is missing.
+// base-profit chip; null when the result holds no zone (an older result), the goal is another than profit, or the figure is missing.
 function zoneBase(result) {
     const hrid = result?.options?.zone;
     if (typeof hrid !== 'string' || !hrid) return null;
-    return result.goal !== 'exp' && Number.isFinite(result.basePerUser) ? result.basePerUser : null;
+    return hasBuyer(result.goal) && Number.isFinite(result.basePerUser) ? result.basePerUser : null;
 }
 
 // The mark of a result that counts a loose Cowbell as Coin (the page's setting was on when it was started; result.options.cowbells, and a run of places' record).
