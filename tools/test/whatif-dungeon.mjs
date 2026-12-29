@@ -1,6 +1,6 @@
 // Test: dungeons in the what-if (docs/codebase/whatif-dungeons.md): what one completed run is worth and the keys it takes (src/whatif/dungeon.mjs), the
-// engine's checkpoint of a dungeon (tools/whatif/engine.mjs: runs an hour, no monster loot, keys, tokens), the three goals and the refusal of a tier the
-// party often fails (tools/whatif/core.mjs, on the synthetic pool), and two short real runs. Generic parties and prices only.
+// engine's checkpoint of a dungeon (tools/whatif/engine.mjs: runs an hour, no monster loot, keys, tokens), the three goals, what is refused and what a tier
+// the party fails is ranked by (tools/whatif/core.mjs, on the synthetic pool), and two short real runs. Generic parties and prices only.
 // Usage: node tools/test/run-tests.mjs whatif-dungeon.mjs        Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import fs from 'node:fs';
@@ -114,7 +114,18 @@ const snap = { simulatedTime: 10 * HOUR, lastEncounterFinishTime: 10 * HOUR, enc
     const f = D.dungeonFigures([cp(8), cp(0)], () => 2);
     check('the failed share is of all the runs, with its margin from the seeds', close(f.failedShare.v, 0.04) && close(f.failedShare.pm, 0.08), JSON.stringify(f.failedShare));
     check('the mean wave is of all the runs too: a failed one at 26 of 51 takes 25 waves off, 4 % of them 1 wave, its margin 2', close(f.wave.v, 50) && close(f.wave.pm, 2) && f.lastWave === 50, JSON.stringify(f.wave));
-    check('the limit: 5 % failed is searched, more is not', D.FAILED_RUNS_LIMIT === 0.05 && D.refusalOf(D.dungeonFigures([cp(5), cp(5)], () => 2), 'profit') === null && D.refusalOf(D.dungeonFigures([cp(5), cp(6)], () => 2), 'profit').reason === 'failed-runs');
+    check('a tier the party fails is searched, however many of its runs fail', D.FAILED_RUNS_LIMIT === 0.05 && [5, 6, 50, 100].every((n) => D.refusalOf(D.dungeonFigures([cp(n), cp(n)], () => 2), 'profit') === null));
+    // 8 of 100 failed at wave 26, then 100 of 100: 92 of 200 finished, (92 x 51 + 108 x 26) / 200 waves.
+    const r = D.runsOf([cp(8), cp(100)]);
+    check('runsOf: the finished share and the mean wave over all the runs; no run ended reads 0', close(r.share, 0.46) && close(r.wave, 37.5) && JSON.stringify(D.runsOf([{ dungeon: { completed: 0, failed: 0, wave: null } }])) === '{"share":0,"wave":0}', JSON.stringify(r));
+}
+{
+    // What ranks a stage: the last row that would go on decides.
+    const row = (share, wave) => ({ share, wave }), of = (keep, ...rows) => D.measureOf('profit', [{ rows, keep }]);
+    check('measure: the waves up to 5 % finished runs, the goal above', of(1, row(0.05, 30)) === 'wave' && of(1, row(0.051, 30)) === 'profit' && of(1, row(0, 10)) === 'wave');
+    check('measure: judged at the last row that would go on, by the waves, not at the best one', of(2, row(0.6, 45), row(0, 20), row(0, 25)) === 'wave' && of(2, row(0.6, 45), row(0, 20), row(0.3, 40)) === 'profit' && of(5, row(0.6, 45), row(0, 20)) === 'wave');
+    check('measure: with several places decided apart, one that still fails has them all ranked by the waves', D.measureOf('runs', [{ rows: [row(1, 51)], keep: 1 }, { rows: [row(0, 12)], keep: 1 }]) === 'wave' && D.measureOf('runs', [{ rows: [row(1, 51)], keep: 1 }]) === 'runs');
+    check('measure: EXP is paid in failed runs too, so it always ranks by itself', D.measureOf('exp', [{ rows: [row(0, 5)], keep: 1 }]) === 'exp');
 }
 
 // ---- The search, on the synthetic pool ----
@@ -123,25 +134,36 @@ const scenario = loadScenario(path.join(root, 'tools/test/synthetic/scenario.jso
 const DEN = { zone: '/actions/combat/chimerical_den', tier: 0, levers: ['equip'], 'max-steps': 1 };
 const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ...scenario.model, dungeon: { completedPerHour: 6, failedShare: 0, tokenValuePerDay: 900000, ...dungeon } } });
 {
-    const r = await runSynthetic(withDungeon({ failedShare: 0.2 }), DEN);
-    check('a tier with 20 % failed runs is measured and not searched: only the base\'s 16 runs, the reason in the result', !r.outcome.stopped && r.runs === 16 && r.result.refused?.reason === 'failed-runs' && close(r.result.refused.failedShare.v, 0.2, 0.01) && r.result.refused.limit === 0.05 && r.result.steps.length === 0 && r.result.singles.length === 0, `runs ${r.runs} ${JSON.stringify(r.result?.refused)}`);
-    check('its figures are still there, in the result and in result.md, with the reason', close(r.result.dungeon.completedPerHour.v, 6) && r.result.dungeon.seeds === 16 && r.result.dungeon.simHours === 800 && /Not searched:\*\* 20\.0 % of the runs fail, over the limit of 5\.0 %/.test(r.markdown) && r.lastProgress.stage === 'done', r.markdown);
+    // Alice's body +2 takes a party that never finishes 4 waves further and gives no Coin; her legs +1 give Coin and take 1 wave off: the waves must rank.
+    const effects = [{ match: { op: 'enhance', player: 'Alice', slot: 'body', delta: 2 }, waves: 4 }, { match: { op: 'enhance', player: 'Alice', slot: 'legs', delta: 1 }, loot: 9e6, waves: -1 }], alone = { effects, budgets: { Alice: scenario.budgets.Alice } };
+    const only = { ...DEN, 'max-up': 2, players: ['Alice'] }, r = await runSynthetic(withDungeon({ failedShare: 1, failedWave: 20, waveSd50: 0.05 }, alone), only), s = r.result.steps[0];
+    check('a tier the party never finishes is searched, and the change that takes it furthest is taken, not the one that gives Coin', !r.result.refused && s?.id === 'Alice:body=crimson_plate_body+6' && Math.abs(s.gainPerUser - 4) < 0.2 && s.rankedBy === 'wave' && r.result.rankedBy.result === 'wave', JSON.stringify([s?.id, s?.gainPerUser, s?.rankedBy, r.result.rankedBy]));
+    check('the result says it fails before and after, with the waves', r.result.dungeon.failing === true && r.result.dungeon.after.failing === true && Math.abs(r.result.dungeon.wave.v - 20) < 0.2 && Math.abs(r.result.dungeon.after.wave.v - 24) < 0.2 && /fails this tier/.test(r.markdown) && /still fails/.test(r.markdown) && !/NaN|undefined/.test(r.markdown), JSON.stringify([r.result.dungeon.failing, r.result.dungeon.after]));
+    // The same body now also lets it finish: 20 % failed left, over the limit of 5 %.
+    const half = await runSynthetic(withDungeon({ failedShare: 0.2 }, alone), only), h = half.result;
+    check('a tier it finishes most of the time is ranked by the goal, though it does not pass: 20 % of the runs fail', !h.refused && h.dungeon.failing === true && h.steps[0]?.id === 'Alice:legs=crimson_plate_legs+5' && !h.steps[0].rankedBy && h.rankedBy.result === 'profit' && close(h.dungeon.completedPerHour.v, 6) && h.dungeon.seeds === 16 && h.dungeon.simHours === 800, JSON.stringify([h.steps[0]?.id, h.rankedBy]));
+    // The body takes it further, and only on top of that the legs get it through, which pays: the first change is taken by the waves, the second by the goal, and both read by it.
+    const cured = { ...alone, effects: [effects[0], { match: effects[1].match, when: effects[0].match, share: -1, loot: 6e6 }] }, both = await runSynthetic(withDungeon({ failedShare: 1, failedWave: 20, waveSd50: 0.05 }, cured), { ...only, 'max-steps': 2 }), b = both.result, taken = both.partials.map((x) => x.steps ?? []).find((x) => x.length === 1)?.[0];
+    check('the change that takes it further is taken by the waves, the one that then gets it through by the goal', b.steps.map((x) => x.id).join() === 'Alice:body=crimson_plate_body+6,Alice:legs=crimson_plate_legs+5' && b.rankedBy.screen === 'wave' && b.rankedBy['greedy step 1'] === 'profit' && taken?.rankedBy === 'wave' && Math.abs(taken.gainPerUser - 4) < 0.2, JSON.stringify([b.steps.map((x) => [x.id, x.gainPerUser, x.rankedBy]), b.rankedBy, taken?.gainPerUser]));
+    check('the finished result reads both by the goal: no waves in a column of Coin', b.rankedBy.result === 'profit' && b.steps.every((x) => !x.rankedBy) && Math.abs(b.steps[0].gainPerUser) < 2e5 && b.steps[0].gainPerUser !== taken?.gainPerUser && Math.abs(b.steps[1].gainPerUser - 2e6) < 2e5 && b.dungeon.after.failing === false, JSON.stringify(b.steps.map((x) => [x.id, x.gainPerUser, x.rankedBy])));
+    const strong = await runSynthetic(withDungeon({}, alone), only);
+    check('a tier it passes says so', strong.result.dungeon.failing === false && strong.result.dungeon.after.failing === false && !/fails this tier/.test(strong.markdown));
 }
 {
-    // One finished run: chests 1.5 M, of it tokens 0.4 M. With 20 % failed runs a search that is let through stops right after its 16 measuring runs.
-    const sc = (keysCost, more = {}, model = {}) => withDungeon({ failedShare: 0.2, ...model, perRun: { reward: 1.5e6, tokenValue: 0.4e6, keysCost, net: 1.5e6 - keysCost, ...more } });
+    // One finished run: chests 1.5 M, of it tokens 0.4 M. With no run ended in its hours a search that is let through stops right after its 16 measuring runs.
+    const sc = (keysCost, more = {}, model = {}) => withDungeon({ completedPerHour: 0, ...model, perRun: { reward: 1.5e6, tokenValue: 0.4e6, keysCost, net: 1.5e6 - keysCost, ...more } });
     const r = await runSynthetic(sc(1.6e6), DEN);
     check('keys over chests: refused before any run, the reason and both figures in the result', !r.outcome.stopped && r.runs === 0 && r.result.refused?.reason === 'keys-over-chests' && r.result.refused.keys === 1.6e6 && r.result.refused.chests === 1.5e6 && r.result.steps.length === 0 && r.result.singles.length === 0 && r.lastProgress.stage === 'done', `runs ${r.runs} ${JSON.stringify(r.result?.refused)}`);
     check('result.md says so: nothing simulated, the keys, the chests', /Nothing was simulated/.test(r.markdown) && /Not searched:\*\* one finished run's keys cost 1\.60M and its chests are worth 1\.50M per player\./.test(r.markdown) && !/NaN|undefined/.test(r.markdown), r.markdown);
     const [exp, runs, valued, zero] = [await runSynthetic(sc(1.6e6), { ...DEN, goal: 'exp' }), await runSynthetic(sc(1.6e6), { ...DEN, goal: 'runs' }), await runSynthetic(sc(1.2e6), DEN), await runSynthetic(sc(1.2e6), { ...DEN, tokens: 'zero' })];
-    check('the same keys with another goal: measured as before', [exp, runs].every((x) => x.runs === 16 && x.result.refused.reason === 'failed-runs'));
-    check('the search\'s own token setting decides: keys of 1.2 M are measured with the tokens valued, refused with no run at 0', valued.runs === 16 && valued.result.refused.reason === 'failed-runs' && zero.runs === 0 && zero.result.refused.reason === 'keys-over-chests' && /worth 1\.10M per player, tokens counted as 0\./.test(zero.markdown), zero.markdown);
+    check('the same keys with another goal: measured as before', [exp, runs].every((x) => x.runs === 16 && x.result.refused.reason === 'no-run'));
+    check('the search\'s own token setting decides: keys of 1.2 M are measured with the tokens valued, refused with no run at 0', valued.runs === 16 && valued.result.refused.reason === 'no-run' && zero.runs === 0 && zero.result.refused.reason === 'keys-over-chests' && /worth 1\.10M per player, tokens counted as 0\./.test(zero.markdown), zero.markdown);
     const gem = await runSynthetic(sc(1.6e6, { unknown: ['/items/chaos_rune'], unpriced: ['/items/chaos_rune'] }), DEN);
-    check('a reward with no known price: not refused for its keys, and result.md names it', gem.runs === 16 && gem.result.refused.reason === 'failed-runs' && /The keys cost 1\.60M, more than the 1\.50M the chests are worth without chaos_rune, with no known price: searched/.test(gem.markdown), gem.markdown);
+    check('a reward with no known price: not refused for its keys, and result.md names it', gem.runs === 16 && gem.result.refused.reason === 'no-run' && /The keys cost 1\.60M, more than the 1\.50M the chests are worth without chaos_rune, with no known price: searched/.test(gem.markdown), gem.markdown);
     const bags = sc(1.6e6); bags.model.dungeon.perRunCowbells = { reward: 1.7e6 };
     const [off, on] = [await runSynthetic(bags, DEN), await runSynthetic(bags, { ...DEN, cowbells: true })];
-    check('the search\'s own Cowbell setting decides: refused with no run while they count as 0, measured when they lift the chests over the keys', off.runs === 0 && off.result.refused.reason === 'keys-over-chests' && on.runs === 16 && on.result.refused.reason === 'failed-runs', `${off.runs} ${on.runs}`);
-    const lean = sc(1.2e6, {}, { failedShare: 0 }), poor = await runSynthetic({ ...lean, budgets: { Alice: scenario.budgets.Alice }, model: { ...lean.model, lootPerDay: 0 } }, { ...DEN, players: ['Alice'], 'max-up': 1 });
+    check('the search\'s own Cowbell setting decides: refused with no run while they count as 0, measured when they lift the chests over the keys', off.runs === 0 && off.result.refused.reason === 'keys-over-chests' && on.runs === 16 && on.result.refused.reason === 'no-run', `${off.runs} ${on.runs}`);
+    const lean = sc(1.2e6, {}, { completedPerHour: 6 }), poor = await runSynthetic({ ...lean, budgets: { Alice: scenario.budgets.Alice }, model: { ...lean.model, lootPerDay: 0 } }, { ...DEN, players: ['Alice'], 'max-up': 1 });
     check('a party that loses Coin to its food is searched when the chests are worth more than the keys', poor.result.basePerUser < 0 && !poor.result.refused && poor.runs > 16, `${poor.result.basePerUser} ${JSON.stringify(poor.result.refused)} ${poor.runs}`);
 }
 {
@@ -163,10 +185,10 @@ const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ..
 {
     const r = await runSynthetic(withDungeon({ tokensUnpriced: ['/items/constellation_token'], tokenValuePerDay: 0 }), { ...DEN, goal: 'tokens' });
     check('goal tokens with no known shop trade is not searched, and names the token', r.result.refused?.reason === 'no-token-price' && /constellation_token has no known shop trade/.test(r.markdown), JSON.stringify(r.result.refused));
-    const old = await runSynthetic(withDungeon({ failedShare: 0.2 }), DEN);
+    const old = await runSynthetic(withDungeon({ completedPerHour: 0 }), DEN);
     const stale = old.records.map((x) => ({ ...x, checkpoints: x.checkpoints.map(({ dungeon, ...cp }) => cp) }));
-    const again = await runSynthetic(withDungeon({ failedShare: 0.2 }), DEN, { records: stale });
-    check('a dungeon run stored before runs were valued is run again; one stored since is not', again.runs === 16 && (await runSynthetic(withDungeon({ failedShare: 0.2 }), DEN, { records: old.records })).runs === 0, String(again.runs));
+    const again = await runSynthetic(withDungeon({ completedPerHour: 0 }), DEN, { records: stale });
+    check('a dungeon run stored before runs were valued is run again; one stored since is not', again.runs === 16 && (await runSynthetic(withDungeon({ completedPerHour: 0 }), DEN, { records: old.records })).runs === 0, String(again.runs));
 }
 {
     const sc = withDungeon({}), err = (extra, s = sc) => errorOf(() => runSynthetic(s, { ...DEN, ...extra }));

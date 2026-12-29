@@ -113,12 +113,13 @@ export async function partyCheck({ players, options, run, value, settle = () => 
     const stateOf = (p, o) => players.flatMap((q) => (q === p ? o.ops : choice[q].ops));
     let rows = {}, settled = false;
     for (let round = 0; round < ROUNDS; round++) {
-        const usable = Object.fromEntries(players.map((p) => [p, options[p].filter((o) => o.usable)])), at = new Map();
-        const go = async (list, i) => { const { k, h } = schedule[i]; if (!await run(list.map(({ p, o }) => stateOf(p, o)), k, h)) return false; for (const { o } of list) at.set(o, i); return true; };
-        if (!await go(players.flatMap((p) => usable[p].map((o) => ({ p, o }))), 0)) return null;
-        if (!settled) { settle(players.flatMap((q) => choice[q].ops), schedule[0].k, schedule[0].h); settled = true; }
-        const next = {}; rows = {};
+        const usable = Object.fromEntries(players.map((p) => [p, options[p].filter((o) => o.usable)])), was = { ...choice };
+        rows = {};
+        // One character after the other, each beside the choices made so far: two loadouts that spoil each other never both go, nor both stay.
         for (const p of players) {
+            const at = new Map(), go = async (list, i) => { const { k, h } = schedule[i]; if (!await run(list.map(({ p, o }) => stateOf(p, o)), k, h)) return false; for (const { o } of list) at.set(o, i); return true; };
+            if (!await go(usable[p].map((o) => ({ p, o })), 0)) return null;
+            if (!settled) { settle(players.flatMap((q) => choice[q].ops), schedule[0].k, schedule[0].h); settled = true; }
             // `a` less `b`, on the seeds of the best precision both have.
             const less = (a, b) => { const { k, h } = schedule[Math.min(at.get(a), at.get(b))], x = value(stateOf(p, a), p, k, h), y = value(stateOf(p, b), p, k, h), d = Object.keys(x).map((s) => x[s] - y[s]); return { gain: mean(d), se: errorOf(d), seeds: d.length, hours: h }; };
             const keep = usable[p][0];
@@ -138,16 +139,14 @@ export async function partyCheck({ players, options, run, value, settle = () => 
                 if (!await go([...new Set([pick, keep, ...near])].filter((o) => at.get(o) < i).map((o) => ({ p, o })), i)) return null;
                 pick = pickOf();
             }
-            next[p] = pick;
             rows[p] = options[p].filter((o) => !o.keep).map((option) => {
                 if (!option.usable) return { option, status: option.price.known ? 'overBudget' : 'noSeller' };
                 const d = less(option, keep), v = option === pick ? null : less(option, pick);
                 return { option, ...d, status: d.gain > MARGIN * d.se && d.gain > 0 ? 'in' : d.gain + MARGIN * d.se < 0 ? 'out' : 'unsettled', ...(option === pick ? { chosen: true } : Math.abs(v.gain) <= MARGIN * v.se ? { tied: true } : {}) };
             });
+            choice[p] = pick;
         }
-        const same = players.every((p) => next[p] === choice[p]);
-        Object.assign(choice, next);
-        if (same) break;
+        if (players.every((p) => was[p] === choice[p])) break;
     }
     return { choice, rows };
 }

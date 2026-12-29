@@ -97,7 +97,7 @@ const { check, end } = createCheck();
     sc.model.dungeon = { completedPerHour: 6, failedShare: 0 };
     const r = await search(sc, den), l = r.result.loadout.Sword, ids = tried(r, 'loadout sets 1').map((x) => x.id);
     check(r.outcome.stopped === false && l.loadouts === 350 && ids.some((x) => x.includes('toughness')), 'dungeon: searched, a melee has Toughness too: 70 sets with 5 specials', String(l.loadouts));
-    check(l.best.map(key).sort().join('|') === TEN_KEYS.join('|'), 'dungeon: the ten best by their written gains go on, none with Toughness, which is worth nothing here', l.best.map(key).join(' | '));
+    check(l.best.length === 5 && l.best.every((b) => TEN_KEYS.includes(key(b))), 'dungeon: five go on, all of the ten best by their written gains, none with Toughness, which is worth nothing here', l.best.map(key).join(' | '));
 }
 
 // ---- What the search refuses, and what `all` means ----
