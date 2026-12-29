@@ -15,6 +15,7 @@ What a player should do about talismans now: wait, or roll, and what. It needs w
 | `src/talisman/window.mjs` | The window (`#talismanModal`): reads the page, starts and follows the measurement, asks for the answer, draws. |
 | `src/talisman/model.mjs` | Pure: the player's talismans, the request, when a kept measurement is too old, what the browser keeps. |
 | `src/talisman/view.mjs` | Pure: every text and table of the window, as HTML. |
+| `src/talisman/live.mjs` | The window's end of the live link with the game page, and what the game page is told of an answer. |
 | `src/talisman/answerWorker.mjs` | The Web Worker that works the answer out. |
 
 Tests: `tools/test/talisman-values.mjs` (synthetic scenario, then a few short runs of the real engine); `tools/test/talisman-answer.mjs` (the answer, its parts side by side); `tools/test/talisman-window.mjs` (the window's logic and text, in Node); `tools/test/talisman-window-page.mjs` (the window in the built page, with a real runner on a synthetic scenario). The last two share the invented party of `tools/test/synthetic/talisman-window.mjs`.
@@ -81,23 +82,46 @@ The Talisman planner button stands beside the What-if button. `createTalismanWin
 |---|---|
 | Party | The players the What-if window has ticked, or would tick at its first open (also when every player was unticked there). Two players of one name: a line says so, and nothing is measured |
 | Place | The zone and tier picked on the page, named under Player. The page may be set to simulate a dungeon, a labyrinth or all zones instead: the window still takes that zone, as the What-if window does, and one line says so and names it |
-| Belt | The player's setup on the page, or chosen by hand |
-| Talismans | `talismanInventory` of the kept Tracker export, else the page's own lines by their slot, else typed ("Edit lines"). Lines with no slot on a belt of two or three are "not known": the window asks for the export |
-| Savings | `coin` of the kept export, or typed |
+| Belt | The game page ("The live link"), else the player's setup on the page, or chosen by hand |
+| Talismans | The game page ("The live link"), else `talismanInventory` of the kept Tracker export, else the page's own lines by their slot, else typed ("Edit lines"). Lines with no slot on a belt of two or three are "not known": the window asks for the export |
+| Savings | The Coin of the game page, else `coin` of the kept export, or typed |
 | Coin per day | The measured party's own figure for the wearer (`ownPerDay`: the base cell plus what the belt's talismans add), or typed |
 | Payback limit, whose gain | Settings, 180 days and "My share" until changed |
 
 - **The runner:** found by the What-if window's own check (`whatIfCheckRunner`, `whatif-window.md`); `runnerLine` turns each of its views but `search` into one line that says what to do.
 - **The measurement:** started with the market of now, the limit, the gain and the talismans, so it can stop early. The time shown before it starts is `measureTime`'s, with the seconds a run took last time when known. A closed window leaves it running; the next open follows it.
 - **A roll that waits** is a question the early stop does not settle, so the talismans stay out of the request then and the measurement runs in full.
-- **What the browser keeps** (localStorage): `talismanPlanner` (limit, gain) and `talismanPlanner:<player>`: the line values, the measurement's key (`measureKey`) and simulation version, the open job, what was typed. Typed talismans last until an import brings others (`importMark`).
+- **What the browser keeps** (localStorage): `talismanPlanner` (limit, gain) and `talismanPlanner:<player>`: the line values, the measurement's key (`measureKey`) and simulation version, the open job, what was typed, and the last state the game page told (`live`). That state stands over the export until an import brings others (`importMark`); typed talismans stand over both until an import or the game brings others.
 - **The party sent and compared** is `settledSetup`'s: only what a run reads of a setup, in a fixed order. The page writes a player's setup anew when its tab is shown (another order, default triggers written out, rooms at 0), and that is no other party: no old note, and a stopped measurement goes on.
 - **Too old** (`isStale`): the party, the place, an option or the simulation changed since. The answer stays, with a note and a button to measure again.
+- **A waiting roll** is named by the game's own two buttons in each language, **Use New Roll** and **Keep Current** (`talismansPanel` of the game's texts in `js/i18n.js`; `talisman-window.mjs` compares them). "Keep" alone would mean the new roll to one player and the old lines to the next.
+- **Without the live link** nobody has to type after each roll: the table "After the roll" already says what to do with each result, and the text under the step says that only a new roll that is used has to be typed.
 - **The answer** comes in parts from the worker (`answer`, then the tables, `bigger`), each drawn as it arrives; a new question drops the older one between two parts. `more`: the measurement stopped early and does not settle this question, so the window asks to go on with it.
 - **"If you bought today anyway"** holds each belt's quickest payback and stands under "Wait" only: a belt to buy now is the one worth most by the limit, which need not be the quickest.
 - **"Look again when"** shows the nearest five, and none that would have to fall under 5 % of today's price.
 - **Figures** follow the site's number format, a gain with its 99 % margin; days are whole.
 - **Not read:** a talisman with no combat line shows as an empty slot.
+
+## The live link
+
+With the MWI Combat Tracker (`userscript/mwics-exporter.user.js`) in the same browser, no export and no import is needed while rolling: the game page tells each change, the open window answers, and the game page gets the answer.
+
+| Part | Where |
+|---|---|
+| The window's end | `src/talisman/live.mjs` (`createLive`, `answerFor`), `heard` and `publish` in `window.mjs` |
+| The game page's end | `createTalismanLink`, `talismanLinkState` (pure, tested in Node), wired by `startTalismanLink` and `tellTalismans` |
+| Between them | Two values of the script's storage, one a direction (`LINK.GAME_KEY`, `LINK.PLANNER_KEY`). On the simulator page the script passes them on as two events of the document (`startPlannerRelay`), and only to a page that has the planner window |
+
+- **Events, no poll.** Each end hears the other's value the moment it is written (`GM_addValueChangeListener`). The planner's tab is hidden while its player plays, and Chrome slows the timers of a hidden page down to one a minute after five minutes; nothing on the way from a roll to its answer waits for a timer there. The window holds a shared Web Lock while it is open, as a page with one is not frozen. Two things of a hidden window do wait up to a minute: the look whether a measurement has ended, and typed settings.
+- **What the game page tells:** character, belt, equipped talismans with a waiting roll, Coin. At the page's load, at every change, when a window opens or changes its player, and for the Coin alone at most every 30 s.
+- **`sig`** names one exact state of the talismans (belt, and each talisman's id, slot, lock, lines and waiting roll). An answer carries the `sig` it was worked out for, and the game page shows it as current only while that is its own.
+- **What the window tells:** the answer (`answerFor`: the step, its item, talisman, price and the figures of its reason; for a waiting roll which button, and `by`: how much more the new lines are worth over the limit, in Coin), or why there is none: working, measuring, "look at the page" (typed lines, no market, two players of one name), or that it shows another player.
+- **No reply** within 3 s, twice: no planner page is open. A planner that says it is working or measuring is asked again after 30 s.
+- **Two characters or two game pages:** each tells and takes only its own character's; the test server's carry `test:` before the id.
+- **Kept:** the newest answer of each character with its time (`mwicsTalismanAnswer.<id>` in the script's storage).
+- **Prices** older than 30 minutes are read again when the talismans change.
+- **It only tells and shows.** Nothing is pressed in the game and nothing is sent to it. Without `GM_addValueChangeListener` or with the Tracker's recorder off there is no link, and the window works by typing.
+- **Tests:** `userscript/test/talisman-link.test.cjs`, `tools/test/talisman-window.mjs`, and `tools/test/talisman-live-page.mjs`: both pages in one browser, with `--hidden <minutes>` for the time an answer takes when the planner's tab has been hidden that long. There the script storage is a stand-in, so a script manager's own delivery is not measured.
 
 ## The job
 
