@@ -1,6 +1,6 @@
 // Test: how the What-if window follows a search of the local runner (src/main.js), with no browser: the window's own functions are taken out of the file's text and run
 // with stand-ins for the page and the runner. (1) A runner that goes away during its search and comes back is asked again: the button never stays on Stop with nothing
-// followed. In the built page: whatif-window.mjs, whatif-page-window.mjs.
+// followed. (2) An earlier search opened while one runs does not cost the running one the rounds its chart had. In the built page: whatif-window.mjs, whatif-page-window.mjs.
 // Usage: node tools/test/run-tests.mjs whatif-window-watch.mjs   Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import { readFileSync } from 'node:fs';
@@ -59,6 +59,20 @@ for (const [name, after, wanted] of [['the runner was closed and started again: 
     w.fns.whatIfWatch('aaaaaaaaaaaa', 'runner'); await w.settle();
     up = false; await w.later(3);
     check('the runner stays away: no search is on, the button offers Start, and the window asks for the runner again', w.whatIf.state === null && w.whatIf.view === 'waiting' && w.timers.length === 1 && w.timers[0].ms === 3000, JSON.stringify([w.whatIf.state, w.whatIf.view, w.timers.length]));
+}
+
+// ---- (2) An earlier search opened while one runs ----
+{
+    let next = [round(1), round(2)], v = 2;
+    const w = makeWindow((url) => {
+        if (url.startsWith('status')) { const rounds = next; next = []; return { ok: true, body: { state: 'running', progress: {}, ...(rounds.length ? { rounds, round: rounds.at(-1), roundVersion: v } : {}) } }; }
+        if (url === 'result bbbbbbbbbbbb') return { ok: true, body: { steps: [], round: round(9) } };
+        return { ok: true, body: [round(8), round(9)] };
+    });
+    w.fns.whatIfWatch('aaaaaaaaaaaa', 'runner'); await w.settle();
+    await w.fns.whatIfLoadResult({ id: 'bbbbbbbbbbbb', host: 'runner' });
+    next = [round(3)]; v = 3; await w.later();
+    check('an earlier search opened while one runs: the running one\'s chart still has its first rounds', w.whatIf.rounds.map((r) => r.round).join() === '1,2,3', w.whatIf.rounds.map((r) => r.round).join());
 }
 
 console.log(failed ? `${failed} FAILED` : 'all passed');

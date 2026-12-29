@@ -4134,7 +4134,7 @@ function initErrorHandling() {
 // the logic is in src/whatif/panel.mjs, the interface in docs/codebase/whatif-window.md. Every figure shown is the
 // runner's or the result's own; the window computes none.
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
-const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, cutId: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, paidCol: undefined, chartsOpen: new Set(), chartsOpenable: [], hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
+const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, cutId: null, rounds: [], roundsFor: null, roundsKept: null, roundsLoaded: null, charts: null, paidCol: undefined, chartsOpen: new Set(), chartsOpenable: [], hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.host: where the watched search runs, 'page' or 'runner'; it stays with that search when a runner connects or goes. whatIf.page: the page's own search (whatIfPage).
 // whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
 // text typed in each player's budget box (by player name), kept the same way, also across an untick and a tick again; a box nobody typed in shows
@@ -4628,7 +4628,7 @@ function whatIfShowDiff() {
 function whatIfClearResult() {
     whatIf.round = null;
     whatIfDrawRounds(false);
-    whatIf.rounds = []; whatIf.roundsFor = null; whatIf.roundsLoaded = null; whatIf.chartsOpen.clear(); whatIf.chartsOpenable = [];
+    whatIf.rounds = []; whatIf.roundsFor = null; whatIf.roundsKept = null; whatIf.roundsLoaded = null; whatIf.chartsOpen.clear(); whatIf.chartsOpenable = [];
     whatIfShowResult(null);
     whatIfDrawCharts();
 }
@@ -4680,7 +4680,7 @@ function whatIfShowStatus(status) {
     if (whatIf.hotCand) whatIfMarkHot(whatIf.hotCand);
     // The chart's history: every finished round after `since` comes with the status (the runner's `rounds`); a search that is no longer running and brought none (the window
     // opened on it, or the runner restarted) is read from its file. A resumed search keeps what it had: its replayed rounds come again and buildHistory keeps each stage's last run.
-    if (whatIf.roundsFor !== whatIf.searchId) { whatIf.rounds = []; whatIf.roundsFor = whatIf.searchId; whatIf.roundsLoaded = null; }
+    if (whatIf.roundsFor !== whatIf.searchId) { whatIf.rounds = whatIf.roundsKept?.id === whatIf.searchId ? whatIf.roundsKept.rounds : []; whatIf.roundsFor = whatIf.searchId; whatIf.roundsLoaded = null; }
     if (Array.isArray(status.rounds)) whatIf.rounds.push(...status.rounds);
     if (status.state !== 'running' && !whatIf.rounds.length) whatIfLoadRounds(whatIf.searchId, whatIf.host);
     if (status.state === 'done' && status.result) whatIfShowResult(status.result);
@@ -4941,6 +4941,7 @@ async function whatIfLoadResult(entry = whatIf.earlier[document.getElementById('
             whatIf.round = body.round ?? null;
             whatIfDrawRounds(false);
             whatIfShowResult(body, stopped ? 'stopped' : false, true);
+            if (whatIf.roundsFor === whatIf.searchId && id !== whatIf.searchId) whatIf.roundsKept = { id: whatIf.searchId, rounds: whatIf.rounds }; // the watched search's: its host sends each round once
             whatIf.rounds = []; whatIf.roundsFor = id; whatIf.roundsLoaded = null; whatIfDrawCharts(); whatIfLoadRounds(id, host); // its chart, from its stored rounds
         }
         else whatIfMessage(whatIfRefusal(body));
