@@ -1,4 +1,42 @@
 {
+    "2026-12-29":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: for profit on a planet, a new Ability loadout box tries every full set of abilities your class can use, then their cast orders, and checks the ten best at your own levels with the books that pay back. It replaces Abilities, Ability order and New abilities there",
+            "What-if: ability books and new abilities are now part of the plan: the search finds how many levels pay back and buys them when they pay back sooner than the next best change. Every payback now reads in days, months or years, with no decimals",
+            "What-if: each player has a line with two switches, Simulate and Search, so a player can fight along without changes being tried for them",
+            "What-if: this page now finds a runner on your PC by itself; click Connect once and allow it in your browser. An older runner has to be downloaded again",
+            "What-if: the search keeps all its threads busy from start to end, instead of waiting for the slowest run of each round",
+            "What-if: the Best drinks stage takes far less time, and the search no longer spends hours on foods and coffees that cost the party Coin",
+            "What-if: one row per slot, each player's own cost, and why a change was left out",
+            "What-if: a change is now ruled out only by your Smallest gain worth showing field (0.12% unless you change it), not by a hidden 1%, so small, cheap upgrades stay in; See details says which limit it was",
+            "What-if: a change still too close to your limit to call after 8 runs is not measured any further; it stays listed as about at your limit",
+            "What-if: when nothing is picked, the last measurement of your setup as it is now has its own row in Search progress, instead of minutes with nothing on screen",
+            "What-if: the tables and the chart show each change from its first run; a figure under 4 runs is grey, with a hollow mark, and each row says whether it is waiting, being measured, the leader or set aside; the chart of a finished stage opens from its row in Search progress",
+            "What-if: chips over the chart show your smallest gain worth showing as Coin a day, and how many changes are being measured, about at your limit and ruled out; the chart draws your limit as a line, and the chart of paid changes can show the buyer's gain or the payback",
+            "What-if: a search now counts the scrolls you ticked in the simulator, your community buffs and your Moo Pass",
+            "What-if: pressing Apply twice no longer adds the levels twice, and the next level of a room or shrine is offered again after each step",
+            "What-if: an owned one-hand item is no longer added beside a two-hand weapon, and a slot changed twice is paid for once",
+            "What-if: the setup warning also checks guild shrines, the chart keeps every race of a stage, the unknown cost list names the player, and the Details text is no longer cut off",
+            "Results: the experience list now shows each ability's casts, experience and days to its next level",
+            "Results: Echo and Overkill now have their own rows in the damage table, and Shatter and Overkill lose their star, as they are now checked against real fights",
+            "Results: correct damage per second for each enemy; a dash instead of a wrong profit until you get prices; a price you type no longer breaks the profit; no more long decimals in the drops tables",
+            "Combat: a player or monster that dies while attacking no longer keeps attacking, a stunned one no longer starts an attack before the stun ends, and a monster killed by a parry counts as one kill, not two",
+            "Combat: Damage Taken from gear and an active Curse still count after a respawn or a revive",
+            "Dungeons: a player who died stunned, silenced or blinded no longer starts the next run that way; a promoted pawn no longer stops the Enchanted Fortress with an error",
+            "Rules: Dragonbreath's hit chance and cast speed on its charge are confirmed by recorded fights and left the list of rules not verified; \"A stun or silence during a charge spends its cooldown\" now works when switched off",
+            "Price Settings: a switch to count loose Cowbells as Coin, off by default; the What-if follows it",
+            "Price Settings: a change of Consumable Prices or Drop Prices now shows at once in the results",
+            "Imports: the page says who was imported, and an import keeps the Labyrinth upgrades and triggers it does not carry",
+            "Simulator: equipment sets keep your talismans, Moo Pass stays off after a reload, trigger changes count only after Save, and Labyrinth runs no longer use food and drinks",
+            "Simulator: All zones asks you to tick a zone when none is, a run that cannot start shows its error, and hints and switches that are off are readable in dark mode",
+            "Combat Tracker 0.17: an item's tooltip says what the item would do to your damage, or its share of it when you wear it, and a player's details show where the damage comes from",
+            "Combat Tracker 0.17: when the recording has stopped, the game page reloads by itself, at most once an hour, after a 30 s countdown you can refuse. You can turn it off in Settings",
+            "Combat Tracker 0.17: a food eaten more than once in a fight is counted each time, and one unreadable battle start no longer stops the recording"
+        ]
+    },
     "2026-12-26":
     {
         "fork": "Ramlock",
@@ -10,14 +48,7 @@
             "What-if: a worn talisman belt now counts in every run, and an imported item the chosen rules do not know no longer stops the search",
             "Dungeons: a party wiped just after a wave is cleared no longer stops the simulation",
             "Achievements: the seven the patch added are in; the Elite tier's +2% damage now needs its three new ones too, so import again once you have them",
-            "Buffs: a buff on a player who dies now ends on time after the revive",
-            "What-if: a change is now ruled out only by your Smallest gain worth showing field (0.12% unless you change it), not by a hidden 1%, so small, cheap upgrades stay in; See details says which limit it was",
-            "What-if: a change still too close to your limit to call after 8 runs is not measured any further; it stays listed as about at your limit",
-            "What-if: when nothing is picked, the last measurement of your setup as it is now has its own row in Search progress, instead of minutes with nothing on screen",
-            "What-if: the tables and the chart show each change from its first run; a figure under 4 runs is grey, with a hollow mark, and each row says whether it is waiting, being measured, the leader or set aside; the chart of a finished stage opens from its row in Search progress",
-            "What-if: chips over the chart show your smallest gain worth showing as Coin a day, and how many changes are being measured, about at your limit and ruled out; the chart draws your limit as a line, and the chart of paid changes can show the buyer's gain or the payback",
-            "Price Settings: a switch to count loose Cowbells as Coin, off by default; the What-if follows it",
-            "Price Settings: a change of Consumable Prices or Drop Prices now shows at once in the results"
+            "Buffs: a buff on a player who dies now ends on time after the revive"
         ]
     },
     "2026-12-13":
