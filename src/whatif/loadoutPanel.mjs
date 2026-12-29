@@ -74,7 +74,7 @@ export function renderLoadouts(result, t, names = null, floor = null) {
         if (r.party && r.gain === undefined) return `${first}<td colspan="5" class="whatif-dim" data-not-taken="${esc(r.notTaken)}">${esc(whyNot(r, t))}</td></tr>`;
         // Not measured: the reason in place of its figures.
         if (!r.levels) return `${first}<td colspan="5" class="whatif-dim">${t('loadout.' + r.status, { ability: r.missing ? word(r.missing) : '' })}</td></tr>`;
-        return `${first}${fresh(r)}${gainCell(r.gain, r.gainSe, t, byWave(r) ? null : floor)}<td class="num">${num(r.books)}</td><td class="num">${r.costBound === 'upper' ? '≤ ' : ''}${num(r.cost)}</td>${paysBack(r)}</tr>`;
+        return `${first}${fresh(r)}${gainCell(r.gain, r.gainSe, t, byWave(r) ? null : floor, '', byWave(r))}<td class="num">${num(r.books)}</td><td class="num">${r.costBound === 'upper' ? '≤ ' : ''}${num(r.cost)}</td>${paysBack(r)}</tr>`;
     };
     return Object.entries(result?.loadout || {}).filter(([, l]) => l.final?.length).map(([player, l]) => {
         // A party's own: the measure that ranked it (the waves while it fails the tier), else the search's goal.

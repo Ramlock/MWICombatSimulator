@@ -1,10 +1,10 @@
 // Test: a dungeon in the built page's What-if window (dist/), in our own headless Chrome, in en, pt and zh: the Zone list with its two groups, the tiers, goals
 // and token setting that follow the picked place, the page and the window on one place, what a start sends, the measured figures, the columns of the chosen
-// changes, a search refused before any run, no sideways scroll at 1366 and 1920 px. A stand-in runner answers; its results come from the search itself over
+// changes, a search refused before any run, a tier the party fails (its ability loadouts, in waves or in Coin), no sideways scroll at 1366 and 1920 px. A stand-in runner answers; its results come from the search itself over
 // made-up runs (tools/whatif/synthetic.mjs) of an invented party of five in the Chimerical Den. The rules without a browser: whatif-dungeon-panel.mjs.
 // Needs a built dist/ (npx webpack) and network for the page's CDN scripts.
 // Usage: node tools/test/run-tests.mjs whatif-dungeon-page.mjs -- [--shots <dir>]   Exit code 0 on pass, 1 on fail. --shots saves the dark pictures: the open
-// Zone list, the setup, the result and the refusal, in each language.
+// Zone list, the setup, the result, the refusal and the failed tiers, in each language.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -15,6 +15,7 @@ import { launchChrome } from '../chrome-launcher.mjs';
 import { linkRunner, sendDist, TEST_VERSION } from '../page-link.mjs';
 import { dungeonRun, loadPrices, DEFAULT_PRICES } from '../whatif/engine.mjs';
 import { loadScenario, runSynthetic } from '../whatif/synthetic.mjs';
+import { A, scenarioOf } from './synthetic/loadout-scenario.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotsAt = process.argv.indexOf('--shots');
@@ -40,6 +41,26 @@ console.log = () => {}; // the search prints its rounds
 try { for (const tokens of ['shop', 'zero']) made[tokens] = (await runSynthetic(invented, { zone: DEN, tier: 0, levers: ['equip'], 'max-up': 2, 'max-payback': 0, players: SEARCHED, tokens })).result; } finally { console.log = log; }
 check('the stand-in\'s results: three chosen changes with the tokens valued, refused for its keys with the tokens at 0', made.shop.steps.length === 3 && made.shop.steps.every((s) => s.dungeon) && made.zero.refused?.reason === 'keys-over-chests' && made.zero.steps.length === 0, JSON.stringify([made.shop.steps.map((s) => s.desc), made.zero.refused]));
 
+// ---- Two tiers the party fails, its abilities searched: at T2 Rejuvenate gets it through and Frenzy pays, at T1 Frenzy only takes it 5 waves further ----
+const MEMBERS = { 'Player 1': ['slash', ['critical_aura', 'berserk', 'cleave']], 'Player 2': ['tank'], 'Player 3': ['mage', [null, 'toxic_pollen']], 'Player 4': ['ranged', [null, 'steady_shot']], 'Player 5': ['mage', [null, 'entangle']] };
+const BOOKS = Object.values(JSON.parse(fs.readFileSync(path.join(root, 'src/combatsimulator/data/itemDetailMap.json'), 'utf8'))).filter((i) => i.abilityBookDetail);
+async function failedTier(tier, effects) {
+    const sc = scenarioOf(MEMBERS, {}, { sd: 20000 }), perRun = dungeonRun(DEN, tier, loadPrices(DEFAULT_PRICES)).perRun;
+    sc.effects = effects.map(({ ability, ...e }) => ({ match: { op: 'ability', ability: A(ability) }, ...e }));
+    sc.market = structuredClone(sc.market);
+    for (const b of BOOKS) sc.market.marketData[b.hrid] = { 0: { a: 400000, b: 380000 } };
+    sc.model = { ...sc.model, lootPerDay: 0, dungeon: { completedPerHour: 6, failedShare: 1, failedWave: 20, waveSd50: 0.03, tokenValuePerDay: 0, perRun } };
+    let running = null;
+    const r = await runSynthetic(sc, { zone: DEN, tier, players: SEARCHED, budgets: SEARCHED.map((n) => n + '=1000000000').join(), loadoutRuns: 3 }, { onProgress: (p) => { if (p.stage === 'loadout party 1') running = p; } });
+    // What the window has while the final check runs: the figures as the party stands and the loadouts found, none of them checked yet.
+    const p = r.partials.filter((x) => !x.steps.length).at(-1), loadout = Object.fromEntries(Object.entries(p.loadout).map(([n, { final, ...l }]) => [n, l]));
+    return { result: r.result, running, done: r.lastProgress, partial: { ...p, loadout, dungeon: { ...p.dungeon, after: undefined } } };
+}
+console.log = () => {};
+const fails = {};
+try { fails[2] = await failedTier(2, [{ ability: 'rejuvenate', share: -1, loot: 40e6 }, { ability: 'frenzy', waves: 3, loot: 6e6 }]); fails[1] = await failedTier(1, [{ ability: 'frenzy', waves: 5, loot: -1e6 }, { ability: 'precision', loot: 9e6, waves: -1 }]); } finally { console.log = log; }
+check('the stand-in\'s failed tiers: at T2 the changes get the party through, at T1 they do not', fails[2].result.dungeon.failing && fails[2].result.dungeon.after?.failing === false && fails[1].result.dungeon.after?.failing === true && fails[1].result.steps[0]?.rankedBy === 'wave' && !!fails[2].running?.parts && !!fails[2].partial, JSON.stringify([fails[2].result.dungeon.after, fails[1].result.dungeon.after, !!fails[2].running?.parts, !!fails[2].partial]));
+
 let over = false, received = null, searches = 0;
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x'), send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -52,6 +73,8 @@ const server = http.createServer((req, res) => {
     }
     if (url.pathname === '/api/search/search-' + searches && received) {
         const { zone, tier, tokens } = received.options, request = { goal: received.goal, zone, tier, budgets: received.budgets, players: received.players, levers: received.levers, maxPayback: received.maxPayback, ...(tokens ? { tokens } : {}) };
+        const failed = fails[tier];
+        if (failed) return send(200, over ? { state: 'done', request, progress: failed.done, result: { ...failed.result, setups: received.setups } } : { state: 'running', request, progress: failed.running, partial: { ...failed.partial, setups: received.setups }, partialVersion: searches });
         const result = { ...made[tokens ?? 'shop'], setups: received.setups, options: { ...made[tokens ?? 'shop'].options, pricesTimestamp: Date.now() / 1000 } };
         return send(200, over ? { state: 'done', request, progress: { stage: 'done', elapsedSeconds: 5400 }, result } : { state: 'running', request, progress: { stage: 'dungeon', runsPlanned: 16, runsDone: 7, etaSeconds: 40, elapsedSeconds: 31 } });
     }
@@ -78,6 +101,7 @@ try {
     // The whole window's content in one picture, however tall.
     const shot = async (name) => {
         if (!shots) return;
+        await width(1500);
         const h = await js(`(() => { const b = document.querySelector('#whatIfModal .modal-body'); b.scrollTop = 0; return Math.ceil(b.scrollHeight + document.querySelector('#whatIfModal .modal-content').offsetHeight - b.clientHeight + 40); })()`);
         await page.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: Math.max(600, h), deviceScaleFactor: 1, mobile: false });
         await sleep(300);
@@ -196,6 +220,56 @@ try {
         check(`${lng}: the refusal in that language`, (await text('#whatIfResult')).includes(texts[lng].dungeon.refused.title));
         await look(lng, 'refused');
         await shot(`refused-${lng}`);
+    }
+
+    // ---- A tier the party fails: the ability loadout of the party, ranked by the waves until the party passes ----
+    await language('en');
+    await set('selectWhatIfTokens', 'shop');
+    const boxes = () => js(`[...document.querySelectorAll('#whatIfLevers .form-check')].filter((r) => !r.hidden).map((r) => r.querySelector('input').value)`);
+    for (const goal of ['profit', 'exp', 'runs', 'tokens']) {
+        await set('selectWhatIfGoal', goal);
+        const b = await boxes();
+        check(`goal ${goal} in a dungeon: the Ability loadout box, in place of the three over the same slots`, b.includes('loadout') && !['abilities', 'order', 'books'].some((x) => b.includes(x)), b.join());
+    }
+    await set('selectWhatIfGoal', 'profit');
+    const failing = () => js(`(() => { const f = document.querySelector('#whatIfResult [data-failing]'); return f ? { state: f.dataset.failing, text: f.innerText } : null; })()`);
+    const lookParty = async (lng, when) => {
+        await look(lng, when);
+        for (const w of [1366, 1920]) {
+            await width(w);
+            const cut = await js(`[...document.querySelectorAll('.whatif-part-label, table.whatif-loadouts td, table.whatif-loadouts th, #whatIfResult [data-failing]')].filter((c) => c.offsetParent && c.scrollWidth > c.clientWidth + 1).map((c) => c.innerText.slice(0, 40))`);
+            check(`${lng}, ${when}, ${w} px: no stage, no loadout and no word of the failed tier cut`, !cut.length, cut.join(' | '));
+        }
+        await width(1920);
+    };
+    for (const tier of [2, 1]) {
+        await set('selectWhatIfTier', String(tier));
+        over = false;
+        await click('buttonWhatIfSearch');
+        if (tier === 2) {
+            check('failed tier, running: the auras first, a row a player and stage, one check of the party; the result says the party fails', await until(`['auras', 'sets', 'orders', 'party'].every((k) => document.querySelector('#whatIfProgress tr[data-kind="loadout-' + k + '"]')) && document.querySelector('#whatIfResult [data-failing]')?.dataset.failing === 'now'`), (await text('#whatIfProgress')).slice(0, 800) + ' | ' + JSON.stringify(await failing()));
+            check('the start sends the party\'s ability search, and no hidden box', received.levers.includes('loadout') && !['abilities', 'order', 'books'].some((x) => received.levers.includes(x)) && Number(received.options.tier) === 2, received.levers.join());
+            for (const lng of LANGS) {
+                await language(lng); await sleep(300);
+                check(`${lng}: the stages of the party in that language`, ['auras', 'party'].every((k) => !!texts[lng].loadout.part[k]) && (await text('#whatIfProgress')).includes(texts[lng].loadout.part.auras.replace('{{player}}', '').trim()), (await text('#whatIfProgress')).slice(0, 500));
+                await lookParty(lng, 'failed tier running');
+                await shot(`failed-running-${lng}`);
+            }
+            await language('en');
+        }
+        over = true;
+        const state = tier === 2 ? 'passes' : 'still', waves = tier === 1;
+        check(`T${tier}: the search ends: the party ${state}, a wave column, a table a searched player`, await until(`document.querySelector('#whatIfResult [data-failing]')?.dataset.failing === '${state}' && document.querySelectorAll('#whatIfResult [data-step-wave]').length > 0 && document.querySelectorAll('table.whatif-loadouts').length === 2`), JSON.stringify(await failing()) + (await text('#whatIfResult')).slice(0, 600));
+        for (const lng of LANGS) {
+            await language(lng); await sleep(300);
+            const tl = texts[lng], f = await failing(), head = await js(`[...document.querySelectorAll('table.whatif-loadouts thead')].map((h) => h.innerText).join(' ')`), table = await js(`[...document.querySelectorAll('table.whatif-loadouts tbody')].map((h) => h.innerText).join(' ')`), whole = await text('#whatIfResult');
+            check(`${lng}, T${tier}: the party fails as it stands, all its runs, at wave 20; what ranks the changes`, f.text.includes(tl.dungeon.fails.title) && /100\s?%/.test(f.text) && /\b20(?!\d)/.test(f.text) && f.text.includes(tl.dungeon.fails.rule.split('}}').at(-1).trim().slice(-20)) && !/\{\{|NaN|undefined/.test(whole), f.text);
+            // Written above: at T1 two of five take Frenzy, 5 waves further each; at T2 the gains are Coin.
+            check(`${lng}, T${tier}: the tables are in ${waves ? 'waves' : 'Coin'}, each loadout not taken says why`, head.includes(tl.col.partyGainWaves) === waves && head.includes(tl.loadout.col.gain) === !waves && Object.values(tl.loadout.why).some((w) => table.includes(w)) && table.includes(tl.loadout.inPlan) && (!waves || /\b[45]\.\d+ ± 0\.\d+/.test(table)), head + ' | ' + table.slice(0, 400));
+            await lookParty(lng, `T${tier} done`);
+            await shot(`failed-${state}-${lng}`);
+        }
+        await language('en');
     }
     page.close();
 } finally {

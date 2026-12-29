@@ -13,7 +13,7 @@ import { guildLevels } from '../guildLevels.mjs';
 import { paybackDays, paybackUnit, HORIZON_DAYS } from './payback.mjs';
 import { FIGURE_MIN_SEEDS, figureSeeds, hasFigure, isRough } from './figure.mjs';
 import { LOADOUT_BOX_TICKED, isLoadoutStage, isLoadoutPart, loadoutStageLabel, partLabel, partTip, partBits, partButtonTips, loadoutText, renderLoadoutRounds, renderLoadouts } from './loadoutPanel.mjs'; // the ability loadout search's blocks
-import { hasBuyer, isDungeonGoal, goalKey, goalOf, byWave, dungeonChips, failingBlock, runLine, stepHead, stepCells, refusedBlock } from './dungeonPanel.mjs'; // a dungeon's parts of the result
+import { hasBuyer, isDungeonGoal, goalKey, goalOf, byWave, runsHtml, dungeonChips, failingBlock, runLine, stepHead, stepCells, refusedBlock } from './dungeonPanel.mjs'; // a dungeon's parts of the result
 
 // The optimizer's levers (tools/whatif/optimize.mjs LEVERS), in the order the window lists them. Seals and the
 // Labyrinth are not levers. Ability books are two boxes: `abilitylevels` (books on the abilities held) and `books` (a new ability in a slot,
@@ -108,13 +108,13 @@ export const plainFig = (v, half) => roughFig(v, half); // the same for a figure
 const roughFig = (v, half) => (!Number.isFinite(v) ? '—' : half > 0 ? num(fit(v, half)) + ' ± ' + marginHtml(fit(v, half), half) : num(v));
 const roughCell = (html) => `<td class="num">${html}</td>`;
 // One figure in a line of text: "no change", or "<value> ± <error>".
-const figure = (v, se, t, floor) => (isNoChange(v, se, floor) ? noChange(v, se, t) : num(fit(v, se)) + ' ± ' + marginHtml(fit(v, se), se));
+const figure = (v, se, t, floor, waves = false) => (isNoChange(v, se, floor) ? noChange(v, se, t) : waves ? runsHtml({ v, pm: se }) : num(fit(v, se)) + ' ± ' + marginHtml(fit(v, se), se));
 // One cell for a gain and its error, "<value> ± <error>": "no change" (the real value as title) when it reads as no change.
-// unit: the word after it ('' for none).
-function gainCell(v, se, t, floor, unit = '') {
+// unit: the word after it ('' for none). waves: a gain in waves, written with the decimals its error has (5.00 ± 0.03; a Coin figure's own decimals would make it 5 ± 1).
+function gainCell(v, se, t, floor, unit = '', waves = false) {
     if (isNoChange(v, se, floor)) return `<td class="num whatif-dim" title="${esc(realValue(v, se))}">${esc(t('result.noChange'))}</td>`;
     // A gain is green and a loss red (its minus sign says it too); the error after it is dim.
-    return `<td class="num ${v < 0 ? 'whatif-loss' : 'whatif-gain'}">${num(fit(v, se))}${Number.isFinite(se) ? '<span class="whatif-pm"> ± ' + marginHtml(fit(v, se), se) + '</span>' : ''}${unit}</td>`;
+    return `<td class="num ${v < 0 ? 'whatif-loss' : 'whatif-gain'}">${waves ? runsHtml({ v, pm: se }).replace(/ ± (.*)$/, '<span class="whatif-pm"> ± $1</span>') : num(fit(v, se)) + (Number.isFinite(se) ? '<span class="whatif-pm"> ± ' + marginHtml(fit(v, se), se) + '</span>' : '')}${unit}</td>`;
 }
 // What the waves ranked is in waves, which stand beside other rows' Coin: the word goes with the figure, and the Coin floor of "no change" does not apply.
 const waveUnit = (row, t) => (byWave(row) ? ' ' + esc(t('dungeon.waves')) : '');
@@ -787,7 +787,7 @@ const hasSplit = (row) => Number.isFinite(row?.sharedGainPerUser);
 // withFresh: a chosen change, whose row shows its fresh reading.
 function gainCells(row, goalExp, t, floor, withFresh = false) {
     const f = withFresh ? row.fresh : null, [gain, gainSe] = reading(f, row, 'gainPerUser', 'sePerUser'), [net, netSe] = reading(row.members ? null : f, row, 'buyerNet', 'buyerNetSe'); // a set: the buyer its payback is (row.payer), never the fresh reading's weakest
-    if (byWave(row)) return gainCell(gain, gainSe, t, null, waveUnit(row, t)) + '<td class="num">—</td>';
+    if (byWave(row)) return gainCell(gain, gainSe, t, null, waveUnit(row, t), true) + '<td class="num">—</td>';
     return gainCell(gain, gainSe, t, floor) + (!goalExp && Number.isFinite(net) ? gainCell(net, netSe, t, floor) : '<td class="num">—</td>');
 }
 // A shrine change's split (the row's shrineSplit, tools/whatif/levers/shrines.mjs): the Guild Tokens its levels require, and its Guild Credits
@@ -1159,7 +1159,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // With the per-player lines the party payback is dropped (each line has its own buyer's payback); an older result keeps it.
         const perPlayer = !goalExp && !!c.buyerByPlayer, waves = result.rankedBy?.result === 'wave'; // waves: the party still fails its tier with the changes, so the gain is how much further it gets
         const bound = (result.steps || []).some(upper) ? 'upper' : undefined;
-        if (!perPlayer) L.push(`<div class="mb-2">${esc(t(waves ? 'dungeon.confirmedWaves' : goalExp ? 'result.confirmed' : 'result.confirmedParty'))}: <b>${figure(c.gainPerUser, c.sePerUser, t, waves ? null : floor)}</b> ${esc(t(waves ? 'dungeon.waves' : result.goal === 'runs' ? 'result.perHour' : 'result.perUserDay'))}, ` +
+        if (!perPlayer) L.push(`<div class="mb-2">${esc(t(waves ? 'dungeon.confirmedWaves' : goalExp ? 'result.confirmed' : 'result.confirmedParty'))}: <b>${figure(c.gainPerUser, c.sePerUser, t, waves ? null : floor, waves)}</b> ${esc(t(waves ? 'dungeon.waves' : result.goal === 'runs' ? 'result.perHour' : 'result.perUserDay'))}, ` +
             `${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}, ${esc(t('col.payback'))} ${paybackCell({ payback: confirmedPayback(c.payback), costBound: bound, cost: c.cost }, t, [c.gainPerUser, c.sePerUser], floor)}</div>`);
         if (perPlayer) {
             // One table: Player, the buyer's gain per day and its error, the days he takes to pay back (a player who bought nothing, his running
@@ -1263,7 +1263,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
             // HTML: the step's figure is num() markup, so the two plain strings are escaped here and the whole goes into the chip as it is.
             const at = a.kind === 'food' ? esc(t('result.notConfirmedAtFood')) : a.kind === 'drink' ? esc(t('result.notConfirmedAtDrink')) : t('result.notConfirmedAtStep', { step: num(a.step) });
             const buyer = Number.isFinite(f.buyerNet) && !goalExp && !byWave(a) ? figure(f.buyerNet, f.buyerNetSe, t, floor) : '—';
-            return `<tr>${td(esc(a.player))}${td(shown(a))}${td(chip(at, '', esc(t('result.' + key + 'Tip'))))}${td(why)}${td(figure(f.gainPerUser, f.sePerUser, t, byWave(a) ? null : floor) + waveUnit(a, t), true)}${td(buyer, true)}</tr>`;
+            return `<tr>${td(esc(a.player))}${td(shown(a))}${td(chip(at, '', esc(t('result.' + key + 'Tip'))))}${td(why)}${td(figure(f.gainPerUser, f.sePerUser, t, byWave(a) ? null : floor, byWave(a)) + waveUnit(a, t), true)}${td(buyer, true)}</tr>`;
         };
         const ncHead = [H.player, H.change, [t('progress.col.stage')], [t('result.endingCol')], [t(goalKey('col.partyGain', result.goal)), true], [t('col.buyerGain'), true]];
         // A change its check could not tell (ending 'unsure') was not refuted: it is listed apart, never with the loss and too-small ones.

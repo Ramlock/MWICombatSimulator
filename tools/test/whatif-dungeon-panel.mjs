@@ -107,6 +107,8 @@ const FAILS = (more = {}) => ({ ...result, dungeon: fails, rankedBy: { screen: '
     const h = P.renderResult(FAILS(), t), cols = (s) => (s.match(/<t[hd][ >]/g) || []).length;
     check('its head has as many cells as a row; a tier the party passes has no wave column', cols(h.match(/<thead>([^]*?)<\/thead>/)[1]) === tableRow(h, 0).length && !/data-step-wave/.test(P.renderResult(result, t)));
     const conf = txt(P.renderResult(FAILS({ confirmation: { gainPerUser: 5.2, sePerUser: 0.2, cost: 2e8, payback: null } }), t));
+    const five = tableRow(P.renderResult(FAILS({ steps: [waveStep('head +1', 5, { sePerUser: 0.03 })] }), t), 0).map((m) => shownText(m[2]));
+    check('a gain of whole waves keeps the decimals its error has', five.includes('5.00 ± 0.03 waves'), five.join(' | '));
     check('the confirmation says how many waves further, not Coin a day', /how much further the party gets: 5\.2\d* ± 0\.2 waves/.test(conf) && !conf.includes(texts.en.result.oldSplit), conf.slice(-500));
     const change = (more) => txt(P.renderResult(FAILS({ changes: [{ id: 'x', player: 'Alpha', desc: 'legs +1', kind: 'equip', cost: 1, state: 'out', party: { v: 0.05, pm: 0.11 }, buyer: null, payback: null, rankedBy: 'wave', why: { round: 2, stage: 'screen', bar: 0.75, pct: 1, out: 'bar' } }], ...more }), t));
     check('a ruled-out change names the limit in waves, per party', change({}).includes('% of the mean wave the party reaches (0.25)'), change({}));

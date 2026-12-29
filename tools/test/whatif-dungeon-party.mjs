@@ -94,7 +94,7 @@ const HEALER = [{ ability: 'rejuvenate', share: -1, loot: 9e6 }, { ability: 'fre
 {
     const r = await search(dungeonOf([{ ability: 'frenzy', waves: 5, loot: -1e6 }, { ability: 'precision', loot: 9e6, waves: -1 }], { failedShare: 1, failedWave: 20 }), DEN), got = takes(r), s = r.result.steps[0];
     check(got.Sword?.includes('frenzy') && got.Archer?.includes('frenzy') && !Object.values(got).flat().includes('precision'), 'further: what takes a failing party further is taken, not what gives Coin', brief(r));
-    check(!got.Mage && rows(r).filter((x) => x.p === 'Mage').every((x) => !x.step && x.notTaken) && (s.members ?? []).every((m) => m.marginal.gainPerUser > 4), 'further: the mage, whom nothing takes further, buys nothing: a choice is confirmed on runs it was not chosen on', brief(r));
+    check(!got.Mage && rows(r).filter((x) => x.p === 'Mage').every((x) => !x.step && x.notTaken === 'noGain') && (s.members ?? []).every((m) => m.marginal.gainPerUser > 4), 'further: the mage, whom nothing takes further, buys nothing: a choice is confirmed on runs it was not chosen on', brief(r));
     check(r.result.dungeon.after.failing === true && Math.abs(r.result.dungeon.after.wave.v - 30) < 0.5 && s.rankedBy === 'wave' && Math.abs(s.gainPerUser - 10) < 0.5 && s.payback == null && /still fails/.test(r.markdown), 'further: the result says it still fails, and that the change took it 10 waves further', brief(r));
 }
 

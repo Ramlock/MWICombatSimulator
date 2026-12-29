@@ -1969,9 +1969,10 @@ export async function main(settings, seams) {
         const checked = members.length ? await checkSet(members, measureSet(base, fin, 'loadouts', at), { z, goal }) : { passed: false, set: [] };
         if (checked === null) return false;
         const taken = new Set(checked.passed ? checked.set : []);
+        const takes = (p) => members.some((m) => m.player === p); // (a player whose best choice is the setup as it is has nothing for a loadout to be tied with)
         // What each player's own part gives that player, with the others' in place, on the runs that confirmed it.
         for (const m of taken) { const r = checked.marginals.get(m) ?? checked.fresh, gain = goal === 'profit' ? r.buyerNet : r.gain / n; Object.assign(m.loadout, { gain, gainSe: goal === 'profit' ? r.buyerNetSe : r.se / n, seeds: r.seeds, hours: fin.h, payback: payLimit && gain > 0 ? Math.max(m.cost.cost, 0) / gain : null }); }
-        for (const p of who) for (const r of result.loadout[p].final) if (![...taken].some((m) => m.loadout === r)) r.notTaken = r.chosen ? 'notConfirmed' : r.tied ? 'tied' : ['noSeller', 'overBudget', 'unsettled'].includes(r.status) ? r.status : r.status === 'in' && members.some((m) => m.player === p) ? 'better' : 'noGain';
+        for (const p of who) for (const r of result.loadout[p].final) if (![...taken].some((m) => m.loadout === r)) r.notTaken = r.chosen ? 'notConfirmed' : r.tied && takes(p) ? 'tied' : ['noSeller', 'overBudget'].includes(r.status) || (r.status === 'unsettled' && takes(p)) ? r.status : r.status === 'in' && takes(p) ? 'better' : 'noGain';
         checkOff();
         return checked.passed ? checked : null;
     }
