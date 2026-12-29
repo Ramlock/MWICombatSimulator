@@ -1244,7 +1244,7 @@ export async function main(settings, seams) {
                     return { key: p.key, size: p.size, contending: now.contending, paused: now.paused, near: now.near, line: Number.isFinite(p.line) ? p.line : null, rangeWidth: w, ...(was !== null ? { rangeWidthPrev: was } : {}), ...order, leaders: lr };
                 }) };
             lastRound = rec;
-            if (!several) { const lead = new Set(live); for (const c of cands) changeLog.set(c.id, changeEntry(c, { goal, n, coverage, leaders: lead })); }
+            if (!several) { const lead = new Set(live); for (const c of cands) changeLog.set(c.id, { ...changeEntry(c, { goal, n, coverage, leaders: lead }), ...(goal !== ownGoal ? { rankedBy: goal } : {}) }); }
             report(); // the progress row takes the leaders' check's outcome (a leader its check left out is ruled out from here)
             outSink.round(rec);
             onRound?.(rec, live);
@@ -1317,8 +1317,10 @@ export async function main(settings, seams) {
     async function looked(cands, base, { stage, keep, unitOf = (c) => c.id, poolOf = () => '' }) {
         const pools = Map.groupBy(cands, poolOf), asked = [...pools.values()].filter((list) => new Set(list.map(unitOf)).size > keep), h = PARTY_LOOK.hours, seed = seedsFor(1, lookOffset)[0];
         if (!asked.length) return cands;
-        report({ stage, candidatesLeft: cands.length, runsDone: 0, runsPlanned: asked.reduce((a, l) => a + l.length, 0) });
-        if (!await ensure(asked.flat().map((c) => ({ ops: [...base, ...c.ops], seed, h, tag: 'look' })))) return null;
+        report({ stage, look: true, candidatesLeft: cands.length, runsDone: 0, runsPlanned: asked.reduce((a, l) => a + l.length, 0) });
+        const ran = await ensure(asked.flat().map((c) => ({ ops: [...base, ...c.ops], seed, h, tag: 'look' })));
+        delete progress.look;
+        if (!ran) return null;
         const runOf = (c) => cpOf([...base, ...c.ops], seed, h), ranked = asked.map((list) => {
             const best = new Map();
             for (const c of list) { const r = runsOf([runOf(c)]), id = unitOf(c); if (!best.has(id) || best.get(id).wave < r.wave) best.set(id, r); }
@@ -1336,7 +1338,7 @@ export async function main(settings, seams) {
         return left;
     }
     async function lookedRace(cands, base, stage, several) {
-        const left = await looked(cands, base, { stage: 'loadout look', keep: several.lookKeep ?? PARTY_LOOK.keep, unitOf: several.unitOf });
+        const left = await looked(cands, base, { stage, keep: several.lookKeep ?? PARTY_LOOK.keep, unitOf: several.unitOf });
         return left && race(left, base, { stage, byPlayer: false, several, hours: RACE_HOURS, onEnd: () => publish(searchResult) });
     }
     // An object keyed by player name, rebuilt in the party's own order (the order of `players`; a key that is no player after them).
@@ -1412,7 +1414,7 @@ export async function main(settings, seams) {
             publish(result);
         }
         const kinds = ['foods', 'drinks'].filter((k) => levers.has(k)); // the ticked ones, foods first
-        partsTracker = createParts({ stages, keep, candidates: null, maxSteps, kinds, loadouts: levers.has('loadout') ? players.length : 0, loadoutPlayers: players, loadoutFinal: finalOn });
+        partsTracker = createParts({ stages, keep, candidates: null, maxSteps, kinds, loadouts: levers.has('loadout') ? players.length : 0, loadoutPlayers: players, loadoutFinal: finalOn, loadoutParty: partyOn });
         result.best = { foods: {}, drinks: {} };
         result.endedByUser = endedByUser;
         result.endedBySkip = endedBySkip;
@@ -1861,7 +1863,7 @@ export async function main(settings, seams) {
                 console.log(`${label}: ${got.cand.desc}, the best of the changes about at the limit, ${got.passed ? 'passes' : 'does not pass'} its check on fresh seeds`);
                 if (!got.passed) break; // it stays listed as about at the limit, and the search ends as it did
                 nearPick.out = undefined;
-                changeLog.set(nearPick.id, changeEntry(nearPick, { goal, n: setups0.length, coverage, leaders: new Set([nearPick]) }));
+                changeLog.set(nearPick.id, { ...changeEntry(nearPick, { goal, n: setups0.length, coverage, leaders: new Set([nearPick]) }), ...(goal !== ownGoal ? { rankedBy: goal } : {}) });
                 await takeStep([got.cand], got.fresh, false, null, nearPick);
                 continue;
             }

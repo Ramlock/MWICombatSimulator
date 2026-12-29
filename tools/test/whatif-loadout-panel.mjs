@@ -24,6 +24,7 @@ const A = (s) => '/abilities/' + s;
     const planet = shown({ goal: 'profit', planet: true });
     check('profit on a planet: Ability loadout in place of Abilities, Ability order and New abilities, every other box as it was', JSON.stringify(planet) === JSON.stringify(all.filter((id) => !['abilities', 'order', 'books'].includes(id))) && planet.includes('loadout') && planet.includes('abilitylevels'), planet.join());
     for (const at of [{ goal: 'exp', planet: true }, { goal: 'profit', planet: false }, { goal: 'exp', planet: false }]) check(`${JSON.stringify(at)}: the boxes of before, and no Ability loadout`, JSON.stringify(shown(at)) === JSON.stringify(all.filter((id) => id !== 'loadout')), shown(at).join());
+    for (const goal of ['profit', 'exp', 'runs', 'tokens']) check(`a dungeon, goal ${goal}: Ability loadout in place of the three`, shown({ goal, planet: false, dungeon: true }).join() === planet.join());
     check('its default is the one constant', panel.LEVERS.find((l) => l.id === 'loadout').def === L.LOADOUT_BOX_TICKED);
     check('it needs no export: it is never drawn as off', !panel.EXPORT_LEVERS.includes('loadout'));
     const searched = [{ name: 'Ann', kept: { learnedAbilities: [] } }, { name: 'Bob', kept: null }, { name: 'Cid', kept: { inventory: [] } }];
@@ -49,6 +50,24 @@ const race = (stage, more = {}) => ({ stage, runsPlanned: 100, runsDone: 40, can
     check('a tank: its second pass has a row, whose help mark says a rare set can be missed', /Bob: every special, best sets/.test(plain(spec)) && spec.includes(texts.en.loadout.twoPasses));
     for (const l of ['pt', 'zh']) check(`${l}: the rows in the page's language`, plain(panel.renderParts({ state: 'running', progress: { parts: all } }, tOf(l))).includes(texts[l].loadout.part.sets.replace('{{player}}', 'Ann')));
     check('a stage the user ended is named by its player', panel.stageLabel('loadout orders 2', t, ['Ann', 'Bob']) === 'Bob: other cast orders' && panel.stageLabel('screen', t) === texts.en.progress.partScreen);
+}
+
+// ---- A dungeon: the auras first, then each player, then the second pass and the final check of the whole party ----
+{
+    const party = createParts({ stages: [{ k: 2 }], candidates: null, maxSteps: 3, kinds: [], loadouts: 2, loadoutPlayers: ['Ann', 'Bob'], loadoutParty: true }), kinds = (rows) => rows.filter((r) => /^loadout/.test(r.kind)).map((r) => `${r.player ?? '-'} ${r.kind.slice(8)} ${r.state}`).join();
+    const look = party.sync({ stage: 'loadout auras 1', look: true, runsPlanned: 120, runsDone: 30, candidatesLeft: 120 });
+    check('party: the auras, each player, the whole party, in that order; no final check of one player', kinds(look) === '- auras running,Ann sets waiting,Ann orders waiting,Bob sets waiting,Bob orders waiting,- party waiting', kinds(look));
+    const lookHtml = panel.renderParts({ state: 'running', progress: { parts: look } }, t);
+    check('party: a short look counts its runs and has no Accept or Skip yet', /Whole party: who holds which special ability/.test(plain(lookHtml)) && /30 \/ 120/.test(plain(lookHtml)) && !lookHtml.includes(texts.en.loadout.acceptTip), plain(lookHtml).slice(0, 400));
+    const auras = panel.renderParts({ state: 'running', progress: { parts: party.sync(race('loadout auras 1')) } }, t);
+    check('party: its race has both, and Skip says what then stays', auras.includes(texts.en.loadout.acceptTip) && auras.includes(texts.en.loadout.skipTipAuras.slice(0, 40)) && auras.includes('the special abilities the party holds now'));
+    party.sync(race('loadout sets 1')); const spec = panel.renderParts({ state: 'running', progress: { parts: party.sync(race('loadout specials 1')) } }, t);
+    check('party: the specials row says why a rare set can be missed, not that the player is a tank', spec.includes(texts.en.loadout.specialsAfter) && !spec.includes(texts.en.loadout.twoPasses));
+    party.sync(race('loadout again 2')); const end = party.sync({ stage: 'loadout party 1', runsPlanned: 600, runsDone: 10, candidatesLeft: 0 }), said = plain(panel.renderParts({ state: 'running', progress: { parts: end } }, t));
+    check('party: the second pass by its player, only for one that has it, then the check of all', kinds(end) === '- auras done,Ann sets done,Ann specials done,Ann orders waiting,Bob sets waiting,Bob orders waiting,Bob again done,- party running' && /Bob: best sets again/.test(said) && /Whole party: at your real levels, with books/.test(said), kinds(end));
+    for (const stage of ['auras 1', 'again 2', 'party 1']) check(`party: ${stage} is a loadout stage (no chart, its own name)`, L.isLoadoutStage('loadout ' + stage) && !/^#|undefined/.test(panel.stageLabel('loadout ' + stage, t, ['Ann', 'Bob'])));
+    const round = { round: 1, stage: 'loadout auras 1', goal: 'wave', simHours: 90, coverage: 1, candidates: {}, pools: [{ key: 'free', contending: 2, paused: 0, size: 2, leaders: [{ id: 'x', player: 'Ann', desc: 'Ann critical_aura, Bob speed_aura', status: 'pending', hours: 12 }] }] };
+    check('party: a split of the auras reads who holds what, by the game\'s names', /Ann: Critical Aura, Bob: Speed Aura/.test(plain(panel.renderRounds(round, t, names))) && /Who holds what/.test(plain(panel.renderRounds(round, t, names))), plain(panel.renderRounds(round, t, names)));
 }
 
 // ---- The rounds: who leads, and no gain ----
@@ -89,6 +108,18 @@ const result = { goal: 'profit', players: ['Ann', 'Bob'], setups: [{ name: 'Ann'
     check('Apply puts the loadout in the page\'s slot', after?.[0]?.abilityHrid === A('speed_aura') && after[2]?.abilityHrid === A('rejuvenate') && after[2].level === 34, JSON.stringify(got));
     check('an older result, with no loadout search, is drawn as before', !/whatif-loadouts/.test(panel.renderResult({ ...result, loadout: undefined, steps: [] }, t, Date.now(), names)));
     for (const l of ['pt', 'zh']) check(`${l}: the results in the page's language`, plain(panel.renderResult(result, tOf(l), Date.now(), names)).includes(texts[l].loadout.title.replace('{{player}}', 'Ann')));
+}
+// ---- A party's table: by waves or by profit, and why the others were not taken ----
+{
+    const row = (id, more) => ({ player: 'Ann', id, party: true, special: A('speed_aura'), abilities: ['toxic_pollen', 'entangle'].map(A), status: 'in', levels: [level('entangle', 0, 11)], books: 12, cost: 5000000, gain: 4.1, gainSe: 0.2, payback: null, seeds: 16, hours: 50, rankedBy: 'wave', ...more });
+    const final = [row('a', { chosen: true, step: true }), row('b', { gain: 3.9, tied: true, notTaken: 'tied' }), row('c', { gain: -2, notTaken: 'noGain' }), row('d', { gain: undefined, gainSe: undefined, status: 'noSeller', notTaken: 'noSeller' }), row('e', { gain: undefined, gainSe: undefined, status: 'overBudget', notTaken: 'overBudget' })];
+    const of = (rows, l = 'en') => panel.renderResult({ ...result, steps: [], rankedBy: {}, loadout: { Ann: { stages: [{ stage: 'specials' }], best: [], final: rows } } }, tOf(l), Date.now(), names), cells = (h) => [...h.matchAll(/<tr data-loadout[^]*?<\/tr>/g)].map((m) => plain(m[0]));
+    const h = of(final), c = cells(h);
+    check('party table, a failed tier: the gain in waves under that heading, never "no change", no payback', h.includes(texts.en.col.partyGainWaves) && /4\.10? ± 0\.20?/.test(c[0]) && !/no change/.test(c.join()) && h.includes(texts.en.loadout.titleNoteParty), c.join(' | '));
+    check('party table: each one not taken says why, the chosen one does not', !/too close/.test(c[0]) && /too close to the best choice/.test(c[1]) && /no clear gain/.test(c[2]) && /nothing sells a book it needs/.test(c[3]) && /over the budget/.test(c[4]), c.join(' | '));
+    const coin = of(final.map((r) => ({ ...r, rankedBy: undefined, ...(r.gain === undefined ? {} : { gain: r.gain * 1e6, gainSe: 1e5, payback: 1.2 }) })));
+    check('party table, a tier it passes: Coin a day and the payback', coin.includes(texts.en.loadout.col.gain) && coin.includes(texts.en.loadout.col.gainTipParty) && !coin.includes(texts.en.col.partyGainWaves) && /4[.,]?100k/.test(plain(coin)), plain(coin).slice(0, 500));
+    for (const l of ['pt', 'zh']) check(`${l}: the party table in the page's language`, of(final, l).includes(texts[l].loadout.why.tied));
 }
 const keys = (o, at = '') => Object.entries(o).flatMap(([k, v]) => (typeof v === 'string' ? [at + k + ' ' + [...v.matchAll(/\{\{\w+\}\}/g)].map((m) => m[0]).sort()] : keys(v, at + k + '.')));
 for (const l of ['pt', 'zh']) check(`${l}: every string of the block, with the same fields`, JSON.stringify(keys(texts[l].loadout)) === JSON.stringify(keys(texts.en.loadout)) && !!texts[l].lever.loadout?.desc);

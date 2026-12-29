@@ -124,9 +124,9 @@ const levelOf = (r, p, a) => taken(r).find((x) => x.player === p)?.levels.find((
 // ---- A stop in the final check and in the second pass, and the resume: the same answer, no run made twice ----
 {
     const sc = dungeonOf(HEALER, { failedShare: 1, failedWave: 20 }), whole = await search(sc, DEN), same = (r) => JSON.stringify([r.result.loadout, r.result.auras, r.result.rankedBy, r.result.steps.map((s) => [s.id, s.cost, s.gainPerUser])]);
-    for (const at of ['loadout look', 'loadout again 1', 'loadout party 1']) {
+    for (const at of ['loadout auras 1', 'loadout again 1', 'loadout party 1']) { // (the first one in its short look)
         let stop = null, seen = false;
-        const cut = await search(sc, DEN, { onStart: (x) => { stop = x; }, onProgress: (p) => { if (p.stage === at && p.runsDone > 20) { seen = true; stop.requested = true; } } });
+        const cut = await search(sc, DEN, { onStart: (x) => { stop = x; }, onProgress: (p) => { if (p.stage === at && (at !== 'loadout auras 1' || p.look) && p.runsDone > 20) { seen = true; stop.requested = true; } } });
         const on = await search(sc, DEN, { records: cut.records, aux: cut.aux });
         check(seen && cut.outcome.stopped === true && on.outcome.stopped === false && same(on) === same(whole), `stop in "${at}": the resumed search gives the same answer`, `${seen} ${cut.outcome.stopped} ${on.runs} ${cut.runs} ${whole.runs}\n${same(on).slice(0, 700)}\n${same(whole).slice(0, 700)}`);
         check(cut.runs + on.runs <= whole.runs * 1.02 + 50, `stop in "${at}": the runs made before it are not made again`, `${cut.runs} + ${on.runs} against ${whole.runs}`);

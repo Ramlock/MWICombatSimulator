@@ -52,7 +52,7 @@ import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
 import { sealsOf } from "./whatif/seals.mjs";
 import { leverShown as whatIfLeverShown, noList as whatIfNoLoadoutList, chartRounds as whatIfChartRounds, chartEnded as whatIfChartEnded } from "./whatif/loadoutPanel.mjs";
 import { dungeonsOf, goalWord as whatIfGoalWord, isDungeonGoal } from "./whatif/dungeonPanel.mjs";
-import { fillZones as whatIfFillZones, nameZoneGroups as whatIfNameZoneGroups, fitPlaceFields as whatIfFitPlaceFields, pageZone as whatIfPageZone, setPagePlace as whatIfSetPagePlace, tokensPicked as whatIfTokensPicked } from "./whatif/placeFields.mjs";
+import { fillZones as whatIfFillZones, nameZoneGroups as whatIfNameZoneGroups, fitPlaceFields as whatIfFitPlaceFields, pageZone as whatIfPageZone, pickedMaxTier as whatIfPickedMaxTier, setPagePlace as whatIfSetPagePlace, tokensPicked as whatIfTokensPicked } from "./whatif/placeFields.mjs";
 import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText, paybackText as whatIfPaybackText } from "./whatif/panel.mjs";
 import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, halted as whatIfHalted, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages, shownCharts as whatIfShownCharts } from "./whatif/chartView.mjs";
@@ -4471,7 +4471,7 @@ function whatIfRenderSetup() {
     whatIfDrawShrineCaps();
 }
 // The boxes follow the goal and the zone (loadoutPanel.mjs leverShown). A hidden box keeps its tick for when it shows again, and is not searched.
-function whatIfAt() { return { goal: document.getElementById('selectWhatIfGoal').value, planet: document.getElementById('selectWhatIfZone').selectedOptions[0]?.dataset.planet === '1' }; }
+function whatIfAt() { return { goal: document.getElementById('selectWhatIfGoal').value, planet: document.getElementById('selectWhatIfZone').selectedOptions[0]?.dataset.planet === '1', dungeon: whatIfPickedMaxTier() !== null }; }
 function whatIfShowLevers() {
     whatIfFitPlaceFields(); // the tiers, goals and token setting the picked place has
     for (const input of document.querySelectorAll('#whatIfLevers input')) input.closest('.form-check').hidden = !whatIfLeverShown(input.value, whatIfAt());

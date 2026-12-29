@@ -88,6 +88,32 @@ const chip = (r, key) => D.dungeonChips(r, t).find((c) => c.includes(`data-dunge
     check('the round\'s limit reads in the goal\'s unit', limit('runs', 0.0629).includes('0.0629 runs an hour') && limit('tokens', 400000).includes(texts.en.rounds.limitDay.split('}}')[1].trim()), limit('runs', 0.0629));
 }
 
+// ---- A tier the party fails: before and after, the changes in waves ----
+const fails = { ...dungeon, completed: 0, failed: 320, completedPerHour: { v: 0, pm: 0 }, failedShare: { v: 1, pm: 0 }, wave: { v: 24.26, pm: 0.18 }, lastWave: 60, failing: true, failedLimit: 0.05 };
+const waveStep = (id, waves, more) => step(id, { rankedBy: 'wave', gainPerUser: waves, sePerUser: 0.12, buyerNet: undefined, buyerNetSe: undefined, payback: null, dungeon: { completedPerHour: { v: 0, pm: 0 }, failedShare: { v: 1, pm: 0 }, wave: { v: 24.26 + waves, pm: 0.2 }, lastWave: 60 }, ...more });
+const after = (share, wave) => ({ ...fails, failedShare: { v: share, pm: 0.01 }, wave: { v: wave, pm: 0.3 }, failing: share > 0.05 });
+const FAILS = (more = {}) => ({ ...result, dungeon: fails, rankedBy: { screen: 'wave', result: 'wave' }, basePerUser: 24.26, steps: [waveStep('head +1', 3.41), waveStep('body +1', 2.1)], ...more });
+{
+    const block = (r, running = false) => { const h = P.renderResult(r, t, Date.now(), null, running); return { h, said: txt(/<div class="[^"]*whatif-callout[^"]*" data-failing="\w+">[^]*?<\/div>/.exec(h)?.[0] ?? ''), kind: /data-failing="(\w+)"/.exec(h)?.[1] }; };
+    const still = block(FAILS({ dungeon: { ...fails, after: after(0.62, 51.4) } })), passes = block(FAILS({ rankedBy: { result: 'profit' }, dungeon: { ...fails, after: after(0.02, 60.4) } })), none = block(FAILS({ steps: [] })), now = block(FAILS({ steps: [] }), true);
+    check('a failed tier: how many runs fail and the wave they reach, before and with the changes', still.kind === 'still' && /As it stands, 100 ?% of its runs fail and they reach wave 24\.\d+ ± 0\.\d+ of 60/.test(still.said) && /still fails: 62 ?% ± 1 ?% fail, at wave 51\.4/.test(still.said), still.said);
+    check('one the changes get through says so; one with no change found says that, but not while the search runs', passes.kind === 'passes' && /it passes: 2 ?%/.test(passes.said) && !/still fails/.test(passes.said) && /No change was found that takes it further/.test(none.said) && now.kind === 'now' && !/No change was found/.test(now.said), [passes.said, none.said, now.said].join(' | '));
+    check('it names the limit and what the changes were ranked by; a tier the party passes has no such block', /5 ?% of the runs or fewer fail/.test(still.said) && /ranked by how many waves further/.test(still.said) && !/data-failing/.test(P.renderResult(result, t)), still.said);
+    // The base figure of a search told by the waves is a wave; of one that ends on the profit, Coin: a gain in waves is far below that Coin's floor and still no "no change".
+    for (const [what, r] of [['still fails', FAILS()], ['passes', FAILS({ basePerUser: 30000000, rankedBy: { screen: 'wave', result: 'profit' } })]]) {
+        const row = tableRow(P.renderResult(r, t), 0).map((m) => [m[1], shownText(m[2])]);
+        check(`${what}: a change's gain is in waves, with no buyer's gain and no payback, and its row has the wave the party reaches`, row.some(([, x]) => /^3\.4\d* ± 0\.\d+ waves$/.test(x)) && row.filter(([, x]) => x === '—').length === 2 && /^27\.\d+ ± 0\.\d+$/.test(row.find(([a]) => a.includes('data-step-wave'))?.[1] ?? ''), JSON.stringify(row));
+    }
+    const h = P.renderResult(FAILS(), t), cols = (s) => (s.match(/<t[hd][ >]/g) || []).length;
+    check('its head has as many cells as a row; a tier the party passes has no wave column', cols(h.match(/<thead>([^]*?)<\/thead>/)[1]) === tableRow(h, 0).length && !/data-step-wave/.test(P.renderResult(result, t)));
+    const conf = txt(P.renderResult(FAILS({ confirmation: { gainPerUser: 5.2, sePerUser: 0.2, cost: 2e8, payback: null } }), t));
+    check('the confirmation says how many waves further, not Coin a day', /how much further the party gets: 5\.2\d* ± 0\.2 waves/.test(conf) && !conf.includes(texts.en.result.oldSplit), conf.slice(-500));
+    const change = (more) => txt(P.renderResult(FAILS({ changes: [{ id: 'x', player: 'Alpha', desc: 'legs +1', kind: 'equip', cost: 1, state: 'out', party: { v: 0.05, pm: 0.11 }, buyer: null, payback: null, rankedBy: 'wave', why: { round: 2, stage: 'screen', bar: 0.75, pct: 1, out: 'bar' } }], ...more }), t));
+    check('a ruled-out change names the limit in waves, per party', change({}).includes('% of the mean wave the party reaches (0.25)'), change({}));
+    const rounds = { goal: 'wave', round: 1, stage: 'screen', pools: [{ key: 'free', contending: 1, paused: 0, size: 1, leaders: [{ id: 'a', player: 'Alpha', desc: 'legs +1', status: 'confirmed', reading: 2.4, low: 2, high: 2.8, readingSeeds: 16, seeds: 16, hours: 800, cost: 1 }] }], candidates: {}, limit: { pct: 1, by: { Alpha: 0.24 } } };
+    check('a round by waves: its limit and its column are in waves, and the "so far" row too', txt(P.renderRoundChips(rounds, t)).includes('0.24 waves') && P.renderRounds(rounds, t).includes(texts.en.col.partyGainWaves) && P.soFarSteps(rounds, { stage: 'screen' })[0]?.rankedBy === 'wave', txt(P.renderRoundChips(rounds, t)));
+}
+
 // ---- The four reasons a search was not made ----
 const REFUSED = [
     ['keys-over-chests', { chests: 1500000, keys: 1600000, tokens: 'shop' }, ['keys cost 1600000', 'chests are worth 1500000,']],
@@ -105,7 +131,7 @@ check('a reason this window does not know still says no change was searched', /N
 
 // ---- The texts ----
 for (const lng of LANGS) {
-    const tl = tOf(lng), pages = [result, { ...result, options: { tokens: 'zero' }, dungeon: { ...dungeon, perRun: { ...perRun, shut: ['/items/a'], unpriced: ['/items/b'], unknown: ['/items/b'], tokens: { '/items/x': { trade: null } } } } }, { ...result, goal: 'runs' }, { ...result, goal: 'tokens' }, ...REFUSED.map(([reason, more]) => ({ ...result, refused: { reason, ...more } }))].map((r) => P.renderResult(r, tl));
+    const tl = tOf(lng), pages = [result, { ...result, options: { tokens: 'zero' }, dungeon: { ...dungeon, perRun: { ...perRun, shut: ['/items/a'], unpriced: ['/items/b'], unknown: ['/items/b'], tokens: { '/items/x': { trade: null } } } } }, { ...result, goal: 'runs' }, { ...result, goal: 'tokens' }, FAILS({ steps: [] }), FAILS({ dungeon: { ...fails, after: after(0.62, 51.4) }, confirmation: { gainPerUser: 5.2, sePerUser: 0.2, cost: 2e8, payback: null } }), FAILS({ dungeon: { ...fails, after: after(0.02, 60.4) } }), ...REFUSED.map(([reason, more]) => ({ ...result, refused: { reason, ...more } }))].map((r) => P.renderResult(r, tl));
     D.goalWord && ['profit', 'exp', 'runs', 'tokens'].forEach((g) => tl('goal.' + g));
     P.renderProgress({ state: 'running', progress: { stage: 'dungeon', runsDone: 1, runsPlanned: 16 } }, tl);
     tl('dungeon.dungeons', { n: 5 }); tl('dungeon.planets'); tl('dungeon.zones'); tl('places.dungeonGoal');

@@ -288,7 +288,7 @@
             },
             "loadout": {
                 "name": "Loadout de técnicas",
-                "desc": "testar todos os conjuntos completos de técnicas que sua classe pode usar, depois as ordens de uso, depois os melhores nos seus próprios níveis com os livros que se pagam; substitui Técnicas, Ordem das técnicas e Novas técnicas"
+                "desc": "testar todos os conjuntos completos de técnicas que sua classe pode usar, depois as ordens de uso, depois os melhores nos seus próprios níveis com os livros que se pagam; em uma masmorra o grupo todo é buscado junto, auras primeiro; substitui Técnicas, Ordem das técnicas e Novas técnicas"
             },
             "abilities": {
                 "name": "Técnicas",
@@ -448,6 +448,7 @@
             "limitK": "Menor ganho que vale mostrar",
             "limitDay": "{{v}} por dia",
             "limitRuns": "{{v}} masmorras por hora",
+            "limitWaves": "{{v}} ondas",
             "limitHour": "{{v}} de exp por hora",
             "limitTip": "Seu limite: uma mudança que fica abaixo dele mesmo no melhor caso é descartada, e uma ainda perto demais dele para saber depois de {{n}} execuções não é mais medida. A porcentagem é do lucro diário do próprio comprador.",
             "simHours": "horas simuladas",
@@ -517,6 +518,7 @@
                     "bar": "melhor caso abaixo de {{pct}} % do lucro diário do próprio comprador ({{bar}})",
                     "barRuns": "melhor caso abaixo de {{pct}} % das masmorras concluídas por hora ({{bar}})",
                     "barTokens": "melhor caso abaixo de {{pct}} % do valor diário das fichas de um jogador ({{bar}})",
+                    "barWaves": "melhor caso abaixo de {{pct}} % da onda média que o grupo alcança ({{bar}})",
                     "barExp": "melhor caso abaixo de {{pct}} % do EXP do grupo por hora ({{bar}})",
                     "barField": ", o seu Menor ganho que vale mostrar",
                     "near": "bem perto do seu Menor ganho que vale mostrar ({{bar}}): ainda sem dar para saber depois de {{n}} execuções, então não é mais medida",
@@ -661,23 +663,32 @@
                 "sets": "{{player}}: todos os loadouts, mesmo nível",
                 "specials": "{{player}}: todas as especiais, melhores conjuntos",
                 "orders": "{{player}}: outras ordens de uso",
-                "final": "{{player}}: nos seus níveis reais, com livros"
+                "final": "{{player}}: nos seus níveis reais, com livros",
+                "auras": "Grupo todo: quem leva qual técnica especial",
+                "again": "{{player}}: melhores conjuntos de novo, ao lado dos novos dos outros",
+                "party": "Grupo todo: nos seus níveis reais, com livros"
             },
             "goOn": "{{n}} melhores de {{of}} seguem",
             "twoPasses": "Um tanque é buscado em duas passagens, então um conjunto raro pode ficar de fora.",
+            "specialsAfter": "A técnica especial é buscada depois dos melhores conjuntos, então um conjunto raro pode ficar de fora.",
             "acceptTip": "Encerra esta etapa agora; as execuções em andamento param e seu trabalho se perde. Os melhores loadouts até aqui seguem para a próxima etapa.",
             "skipTip": "Encerra esta etapa agora; as execuções em andamento param e seu trabalho se perde. Os loadouts da etapa anterior seguem; sem etapa anterior, a busca de loadouts deste jogador termina.",
+            "skipTipAuras": "Encerra esta etapa agora; as execuções em andamento param e seu trabalho se perde. A busca segue com as técnicas especiais que o grupo tem hoje.",
             "noFigure": "Nenhum ganho aparece aqui: todos os loadouts são testados em um mesmo nível, só para ordená-los. Os ganhos vêm com a checagem nos seus níveis reais.",
             "title": "Melhores loadouts de técnicas, {{player}}",
             "titleNote": "nos seus níveis reais, cada um checado em execuções novas",
+            "titleNoteParty": "nos seus níveis reais, ao lado dos loadouts escolhidos para os outros",
             "col": {
                 "order": "Ordem de uso",
                 "fresh": "Novo para você",
                 "gain": "Ganho por dia hoje",
                 "gainTip": "O que este jogador ganha por dia no dia em que o loadout é comprado, com os livros, contra o setup depois das comidas e bebidas. Os níveis que o uso traz depois contam no retorno, não aqui.",
+                "gainTipParty": "O que este jogador ganha por dia com o loadout e os livros, com os outros nos loadouts escolhidos para eles.",
+                "auras": "Quem leva o quê",
                 "books": "Livros"
             },
             "nothingNew": "nada, você já sabe todas",
+            "why": {"tied": "perto demais da melhor escolha para distinguir", "better": "outro é melhor", "noGain": "sem ganho claro", "unsettled": "o ganho não é certo", "notConfirmed": "a checagem em execuções novas não confirmou", "noSeller": "não medido: ninguém vende um livro necessário", "overBudget": "não medido: acima do orçamento"},
             "betterToday": "melhor hoje",
             "inPlan": "no plano", "quick": "checagem rápida", "quickTip": "Não podia virar o melhor, então a medição parou antes: os livros e o ganho são menos certos.",
             "noSeller": "não medido: ninguém vende o livro de {{ability}}",
@@ -694,6 +705,8 @@
             "partyGainRunsTip": "quantas masmorras a mais o grupo conclui em uma hora",
             "partyGainTokens": "Ganho no valor das fichas por jogador",
             "partyGainTokensTip": "o que a mudança faz com o valor das fichas, por jogador por dia, após a taxa",
+            "partyGainWaves": "Ondas a mais",
+            "partyGainWavesTip": "quantas ondas a mais o grupo avança, em média; uma masmorra concluída conta como uma além da última onda",
             "partyGainTip": "o que muda no loot de todo o grupo, por usuário; o custo de comida e bebida não está incluído",
             "buyerGain": "Ganho do comprador",
             "buyerGainTip": "a parte do comprador no loot menos o que o comprador gasta com a própria comida e bebida",
@@ -726,12 +739,17 @@
             "noTrade": "{{token}}: nenhuma troca com preço conhecido, conta como 0.",
             "run": "Uma masmorra concluída, por jogador: baús valem {{chests}}, chaves custam {{keys}}, então {{net}}.",
             "runRules": "Comida e bebida ainda são descontadas. Uma masmorra falhada não gasta chave, e os monstros não soltam nada.",
+            "waves": "ondas",
+            "confirmedWaves": "Confirmado em execuções novas, quanto a mais o grupo avança",
+            "fails": {"title": "O grupo falha neste nível.", "now": "Como está, {{share}} das masmorras falham e chegam em média à onda {{wave}} de {{last}}.", "still": "Com as mudanças abaixo ainda falha: {{share}} falham, em média na onda {{wave}} de {{last}}.", "passes": "Com as mudanças abaixo ele passa: {{share}} falham.", "none": "Nenhuma mudança encontrada leva o grupo mais longe.", "rule": "Um nível conta como superado quando {{limit}} das masmorras ou menos falham. Enquanto quase nenhuma é concluída, as mudanças são ordenadas por quantas ondas a mais o grupo avança."},
             "shut": "Deixado fechado, porque a chave custa mais do que o baú contém: {{items}}.",
             "unpriced": "Sem preço conhecido: {{items}}.",
             "col": {
                 "runs": "Masmorras/h",
                 "runsTip": "Masmorras concluídas por hora com esta mudança e todas as de cima.",
-                "failed": "Falhadas"
+                "failed": "Falhadas",
+                "wave": "Onda",
+                "waveTip": "A onda média que o grupo alcança com esta mudança e todas as de cima."
             },
             "refused": {
                 "title": "Nenhuma mudança foi buscada.",

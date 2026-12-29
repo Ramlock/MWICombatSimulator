@@ -288,7 +288,7 @@
             },
             "loadout": {
                 "name": "Ability loadout",
-                "desc": "try every full set of abilities your class can use, then its cast orders, then the best ones at your own levels with the books that pay back; replaces Abilities, Ability order and New abilities"
+                "desc": "try every full set of abilities your class can use, then its cast orders, then the best ones at your own levels with the books that pay back; in a dungeon the whole party is searched together, auras first; replaces Abilities, Ability order and New abilities"
             },
             "abilities": {
                 "name": "Abilities",
@@ -450,6 +450,7 @@
             "limitK": "Smallest gain worth showing",
             "limitDay": "{{v}} a day",
             "limitRuns": "{{v}} runs an hour",
+            "limitWaves": "{{v}} waves",
             "limitHour": "{{v}} exp an hour",
             "limitTip": "Your limit: a change that stays under it even at its best is ruled out, and one still too near it to tell after {{n}} runs is no longer measured. The share is of the buyer's own profit per day.",
             "simHours": "simulated hours",
@@ -519,6 +520,7 @@
                     "bar": "best case under {{pct}} % of the buyer's own profit per day ({{bar}})",
                     "barRuns": "best case under {{pct}} % of the completed runs per hour ({{bar}})",
                     "barTokens": "best case under {{pct}} % of a player's token value per day ({{bar}})",
+                    "barWaves": "best case under {{pct}} % of the mean wave the party reaches ({{bar}})",
                     "barExp": "best case under {{pct}} % of the party's EXP per hour ({{bar}})",
                     "barField": ", your Smallest gain worth showing",
                     "near": "about at your Smallest gain worth showing ({{bar}}): still too near to tell after {{n}} runs, so not measured further",
@@ -663,23 +665,32 @@
                 "sets": "{{player}}: every loadout, same level",
                 "specials": "{{player}}: every special, best sets",
                 "orders": "{{player}}: other cast orders",
-                "final": "{{player}}: at your real levels, with books"
+                "final": "{{player}}: at your real levels, with books",
+                "auras": "Whole party: who holds which special ability",
+                "again": "{{player}}: best sets again, beside the others' new ones",
+                "party": "Whole party: at your real levels, with books"
             },
             "goOn": "{{n}} best of {{of}} go on",
             "twoPasses": "A tank is searched in two passes, so a rare set can be missed.",
+            "specialsAfter": "The special ability is searched after the best sets, so a rare set can be missed.",
             "acceptTip": "Ends this stage now; the runs already going are stopped and their work is lost. The best loadouts so far go on to the next stage.",
             "skipTip": "Ends this stage now; the runs already going are stopped and their work is lost. The loadouts of the stage before go on; with no stage before, the loadout search of this player ends.",
+            "skipTipAuras": "Ends this stage now; the runs already going are stopped and their work is lost. The search goes on with the special abilities the party holds now.",
             "noFigure": "No gain is shown here: every loadout is tried at one common level, only to rank them. The gains come with the check at your real levels.",
             "title": "Best ability loadouts, {{player}}",
             "titleNote": "at your real levels, each checked on fresh runs",
+            "titleNoteParty": "at your real levels, beside the loadouts chosen for the others",
             "col": {
                 "order": "Cast order",
                 "fresh": "New to you",
                 "gain": "Gain per day today",
                 "gainTip": "What this player gains per day on the day the loadout is bought, with its books, against the setup after foods and drinks. The levels casting brings later count in the payback, not here.",
+                "gainTipParty": "What this player gains per day with the loadout and its books, the others at the loadouts chosen for them.",
+                "auras": "Who holds what",
                 "books": "Books"
             },
             "nothingNew": "nothing, you know them all",
+            "why": {"tied": "too close to the best choice to tell them apart", "better": "another one is better", "noGain": "no clear gain", "unsettled": "its gain is not sure", "notConfirmed": "the check on fresh runs did not confirm it", "noSeller": "not measured: nothing sells a book it needs", "overBudget": "not measured: over the budget"},
             "betterToday": "better today",
             "inPlan": "in the plan", "quick": "quick check", "quickTip": "It could not become the best one, so its measuring stopped early: its books and gain are less sure.",
             "noSeller": "not measured: nothing sells the book of {{ability}}",
@@ -696,6 +707,8 @@
             "partyGainRunsTip": "how many more dungeon runs the party completes in an hour",
             "partyGainTokens": "Gain in token value per player",
             "partyGainTokensTip": "what the change does to the tokens' value, per player per day, after tax",
+            "partyGainWaves": "Waves further",
+            "partyGainWavesTip": "how many waves further the party gets on average; a completed run counts as one past the last wave",
             "partyGainTip": "what the whole party's loot changes, per user; food and drink cost is not in it",
             "buyerGain": "Buyer's gain",
             "buyerGainTip": "the buyer's loot share minus what the buyer spends on their own food and drink",
@@ -728,12 +741,17 @@
             "noTrade": "{{token}}: no trade with a known price, counted as 0.",
             "run": "One completed run, per player: chests worth {{chests}}, keys {{keys}}, so {{net}}.",
             "runRules": "Food and drink come off on top. A failed run costs no key, and monsters drop nothing.",
+            "waves": "waves",
+            "confirmedWaves": "Confirmed on fresh runs, how much further the party gets",
+            "fails": {"title": "The party fails this tier.", "now": "As it stands, {{share}} of its runs fail and they reach wave {{wave}} of {{last}} on average.", "still": "With the changes below it still fails: {{share}} fail, at wave {{wave}} of {{last}} on average.", "passes": "With the changes below it passes: {{share}} fail.", "none": "No change was found that takes it further.", "rule": "A tier counts as passed when {{limit}} of the runs or fewer fail. While hardly any run is completed, changes are ranked by how many waves further they take the party."},
             "shut": "Left shut, because the key costs more than the chest holds: {{items}}.",
             "unpriced": "No known price: {{items}}.",
             "col": {
                 "runs": "Runs/h",
                 "runsTip": "Completed runs per hour with this change and every change above it.",
-                "failed": "Failed"
+                "failed": "Failed",
+                "wave": "Wave",
+                "waveTip": "The mean wave the runs reach with this change and every change above it."
             },
             "refused": {
                 "title": "No change was searched.",

@@ -24,7 +24,7 @@
 // round's and may rise and fall, so the window shows them as numbers). A part with a round has no bar: a race stage has no known total. }. A stop leaves the running part running: the rows stay as they were.
 
 export function createParts(plan) {
-    const { stages, keep = [], maxSteps, kinds = [], loadouts = 0, loadoutPlayers = [], loadoutFinal = false } = plan;
+    const { stages, keep = [], maxSteps, kinds = [], loadouts = 0, loadoutPlayers = [], loadoutFinal = false, loadoutParty = false } = plan; // loadoutParty: a dungeon (loadoutparty.mjs), whose auras come first and whose second pass and final check are of the whole party
     // Pool entering each stage: the screen gets every candidate, each halving at most the survivors of the one before. A cut keeps
     // "keep" free AND "keep" paid candidates, so up to twice "keep" enter the next stage. Unknown until setCandidates (the rest of the
     // search is built on the foods and drinks Stages F and D choose).
@@ -47,7 +47,7 @@ export function createParts(plan) {
     const parse = (stage) => {
         if (stage === 'screen') return { kind: 'screen', index: 0 };
         if (kinds.includes(stage)) return { kind: stage, index: 0 };
-        let m = /^loadout (sets|specials|orders|final) (\d+)$/.exec(stage);
+        let m = /^loadout (auras|sets|specials|orders|again|party|final) (\d+)$/.exec(stage);
         if (m) return { kind: 'loadout-' + m[1], index: Number(m[2]) };
         m = /^halving (\d+)$/.exec(stage);
         if (m) return { kind: 'halving', index: Number(m[1]) };
@@ -110,11 +110,13 @@ export function createParts(plan) {
                 const r = rows.find((x) => x.kind === kind);
                 out.push(r ? { ...r } : { kind, index: 0, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
             }
-            for (let i = 1; i <= loadouts; i++) for (const kind of ['loadout-sets', 'loadout-specials', 'loadout-orders', ...(loadoutFinal ? ['loadout-final'] : [])]) {
+            const every = Array.from({ length: loadouts }, (_, i) => i + 1), own = every.flatMap((i) => ['loadout-sets', 'loadout-specials', 'loadout-orders', ...(loadoutFinal ? ['loadout-final'] : [])].map((kind) => [kind, i]));
+            const loadoutRows = loadoutParty && loadouts ? [...(loadouts > 1 ? [['loadout-auras', 1]] : []), ...own, ...every.map((i) => ['loadout-again', i]), ['loadout-party', 1]] : own;
+            for (const [kind, i] of loadoutRows) {
                 const r = rows.find((x) => x.kind === kind && x.index === i);
                 // player: whose it is; goOn, of (progress.loadoutKept, by stage): how many of its loadouts went on to the next, of how many.
-                const kept = progress.loadoutKept?.[`${kind.replace('-', ' ')} ${i}`], who = { ...(loadoutPlayers[i - 1] ? { player: loadoutPlayers[i - 1] } : {}), ...(kept ? { goOn: kept.kept, of: kept.of } : {}) };
-                if (r || kind !== 'loadout-specials') out.push(r ? { ...r, ...who } : { ...who, kind, index: i, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
+                const kept = progress.loadoutKept?.[`${kind.replace('-', ' ')} ${i}`], who = { ...(loadoutPlayers[i - 1] && kind !== 'loadout-auras' && kind !== 'loadout-party' ? { player: loadoutPlayers[i - 1] } : {}), ...(loadoutParty ? { party: true } : {}), ...(kept ? { goOn: kept.kept, of: kept.of } : {}) };
+                if (r || !['loadout-specials', 'loadout-again'].includes(kind)) out.push(r ? { ...r, ...who } : { ...who, kind, index: i, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
             }
             for (let si = 0; si < stages.length; si++) {
                 const kind = si === 0 ? 'screen' : 'halving';

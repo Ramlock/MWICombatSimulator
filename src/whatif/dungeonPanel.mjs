@@ -10,10 +10,14 @@ import { DUNGEON_GOALS, dungeonOf, keysAgainstChests } from './dungeon.mjs';
 // Only profit has a buyer's gain and a payback; EXP, completed runs and tokens are the whole party's.
 export const hasBuyer = (goal) => goal === 'profit';
 export const isDungeonGoal = (goal) => DUNGEON_GOALS.includes(goal);
+// Whether a row (or a round, by its goal) was ranked by the waves the party reaches: a tier it fails has no profit to rank by (tools/whatif/core.mjs, dungeon.mjs measureOf).
+export const byWave = (row) => row?.rankedBy === 'wave' || row?.goal === 'wave';
+// The goal a row's figures are in: what ranked it, else the search's.
+export const goalOf = (row, result) => row?.rankedBy ?? result.goal;
 // A goal the window has words for; anything else (an older or a newer result) reads as profit.
 export const goalWord = (goal) => (goal === 'exp' || isDungeonGoal(goal) ? goal : 'profit');
-// The key of a text that differs by goal: `key` for profit and EXP, key + 'Runs' / 'Tokens' for a dungeon's own goals.
-export const goalKey = (key, goal) => key + ({ runs: 'Runs', tokens: 'Tokens' }[goal] ?? '');
+// The key of a text that differs by goal: `key` for profit and EXP, key + 'Runs' / 'Tokens' for a dungeon's own goals, key + 'Waves' for what the waves ranked.
+export const goalKey = (key, goal) => key + ({ runs: 'Runs', tokens: 'Tokens', wave: 'Waves' }[goal] ?? '');
 
 // The game's dungeons in the game's order: [{ hrid, name, maxTier }].
 export const dungeonsOf = (actions) => Object.values(actions).filter((a) => dungeonOf(a)).sort((a, b) => a.sortIndex - b.sortIndex).map((a) => ({ hrid: a.hrid, name: a.name, maxTier: a.maxDifficulty }));
@@ -60,6 +64,18 @@ export function dungeonChips(result, t, names = null) {
     ];
 }
 
+// The mean wave the runs reached, as finely as its margin tells; a dash when no run ended.
+const waveHtml = runsHtml;
+// A tier the party fails as it stands (result.dungeon.failing): how badly, what the changes were ranked by, and whether the found ones get it through
+// (dungeon.after, once the search has confirmed them). '' for a tier it passes, and for any other place.
+export function failingBlock(result, t, running = false) {
+    const d = result?.dungeon;
+    if (!d?.failing || !d.seeds) return '';
+    const words = (f) => ({ share: shareHtml(f.failedShare), wave: waveHtml(f.wave), last: num(f.lastWave), limit: percentHtml(100 * d.failedLimit) }), after = d.after;
+    const then = after ? t(after.failing ? 'dungeon.fails.still' : 'dungeon.fails.passes', words(after)) : running || result.steps?.length ? '' : esc(t('dungeon.fails.none'));
+    return `<div class="mb-2 whatif-callout${after && !after.failing ? '' : ' whatif-warn'}" data-failing="${after ? (after.failing ? 'still' : 'passes') : 'now'}"><b>${esc(t('dungeon.fails.title'))}</b> ${t('dungeon.fails.now', words(d))}${then ? ` <b data-failing-after>${then}</b>` : ''} <span class="whatif-dim">${t('dungeon.fails.rule', words(d))}</span></div>`;
+}
+
 // What one finished run is worth to one player, under the chosen changes; '' with no dungeon.
 export function runLine(result, t, names = null) {
     const r = result?.dungeon?.perRun;
@@ -71,9 +87,9 @@ export function runLine(result, t, names = null) {
     return `<div class="small text-secondary mb-2" data-dungeon-run>${parts.join(' ')}</div>`;
 }
 
-// The two columns of the chosen changes in a dungeon: the party with that change and all above it. '' for any other place.
-export const stepHead = (result, t) => (result?.dungeon ? `<th class="num">${esc(t('dungeon.col.runs'))}${help(esc(t('dungeon.col.runsTip')))}</th><th class="num">${esc(t('dungeon.col.failed'))}</th>` : '');
-export const stepCells = (result, step) => (result?.dungeon ? `<td class="num" data-step-runs>${runsHtml(step.dungeon?.completedPerHour)}</td><td class="num" data-step-failed>${shareHtml(step.dungeon?.failedShare)}</td>` : '');
+// The columns of the chosen changes in a dungeon: the party with that change and all above it (the wave it reaches, on a tier it fails as it stands). '' for any other place.
+export const stepHead = (result, t) => (result?.dungeon ? `<th class="num">${esc(t('dungeon.col.runs'))}${help(esc(t('dungeon.col.runsTip')))}</th><th class="num">${esc(t('dungeon.col.failed'))}</th>${result.dungeon.failing ? `<th class="num">${esc(t('dungeon.col.wave'))}${help(esc(t('dungeon.col.waveTip')))}</th>` : ''}` : '');
+export const stepCells = (result, step) => (result?.dungeon ? `<td class="num" data-step-runs>${runsHtml(step.dungeon?.completedPerHour)}</td><td class="num" data-step-failed>${shareHtml(step.dungeon?.failedShare)}</td>${result.dungeon.failing ? `<td class="num" data-step-wave>${waveHtml(step.dungeon?.wave)}</td>` : ''}` : '');
 
 // Why no change was searched (result.refused), or '' for a search that was made.
 export function refusedBlock(result, t, names = null) {
