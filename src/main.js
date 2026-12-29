@@ -1237,7 +1237,7 @@ function showElement(element) {
 
 // #region Zones
 
-// "Planets only": one setting, two checkboxes (the page's zone picker and the What-if window's), kept in the browser under one key.
+// "Planets only": one setting, two checkboxes (the page's zone picker and the What-if window's, there named "Hide single monsters"), kept in the browser under one key.
 // On, a zone picker hides every option that is not a planet, except the selected one (picked with the toggle off, or set by a load
 // or an import), which stays until another is picked. The What-if window's dungeons are always listed. Nothing here changes a selection.
 const PLANETS_ONLY_KEY = "zonesPlanetsOnly";

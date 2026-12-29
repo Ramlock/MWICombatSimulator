@@ -113,10 +113,10 @@ try {
     const nameFits = () => js(`(() => { const s = document.getElementById('selectWhatIfZone'), c = getComputedStyle(s), x = document.createElement('canvas').getContext('2d'); x.font = c.font; const room = s.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); return [...s.options].filter((o) => o.dataset.maxTier !== undefined && x.measureText(o.textContent).width > room).map((o) => o.textContent + ' ' + Math.round(x.measureText(o.textContent).width) + ' of ' + Math.round(room)); })()`);
     const before = await place(), [zones, dungeons] = await groups();
     check('on a planet: every tier, no goal of a dungeon, no token setting', before.tiers === '0,1,2,3,4,5' && before.tier === '5' && before.goals === 'profit,exp' && !before.tokens && !before.page.dungeon && before.page.ticks === '10100', JSON.stringify(before));
-    check('the Zone list: the planets, then the five dungeons, listed though "Planets only" is on', zones.label === 'Planets' && zones.hidden > 0 && dungeons.label === 'Dungeons (party of up to 5)' && dungeons.shown.map((h) => h.split('/').pop()).join() === 'chimerical_den,sinister_circus,enchanted_fortress,pirate_cove,constellation_temple', JSON.stringify([zones, dungeons]));
+    check('the Zone list: the planets, then the five dungeons, listed though "Hide single monsters" is on', zones.label === 'Planets' && zones.hidden > 0 && dungeons.label === 'Dungeons (party of up to 5)' && dungeons.shown.map((h) => h.split('/').pop()).join() === 'chimerical_den,sinister_circus,enchanted_fortress,pirate_cove,constellation_temple', JSON.stringify([zones, dungeons]));
     await click('whatIfPlanetsOnlyToggle');
     const [all] = await groups();
-    check('with "Planets only" off the first group is every zone', all.label === 'Zones' && all.hidden === 0 && all.shown.length > zones.shown.length, JSON.stringify([all.label, all.shown.length]));
+    check('with "Hide single monsters" off the first group is every zone', all.label === 'Zones' && all.hidden === 0 && all.shown.length > zones.shown.length, JSON.stringify([all.label, all.shown.length]));
     await click('whatIfPlanetsOnlyToggle');
     await set('selectWhatIfZone', DEN);
     const inside = await place();
@@ -142,6 +142,8 @@ try {
         check(`${lng}: the page changes language`, await language(lng));
         const [a, b] = await groups(), tl = texts[lng].dungeon;
         check(`${lng}: the groups, the dungeons and the token setting in that language`, a.label === tl.planets && b.label === tl.dungeons.replace('{{n}}', '5') && b.names[0] === await js(`i18next.t('actionNames.${DEN}')`) && (lng === 'en' || b.names[0] !== dungeons.names[0]) && (await text('#whatIfTokensRow')).includes(tl.tokensShop), JSON.stringify([a.label, b]));
+        const label = (id) => js(`document.querySelector('label[for="${id}"]').textContent`), named = { en: 'Hide single monsters', pt: 'Ocultar monstros individuais', zh: '隐藏单一怪物' }[lng];
+        check(`${lng}: the box is named for what it hides, and the page's own keeps its name`, await label('whatIfPlanetsOnlyToggle') === named && await label('planetsOnlyToggle') === await js(`i18next.t('party.planetsOnly')`), await label('whatIfPlanetsOnlyToggle'));
         for (const w of [1366, 1920]) { await width(w); const tier = await js(`(() => { const t = document.getElementById('selectWhatIfTier'); return t.clientWidth; })()`); check(`${lng}, ${w} px: the Tier field still has room for its value and arrow`, tier >= 55, tier + ' px'); const cut = await nameFits(); check(`${lng}, ${w} px: every dungeon's name fits the closed Zone field`, cut.length === 0, cut.join('; ')); }
         await shot(`setup-${lng}`);
         // The list as it is when open: drawn in the page, since a picture cannot hold the browser's own drop-down.

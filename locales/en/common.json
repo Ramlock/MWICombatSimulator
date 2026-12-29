@@ -705,6 +705,7 @@
             "costPath": "How it is bought"
         },
         "dungeon": {
+            "hideSingles": "Hide single monsters",
             "zones": "Zones",
             "planets": "Planets",
             "dungeons": "Dungeons (party of up to {{n}})",

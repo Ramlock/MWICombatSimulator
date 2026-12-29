@@ -90,13 +90,14 @@ try {
 
     // What-if window: same state, both ways.
     await openWhatIf();
+    const dungeons = await all('selectDungeon'); // always listed in the window, after the zones
     check('What-if: its checkbox is on', await checked('whatIfPlanetsOnlyToggle') === true);
-    check('What-if: 12 zones listed', (await shown('selectWhatIfZone')).length === 12);
+    check('What-if: 12 zones and the dungeons listed', dungeons === 5 && (await shown('selectWhatIfZone')).length === 12 + dungeons);
     await toggle('whatIfPlanetsOnlyToggle');
-    check('What-if off: every zone listed there', (await shown('selectWhatIfZone')).length === total);
+    check('What-if off: every zone listed there', (await shown('selectWhatIfZone')).length === total + dungeons);
     check('What-if off: the page checkbox and picker follow', await checked('planetsOnlyToggle') === false && (await shown('selectZone')).length === total);
     await toggle('whatIfPlanetsOnlyToggle');
-    check('What-if on again: both lists back to 12', (await shown('selectWhatIfZone')).length === 12 && (await shown('selectZone')).length === 12);
+    check('What-if on again: both lists back to 12', (await shown('selectWhatIfZone')).length === 12 + dungeons && (await shown('selectZone')).length === 12);
     await closeWhatIf();
 
     if (shots) {

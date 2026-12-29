@@ -703,6 +703,7 @@
             "costPath": "Como é comprado"
         },
         "dungeon": {
+            "hideSingles": "Ocultar monstros individuais",
             "zones": "Zonas",
             "planets": "Planetas",
             "dungeons": "Masmorras (grupo de até {{n}})",

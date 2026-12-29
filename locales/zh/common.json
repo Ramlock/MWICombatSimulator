@@ -704,6 +704,7 @@
             "costPath": "购买方式"
         },
         "dungeon": {
+            "hideSingles": "隐藏单一怪物",
             "zones": "区域",
             "planets": "星球",
             "dungeons": "地下城（队伍最多 {{n}} 人）",
