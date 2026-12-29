@@ -41,6 +41,7 @@
             "Simulator: All zones asks you to tick a zone when none is, a run that cannot start shows its error, and hints and switches that are off are readable in dark mode",
             "Combat Tracker 0.17: an item's tooltip says what the item would do to your damage, or its share of it when you wear it, and a player's details show where the damage comes from",
             "Combat Tracker 0.17: when the recording has stopped, the game page reloads by itself, at most once an hour, after a 30 s countdown you can refuse. You can turn it off in Settings",
+            "Combat Tracker 0.17: after the game page stood still, the fights it then reads at once get their real length and the right buffs, and a line says they are estimated",
             "Combat Tracker 0.17: a food eaten more than once in a fight is counted each time, and one unreadable battle start no longer stops the recording"
         ]
     },

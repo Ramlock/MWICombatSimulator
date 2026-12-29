@@ -228,6 +228,10 @@ const notTheGameWord = {
     'whatIf.dungeon.refused.keys:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.dungeon.refused.keysZero:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
     'whatIf.dungeon.refused.failed:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
+    'whatIf.dungeon.fails.none:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
+    'whatIf.dungeon.col.waveTip:change': '"mudança" is the noun (a change to a setup), not the verb Alterar of the game (its button "Change creator code")',
+    'whatIf.loadout.why.tied:close': '"too close to tell apart" is the adjective (perto), not the game\'s button Fechar',
+    'whatIf.loadout.why.noGain:clear': '"no clear gain" is the adjective (claro), not the game\'s button Limpar',
     'whatIf.dungeon.refused.failed:hide': '"escondem" is the plain verb (failed runs hide an effect), not the game\'s button Ocultar',
     'whatIf.dungeon.refused.noRun:completed': '"completed no run" is the verb (não concluiu); the game\'s Concluído is a state',
 };
