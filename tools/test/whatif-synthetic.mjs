@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const imp = (f) => import(pathToFileURL(path.join(root, f)).href);
 const { loadScenario, runSynthetic, applyScenarioToRequest, checkpointFor, createSyntheticPool } = await imp('tools/whatif/synthetic.mjs');
-const { eliminate } = await imp('tools/whatif/rounds.mjs');
+const { eliminate, tMult } = await imp('tools/whatif/rounds.mjs');
 const { makePricer } = await imp('tools/whatif/prices.mjs');
 const { MIN_GAIN_PCT } = await imp('src/whatif/minGain.mjs');
 let failed = 0;
@@ -225,6 +225,13 @@ check('search: the pick check names the player among those checked (player 1 of 
 check('search: the projection ("about N more rounds to separate") had a number while two or three changes stood', [...run.seen.separate].some((x) => Number.isFinite(x) && x >= 1), JSON.stringify([...run.seen.separate]));
 const { createCountingPool } = await imp('tools/whatif/node-shell.mjs');
 let coldCounter = null;
+{   // basePerUser and basePm: the mean and the 99 % margin of the setup as it is, per user, on the last measurement's base seeds.
+    const r = run.result, h = r.rounds.confirmHours, k = r.rounds.confirmSeeds * r.baseMult, meanOf = (xs) => xs.reduce((a, x) => a + x, 0) / xs.length, byKey = new Map();
+    for (const x of [...run.records].sort((a, b) => a.seed - b.seed)) { const c = x.tag === 'base' && x.checkpoints.find((c) => c.simHours === h); if (c) byKey.set(x.key, [...(byKey.get(x.key) ?? []), c.party.profitAfterTaxPerDay / n]); }
+    const xs = [...byKey.values()].map((all) => all.slice(0, k)).find((all) => Math.abs(meanOf(all) - r.basePerUser) < 1e-6 * Math.abs(r.basePerUser)) ?? [], m = meanOf(xs);
+    const pm = tMult(0.99, k - 1) * Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (k - 1) / k);
+    check('result: basePerUser and its margin basePm, from the base seeds', xs.length === k && r.basePm > 0 && Math.abs(r.basePm - pm) < 1e-6 * pm, `${r.basePerUser} ± ${r.basePm} against ${m} ± ${pm}, ${xs.length} of ${k} seeds, ${[...byKey.values()].map((all) => all.length)}`);
+}
 const run2 = await runSynthetic(scenario, {}, { poolWrap: (p) => (coldCounter = createCountingPool(p, () => {}, 50)) }); // the second full search: the determinism check and the replay counter's cold search in one
 check('search: seeded and deterministic (a second run takes the same steps, picks and number of runs)', JSON.stringify(run2.result.steps.map((s) => s.id ?? s.desc)) === JSON.stringify(steps.map((s) => s.id ?? s.desc)) && run2.runs === run.runs && JSON.stringify(run2.result.best) === JSON.stringify(res.best));
 

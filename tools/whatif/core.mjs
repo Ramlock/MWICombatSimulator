@@ -363,6 +363,8 @@ export async function main(settings, seams) {
     // The change (variant minus base) and its error, by the same rule as the search's gain. `same`: the base's values on the
     // variant's own seeds, the gain's base (the error keeps `bs`, all the base's seeds).
     const diffStat = (vs, bs, same) => diffStatBy(vs, bs, errorRule, same);
+    // The base's figure per user and its margin at the search's coverage, from the party's figure of each seed (null with one seed).
+    const baseFigure = (xs) => { const n = xs.length, m = xs.reduce((a, x) => a + x, 0) / n; return { basePerUser: m / setups0.length, basePm: n > 1 ? tMult(coverage, n - 1) * Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (n - 1) / n) / setups0.length : null }; };
     // The buyer's own payback in days: the price over (his share of the loot gain per user minus the change in his own supplies
     // spend); null unless that net and the price are above 0.
     const paybackOwnOf = (cost, sharedPerUser, supplies) => (goal === 'profit' ? paybackDays(cost, sharedPerUser - supplies) : null);
@@ -1799,7 +1801,7 @@ export async function main(settings, seams) {
                 // The original base (no food or drink change), per user, in the goal's unit: the mean over the base seeds of the confirmation's block.
                 // The rows below are measured against the baseline, this figure stays the original base.
                 if (!await ensure(req([], fin.h, fin.k * baseMult, 'base'))) return stop(result);
-                { const bs = pick([], fin.h, fin.k * baseMult); result.basePerUser = bs.reduce((a, i) => a + val([], i, fin.h), 0) / bs.length / setups0.length; }
+                Object.assign(result, baseFigure(pick([], fin.h, fin.k * baseMult).map((i) => val([], i, fin.h))));
                 ({ rows: result.singles, notShown: result.singlesNotShown } = singleRows(cands, baseOps, result.singles));
                 publish(result); // snapshot 4: the first race has a pick (each change alone, the base)
             }

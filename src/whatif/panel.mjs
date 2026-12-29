@@ -1081,7 +1081,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     else if (base !== null) topChips.push(chip(`<span class="whatif-chip-k">${esc(t('result.baseProfit'))}</span> ${num(base)}`, '', esc(t('result.baseProfitTip'))));
     if (result.options?.cowbells === true) topChips.push(cowbellsChip(t));
     const topAt = L.length;
-    if (hasBuyer(result.goal) && Number.isFinite(result.basePerUser) && result.basePerUser < 0) L.push(`<div class="mb-2 whatif-warn whatif-callout">${esc(t('result.baseLoses'))}</div>`);
+    if (losesAtBase(result)) L.push(`<div class="mb-2 whatif-warn whatif-callout">${esc(t('result.baseLoses'))}</div>`);
     const prices = pricesLine(result, t, now);
     const pricesChip = prices ? `<span data-prices-stale>${chip(esc(t('result.pricesChip')), 'whatif-chip-warn', esc(prices.replace(/<[^>]+>/g, '')))}</span>` : '';
     const goalExp = !hasBuyer(result.goal); // EXP and a dungeon's own goals: no buyer's gain, no payback
@@ -1124,7 +1124,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
             const num1 = `<td>${s.soFar ? '' : i + 1}</td>`, marks = `${s.acceptedAsIs ? asIsMark(t) : ''}${bookStep(s)}${mergedNote(s)}`;
             const gains = s.rough ? roughCell(roughFig(s.gainPerUser, s.sePerUser) + waveUnit(s, t)) + roughCell(goalExp || byWave(s) ? '—' : roughFig(s.buyerNet, s.buyerNetSe)) : gainCells(s, goalExp, t, floor, true);
-            const runs = stepCells(result, s);
+            const runs = stepCells(result, s, t);
             const pays = s.rough ? roughCell(paybackCell(s, t)) : paybackTd(s, goalExp, t, true, floor);
             if (Array.isArray(s.members) && s.members.length > 1) return setRows(s, { cls, num1, marks, gains: gains + runs, pays, end });
             return `<tr${cls}>${num1}<td>${esc(s.player)}</td><td class="chg">${shown(s)}${marks}</td>${gains}${runs}<td class="num">${costCell(s)}</td>${pays}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
@@ -1289,6 +1289,16 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     // The "See details" toggle opens the details and the search rounds (#whatIfRounds, drawn by main.js under the result) together.
     if (D.length || result.round || running) L.push(`<div class="whatif-details-line">${foldLine('whatIfDetails whatIfRounds', '', '', t('result.detailsShow'), t('result.detailsHide'))}</div><div class="whatif-more whatif-details" id="whatIfDetails" hidden>${D.join('')}</div>`);
     return L.join('');
+}
+
+// Whether the party loses money as it stands and still would with the plan, so that a gain only means losing less. The loss has to be told apart from 0
+// (basePm, its margin; an older result has none), and the plan is its confirmed gain less the food and drink it adds, or its steps so far while the search runs.
+// Never on a dungeon tier the party fails: there the block on the tier says what stands in the way (dungeonPanel.mjs failingBlock).
+export function losesAtBase(result) {
+    const base = result.basePerUser, n = result.partySize || result.setups?.length || 1, c = result.confirmation;
+    if (!hasBuyer(result.goal) || result.dungeon?.failing || !(base < 0) || base >= -(result.basePm ?? 0)) return false;
+    const plan = c ? (c.gainPerUser ?? 0) - Object.values(c.ownSuppliesByPlayer ?? {}).reduce((a, x) => a + x, 0) / n : (result.steps || []).reduce((a, s) => a + (s.gainPerUser ?? 0) - (s.ownSuppliesPerDay ?? 0) / n, 0);
+    return base + plan < 0;
 }
 
 // The party base profit per user the search compared against (result.basePerUser, already per user; profit goal only), for the
