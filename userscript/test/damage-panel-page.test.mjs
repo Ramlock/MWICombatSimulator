@@ -49,7 +49,7 @@ const HARNESS = `(() => {
   T.foe = () => ({ combatDetails: { rangedEvasionRating: 400, magicEvasionRating: 400, slashEvasionRating: 400, totalArmor: 60, totalNatureResistance: 80, combatStats: {} } });
   T.NAMES = ['Kestrel', 'Tomo', 'Brisa', 'Wren', 'Oda'];
   T.init = () => T.send({ type: 'init_character_data', character: { id: 1, name: 'Kestrel' } });
-  T.fight = (names = T.NAMES) => { F.id++; F.hp = T.FOES.map(() => 1e12); F.dmg = T.FOES.map(() => 0); F.crit = T.FOES.map(() => 0); F.n = 0; F.atk = names.map(() => 0); T.send({ type: 'new_battle', battleId: F.id, combatStartTime: 'run', players: names.map((n, i) => unit({ character: { id: i + 1, name: n }, ...T.kit(i, names.length, Date.now()) })), monsters: T.FOES.map((k) => ({ ...unit({ currentHitpoints: 1e12, maxHitpoints: 1e12, ...T.foe() }), hrid: '/monsters/' + k })) }); };
+  T.fight = (names = T.NAMES) => { F.id++; F.hp = T.FOES.map(() => 1e12); F.dmg = T.FOES.map(() => 0); F.crit = T.FOES.map(() => 0); F.n = 0; F.atk = names.map(() => 0); T.send({ type: 'new_battle', battleId: F.id, combatStartTime: 'run', players: names.map((n, i) => unit({ character: { id: i + 1, name: n }, ...T.kit(i, names.length, T.sent ? T.sent() : Date.now()) })), monsters: T.FOES.map((k) => ({ ...unit({ currentHitpoints: 1e12, maxHitpoints: 1e12, ...T.foe() }), hrid: '/monsters/' + k })) }); };
   T.hit = (slot, d, m = 0, use = '') => { if (use) T.send({ type: 'battle_updated', battleId: F.id, pMap: { [slot]: { abilityHrid: '/abilities/' + use, isAutoAtk: false } }, mMap: {} }); F.hp[m] -= d; if (slot >= 0 && d && F.n++ % 3 === 0) F.crit[m] = F.dmg[m] + 1; T.send({ type: 'battle_updated', battleId: F.id, pMap: slot < 0 ? {} : { [slot]: { atkCounter: ++F.atk[slot], isAutoAtk: true } }, mMap: { [m]: { cHP: F.hp[m], dmgCounter: ++F.dmg[m], critCounter: F.crit[m] } } }); };
   // n fights of 18 s with abilities, several enemies, a miss now and then, and damage that moves up and down
   T.show = (n, per) => { for (let f = 0; f < n; f++) { T.fight(); for (let s = 0; s < 15; s++) { T.off += 1000; per.forEach((d, i) => { const own = T.MORE[i], k = f * 15 + s; T.hit(i, (s + i) % 9 === 4 ? 0 : Math.round(d * 1.35 * (1 + 0.16 * Math.sin(k / 60 + i * 2) + 0.07 * Math.sin(k * 1.7 + i))), (s * 3 + i) % 4, (s + i) % 3 ? own[(s + i) % 3 - 1] : ''); }); } T.off += 3000; } };
@@ -268,17 +268,17 @@ try {
     });
 
     await test('fights the page read late, eight minutes in two seconds: their own length and chart, and one line that says so, in each language', async () => {
-        // Every player attacks each 2.4 s of the game's time; the page reads on time, stands still in the fourth fight, and then reads 200 times as fast.
-        const play = `T.every = 2.4e9; const base = T.off, from = 173000, read = (g) => (g < from ? g : Math.max(g, from + 480000 + (g - from) / 200)); let game = 0;
-            const fight = (n) => { T.off = base + read(game); T.fight(); for (let s = 0; s < n; s++) { game += 2400; T.off = base + read(game); ${PER}.forEach((d, i) => T.hit(i, Math.round(d * 2.4 * (1 + 0.16 * Math.sin(s / 3 + i))))); } game += 3000; };`;
+        // Every player attacks each 1.5 s of the game's time, and the buffs carry that time (T.sent); the page reads on time, stands still in the fourth fight, and then reads 200 times as fast.
+        const play = `T.every = 1.5e9; const base = T.off, zero = Date.now(), from = 173000, read = (g) => (g < from ? g : Math.max(g, from + 480000 + (g - from) / 200)); let game = 0; T.sent = () => zero + game;
+            const fight = (n) => { T.off = base + read(game); T.fight(); for (let s = 0; s < n; s++) { game += 1500; T.off = base + read(game); ${PER}.forEach((d, i) => T.hit(i, Math.round(d * 1.5 * (1 + 0.16 * Math.sin(s / 5 + i))))); } game += 3000; };`;
         const seen = `return { line: T.shown('.late') ? T.q('.late').textContent : null, time: T.q('.ft span').textContent, cut: T.cut() }`;
         for (const [lang, one, many] of [['en', 'Read late', 'Fights read late: 7'], ['pt', 'Lida com atraso', 'Lutas lidas com atraso: 7'], ['zh', '读取延迟', '读取延迟的战斗：7']]) {
-            await size(1600, 900, 1.5); await open({}, lang); await run(play + 'for (let f = 0; f < 2; f++) fight(20); fight(1); await T.wait(650)');
+            await size(1600, 900, 1.5); await open({}, lang); await run(play + 'for (let f = 0; f < 2; f++) fight(32); fight(1); await T.wait(650)');
             let r = await run(seen); assert.equal(r.line, null, 'on time: no line'); assert.equal(r.time, '51\u202fs');
-            await open({}, lang); await run(play + 'for (let f = 0; f < 9; f++) fight(20); fight(1); await T.wait(650)');
+            await open({}, lang); await run(play + 'for (let f = 0; f < 9; f++) fight(32); fight(1); await T.wait(650)');
             r = await run(seen); assert.ok(r.line.startsWith(one), r.line); assert.equal(r.time, '51\u202fs'); assert.deepEqual(r.cut, []); if (lang === 'en') await shot('late-fight.png');
             await click(SESSION); await run('await T.wait(50)'); r = await run(seen); assert.ok(r.line.startsWith(many), r.line); assert.deepEqual(r.cut, []); if (lang === 'en') await shot('late-session.png');
-            await size(420, 800, 2); await run('await T.wait(50)'); r = await run(seen); assert.deepEqual(r.cut, []); await shot('late-session-420-' + lang + '.png');
+            await size(420, 800, 2); await run('await T.wait(1200)'); r = await run(seen); assert.deepEqual(r.cut, []); await shot('late-session-420-' + lang + '.png');
         }
     });
 
