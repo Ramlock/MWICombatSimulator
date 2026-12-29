@@ -1,8 +1,8 @@
 # What-if: the ability loadout search
 
-The search over whole sets of abilities (one special and one ability in every other unlocked slot), in place of swapping one slot at a time. Planets only. In order: which abilities a character may use, the sets, the cast orders, the trigger values, the search over them, the final check of its best at real levels with books and payback, and its box in the window. On the command line it is `--levers loadout`; `--levers all` leaves it out.
+The search over whole sets of abilities (one special and one ability in every other unlocked slot), in place of swapping one slot at a time. On planets for one character after the other, in a dungeon for the whole party together ("In a dungeon"). In order: which abilities a character may use, the sets, the cast orders, the trigger values, the search over them, the final check of its best at real levels with books and payback, and its box in the window. On the command line it is `--levers loadout`; `--levers all` leaves it out.
 
-**The older kinds stay:** `abilities` (swaps), `order` and `books` (a new ability by its book) still serve what this search does not: the Experience goal, a dungeon, a zone with a single monster, the survival search of a run over places (`placeKey.mjs` `SURVIVAL_LEVERS`) and the run in level 95 gear, which buys nothing (`gearrun.mjs` `FREE_LEVERS`).
+**The older kinds stay:** `abilities` (swaps), `order` and `books` (a new ability by its book) still serve what this search does not: the Experience goal outside a dungeon, a zone with a single monster, the survival search of a run over places (`placeKey.mjs` `SURVIVAL_LEVERS`) and the run in level 95 gear, which buys nothing (`gearrun.mjs` `FREE_LEVERS`).
 
 ## The pool (`tools/whatif/stylefit.mjs`)
 
@@ -99,16 +99,38 @@ One loadout is one change against the setup as it stands, as `payback()` takes i
 - **Checked before it is bought** (`confirmRow`): the runs above choose the best of several loadouts, and the best of several reads better on them than it is. So the one the plan is about to buy has its gain on the day bought read again on seeds of its own (40001 on, 16 to 64 of `--confirm-hours`), and that figure takes the place of the first one, in the row and in its payback. Still `in`: it is bought. Not: its row has the new status and the next one is asked for. The gains per level stay as the ladders read them. A row of the books stage has no such check.
 - **Known limits:** a loadout with the quick check can still be bought when a later step of the plan changes which one is best, or another member brings the aura of the one read in full. A loadout whose books are over the budget is `overBudget` as a whole, no smaller number of levels is tried (the same as a book row). Like a book row, it is measured once against the start, not on top of the steps before it.
 
+## In a dungeon (`tools/whatif/loadoutparty.mjs`)
+
+What one character brings (a heal, an aura) decides what the others should, so the party is searched together, for any goal. On a tier the party fails the waves rank (`whatif-dungeons.md`, "A tier the party fails").
+
+- **The pool:** Toughness for everyone; Invincible and Guardian Aura for mages and tanks, Revive for mages; Rejuvenate has a third trigger to choose from, Allies' Lowest HP % ≤ 75. "One enemy" in a trigger's value is the average monster of the normal waves, bosses left out.
+
+| Stage | What |
+|---|---|
+| `loadout auras 1` | who holds which special ability: every split the searched characters can make, no aura twice, none that a character who is not searched holds. The best one goes on |
+| `loadout sets N`, `specials N`, `orders N` | each character's own search on top of the loadouts found before it: every set with the special the auras gave it, then its 20 best sets with every special, then the orders |
+| `loadout again N` | the second pass: the character's 300 best rows once more, beside the others' new loadouts. Left out when nothing beside it changed |
+| `loadout party 1` | the final check, below |
+
+- **The final check** (`partyCheck`): the 5 best loadouts of each character, at the levels it has (an ability it does not know at 1) and with the books up to the level the search cast them at, against its setup as it is, the others at their choice. One character after the other, up to three times round, since an aura that moves is only worth something as one change of two characters. 16 seeds of 12 hours, then 25 and 50 for those it cannot tell apart; what is left then is shown as tied.
+- **What is taken:** with a payback, from the cheapest up, a dearer loadout only when what it costs more pays back within the limit; without one, only a clearly better one.
+- **Levels in between** (`stepsOf`), for the abilities that are new in the chosen loadouts: with a payback the planet's ladder (`books.mjs` `abilityLadder`); without one the lowest level that cannot be told from the best (`levelSteps`: 1, 11, 21, 41, ...).
+- **One purchase:** the chosen loadouts are confirmed together on the pick check's fresh seeds and are the first step of the plan. Each player's own books, cost, gain and payback stay apart (`result.loadout[<player>].final`, the step's `members`): each pays from the own budget.
+- **What it leaves:** `result.auras` (`ways`, `best`), and in `final` rows with `party: true`, `chosen` or `tied`, `rankedBy` where the waves ranked, and `notTaken`: `tied`, `better`, `noGain`, `unsettled`, `notConfirmed`, `noSeller`, `overBudget`.
+- **Known limit:** a set that is only good with another special than the one the auras stage gave its character can be missed.
+- Test: `tools/test/whatif-dungeon-party.mjs`.
+
 ## In the window (`src/whatif/loadoutPanel.mjs`)
 
 One module, without the DOM, holds every block; `panel.mjs` and `main.js` only call it. It computes no figure.
 
-- **The box** "Ability loadout" shows for the Profit goal on a planet, in place of Abilities, Ability order and New abilities (`leverShown`). With the Experience goal, in a dungeon or in a zone with a single monster, those three show and it does not. Never all of them: they search the same slots. Ability levels always shows. `main.js` `whatIfShowLevers` follows the goal and the zone; a hidden box keeps its tick for when it shows again, and only a box that shows is sent (`whatIfTicked`) or named in the setup's summary bar. The box starts ticked: `LOADOUT_BOX_TICKED` is the one place that says so.
+- **The box** "Ability loadout" shows for the Profit goal on a planet, in place of Abilities, Ability order and New abilities (`leverShown`). In a dungeon it shows for every goal. With the Experience goal elsewhere, or in a zone with a single monster, those three show and it does not. Never all of them: they search the same slots. Ability levels always shows. `main.js` `whatIfShowLevers` follows the goal and the zone; a hidden box keeps its tick for when it shows again, and only a box that shows is sent (`whatIfTicked`) or named in the setup's summary bar. The box starts ticked: `LOADOUT_BOX_TICKED` is the one place that says so.
 - **A run over places** sends the boxes of the window's own zone, so with this box ticked the loadout search runs at each place that is searched: the home place and at most `SEARCHED_PLACES` (5) more (`whatif-places.md`).
 - **The notice above Start** (`noList`, `loadout.noList`): the searched players with no list of learned abilities. Here every ability is still tried, at an upper cost ("≤"), so its sentence is not the one of the Abilities box.
-- **Progress rows** (`partLabel`): `loadout-sets`, `-specials`, `-orders` and `-final`, each with the player's name (`row.player`). A done one says in Details how many of how many go on (`row.goOn`, `row.of`: `progress.loadoutKept`, set when a stage is saved). The specials row, which only a tank has, says in its help mark that a rare set can be missed. Accept and Skip have their own tooltips here, since they end a stage with several left.
+- **Progress rows** (`partLabel`): `loadout-sets`, `-specials`, `-orders` and `-final`, each with the player's name (`row.player`). A done one says in Details how many of how many go on (`row.goOn`, `row.of`: `progress.loadoutKept`, set when a stage is saved). In a dungeon there are also `loadout-auras`, `loadout-again` (once it runs) and `loadout-party` in place of the final checks. The specials row, which on a planet only a tank has, says in its help mark that a rare set can be missed. Accept and Skip have their own tooltips here, since they end a stage with several left.
 - **Rounds:** the first three stages show their order and hours, no gain, and one line saying why (`renderLoadoutRounds`). The chart plots gains, so it leaves these stages out (`chartRounds`, `chartEnded`).
-- **Results** (`renderLoadouts`, after the best foods and drinks): one table for each character, from `result.loadout[<player>].final`: cast order, what is new to the character (an ability it does not know from level 1, one it knows from its own), gain today ± error, books, cost, pays back in. The row the plan bought carries the chip "in the plan"; a free loadout that is better from day one says "better today"; a row not measured gives its reason in place of figures. A tank searched in two passes has the line about it under the table.
+- **Results** (`renderLoadouts`, after the best foods and drinks): one table for each character, from `result.loadout[<player>].final`: cast order, what is new to the character, from the level it has now (0 for an ability it does not know), gain today ± error, books, cost, pays back in. The row the plan bought carries the chip "in the plan"; a free loadout that is better from day one says "better today"; a row not measured gives its reason in place of figures. A tank searched in two passes has the line about it under the table.
+- **A party's table** (rows with `party`) says why each loadout was not taken, and its gain is in waves where the waves ranked it.
 - **Kept for a charge:** an ability that won with the charging trigger has it named under the cast order in this table, and after the loadout in the plan's step, in `result.md` and in the rounds (`trigger-words.mjs` `chargeTexts`, `chargeNote`), in the words of a trigger change. The trigger is in the step's ops, so Apply and the export with the setup carry it.
 - **In the plan:** a loadout step reads as its abilities in cast order (`loadoutText`), its help mark saying what it was bought before.
 

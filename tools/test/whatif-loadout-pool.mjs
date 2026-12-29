@@ -5,6 +5,7 @@
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import { readFileSync } from 'node:fs';
 import { zoneMonsters } from '../whatif/engine.mjs';
+const { default: Zone } = await import('../../src/combatsimulator/zone.js'); // after engine.mjs, which registers the loader hooks
 import { playerFit, abilityPool, poolContext, poolMisfit, abilityKind, orderPlace, zoneWeakTo } from '../whatif/stylefit.mjs';
 import { openAbilitySlots, abilitySets, allowedOrders, firstOrder, loadoutsOf } from '../whatif/levers/loadout.mjs';
 
@@ -86,7 +87,27 @@ const archer = poolOf(setup('ranged'), both(), { monsters: jungle });
 check(names(archer.normals).includes('flame_arrow') && names(archer.fillers).join(' ') === 'quick_shot aqua_arrow', 'zone: in Jungle Planet Flame Arrow is a regular ability, the other two stay fillers');
 const t0 = abyss.find((m) => m.hrid.endsWith('abyssal_imp')), t4 = zone('infernal_abyss', 4).find((m) => m.hrid === t0.hrid);
 check(t4.maxHp > t0.maxHp && abyss.every((m) => m.boss ? m.perFight === 0 : m.perFight > 0), 'zone: health grows with the tier; a boss is in no normal fight');
-check(zoneMonsters('/actions/combat/chimerical_den', 0) === null, 'zone: a dungeon has no list');
+// A dungeon: against what the engine's own waves bring (400 runs through each, the waves with fixed monsters left out).
+{
+    let seed = 11; const random = Math.random; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (const [n, bosses] of [['chimerical_den', 'dodocamel griffin manticore'], ['constellation_temple', 'draco gemini leo orion pegasus taurus']]) {
+        const z = new Zone('/actions/combat/' + n, 2), rows = zone(n, 2), seen = new Map(); let fights = 0;
+        for (let i = 0; i < 400 * z.dungeonSpawnInfo.maxWaves; i++) { const w = z.getNextWave(); if (z.dungeonSpawnInfo.fixedSpawnsMap[z.encountersKilled - 1]) continue; fights++; for (const m of w) seen.set(m.hrid, (seen.get(m.hrid) ?? 0) + 1); }
+        const off = rows.filter((m) => Math.abs(m.perFight - (seen.get(m.hrid) ?? 0) / fights) > 5 * Math.sqrt(Math.max(m.perFight, 0.001) / fights));
+        check(fights === 400 * 40 && seen.size > 10 && [...seen.keys()].every((h) => rows.some((m) => m.hrid === h)) && !off.length, `zone: ${n}, each type as often as the engine's normal waves bring it (${off.map((m) => m.hrid).join(', ') || seen.size})`);
+        same(rows.filter((m) => m.boss).map((m) => m.hrid), bosses, `zone: ${n}'s bosses are what only its waves with fixed monsters bring`);
+    }
+    Math.random = random;
+    check(!zoneWeakTo(zone('constellation_temple', 2), 'fire') && !zoneWeakTo(zone('constellation_temple', 2), 'water'), 'zone: in the Temple the elemental arrows stay fillers');
+}
+
+// ---- A dungeon's pools: Toughness for every class, Invincible for a tank too; Guardian Aura and Revive as on a planet ----
+for (const cls of Object.keys(NORMALS)) {
+    const pool = poolOf(setup(cls), both(), { dungeon: true }), rest = names(pool.normals).filter((n) => n !== 'toughness');
+    check(names(pool.normals).includes('toughness'), `dungeon: ${cls} may bring Toughness`);
+    same(rest, NORMALS[cls].split(' ').filter((n) => n !== 'toughness').join(' '), `dungeon: ${cls}'s other abilities are its planet ones`);
+    same(pool.specials, LAST[cls] ? `${FIVE} guardian_aura revive invincible` : cls === 'tank' ? `${FIVE} guardian_aura invincible` : FIVE, `dungeon: ${cls}'s specials`);
+}
 
 // ---- Sets: the counts of the design, worked out by hand from the pools ----
 const sets = (cls, others, opts) => abilitySets(poolOf(setup(cls), others, opts), 4);

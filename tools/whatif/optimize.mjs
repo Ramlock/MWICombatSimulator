@@ -28,7 +28,10 @@
 //                                search, and the sets a tank in a party takes to its second pass
 //   --skill-up 2  --skill-left P1:stamina=300.5K,magic=1.2M;P2:...   experience left to the next level (levers/skills.mjs)
 //   --charms                     keep charm candidates on a profit goal (left out by default: they change only EXP)
-//   --goal profit|exp            party profit per day after tax, or party EXP per hour (1.8)
+//   --goal profit|exp            party profit per day after tax, or party EXP per hour (1.8); in a dungeon also runs (completed runs per hour) and
+//                                tokens (the dungeon tokens' value per day)
+//   --tokens shop|zero           a dungeon's tokens at their best shop trade (default), or worth 0. A dungeon is measured first (result.dungeon); one
+//                                where more than 5 % of the runs fail is not searched (result.refused): docs/codebase/whatif-dungeons.md
 //   --budget <coin> | --export <exporter JSON>   budget: typed, else `coin` of the exporter JSON (3.1); every
 //                                player's budget unless --budgets names that player
 //   --max-payback <days>         default 0 = no limit (profit goal): a change whose buyer's payback (cost over the buyer's gain per day) is over this
@@ -85,7 +88,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { readParty } from './variants.mjs';
-import { DEFAULT_PRICES, root, measureNeed, measureAbility, zoneMonsters, probeRun, buildDtos } from './engine.mjs'; // registers the loader hooks: the core is imported after it
+import { DEFAULT_PRICES, root, measureNeed, measureAbility, zoneMonsters, probeRun, buildDtos, dungeonRun, loadPrices } from './engine.mjs'; // registers the loader hooks: the core is imported after it
 import { parseFlags, makeArg } from './options.mjs';
 import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, createBreather, listenToRunner, sha1 } from './node-shell.mjs';
 const { main } = await import('./core.mjs');
@@ -115,12 +118,13 @@ const settings = {
     pricesKey: path.relative(root, path.resolve(pricesFile)).split(path.sep).join('/'),
     simVersion: scenario ? null : simVersion(),
 };
+const runValue = (hrid, tier, { cowbells }) => dungeonRun(hrid, tier, loadPrices(pricesFile, { cowbells })).perRun; // one finished dungeon run at the search's prices: no simulation
 const seams = {
     data: loadNodeData(arg, { setupsDir, pricesFile, readParty }),
     store: createNodeStore(OUT, arg('cache-from', null)),
     pool, stop, hash: sha1,
     sink: createNodeSink(OUT),
-    sim: scenario ? syntheticSim({ probeRun, measureNeed, zoneMonsters, buildDtos }, scenario) : { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos },
+    sim: scenario ? syntheticSim({ probeRun, measureNeed, zoneMonsters, buildDtos, runValue }, scenario) : { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, runValue },
 };
 const outcome = await main(settings, seams);
 console.log(pool.summary());

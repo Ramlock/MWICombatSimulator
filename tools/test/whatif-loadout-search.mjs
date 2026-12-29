@@ -91,10 +91,18 @@ const { check, end } = createCheck();
     check(Object.keys(r.result.loadout).join() === 'Sword,Archer' && r.result.loadout.Archer.role === 'ranged' && r.lastProgress.parts.filter((p) => /^loadout/.test(p.kind)).map((p) => p.index).join() === '1,1,1,2,2,2', 'two characters: each has its own stages');
 }
 
+// ---- A dungeon: the same search, with the abilities and triggers only a dungeon has ----
+{
+    const sc = scenarioOf(PARTY, { ...TEN, toughness: -1100000 }), den = { zone: '/actions/combat/chimerical_den', tier: 0 };
+    sc.model.dungeon = { completedPerHour: 6, failedShare: 0 };
+    const r = await search(sc, den), l = r.result.loadout.Sword, ids = tried(r, 'loadout sets 1').map((x) => x.id);
+    check(r.outcome.stopped === false && l.loadouts === 350 && ids.some((x) => x.includes('toughness')), 'dungeon: searched, a melee has Toughness too: 70 sets with 5 specials', String(l.loadouts));
+    check(l.best.length === 5 && l.best.every((b) => TEN_KEYS.includes(key(b))), 'dungeon: five go on, all of the ten best by their written gains, none with Toughness, which is worth nothing here', l.best.map(key).join(' | '));
+}
+
 // ---- What the search refuses, and what `all` means ----
 {
     const refused = async (extra) => { try { await search(scenarioOf(PARTY, TEN), extra); return ''; } catch (e) { return e.message; } };
-    check(/planets only/.test(await refused({ zone: '/actions/combat/chimerical_den' })), 'a dungeon is refused before anything runs');
     check(/--loadout-runs/.test(await refused({ loadoutRuns: 1 })), 'fewer runs than a first round has is refused');
     const partsOf = async (levers) => { let stop = null, parts = null; await search(scenarioOf({ Sword: ['slash'] }, {}), { levers }, { onStart: (s) => { stop = s; }, onProgress: (p) => { if (p.parts?.length) { parts = p.parts; stop.requested = true; } } }).catch(() => {}); return (parts ?? []).map((p) => p.kind); };
     const all = await partsOf('all'), alone = await partsOf('loadout');

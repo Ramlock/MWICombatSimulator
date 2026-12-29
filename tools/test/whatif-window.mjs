@@ -277,7 +277,7 @@ try {
     check('the window ticks the players that hold data (Player 1, imported), not the page\'s ticks (Player 2, empty), and copies the page\'s zone and tier', await js(`(() => { const boxes = [...document.querySelectorAll('#whatIfPlayers .whatif-simulate')]; return boxes.length === 5 && boxes.map((b) => b.checked).join() === 'true,false,false,false,false' && document.querySelector('#whatIfPlayers .whatif-player-name').textContent === 'Player 1' && document.getElementById('selectWhatIfZone').value === ${JSON.stringify(pageChoices.zone)} && document.getElementById('selectWhatIfTier').value === '2'; })()`));
     const playerLines = "(() => { const rows = [...document.querySelectorAll('#whatIfPlayers .whatif-player')].map((r) => [...r.children].map((e) => e.getBoundingClientRect())); const mid = (b) => (b.top + b.bottom) / 2; return rows.length === 5 && rows.every(([n, a, b], i) => Math.abs(mid(n) - mid(a)) < 2 && Math.abs(mid(a) - mid(b)) < 2 && n.right <= a.left && a.right <= b.left && Math.abs(a.left - rows[0][1].left) < 1 && Math.abs(b.left - rows[0][2].left) < 1 && (!i || a.top >= rows[i - 1][1].bottom)) && [...document.querySelectorAll('#whatIfPlayers .whatif-player-name')].every((e) => e.scrollWidth <= e.clientWidth); })()";
     check('one line per player: the name, then its two toggles, each kind in one column, with no name cut', await js(playerLines));
-    check('the zone and tier selectors carry the page\'s options in the same order and names', await js(`(() => { const same = (a, b) => JSON.stringify([...document.getElementById(a).options].map((o) => [o.value, o.textContent])) === JSON.stringify([...document.getElementById(b).options].map((o) => [o.value, o.textContent])); return document.getElementById('selectZone').options.length > 5 && same('selectWhatIfZone', 'selectZone') && same('selectWhatIfTier', 'selectDifficulty'); })()`));
+    check('the zone and tier selectors carry the page\'s options in the same order and names', await js(`(() => { const list = (...ids) => JSON.stringify(ids.flatMap((id) => [...document.getElementById(id).options].map((o) => [o.value, o.textContent]))); return document.getElementById('selectZone').options.length > 5 && list('selectWhatIfZone') === list('selectZone', 'selectDungeon') && list('selectWhatIfTier') === list('selectDifficulty'); })()`));
     // An edit in the window: Player 2 ticked, another zone and tier. The page's zone and tier follow the window's at once (both ways); its ticks stay its own.
     await js(`(() => { for (const [id, v] of [['selectWhatIfZone', document.getElementById('selectWhatIfZone').options[4].value], ['selectWhatIfTier', '1']]) { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); } document.getElementById('whatIfPlayer_2').click(); return true; })()`);
     const pageNow = await js(pageState), windowZoneNow = await js(`document.getElementById('selectWhatIfZone').value`);
@@ -357,7 +357,7 @@ try {
     await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = ${JSON.stringify(windowZone)}; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('selectWhatIfTier').value = '1'; const p2 = document.getElementById('whatIfPlayer_2'); if (!p2.checked) p2.click(); return true; })()`);
     await js(`document.getElementById('whatIfPlayer_2').click(), true`);
     // Layout: five, three and one players at 1920x1080, 1500x900 and 1100x900; the budgets one cell per player side by side in the right
-    // column under the payback limit (name over field over mark), equal cells, equal section gaps, Zone and Tier on one row (each half
+    // column under the payback limit (name over field over mark), equal cells, equal section gaps, Zone and Tier on one row (three quarters and one quarter of
     // the left column), Goal inline like Zone and Tier, the button row inside the window, no horizontal scroll.
     const shotsLayout = shots ? path.join(shots, 'layout2') : null;
     const tickOnly = (n) => js(`(() => { for (const b of document.querySelectorAll('#whatIfPlayers .whatif-simulate')) { const want = Number(b.value) <= ${n}; if (b.checked !== want) b.click(); } return true; })()`);
@@ -370,7 +370,7 @@ try {
         const stacked = cells.every((x) => { const [n, i, m] = [...x.children].map(r); return n.bottom <= i.top + 0.5 && i.bottom <= m.top + 0.5 && i.height <= 32 && n.left >= r(x).left - 0.5 && i.left >= r(x).left - 0.5; });
         const left = document.querySelector('#whatIfModal .col-md-5'), right = document.querySelector('#whatIfModal .col-md-7'), btn = document.getElementById('buttonWhatIfSearch').parentElement;
         const budgets = document.getElementById('whatIfBudgets'), payback = document.getElementById('inputWhatIfMaxPayback');
-        const gapsOf = (col) => { const k = [...col.children].map(r); return k.slice(1).map((c, i) => c.top - k[i].bottom); };
+        const gapsOf = (col) => { const k = [...col.children].filter((c) => getComputedStyle(c).display !== 'none').map(r); /* a hidden row (Tokens, on a planet) has no place */ return k.slice(1).map((c, i) => c.top - k[i].bottom); };
         const gaps = gapsOf(left).concat(gapsOf(right));
         const kids = [...left.children].map(r), rightBottom = [...right.children].reduce((m, c) => Math.max(m, r(c).bottom), 0);
         const g = r(document.getElementById('selectWhatIfGoal')), z = r(document.getElementById('selectWhatIfZone')), t = r(document.getElementById('selectWhatIfTier'));
@@ -385,7 +385,7 @@ try {
             inside: r(btn).bottom <= win.bottom && r(btn).bottom <= r(body).bottom && body.scrollHeight <= body.clientHeight + 1 && win.bottom <= innerHeight,
             btnBottom: Math.round(r(btn).bottom), winBottom: Math.round(win.bottom),
             gaps: gaps.map((x) => Math.round(x * 10) / 10), leftBottom: Math.round(kids[kids.length - 1].bottom), rightBottom: Math.round(rightBottom),
-            zoneTierRow: Math.abs(z.top - t.top) < 1 && left.contains(document.getElementById('selectWhatIfZone')) && Math.abs(zg.width - tg.width) < 1 && zg.width <= lw / 2 + 0.5 && zg.width >= lw / 2 - 16 && tg.right <= r(left).right + 0.5,
+            zoneTierRow: Math.abs(z.top - t.top) < 1 && left.contains(document.getElementById('selectWhatIfZone')) && Math.abs(zg.width - 3 * tg.width) <= 24 && zg.width + tg.width <= lw + 0.5 && zg.width + tg.width >= lw - 16 && tg.right <= r(left).right + 0.5,
             zoneTierW: [Math.round(zg.width), Math.round(tg.width), Math.round(lw)],
             goalInline: Math.abs(gl.top - g.top) < 12 && Math.abs(zl.top - z.top) < 12 && Math.abs(tl.top - t.top) < 12 && gl.right <= g.left + 1.5 && zl.right <= z.left + 1.5 && tl.right <= t.left + 1.5 };
     })()`);
@@ -402,7 +402,7 @@ try {
             check(`${tag}: every section gap is equal`, L.gaps.length >= 3 && Math.max(...L.gaps) - Math.min(...L.gaps) < 1, JSON.stringify(L.gaps));
             check(`${tag}: the whole budget hint fits inside the field`, L.hintFits, JSON.stringify(L));
             check(`${tag}: the Goal label has the weight of Zone and Tier`, L.goalPlain);
-            check(`${tag}: Zone and Tier share one row in the left column, each half its width`, L.zoneTierRow, JSON.stringify(L.zoneTierW));
+            check(`${tag}: Zone and Tier share one row in the left column, three quarters and one quarter of its width`, L.zoneTierRow, JSON.stringify(L.zoneTierW));
             check(`${tag}: Goal sits inline with its label like Zone and Tier`, L.goalInline, JSON.stringify(L));
             if (n === 5 && shotsLayout) await shot('whatIfModal', `layout2/layout2-${w}x${h}.png`);
         }

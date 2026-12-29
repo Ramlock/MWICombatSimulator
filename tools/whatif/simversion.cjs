@@ -13,7 +13,7 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..', '..');
 const SIM_DIR = 'src/combatsimulator';
 const RUN_FILES = [
-    'src/guildLevels.mjs', 'src/importGuildBuffs.js', 'src/simSetup.js', 'src/typedDropPrices.mjs', 'src/unitPrice.mjs', 'src/whatif/applyOps.mjs', 'src/whatif/seals.mjs',
+    'src/guildLevels.mjs', 'src/importGuildBuffs.js', 'src/simSetup.js', 'src/typedDropPrices.mjs', 'src/unitPrice.mjs', 'src/whatif/applyOps.mjs', 'src/whatif/dungeon.mjs', 'src/whatif/seals.mjs',
     'tools/calibration/default-player.mjs', 'tools/calibration/heap-shim.mjs', 'tools/calibration/hooks.mjs', 'tools/calibration/party.mjs', 'tools/calibration/setupDto.mjs', 'tools/calibration/setupDto-pure.mjs',
     'tools/whatif/batch.mjs', 'tools/whatif/engine.mjs', 'tools/whatif/engine-pure.mjs', 'tools/whatif/prices.mjs', 'tools/whatif/runTask.mjs', 'tools/whatif/variants.mjs',
 ];

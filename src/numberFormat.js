@@ -204,6 +204,11 @@ export function percentHtml(value, options = {}) {
         ' title="' + escapeAttribute(exactNumber(value) + percentSign()) + '">' + formatPercent(value) + "</span>";
 }
 
+// A number with exactly `decimals` decimals (completed dungeon runs an hour: as many as its margin supports), the exact value on hover. For values under 1,000.
+export function fixedHtml(value, decimals) {
+    return '<span data-fixed="' + escapeAttribute(String(value)) + '" title="' + escapeAttribute(exactNumber(value)) + '">' + Number(value).toFixed(decimals) + "</span>";
+}
+
 // For textContent sites: sets the display text and the hover title on an element.
 export function setNumberText(element, value, unit = "") {
     element.textContent = formatUnit(value, unit);

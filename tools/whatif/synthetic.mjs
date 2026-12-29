@@ -11,13 +11,15 @@
 //   request   the search's own flags/levers the runner puts over the window's request (applyScenarioToRequest)
 //   places    optional { '<zone>#<tier>': { lootPerDay, deathsPerHour, ... } }: model fields that differ at that place (the places search's tests)
 //   model     { lootPerDay (party loot after tax per day), lootSd50 (its sd at 50 sim hours; falls as 1/sqrt(hours/50)), supplies { <player>: per day },
+//               dungeon (optional, for a dungeon zone: { completedPerHour, runsSd50, failedShare, tokenValuePerDay (party), tokensUnpriced, perRun (fields of one run's value: engine.mjs dungeonRun), perRunCowbells (the fields that differ with --cowbells) }; an effect's `runs` moves the completed runs an hour;
+//               failedWave (25): the mean wave a failed run reaches, waveSd50 its noise; an effect's `waves` moves the mean wave of all runs, its `share` the failed share: a healer at -1 lets a party that never finishes pass),
 //               suppliesSd50, need { <player>: { hp, mp } per hour }, deathsPerHour, encountersPerHour, expPerHour, msPerRun (pause per run, for a page run) }
 //   effects   [{ match: { op, player, slot|index, delta|item ... }, loot, supplies, searchBonus, noiseSd, note }]: what one op of a task changes, the first match wins, an op
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
 //             searchBonus = extra loot per day on the search seeds only (1..confirmOffset): a change that looks better in the search than on fresh seeds;
 //             lucky = { from, to, loot }: extra loot per day on those seeds only: a change that looks better on the runs it is chosen by than it is;
 //             noiseSd = extra sd (50 h) in quadrature; lootPerLevel = loot per day per level of the op's `delta` (an abilityLevel op of any size), up to
-//             kneeDelta levels when given; on an `ability` op, per level above `fromLevel` (1 when not given), below it a loss. A task's ops add up (the chain stacks), the level steps of one place first joined into one (joinSteps). `when` (optional, beside `match`, the same fields): the
+//             kneeDelta levels when given; on an `ability` op, per level above `fromLevel` (1 when not given), below it a loss (wavesPerLevel alike, in waves). A task's ops add up (the chain stacks), the level steps of one place first joined into one (joinSteps). `when` (optional, beside `match`, the same fields): the
 //             effect counts only in a task that also holds an op it describes (a change worth something only together with another).
 //   model.abilityUses (optional) { <player>: { <ability hrid>: casts per day } }: each player's abilityUsesPerDay in every checkpoint; without it the
 //             checkpoints carry none (a run recorded before the casts were counted).
@@ -82,7 +84,23 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
         players[n] = { consumablesPerDay: Math.max(0, m.supplies[n] + delta + m.suppliesSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|sup|${n}`, h)), ...(m.abilityUses?.[n] ? { abilityUsesPerDay: { ...m.abilityUses[n] } } : {}) };
     }
     const consumables = Object.values(players).reduce((a, p) => a + p.consumablesPerDay, 0);
-    return { simHours: h, players, party: { profitAfterTaxPerDay: loot - consumables, consumablesPerDay: consumables, expPerHour: m.expPerHour, deathsPerHour: m.deathsPerHour }, encountersPerHour: m.encountersPerHour };
+    const cp = { simHours: h, players, party: { profitAfterTaxPerDay: loot - consumables, consumablesPerDay: consumables, expPerHour: m.expPerHour, deathsPerHour: m.deathsPerHour }, encountersPerHour: m.encountersPerHour };
+    if (!m.dungeon) return cp;
+    // A dungeon's checkpoint, with the fields engine.mjs metrics gives it.
+    const { completedPerHour, runsSd50 = 0, tokenValuePerDay = 0, failedWave = 25, waveSd50 = 0 } = m.dungeon, lastWave = 50, failedShare = Math.min(1, Math.max(0, m.dungeon.failedShare + eff.reduce((a, e) => a + (e?.share ?? 0), 0)));
+    const perHour = failedShare === 1 ? 0 : Math.max(0, completedPerHour + eff.reduce((a, e) => a + (e?.runs ?? 0), 0) + runsSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|runs`, h));
+    const completed = Math.round(perHour * h), failed = failedShare < 1 ? Math.round(completed * failedShare / (1 - failedShare)) : Math.round(h), ended = completed + failed;
+    const wave = ended ? Math.min(lastWave + 1, Math.max(1, (completed * (lastWave + 1) + failed * failedWave) / ended + eff.reduce((a, e, i) => a + (e?.waves ?? 0) + (e?.wavesPerLevel ?? 0) * Math.min((ops[i].level ?? 1) - (e?.fromLevel ?? 1), e?.kneeDelta ?? Infinity), 0) + waveSd50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|wave`, h))) : null;
+    cp.party.tokenValuePerDay = tokenValuePerDay;
+    for (const p of Object.values(players)) p.tokenValuePerDay = tokenValuePerDay / names.length;
+    cp.dungeon = { completed, failed, failedShare: ended ? failed / ended : null, wave, lastWave, completedPerHour: perHour, perRun: perRunOf(m) };
+    return cp;
+}
+
+// One run's value as the scenario has it: the model's dungeon.perRun over a run that gives nothing and costs nothing.
+function perRunOf(model, cowbells = false) {
+    const { tokensUnpriced = [], perRun = {}, perRunCowbells = {} } = model.dungeon;
+    return { net: 0, reward: 0, tokenValue: 0, keysCost: 0, keys: {}, shut: [], tokens: {}, tokensUnpriced, unknown: tokensUnpriced, unpriced: tokensUnpriced, ...perRun, ...(cowbells ? perRunCowbells : {}) };
 }
 
 // The pool seam: run(task) resolves with the run's result (after msPerRun, so a page can watch the search); null when drop(test) was called while it
@@ -110,6 +128,7 @@ export function createSyntheticPool(scenario, { confirmOffset = 10000, msOf = nu
 export function syntheticSim(realSim, scenario) {
     return {
         ...realSim,
+        ...(scenario.model.dungeon ? { runValue: (zone, tier, { cowbells }) => perRunOf(scenario.model, cowbells) } : {}),
         ...(scenario.enhanceAny ? { enhanceBar: () => null } : {}), // low gear whose enhancement steps have known answers: the best-in-slot rule is off
         async measureNeed({ seeds, hours = 20 }) {
             return { hours, seeds, perSeed: [], mean: structuredClone(scenario.model.need), sources: { hp: [], mp: [] } };
@@ -174,7 +193,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
             stopped(s) { result = s; },
             final(s, md) { result = s; markdown = md; return 'memory'; },
         },
-        sim: syntheticSim({ probeRun: E.probeRun, measureNeed: E.measureNeed, zoneMonsters: E.zoneMonsters, buildDtos: E.buildDtos }, scenario),
+        sim: syntheticSim({ probeRun: E.probeRun, measureNeed: E.measureNeed, zoneMonsters: E.zoneMonsters, buildDtos: E.buildDtos, runValue: (hrid, tier, { cowbells }) => E.dungeonRun(hrid, tier, E.loadPrices(undefined, { cowbells })).perRun }, scenario),
     };
     const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic', simVersion: null };
     const outcome = await main(settings, seams);

@@ -5,7 +5,7 @@
 //   store  IndexedDB under the search's id (idbStore.mjs): its runs, and the runner folder's small files (request.json, progress.json, partial.json,
 //          result.json, result.md, need.json, probe.json, presses.json), its finished rounds (rounds.json) and its mark while it runs (running.json)
 //   pool   Web Workers (pagePool.mjs), one per core; Stop terminates them
-//   sim    probeRun, measureNeed and measureAbility in a worker (pool.call), buildDtos and zoneMonsters on the main thread (they run no simulation)
+//   sim    probeRun, measureNeed and measureAbility in a worker (pool.call), buildDtos, zoneMonsters and runValue on the main thread (they run no simulation)
 //   hash   the page's sha1 (sha1.mjs)
 //   sink   kept in memory for status(), and the reports written to the store as the runner writes them to the search's folder
 // The search's id is the runner's (request.mjs searchIdWith with the same sha1 hex and the simulation's version), so the same request starts the same search: Start on a stopped
@@ -24,7 +24,7 @@
 // opts: { indexedDB, dbName, size (workers, default navigator.hardwareConcurrency), makeWorker } (a test passes its own).
 import { main } from '../../tools/whatif/core.mjs';
 import { parseFlags } from '../../tools/whatif/options.mjs';
-import { buildDtos, zoneMonsters } from '../../tools/whatif/engine-pure.mjs';
+import { buildDtos, buildPrices, dungeonRun, zoneMonsters } from '../../tools/whatif/engine-pure.mjs';
 import { isMarketplace } from '../marketplace.mjs';
 import { currentRules } from '../combatsimulator/dataSet.js';
 import { normalizeRules } from '../combatsimulator/rulesSetting.mjs';
@@ -122,7 +122,7 @@ export function createPageSearch(opts = {}) {
         // A call runs in a worker, so the core's breathe stays here (a function does not cross to a worker, and the main thread is free meanwhile); a call the
         // Stop ended goes through it, which ends the search there as a stop.
         const call = (fn) => async ({ breathe, ...o }) => { try { return await pool.call(fn, o); } catch (e) { if (e.name === 'stopped') await breathe?.(); throw e; } };
-        const sim = { probeRun: call('probeRun'), measureNeed: call('measureNeed'), measureAbility: call('measureAbility'), zoneMonsters, buildDtos: (setups, o) => buildDtos(setups, o) };
+        const sim = { probeRun: call('probeRun'), measureNeed: call('measureNeed'), measureAbility: call('measureAbility'), zoneMonsters, buildDtos: (setups, o) => buildDtos(setups, o), runValue: (zone, tier, { cowbells }) => dungeonRun(zone, tier, buildPrices(data.market, { cowbells })).perRun };
         const seams = { data, store: watched, pool, sink, stop, hash: sha1, sim };
         write('running.json', true);
         write('saved.json', new Date().toISOString());
