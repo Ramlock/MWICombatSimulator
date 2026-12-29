@@ -12,6 +12,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 - Recorder: a food eaten more than once in the same fight is counted each time. Before, it counted once per fight, so about a tenth of the foods with a steady use was missing from the recording, and what the later ones healed had no source.
 - Damage panel: in a window up to 500 px wide, the buttons "This fight", "Session", "Dealt" and "Credited" are on a second line under the title. Before, they were cut off; in Portuguese, the last one lost its end in a wide window too.
 - Damage panel: the lines of "Session" have a point each 3 s from the start, like those of "This fight". Before, each finished fight was one point, so the first minutes showed only a few. As a session grows, its points are still joined two by two, so there are never more than 60. A session already under way when the script is updated keeps the longer points it has.
+- Damage panel and recording: after the game page stood still, the fights it then reads at once get their real length and the right buffs, and a line in amber says that they are estimated. Such a fight carries `late` in the file. Before, they were saved as a second or two long, with the wrong buffs counted.
 
 ### 0.17.1 (2026-12-27)
 

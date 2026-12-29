@@ -794,6 +794,7 @@
                 "模拟器：未勾选区域时，批量模拟会提示勾选；无法开始的模拟会显示错误；深色模式下的提示和关闭的开关现在清晰可读",
                 "Combat Tracker 0.17：物品提示会显示该物品对你伤害的影响，已装备时则显示它在你伤害中的占比；玩家详情会显示伤害的来源",
                 "Combat Tracker 0.17：当战斗记录停止时，游戏页面会自动刷新，每小时最多一次，刷新前有 30 秒倒计时，可以取消。可在设置中关闭",
+                "Combat Tracker 0.17：游戏页面停顿后一次性读取的战斗，现在会显示真实时长并计入正确的增益，并有一行提示说明为估算值",
                 "Combat Tracker 0.17：同一场战斗中多次食用的食物现在每次都会计入；一次无法读取的战斗开始不再使记录停止"
             ]
         },
@@ -834,6 +835,7 @@
                 "Simulador: Todas as zonas pede uma zona quando nenhuma está marcada, uma simulação que não consegue começar mostra o erro, e dicas e opções desligadas ficam legíveis no modo escuro",
                 "Combat Tracker 0.17: a dica de um item diz o que ele faria com o seu dano, ou a parte dele no seu dano quando você o usa, e os detalhes de um jogador mostram de onde vem o dano",
                 "Combat Tracker 0.17: quando a gravação para, a página do jogo recarrega sozinha, no máximo uma vez por hora, depois de uma contagem de 30 s que você pode recusar. Dá para desligar nas configurações",
+                "Combat Tracker 0.17: depois que a página do jogo fica parada, as lutas que ela lê de uma vez recebem a duração real e os buffs certos, e uma linha avisa que são estimativas",
                 "Combat Tracker 0.17: uma comida usada mais de uma vez em uma luta é contada todas as vezes, e um início de batalha ilegível não para mais a gravação"
             ]
         }
