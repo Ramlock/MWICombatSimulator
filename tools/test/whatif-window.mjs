@@ -370,7 +370,7 @@ try {
         const stacked = cells.every((x) => { const [n, i, m] = [...x.children].map(r); return n.bottom <= i.top + 0.5 && i.bottom <= m.top + 0.5 && i.height <= 32 && n.left >= r(x).left - 0.5 && i.left >= r(x).left - 0.5; });
         const left = document.querySelector('#whatIfModal .col-md-5'), right = document.querySelector('#whatIfModal .col-md-7'), btn = document.getElementById('buttonWhatIfSearch').parentElement;
         const budgets = document.getElementById('whatIfBudgets'), payback = document.getElementById('inputWhatIfMaxPayback');
-        const gapsOf = (col) => { const k = [...col.children].map(r); return k.slice(1).map((c, i) => c.top - k[i].bottom); };
+        const gapsOf = (col) => { const k = [...col.children].filter((c) => getComputedStyle(c).display !== 'none').map(r); /* a hidden row (Tokens, on a planet) has no place */ return k.slice(1).map((c, i) => c.top - k[i].bottom); };
         const gaps = gapsOf(left).concat(gapsOf(right));
         const kids = [...left.children].map(r), rightBottom = [...right.children].reduce((m, c) => Math.max(m, r(c).bottom), 0);
         const g = r(document.getElementById('selectWhatIfGoal')), z = r(document.getElementById('selectWhatIfZone')), t = r(document.getElementById('selectWhatIfTier'));
