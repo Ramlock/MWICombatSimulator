@@ -10,7 +10,9 @@ src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 ZH = {
     "2026-12-29": [
         "假设分析：搜索现在直接在本页面中运行，无需安装任何东西。只有在后台以低优先级搜索，以及按地点搜索时，才需要运行器",
+        "假设分析：区域列表现已包含地下城。可按利润、经验、每小时完成次数或代币价值搜索，难度以该地下城开放的为准，并可选择代币按商店最佳兑换计或计为 0",
         "假设分析：以星球利润为目标时，新的“技能组合”选项会尝试你的职业可用的所有完整技能组合，再尝试施放顺序，最后按你的实际等级检验最佳的十个，并计入能回本的技能书。此时它取代原来的技能、技能顺序和新技能三个选项",
+        "假设分析：“技能组合”选项现在也可用于地下城，包括全队的光环；搜索也可以从队伍尚无法通关的难度开始",
         "假设分析：技能书和新技能现已纳入方案：搜索会算出能回本的等级数，并在其回本快于下一个最佳改动时购买。所有回本时间现以天、月或年显示，不带小数",
         "假设分析：在有怪物会蓄力攻击的地方，搜索也会尝试把你的眩晕或沉默留到那一刻",
         "假设分析：每位玩家一行，带“模拟”和“搜索”两个开关，因此玩家可以参与战斗，而不为其尝试改动",
@@ -29,6 +31,7 @@ ZH = {
         "假设分析：配置不同的提示现在也会检查公会神龛；图表会保留同一阶段的每一轮比较；未知成本列表会显示玩家；“详情”文字不再被截断",
         "假设分析：运行器在搜索中途关闭后，按钮不再停留在“停止”",
         "假设分析：打开以前的搜索后，正在运行的搜索的图表会保留最初的轮次",
+        "假设分析：“队伍在基准状态下亏损”的提示现在只在确实亏损时显示",
         "结果：经验列表现在会显示每个技能的施放次数、经验和升级所需天数",
         "结果：回响和过量伤害现在在伤害表中有各自的行；破甲和过量伤害已与真实战斗核对，不再带星号",
         "结果：每个敌人的每秒伤害现已正确；获取价格前显示横线，而不是错误的利润；输入价格不再导致利润出错；掉落表中不再出现过长的小数",
@@ -354,7 +357,9 @@ EN = [
 PT = [
     [
         "E se: a busca agora roda nesta página, sem instalar nada. O executor só é necessário para buscar em segundo plano com baixa prioridade e para a Busca por locais",
+        "E se: as masmorras agora estão na lista de zonas. Busque por lucro, EXP, masmorras concluídas por hora ou valor das fichas, nos níveis que a masmorra tem, e escolha se as fichas contam na melhor troca da loja ou como 0",
         "E se: para lucro em um planeta, a nova opção Loadout de técnicas testa todos os conjuntos completos de técnicas que sua classe pode usar, depois as ordens de uso, e confere os dez melhores nos seus níveis, com os livros que se pagam. Ali ela substitui Técnicas, Ordem das técnicas e Novas técnicas",
+        "E se: a opção Loadout de técnicas agora também funciona em masmorras, incluindo as auras do grupo todo, e a busca pode começar em um nível que o seu grupo ainda não consegue concluir",
         "E se: livros de técnica e novas técnicas agora fazem parte do plano: a busca descobre quantos níveis se pagam e os compra quando se pagam mais rápido que a próxima melhor mudança. Todo retorno agora aparece em dias, meses ou anos, sem decimais",
         "E se: onde um monstro carrega um ataque, a busca também testa guardar seu atordoamento ou silêncio para esse momento",
         "E se: cada jogador tem uma linha com duas opções, Simular e Buscar, então um jogador pode lutar junto sem que mudanças sejam testadas para ele",
@@ -373,6 +378,7 @@ PT = [
         "E se: o aviso de configuração diferente também confere os santuários da guilda, o gráfico mantém todas as disputas de uma etapa, a lista de custo desconhecido mostra o jogador, e o texto de Detalhes não aparece mais cortado",
         "E se: o botão não fica mais em Parar depois que o executor fecha durante uma busca",
         "E se: o gráfico da busca em andamento mantém as primeiras rodadas depois que você abre uma busca anterior",
+        "E se: o aviso de que o grupo perde dinheiro na base agora só aparece quando isso é verdade",
         "Resultados: a lista de experiência agora mostra os usos, a experiência e os dias para o próximo nível de cada técnica",
         "Resultados: Eco e Dano excedente agora têm linhas próprias na tabela de dano, e Estilhaçar e Dano excedente perdem o asterisco, pois já foram conferidos com lutas reais",
         "Resultados: dano por segundo correto para cada inimigo; um traço no lugar de um lucro errado até você buscar os preços; um preço digitado não quebra mais o lucro; sem decimais longos nas tabelas de itens",
