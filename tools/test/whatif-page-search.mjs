@@ -80,12 +80,15 @@ const figures = (text) => new Map(text.split('\n').filter((l) => l.trim()).map((
 // How many of the Node search's runs `text` does not hold with the same figures.
 const missing = (node, text) => { const m = figures(text); return [...figures(node.text)].filter(([id, v]) => m.get(id) !== v).length; };
 const AHEAD_ONLY = ['.round.simHours', '.round.simHoursAll']; // the last round's simulated hours count the runs made ahead
-// The paths where two results differ, timing fields aside.
-const IGNORE = /timing|elapsed|seconds|wall/i;
+// The paths where two results differ, timing fields aside. Two numbers are the same within ROUNDING, relative: the t multiplier of a margin (rounds.mjs tMult) goes through
+// Math.log and Math.exp, whose last digit is the engine's own, and the browser and Node are two engines. The runs themselves are compared exactly (missing).
+const IGNORE = /timing|elapsed|seconds|wall/i, ROUNDING = 1e-9;
+const rounded = { n: 0, max: 0 }; // the numbers that were not the same to the last digit: how many, the largest relative difference
+const sameNumber = (a, b) => { if (typeof a !== 'number' || typeof b !== 'number') return false; const r = Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b)); if (!(r <= ROUNDING)) return false; rounded.n++; rounded.max = Math.max(rounded.max, r); return true; };
 // skip: paths also set aside (a resumed search's per-call figures: round.simHours counts the sim hours run in this call, core.mjs wallLog, in Node too).
 function diff(a, b, skip = [], p = '', acc = []) {
     if (acc.length > 10 || skip.includes(p)) return acc;
-    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) { if (JSON.stringify(a) !== JSON.stringify(b)) acc.push(p || '/'); return acc; }
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) { if (JSON.stringify(a) !== JSON.stringify(b) && !sameNumber(a, b)) acc.push(`${p || '/'} ${JSON.stringify(a)?.slice(0, 40)} / ${JSON.stringify(b)?.slice(0, 40)}`); return acc; }
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!IGNORE.test(k)) diff(a[k], b[k], skip, p + '.' + k, acc);
     return acc;
 }
@@ -143,6 +146,7 @@ try {
         check(`${c.name}: the page search holds every run the Node search read, with the same figures`, missing(node, text) === 0 && (nodeRuns.size > 0 || pageRuns.size === 0), `${pageRuns.size} page, ${nodeRuns.size} Node, ${missing(node, text)} missing or different`);
         const d = run.result ? diff(node.result, run.result, AHEAD_ONLY) : ['no result'];
         check(`${c.name}: the page's result equals Node's (timing fields aside)`, d.length === 0, d.join(', '));
+        console.log(`figure: ${c.name}: numbers equal but for rounding so far: ${rounded.n}, largest relative difference ${rounded.max.toExponential(1)}`);
         console.log(`figure: ${c.name}: speed: page ${run.seconds.toFixed(1)} s, Node ${node.seconds.toFixed(1)} s (page / Node = ${(run.seconds / node.seconds).toFixed(2)}), ${pageRuns.size} runs in the page, ${nodeRuns.size} in Node`);
         console.log(`figure: ${c.name}: main-thread lag during the page search (ms late on a 20 ms timer, ${lag.n} ticks): p50 ${(lag.p50 ?? 0).toFixed(1)}, p95 ${(lag.p95 ?? 0).toFixed(1)}, p99 ${(lag.p99 ?? 0).toFixed(1)}, max ${(lag.max ?? 0).toFixed(1)}`);
         c.id = started.id;
