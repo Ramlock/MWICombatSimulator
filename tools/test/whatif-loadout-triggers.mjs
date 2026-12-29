@@ -42,6 +42,9 @@ for (const n of ['toxic_pollen', 'penetrating_shot', 'crippling_slash']) check(e
 check(equal(T('life_drain'), [{ id: 'hit', triggers: [term('targeted_enemy', 'current_hp', 'greater_than_equal', 463)] }]), 'value: single target, half the mean hit (926 -> 463)');
 check(equal(T('rejuvenate'), [{ id: 'low', triggers: [term('all_allies', 'lowest_hp_percentage', 'less_than_equal', 50)] }, { id: 'missing', triggers: [term('all_allies', 'missing_hp', 'greater_than_equal', 636)] }]), 'value: Rejuvenate, lowest ally at 50 %, or missing party size x the mean heal of one ally (3 x 212 = 636)');
 check(equal(T('heal'), [{ id: 'low', triggers: [term('all_allies', 'lowest_hp_percentage', 'less_than_equal', 50)] }, { id: 'missing', triggers: [term('self', 'missing_hp', 'greater_than_equal', 426)] }]), 'value: Heal, lowest ally at 50 %, or the holder missing one mean heal (426)');
+const D = (n) => loadoutTriggers(A(n), { ...inputs, dungeon: true });
+check(equal(D('rejuvenate'), [T('rejuvenate')[0], { id: 'early', triggers: [term('all_allies', 'lowest_hp_percentage', 'less_than_equal', 75)] }, T('rejuvenate')[1]]), 'value: in a dungeon Rejuvenate is also tried with the lowest ally at 75 %');
+check(Object.values(BASIS).join(' ').split(' ').filter((n) => n !== 'rejuvenate').every((n) => equal(D(n), T(n))), 'value: in a dungeon every other ability has the triggers it has on a planet');
 for (const n of ['entangle', 'quick_aid', 'berserk', 'mystic_aura', 'revive', 'taunt', 'provoke', 'retribution']) check(equal(T(n), [{ id: 'game', triggers: abilities[A(n)].defaultCombatTriggers || [] }]), `value: ${n} keeps the game's trigger`);
 check(T('puncture')[0].id === 'game' && T('maim')[0].id === 'game' && T('minor_heal').length === 1 && T('minor_heal')[0].id === 'game', "value: an ability with nothing measured keeps the game's trigger");
 check(T('poke')[0].triggers[0].value === 1, 'value: never below 1');

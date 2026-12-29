@@ -178,7 +178,7 @@ export function dungeonRun(hrid, tier, prices, typed = {}) {
 // rareAfterTaxPerDay: the after-tax value of the rare-table drops alone (already inside profitAfterTaxPerDay).
 // A dungeon (snap.dungeon): the drops are the completed runs' rewards, never the monsters' (dungeonRun), and the keys are a cost. Runs an hour are the
 // completed runs over the time the ended runs took (the last run's start), so the run still going neither counts nor thins the rate. Its checkpoint
-// also has keysPerDay and tokenValuePerDay (after tax) per player and party, and `dungeon` (runs, failed share, one run's value).
+// also has keysPerDay and tokenValuePerDay (after tax) per player and party, and `dungeon` (runs, failed share, mean wave reached, one run's value).
 export function metrics(snap, names, prices, typed = {}) {
     const simHours = snap.simulatedTime / ONE_HOUR;
     const hoursForRates = (snap.lastEncounterFinishTime > 0 ? snap.lastEncounterFinishTime : snap.simulatedTime) / ONE_HOUR;
@@ -223,7 +223,7 @@ export function metrics(snap, names, prices, typed = {}) {
     const ended = d ? d.completed + d.failed : 0;
     return {
         simHours, encounters: snap.encounters, encountersPerHour: snap.encounters / hoursForRates, players, party,
-        ...(run ? { dungeon: { completed: d.completed, failed: d.failed, failedShare: ended ? d.failed / ended : null, completedPerHour, perRun: run.perRun } } : {}),
+        ...(run ? { dungeon: { completed: d.completed, failed: d.failed, failedShare: ended ? d.failed / ended : null, wave: ended ? d.waves / ended : null, lastWave: d.lastWave, completedPerHour, perRun: run.perRun } } : {}),
     };
 }
 
@@ -247,14 +247,20 @@ function extraBuffsFor({ comdrop = 0, comexp = 0, moopass = false }) {
     return out;
 }
 
-// The ended runs of a dungeon, read at each start of a run (its first wave): { hrid, completed, failed, runTime (sim time the ended runs took) }.
+// The ended runs of a dungeon, read at each start of a run (its first wave): { hrid, completed, failed, runTime (sim time the ended runs took), waves (the
+// waves they reached, summed: a failed run its last wave, a completed one a wave more than the dungeon has), lastWave (how many it has) }.
 // It only observes: the engine's own counts and clock. null in any other place.
 function watchRuns(sim, zone) {
     if (!zone.isDungeon) return null;
-    const seen = { hrid: zone.hrid, completed: 0, failed: 0, runTime: 0 }, next = zone.getNextWave;
+    const lastWave = zone.dungeonSpawnInfo.maxWaves, seen = { hrid: zone.hrid, completed: 0, failed: 0, runTime: 0, waves: 0, lastWave }, next = zone.getNextWave;
+    let reached = 0; // the wave spawned last
     zone.getNextWave = function (...args) {
         const wave = next.apply(this, args);
-        if (this.encountersKilled === 2) Object.assign(seen, { completed: this.dungeonsCompleted, failed: this.dungeonsFailed, runTime: sim.simulationTime }); // the first wave has just spawned
+        if (this.encountersKilled === 2) { // the first wave has just spawned
+            const waves = seen.waves + (this.dungeonsCompleted > seen.completed ? lastWave + 1 : reached);
+            Object.assign(seen, { completed: this.dungeonsCompleted, failed: this.dungeonsFailed, runTime: sim.simulationTime, waves });
+        }
+        reached = this.encountersKilled - 1;
         return wave;
     };
     return seen;
@@ -363,13 +369,25 @@ function spawnsPerFight({ spawns, maxSpawnCount, maxTotalStrength }) {
     return mean;
 }
 
+// The normal fights of a zone, [{ spawns: a random spawn list, share: of the normal fights, those that draw from it }], and the monsters of its boss fights.
+// A dungeon's boss fights are its waves with fixed monsters; every other wave is a normal fight.
+function fightsOf(zone) {
+    if (!zone.isDungeon) return { normal: [{ spawns: zone.monsterSpawnInfo.randomSpawnInfo, share: 1 }], bosses: zone.monsterSpawnInfo.bossSpawns || [] };
+    const { maxWaves, fixedSpawnsMap } = zone.dungeonSpawnInfo, bosses = [], waves = new Map();
+    for (let wave = 1; wave <= maxWaves; wave++) {
+        if (fixedSpawnsMap[wave]) { bosses.push(...fixedSpawnsMap[wave]); continue; }
+        const spawns = zone.randomSpawnsOf(wave);
+        waves.set(spawns, (waves.get(spawns) ?? 0) + 1);
+    }
+    const count = [...waves.values()].reduce((a, n) => a + n, 0);
+    return { normal: [...waves].map(([spawns, n]) => ({ spawns, share: n / count })), bosses };
+}
+
 // The monster types of a zone at a tier, as the engine builds them: [{ hrid, boss, perFight, maxHp, armor, water, nature, fire, charges }], one row a type.
-// perFight: how many a normal fight brings on average (0 for one that only comes in the boss fight); boss: it comes in the boss fight only.
-// maxHp, armor and the resistances are the totals a hit meets, before any buff; charges: it has an ability that charges up at this tier. A dungeon has no such list (null).
+// perFight: how many a normal fight brings on average (0 for one that only comes in a boss fight); boss: it comes in boss fights only (fightsOf: in a dungeon,
+// the waves with fixed monsters). maxHp, armor and the resistances are the totals a hit meets, before any buff; charges: it has an ability that charges up at this tier.
 export function zoneMonsters(zoneHrid, tier = 0) {
-    const zone = new Zone(zoneHrid, tier);
-    if (zone.isDungeon) return null;
-    const rows = new Map();
+    const { normal, bosses } = fightsOf(new Zone(zoneHrid, tier)), rows = new Map();
     const add = (spawn, boss, perFight) => {
         const old = rows.get(spawn.combatMonsterHrid);
         if (old) { old.perFight += perFight; return; }
@@ -378,9 +396,8 @@ export function zoneMonsters(zoneHrid, tier = 0) {
         const d = m.combatDetails;
         rows.set(m.hrid, { hrid: m.hrid, boss, perFight, maxHp: d.maxHitpoints, armor: d.totalArmor, water: d.totalWaterResistance, nature: d.totalNatureResistance, fire: d.totalFireResistance, charges: m.abilities.some((a) => a?.isCharged) });
     };
-    const { randomSpawnInfo, bossSpawns } = zone.monsterSpawnInfo, mean = spawnsPerFight(randomSpawnInfo);
-    randomSpawnInfo.spawns.forEach((s, i) => add(s, false, mean[i]));
-    for (const s of bossSpawns || []) add(s, true, 0);
+    for (const { spawns, share } of normal) { const mean = spawnsPerFight(spawns); spawns.spawns.forEach((s, i) => add(s, false, mean[i] * share)); }
+    for (const s of bosses) add(s, true, 0);
     return [...rows.values()];
 }
 

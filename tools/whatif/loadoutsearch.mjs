@@ -19,14 +19,14 @@ const setOf = (c) => [...c.abilities].sort().join(), loadoutOf = (c) => `${c.spe
 
 // Resolves with result.loadout[player], or null when a stop ended a race. `race(cands, stage, several)`: core.mjs race(); `measure({ ability, ops })`: the
 // ability's mean hit and heal; `save(stage, rows, { kept, of })`: every loadout a stage tried, and how many go on; it may answer a promise (the page's store).
-export async function searchLoadout({ setups, player, index, items, monsters, learned, rule, race, measure, save = () => {}, log = () => {} }) {
+export async function searchLoadout({ setups, player, index, items, monsters, dungeon = false, learned, rule, race, measure, save = () => {}, log = () => {} }) {
     const setup = setups.find((s) => s.name === player), fit = playerFit(setup, items);
-    const pool = abilityPool(fit, poolContext(setups, player, items, { monsters, learned: learned ?? [] })), all = loadoutsOf(setup, pool), level = firstLookLevel(setup);
+    const pool = abilityPool(fit, poolContext(setups, player, items, { monsters, dungeon, learned: learned ?? [] })), all = loadoutsOf(setup, pool), level = firstLookLevel(setup);
     const out = { role: fit.role, level, loadouts: all.length, noLearnedList: !learned, stages: [], best: [] };
     if (!all.length) return out;
     const measured = {};
     for (const run of measureRuns(setup, pool, level)) measured[run.ability] = await measure(run);
-    const inputs = { enemyHp: meanEnemyHp(monsters), measured, partySize: setups.length, ...(zoneCharges(monsters) ? { charging: true } : {}) };
+    const inputs = { enemyHp: meanEnemyHp(monsters), measured, partySize: setups.length, ...(zoneCharges(monsters) ? { charging: true } : {}), ...(dungeon ? { dungeon: true } : {}) };
     out.inputs = inputs;
     const candsOf = (list) => loadoutCands(setup, list, { level, inputs });
 

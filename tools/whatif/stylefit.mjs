@@ -225,13 +225,15 @@ export const isAura = (det) => !!det?.isSpecialAbility && effectsOf(det).length 
 
 const DEALER = ['accuracy', 'physical', 'auto'];
 const CLASS_KINDS = { mage: ['accuracy', 'element', 'heal'], ranged: DEALER, melee: DEALER, tank: [...DEALER, 'return', 'defence', 'threat'] };
-// The specials a class leaves out: Revive and Invincible for all but a mage, Guardian Aura for the two damage dealers.
+// The specials a class leaves out: Revive and Invincible for all but a mage, Guardian Aura for the two damage dealers. In a dungeon a tank may bring Invincible.
 const SPECIAL_OUT = {
     mage: () => false,
     ranged: (det) => ['revive', 'defence'].includes(abilityKind(det)),
     melee: (det) => ['revive', 'defence'].includes(abilityKind(det)),
-    tank: (det) => abilityKind(det) === 'revive' || (abilityKind(det) === 'defence' && !isAura(det)),
+    tank: (det, dungeon) => abilityKind(det) === 'revive' || (!dungeon && abilityKind(det) === 'defence' && !isAura(det)),
 };
+// A defence that raises armor and resistances and nothing else (Toughness): in a dungeon every class may bring it.
+const isArmorBuff = (det) => { const boosts = effectsOf(det).flatMap((e) => e.buffs || []); return abilityKind(det) === 'defence' && boosts.every((b) => /^(armor|(water|nature|fire)_resistance)$/.test(short(b.typeHrid))); };
 // In a loadout only when the slots cannot be filled otherwise.
 export const FILLERS = new Set(['/abilities/quick_shot', '/abilities/aqua_arrow', '/abilities/flame_arrow', '/abilities/poke']);
 
@@ -243,7 +245,7 @@ export const zoneWeakTo = (monsters, element) => !!monsters?.length && monsters.
 
 // Why one ability is not in the character's pool, or null: 'noBook' | 'style' | 'class' | 'party' (alone, a buff that only draws attacks: Taunt; Provoke does more) |
 // 'aura' (another member holds it) | 'auraNoUse' (it amplifies damage nobody in the party deals) | 'skill' (its book asks more than the character's level).
-// fit: playerFit(setup). ctx: { roles: every party member's role, this one included; auras: the abilities the others hold; levels: { intelligence, ... };
+// fit: playerFit(setup). ctx: { dungeon: whether the place is one (its deaths last to the run's end, so its classes defend more); roles: every party member's role, this one included; auras: the abilities the others hold; levels: { intelligence, ... };
 // known: the abilities the character has learned or holds (no book to read) }.
 export function poolMisfit(ability, fit, ctx = {}) {
     const det = typeof ability === 'string' ? abilityDetailMap[ability] : ability, roles = ctx.roles || [fit.role];
@@ -252,14 +254,14 @@ export function poolMisfit(ability, fit, ctx = {}) {
     if (damageMisfit(det, fit)) return 'style';
     const kind = abilityKind(det);
     if (det.isSpecialAbility) {
-        if (SPECIAL_OUT[fit.role](det)) return 'class';
+        if (SPECIAL_OUT[fit.role](det, !!ctx.dungeon)) return 'class';
         if (isAura(det)) {
             if (ctx.auras && [...ctx.auras].includes(det.hrid)) return 'aura';
             if (kind === 'element' && !roles.includes('mage')) return 'auraNoUse';
             if (kind === 'physical' && roles.every((r) => r === 'mage')) return 'auraNoUse';
         }
     } else if (!has(det, 'damage')) {
-        if (!CLASS_KINDS[fit.role].includes(kind)) return 'class';
+        if (!CLASS_KINDS[fit.role].includes(kind) && !(ctx.dungeon && isArmorBuff(det))) return 'class';
         if (kind === 'threat' && roles.length < 2 && effectsOf(det).flatMap((e) => e.buffs || []).every((b) => boostKind(b.typeHrid) === 'threat')) return 'party';
     }
     const known = ctx.known && [...ctx.known].includes(det.hrid);
@@ -299,8 +301,8 @@ export function triggerBasis(hrid) {
 // interruptCharge), and it has a cooldown. One without a cooldown is ready at any moment, so there is nothing to keep.
 export const endsCharge = (hrid) => abilityDetailMap[hrid]?.cooldownDuration > 0 && effectsOf(abilityDetailMap[hrid]).some((e) => ['enemy', 'allEnemies'].includes(e.targetType) && (e.stunChance > 0 || e.silenceChance > 0));
 
-// ctx of one party member from the party's setups. monsters: the zone's (engine.mjs zoneMonsters); learned: the export's learned abilities, when there is one.
-export function poolContext(setups, name, items, { monsters = null, learned = [] } = {}) {
+// ctx of one party member from the party's setups. monsters: the zone's (engine.mjs zoneMonsters); dungeon: whether it is one; learned: the export's learned abilities, when there is one.
+export function poolContext(setups, name, items, { monsters = null, dungeon = false, learned = [] } = {}) {
     const me = setups.find((s) => s.name === name), held = (s) => (s.abilities || []).map((a) => a?.abilityHrid).filter(Boolean);
     const p = me.player || {};
     return {
@@ -308,7 +310,7 @@ export function poolContext(setups, name, items, { monsters = null, learned = []
         auras: new Set(setups.filter((s) => s !== me).flatMap(held).filter((h) => isAura(abilityDetailMap[h]))),
         levels: Object.fromEntries(Object.entries(p).filter(([k]) => k.endsWith('Level')).map(([k, v]) => [k.slice(0, -5), v])),
         known: new Set([...held(me), ...(learned || []).map((l) => l.abilityHrid)]),
-        monsters,
+        monsters, dungeon,
     };
 }
 

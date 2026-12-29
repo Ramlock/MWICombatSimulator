@@ -58,6 +58,14 @@ class Zone {
         this.encountersKilled = 1;
     }
 
+    // The spawn list a dungeon wave with no fixed monsters draws from.
+    randomSpawnsOf(wave) {
+        const waveKeys = Object.keys(this.dungeonSpawnInfo.randomSpawnInfoMap).map(Number).sort((a, b) => a - b);
+        if (wave > waveKeys[waveKeys.length - 1]) return this.dungeonSpawnInfo.randomSpawnInfoMap[waveKeys[waveKeys.length - 1]];
+        const i = waveKeys.findIndex((key, k) => k < waveKeys.length - 1 && wave >= key && wave <= waveKeys[k + 1]);
+        return i < 0 ? {} : this.dungeonSpawnInfo.randomSpawnInfoMap[waveKeys[i]];
+    }
+
     getNextWave() {
         if (this.encountersKilled > this.dungeonSpawnInfo.maxWaves) {
             this.dungeonsCompleted++;
@@ -69,18 +77,7 @@ class Zone {
             this.encountersKilled++;
             return currentMonsters.map((monster) => new Monster(monster.combatMonsterHrid, monster.difficultyTier + this.difficultyTier));
         } else {
-            let monsterSpawns = {};
-            const waveKeys = Object.keys(this.dungeonSpawnInfo.randomSpawnInfoMap).map(Number).sort((a, b) => a - b);
-            if (this.encountersKilled > waveKeys[waveKeys.length - 1]) {
-                monsterSpawns = this.dungeonSpawnInfo.randomSpawnInfoMap[waveKeys[waveKeys.length - 1]];
-            } else {
-                for (let i = 0; i < waveKeys.length - 1; i++) {
-                    if (this.encountersKilled >= waveKeys[i] && this.encountersKilled <= waveKeys[i + 1]) {
-                        monsterSpawns = this.dungeonSpawnInfo.randomSpawnInfoMap[waveKeys[i]];
-                        break;
-                    }
-                }
-            }
+            const monsterSpawns = this.randomSpawnsOf(this.encountersKilled);
             let totalWeight = monsterSpawns.spawns.reduce((prev, cur) => prev + cur.rate, 0);
 
             let encounterHrids = [];

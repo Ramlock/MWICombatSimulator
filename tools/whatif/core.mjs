@@ -149,9 +149,8 @@ export async function main(settings, seams) {
     // `consumables`, the one lever the foods and the drinks were before they were split, is read as both (an old command line, request or saved search).
     const levers = new Set(String(arg('levers', 'equip')).split(',').flatMap((x) => (x === 'all' ? ALL_LEVERS : x.trim() === 'consumables' ? ['foods', 'drinks'] : [x.trim()])).filter((x) => x !== 'pairs'));
     for (const l of levers) if (!LEVERS.includes(l)) throw new Error('unknown lever ' + l + '; levers: ' + LEVERS.join(','));
-    // The loadout search (loadoutsearch.mjs): planets only, so a dungeon (no list of monsters) is refused before anything runs.
+    // The loadout search (loadoutsearch.mjs) works its trigger values out from the place's monsters.
     const loadoutMonsters = levers.has('loadout') ? zoneMonsters(options.zone, options.tier) : null;
-    if (levers.has('loadout') && !loadoutMonsters) throw new Error('--levers loadout: planets only, not a dungeon');
     const loadoutRule = { keep: Number(arg('loadout-keep', KEEP)), maxRuns: Number(arg('loadout-runs', MAX_RUNS)), tankSets: Number(arg('loadout-tank-sets', TANK_SETS)) };
     if (!(loadoutRule.keep >= 1 && loadoutRule.tankSets >= 1 && loadoutRule.maxRuns >= firstK)) throw new Error('loadout options: --loadout-keep >= 1, --loadout-tank-sets >= 1, --loadout-runs >= --first-seeds');
     // --export: the old single character export (an object with its `name`), or a map { "<player name>": <that player's export> }.
@@ -199,7 +198,7 @@ export async function main(settings, seams) {
         const id = r.key + '#' + r.seed;
         const prev = cache.get(id);
         if (prev && prev.hours >= r.hours) return;
-        if (dungeon && r.checkpoints.some((cp) => !cp.dungeon)) return; // a dungeon run stored before runs were valued: its profit counted the monsters' loot
+        if (dungeon && r.checkpoints.some((cp) => cp.dungeon?.wave === undefined)) return; // a dungeon run stored before its waves were counted, or before runs were valued (its profit then counted the monsters' loot)
         const byHours = {};
         for (const cp of r.checkpoints) byHours[Math.round(cp.simHours)] = asRead(cp);
         cache.set(id, { wallSeconds: r.wallSeconds, hours: r.hours, byHours });
@@ -1429,7 +1428,7 @@ export async function main(settings, seams) {
             const setupsL = applyOps(setups0, baseOps);
             for (const [i, p] of players.entries()) {
                 const got = await searchLoadout({
-                    setups: setupsL, player: p, index: i + 1, items: itemDetailMap, monsters: loadoutMonsters, learned: exportFor(p)?.learnedAbilities ?? null, rule: loadoutRule, log: (s) => console.log(s),
+                    setups: setupsL, player: p, index: i + 1, items: itemDetailMap, monsters: loadoutMonsters, dungeon: !!dungeon, learned: exportFor(p)?.learnedAbilities ?? null, rule: loadoutRule, log: (s) => console.log(s),
                     // One ability's mean hit and heal for its trigger value, kept in <out>/loadout-inputs.json as need.json is.
                     measure: async (run) => {
                         const kept = (await runStore.readAux('loadout-inputs.json')) ?? {}, id = [keyOf([...baseOps, ...run.ops]), p, run.ability, MEASURE.seeds.join(','), MEASURE.hours].join('|');

@@ -91,10 +91,11 @@ for (const [z, nets, token] of [['chimerical_den', [0.17, 0.25, 0.39], 2670], ['
 // ---- The engine's checkpoint of a dungeon, from a made-up snapshot ----
 const HOUR = 3600e9;
 const snap = { simulatedTime: 10 * HOUR, lastEncounterFinishTime: 10 * HOUR, encounters: 500, deaths: { '/monsters/rat': 5000, player1: 10 }, experienceGained: { player1: { a: 1000 }, player2: { a: 3000 } }, consumablesUsed: { player1: { '/items/none': 24 }, player2: {} }, dropRateMultiplier: {}, rareFindMultiplier: {}, combatDropQuantity: {}, killMultipliers: {}, debuffOnLevelGap: {}, numberOfPlayers: 2, difficultyTier: 1,
-    dungeon: { hrid: '/actions/combat/chimerical_den', completed: 16, failed: 4, runTime: 8 * HOUR } };
+    dungeon: { hrid: '/actions/combat/chimerical_den', completed: 16, failed: 4, runTime: 8 * HOUR, waves: 16 * 51 + 4 * 20, lastWave: 50 } };
 {
     const cp = E.metrics(snap, ['P1', 'P2'], NOVEMBER), per = E.dungeonRun(snap.dungeon.hrid, 1, NOVEMBER).perRun;
     check('runs an hour are over the time the ended runs took (16 in 8 h), not over the run still going', close(cp.dungeon.completedPerHour, 2) && close(cp.dungeon.failedShare, 0.2), JSON.stringify(cp.dungeon));
+    check('the mean wave is over every ended run, a completed one at a wave more than the dungeon has: (16 x 51 + 4 x 20) / 20', close(cp.dungeon.wave, 44.8) && cp.dungeon.lastWave === 50, JSON.stringify(cp.dungeon));
     check('profit = the completed runs times one run\'s net, less food and drink: 48 runs a day, and the 5,000 rats give no loot', close(cp.players.P2.profitAfterTaxPerDay, 48 * per.net) && close(cp.players.P1.profitAfterTaxPerDay, 48 * per.net - 24 * 500 * 2.4) && close(cp.party.profitAfterTaxPerDay, 96 * per.net - 28800), JSON.stringify(cp.party));
     check('keys and tokens a day are the runs\'', close(cp.party.keysPerDay, 96 * per.keysCost) && close(cp.party.tokenValuePerDay, 96 * per.tokenValue) && close(cp.players.P1.tokenValuePerDay, 48 * per.tokenValue));
     const zero = D.tokensAtZero(cp, E.MARKET_TAX);
@@ -102,16 +103,17 @@ const snap = { simulatedTime: 10 * HOUR, lastEncounterFinishTime: 10 * HOUR, enc
     check('the goals: party profit, EXP, runs (party total: 2 an hour x 2 players), token value', D.goalFigure(cp, 'profit') === cp.party.profitAfterTaxPerDay && D.goalFigure(cp, 'exp') === cp.party.expPerHour && close(D.goalFigure(cp, 'runs'), 4) && D.goalFigure(cp, 'tokens') === cp.party.tokenValuePerDay);
     const f = D.dungeonFigures([zero, zero], () => 1);
     check('the figures shown are the same whichever way the search counts tokens', close(f.profitPerDay.v, cp.party.profitAfterTaxPerDay) && close(f.profitTokensZeroPerDay.v, zero.party.profitAfterTaxPerDay) && f.completed === 32 && f.failed === 8 && close(f.failedShare.v, 0.2));
-    const none = E.metrics({ ...snap, dungeon: { ...snap.dungeon, completed: 0, failed: 0, runTime: 0 } }, ['P1', 'P2'], NOVEMBER);
-    check('no run ended: no rate made up, and the tier is not searched for that reason', none.dungeon.completedPerHour === 0 && none.dungeon.failedShare === null && D.refusalOf(D.dungeonFigures([none, none], () => 1), 'profit').reason === 'no-run');
+    const none = E.metrics({ ...snap, dungeon: { ...snap.dungeon, completed: 0, failed: 0, runTime: 0, waves: 0 } }, ['P1', 'P2'], NOVEMBER);
+    check('no run ended: no rate and no wave made up, and the tier is not searched for that reason', none.dungeon.completedPerHour === 0 && none.dungeon.failedShare === null && none.dungeon.wave === null && D.dungeonFigures([none, none], () => 1).wave === null && D.refusalOf(D.dungeonFigures([none, none], () => 1), 'profit').reason === 'no-run');
     const { dungeon, ...planet } = snap, z = E.metrics(planet, ['P1', 'P2'], NOVEMBER);
     check('any other place has none of a dungeon\'s fields', !('dungeon' in z) && !('keysPerDay' in z.party) && !('tokenValuePerDay' in z.players.P1));
 }
 {
     // Two seeds, 8 of 100 and 0 of 100 runs failed: 4 % of all, the seeds' own shares 4 points either side: sd 5.657 points, error 4, at t 2 a margin of 8.
-    const cp = (failedRuns) => ({ simHours: 50, party: { profitAfterTaxPerDay: 0, tokenValuePerDay: 0, expPerHour: 0, deathsPerHour: 0 }, players: {}, dungeon: { completed: 100 - failedRuns, failed: failedRuns, failedShare: failedRuns / 100, completedPerHour: 2, perRun: { tokensUnpriced: [] } } });
+    const cp = (failedRuns) => ({ simHours: 50, party: { profitAfterTaxPerDay: 0, tokenValuePerDay: 0, expPerHour: 0, deathsPerHour: 0 }, players: {}, dungeon: { completed: 100 - failedRuns, failed: failedRuns, failedShare: failedRuns / 100, wave: ((100 - failedRuns) * 51 + failedRuns * 26) / 100, lastWave: 50, completedPerHour: 2, perRun: { tokensUnpriced: [] } } });
     const f = D.dungeonFigures([cp(8), cp(0)], () => 2);
     check('the failed share is of all the runs, with its margin from the seeds', close(f.failedShare.v, 0.04) && close(f.failedShare.pm, 0.08), JSON.stringify(f.failedShare));
+    check('the mean wave is of all the runs too: a failed one at 26 of 51 takes 25 waves off, 4 % of them 1 wave, its margin 2', close(f.wave.v, 50) && close(f.wave.pm, 2) && f.lastWave === 50, JSON.stringify(f.wave));
     check('the limit: 5 % failed is searched, more is not', D.FAILED_RUNS_LIMIT === 0.05 && D.refusalOf(D.dungeonFigures([cp(5), cp(5)], () => 2), 'profit') === null && D.refusalOf(D.dungeonFigures([cp(5), cp(6)], () => 2), 'profit').reason === 'failed-runs');
 }
 
@@ -173,18 +175,19 @@ const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ..
 // ---- Two short real runs: the counts against a second observer of the same run ----
 for (const [label, level, hours] of [['a strong party that completes runs', 1000, 3], ['a weak party that fails them', 40, 2]]) {
     const setups = scenario.players.map((p) => { const s = structuredClone(p); for (const k of Object.keys(s.player)) if (/Level$/.test(k)) s.player[k] = level; return s; });
-    const done = [], fail = [], starts = [];
+    const done = [], fail = [], starts = [], waves = [];
     const log = console.log; console.log = () => {}; // the engine prints each wipe
     let r;
     try {
         r = await E.runParty({ setups, seed: 1, tier: 0, zone: '/actions/combat/chimerical_den', checkpoints: [hours], onPlayers: (pls, names, sim) => {
             const z = sim.zone, next = z.getNextWave, lose = z.failWave;
             z.getNextWave = function () { const before = z.dungeonsCompleted, w = next.call(z); if (z.dungeonsCompleted > before) done.push(sim.simulationTime); if (z.encountersKilled === 2) starts.push(sim.simulationTime); return w; };
-            z.failWave = function () { fail.push(sim.simulationTime); return lose.call(z); };
+            z.failWave = function () { fail.push(sim.simulationTime); waves.push(z.encountersKilled - 1); return lose.call(z); };
         } });
     } finally { console.log = log; }
     const cp = r.checkpoints[0], d = cp.dungeon, per = d.perRun;
     check(`${label}: ${done.length} completed and ${fail.length} failed, as the second observer counted; runs an hour over the ended runs' time`, (level === 1000 ? done.length > 0 : fail.length > 0) && d.completed === done.length && d.failed === fail.length && close(d.completedPerHour, done.length / (starts.at(-1) / HOUR)), JSON.stringify({ d, done: done.length, fail: fail.length }));
+    check(`${label}: the mean wave its runs reached, as the second observer saw them`, close(d.wave, (done.length * (d.lastWave + 1) + waves.reduce((a, x) => a + x, 0)) / (done.length + fail.length)) && d.lastWave === actions['/actions/combat/chimerical_den'].combatZoneInfo.dungeonInfo.maxWaves && (level === 1000 ? d.wave > 25 : d.wave < 25), JSON.stringify({ wave: d.wave, waves }));
     check(`${label}: the party's profit is its runs' net less its food and drink`, close(cp.party.profitAfterTaxPerDay, d.completedPerHour * 24 * 3 * per.net - cp.party.consumablesPerDay, 1e-6), JSON.stringify(cp.party));
 }
 process.exit(failed ? 1 : 0);
