@@ -7,6 +7,7 @@
 //  3. The averages: predicted chances to crit and to hit against how often it happened.
 // The recordings are private and kept outside the repository (the helper's combat-*.jsonl files); they are only read. Without them this is skipped.
 // Run: MWICS_RECORDINGS=<folder> node userscript/test/damage-recorded.test.mjs [--tail-mb 200] [--match combat-2026-12]
+//   --late: the crits of the fights the page read late, and no others (left out without it). --script <file>: another copy of the userscript, to compare.
 //   --tail-mb: only the end of each file, for a quick run. It prints counts and shares only, never a name or an amount.
 // Takes any party size and every damage type; what the recordings do not hold is listed as not checked.
 import assert from 'node:assert/strict';
@@ -19,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), arg = (k, d) => { const i = process.argv.indexOf(k); return i < 0 ? d : process.argv[i + 1]; };
 const dir = process.env.MWICS_RECORDINGS || '', files = dir && fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^combat-.*\.jsonl$/.test(f) && f.includes(arg('--match', ''))).sort() : [];
 if (!files.length) { console.log('SKIPPED damage-recorded: no recorded fights here (set MWICS_RECORDINGS to the folder with the combat-*.jsonl files)'); process.exit(0); }
-const U = createRequire(import.meta.url)('../mwics-exporter.user.js');
+const U = createRequire(import.meta.url)(path.resolve(arg('--script', path.join(root, 'userscript', 'mwics-exporter.user.js')))), onlyLate = process.argv.includes('--late');
 const AB = JSON.parse(fs.readFileSync(path.join(root, 'src', 'combatsimulator', 'data', 'abilityDetailMap.json'), 'utf8'));
 const tail = (h) => String(h || '').split('/').pop();
 
@@ -50,6 +51,7 @@ function statsWith(stats, was, now) {
     const d = structuredClone(stats), sum = (m, t, k) => Object.values(m).reduce((s, b) => s + (tail(b.typeHrid) === t ? b[k] || 0 : 0), 0);
     for (const [t, k] of Object.entries(FLAT)) d.combatStats[k] = (d.combatStats[k] || 0) + sum(now, t, 'flatBoost') - sum(was, t, 'flatBoost');
     for (const [t, k] of Object.entries(RATIO)) for (const s of STYLES) d[s + k] *= (1 + sum(now, t, 'ratioBoost')) / (1 + sum(was, t, 'ratioBoost'));
+    d.attackInterval = (d.attackInterval || 0) * (1 + sum(was, 'attack_speed', 'ratioBoost')) / (1 + sum(now, 'attack_speed', 'ratioBoost'));
     d.totalCastSpeed = (d.totalCastSpeed || 0) + sum(now, 'cast_speed', 'flatBoost') - sum(was, 'cast_speed', 'flatBoost');
     return d;
 }
@@ -148,7 +150,7 @@ for (const w of byWindow) {
         while (ei < w.events.length && w.events[ei].t <= e.startedAt) { const v = w.events[ei++]; if (v.change === 'removed') delete buffs[v.slot][v.uniqueHrid]; else buffs[v.slot][v.uniqueHrid] = v; }
         if (!e.hits && e.dealt.some((d) => d > 0)) { count.before++; continue; } // recorded before the Tracker stored each hit
         if ((e.hits && e.hits.dropped) || e.lost.reduce((s, a) => s + a.hpChange, 0) !== e.other) { count.unstored++; continue; } // a fight stores 100 unattributed events at most; its totals have them all
-        usable = e.startedAt <= w.endedAt && !(w.lost || []).some(([a, b]) => e.startedAt > a - 60000 && e.startedAt < b + 180000); if (!usable) count.blind++; else if (isLate(e)) { usable = false; count.late = (count.late || 0) + 1; } // its buffs are not known (nor those after the last stored copy): no crit of it is checked
+        usable = e.startedAt <= w.endedAt && !(w.lost || []).some(([a, b]) => e.startedAt > a - 60000 && e.startedAt < b + 180000); if (!usable) count.blind++; else if (isLate(e)) { usable = onlyLate; count.late = (count.late || 0) + 1; } else if (onlyLate) usable = false; // its buffs are not known (nor those after the last stored copy): no crit of it is checked
         if (prev) check(prev, prev.startedAt);
         e.left = e.monsters.map((m) => m.maxHP); cur = e;
         // An enemy that died starts with exactly what it lost (it may have healed), so its last hit leaves 0; any other never gets there.
@@ -191,5 +193,5 @@ assert.equal(count.wrong, 0, count.wrong + ' fights where the panel and the reco
 assert.ok(count.offSum < 1e-3, 'a bar whose pieces do not add up, by ' + count.offSum); assert.ok((count.offCredited || 0) < 1e-3, 'credited bars that do not add up to the dealt ones, by ' + count.offCredited);
 console.log('credited view: the bars add up to the dealt ones within ' + (count.offCredited || 0).toExponential(1) + ', fight by fight and per session'); assert.equal(count.negative || 0, 0, 'a bar with less than nothing of its own');
 // The ability data here is the live game's, so a test server with other abilities is printed above and not checked.
-for (const [k, g] of groups) if (g.crits >= 1000 && k.startsWith('live')) assert.ok(g.ok / g.crits > 0.95, k + ': only ' + pct(g.ok / g.crits) + ' % of the crits were predicted');
+for (const [k, g] of groups) if (!onlyLate && g.crits >= 1000 && k.startsWith('live')) assert.ok(g.ok / g.crits > 0.95, k + ': only ' + pct(g.ok / g.crits) + ' % of the crits were predicted');
 console.log('ok - the panel matches the recorder in every fight, every bar adds up, and the crits come out as predicted');

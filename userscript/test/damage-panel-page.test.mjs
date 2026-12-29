@@ -43,7 +43,7 @@ const HARNESS = `(() => {
   // Each player brings one aura; all five are on everyone. Made-up stats.
   T.AURAS = { critical_aura: [['rate', 'critical_rate', 0, 0.06], ['damage', 'critical_damage', 0, 0.06]], fierce_aura: [['', 'physical_amplify', 0, 0.12]], mystic_aura: [['nature_amplify', 'nature_amplify', 0, 0.16]], guardian_aura: [['armor', 'armor', 0, 15]], speed_aura: [['attack_speed', 'attack_speed', 0.1, 0], ['cast_speed', 'cast_speed', 0, 0.1]] };
   window.localStorageUtil = { getInitClientData: () => (T.noData ? null : { abilityDetailMap: ABILITIES, combatMonsterDetailMap: { '/monsters/stone_warden': { name: 'Stone Warden' }, '/monsters/ash_hound': { name: 'Ash Hound' } } }) };
-  T.kit = (i, n, at) => ({ combatDetails: { rangedMaxDamage: 900, magicMaxDamage: 800, slashMaxDamage: 700, rangedAccuracyRating: 900, magicAccuracyRating: 900, slashAccuracyRating: 900, totalCastSpeed: 0.3, combatStats: { combatStyleHrids: ['/combat_styles/' + ['ranged', 'slash', 'magic', 'slash', 'magic'][i]], damageType: '/damage_types/' + ['physical', 'physical', 'nature', 'physical', 'nature'][i], physicalAmplify: 0.4, natureAmplify: 0.5, criticalRate: 0.2, criticalDamage: 0.3 } },
+  T.kit = (i, n, at) => ({ combatDetails: { rangedMaxDamage: 900, magicMaxDamage: 800, slashMaxDamage: 700, rangedAccuracyRating: 900, magicAccuracyRating: 900, slashAccuracyRating: 900, totalCastSpeed: 0.3, attackInterval: T.every, combatStats: { combatStyleHrids: ['/combat_styles/' + ['ranged', 'slash', 'magic', 'slash', 'magic'][i]], damageType: '/damage_types/' + ['physical', 'physical', 'nature', 'physical', 'nature'][i], physicalAmplify: 0.4, natureAmplify: 0.5, criticalRate: 0.2, criticalDamage: 0.3 } },
     combatAbilities: [Object.keys(T.AURAS)[i], ...T.MORE[i]].map((k) => ({ abilityHrid: '/abilities/' + k, level: 40 })),
     combatBuffMap: Object.fromEntries(Object.entries(T.AURAS).slice(0, n).flatMap(([k, l]) => l.map(([part, type, ratioBoost, flatBoost]) => { const u = '/buff_uniques/' + k + (part ? '_' + part : ''); return [u, { uniqueHrid: u, typeHrid: '/buff_types/' + type, ratioBoost, flatBoost, startTime: new Date(at - 10000).toISOString(), duration: 120e9 }]; }))) });
   T.foe = () => ({ combatDetails: { rangedEvasionRating: 400, magicEvasionRating: 400, slashEvasionRating: 400, totalArmor: 60, totalNatureResistance: 80, combatStats: {} } });
@@ -265,6 +265,21 @@ try {
         await size(1000, 500); await run('await T.wait(100)');
         const f = await run(`return { p: T.box('.panel'), h: T.box('.hd') }`); assert.ok(f.p.x >= 0 && f.p.right <= 1000.5 && f.p.bottom <= 500.5, 'a smaller window pulls it back in: ' + JSON.stringify(f));
         await size(1600, 900);
+    });
+
+    await test('fights the page read late, eight minutes in two seconds: their own length and chart, and one line that says so, in each language', async () => {
+        // Every player attacks each 2.4 s of the game's time; the page reads on time, stands still in the fourth fight, and then reads 200 times as fast.
+        const play = `T.every = 2.4e9; const base = T.off, from = 173000, read = (g) => (g < from ? g : Math.max(g, from + 480000 + (g - from) / 200)); let game = 0;
+            const fight = (n) => { T.off = base + read(game); T.fight(); for (let s = 0; s < n; s++) { game += 2400; T.off = base + read(game); ${PER}.forEach((d, i) => T.hit(i, Math.round(d * 2.4 * (1 + 0.16 * Math.sin(s / 3 + i))))); } game += 3000; };`;
+        const seen = `return { line: T.shown('.late') ? T.q('.late').textContent : null, time: T.q('.ft span').textContent, cut: T.cut() }`;
+        for (const [lang, one, many] of [['en', 'Read late', 'Fights read late: 7'], ['pt', 'Lida com atraso', 'Lutas lidas com atraso: 7'], ['zh', '读取延迟', '读取延迟的战斗：7']]) {
+            await size(1600, 900, 1.5); await open({}, lang); await run(play + 'for (let f = 0; f < 2; f++) fight(20); fight(1); await T.wait(650)');
+            let r = await run(seen); assert.equal(r.line, null, 'on time: no line'); assert.equal(r.time, '51 s');
+            await open({}, lang); await run(play + 'for (let f = 0; f < 9; f++) fight(20); fight(1); await T.wait(650)');
+            r = await run(seen); assert.ok(r.line.startsWith(one), r.line); assert.equal(r.time, '51 s'); assert.deepEqual(r.cut, []); if (lang === 'en') await shot('late-fight.png');
+            await click(SESSION); await run('await T.wait(50)'); r = await run(seen); assert.ok(r.line.startsWith(many), r.line); assert.deepEqual(r.cut, []); if (lang === 'en') await shot('late-session.png');
+            await size(420, 800, 2); await run('await T.wait(50)'); r = await run(seen); assert.deepEqual(r.cut, []); await shot('late-session-420-' + lang + '.png');
+        }
     });
 
     await test('a narrow window: docked at the bottom, nothing cut, the title does not drag', async () => {
