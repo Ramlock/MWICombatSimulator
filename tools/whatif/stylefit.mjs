@@ -295,6 +295,10 @@ export function triggerBasis(hrid) {
     return effectsOf(det).some((e) => short(e.effectType) === 'heal' && e.targetType !== 'lowestHpAlly') ? 'heal' : null;
 }
 
+// Whether an ability can be kept for an enemy's charge: it stuns or silences the enemy it is cast at, which ends the charge (combatSimulator.js
+// interruptCharge), and it has a cooldown. One without a cooldown is ready at any moment, so there is nothing to keep.
+export const endsCharge = (hrid) => abilityDetailMap[hrid]?.cooldownDuration > 0 && effectsOf(abilityDetailMap[hrid]).some((e) => ['enemy', 'allEnemies'].includes(e.targetType) && (e.stunChance > 0 || e.silenceChance > 0));
+
 // ctx of one party member from the party's setups. monsters: the zone's (engine.mjs zoneMonsters); learned: the export's learned abilities, when there is one.
 export function poolContext(setups, name, items, { monsters = null, learned = [] } = {}) {
     const me = setups.find((s) => s.name === name), held = (s) => (s.abilities || []).map((a) => a?.abilityHrid).filter(Boolean);

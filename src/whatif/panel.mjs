@@ -721,6 +721,8 @@ export function localizeDesc(desc, names, players = [], dropPlayer = null) {
     // words for food and drinks, the slot changes with their names and the window's arrow, the trigger notes in the window's words (the tables and the charts' labels).
     const fill = /^(food|drinks): /.exec(rest);
     if (fill) return head + fillShown(fill[1], rest.slice(fill[0].length), names);
+    // A loadout with an ability kept for a charge (trigger-words.mjs chargeNote): the loadout, then each trigger worded as a trigger change is.
+    if (rest.startsWith('loadout ') && rest.includes('; ')) return head + rest.split('; ').map((x) => localizeDesc(x, names)).join('; ');
     const loadout = loadoutText(rest, (x) => swap(x, ['abilityNames'], names));
     if (loadout !== null) return head + loadout;
     const at = rest.indexOf(' trigger: ');

@@ -300,9 +300,9 @@ function spawnsPerFight({ spawns, maxSpawnCount, maxTotalStrength }) {
     return mean;
 }
 
-// The monster types of a zone at a tier, as the engine builds them: [{ hrid, boss, perFight, maxHp, armor, water, nature, fire }], one row a type.
+// The monster types of a zone at a tier, as the engine builds them: [{ hrid, boss, perFight, maxHp, armor, water, nature, fire, charges }], one row a type.
 // perFight: how many a normal fight brings on average (0 for one that only comes in the boss fight); boss: it comes in the boss fight only.
-// maxHp, armor and the resistances are the totals a hit meets, before any buff. A dungeon has no such list (null).
+// maxHp, armor and the resistances are the totals a hit meets, before any buff; charges: it has an ability that charges up at this tier. A dungeon has no such list (null).
 export function zoneMonsters(zoneHrid, tier = 0) {
     const zone = new Zone(zoneHrid, tier);
     if (zone.isDungeon) return null;
@@ -313,7 +313,7 @@ export function zoneMonsters(zoneHrid, tier = 0) {
         const m = new Monster(spawn.combatMonsterHrid, (spawn.difficultyTier ?? 0) + tier);
         m.updateCombatDetails();
         const d = m.combatDetails;
-        rows.set(m.hrid, { hrid: m.hrid, boss, perFight, maxHp: d.maxHitpoints, armor: d.totalArmor, water: d.totalWaterResistance, nature: d.totalNatureResistance, fire: d.totalFireResistance });
+        rows.set(m.hrid, { hrid: m.hrid, boss, perFight, maxHp: d.maxHitpoints, armor: d.totalArmor, water: d.totalWaterResistance, nature: d.totalNatureResistance, fire: d.totalFireResistance, charges: m.abilities.some((a) => a?.isCharged) });
     };
     const { randomSpawnInfo, bossSpawns } = zone.monsterSpawnInfo, mean = spawnsPerFight(randomSpawnInfo);
     randomSpawnInfo.spawns.forEach((s, i) => add(s, false, mean[i]));

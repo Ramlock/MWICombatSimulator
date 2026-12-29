@@ -27,8 +27,8 @@ import { createHash } from 'node:crypto';
 export const loadScenario = (file) => JSON.parse(readFileSync(file, 'utf8'));
 export const scenarioHash = (scenario) => createHash('sha1').update(JSON.stringify(scenario)).digest('hex').slice(0, 12);
 
-// The ops of a task that `match` describes: every field of the match equals the op's (a list, an ability order's, by its entries).
-export const opMatches = (op, match) => Object.entries(match).every(([k, v]) => op[k] === v || (Array.isArray(v) && Array.isArray(op[k]) && v.join() === op[k].join()));
+// The ops of a task that `match` describes: every field of the match equals the op's (a list, an ability order's or a trigger's, by its entries).
+export const opMatches = (op, match) => Object.entries(match).every(([k, v]) => op[k] === v || (Array.isArray(v) && Array.isArray(op[k]) && JSON.stringify(v) === JSON.stringify(op[k])));
 export const effectOf = (scenario, op, ops = [op]) => scenario.effects.find((e) => opMatches(op, e.match) && (!e.when || ops.some((o) => opMatches(o, e.when)))) ?? null;
 
 // The ops with the level steps of one place joined: +1 then +1 on a slot (or an ability, a room, a shrine) is the +2 it amounts to, as long as nothing else was put there in

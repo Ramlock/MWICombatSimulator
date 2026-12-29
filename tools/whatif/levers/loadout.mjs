@@ -6,6 +6,7 @@
 import { gameMap } from '../gameData.mjs';
 import { abilityKind, orderPlace, triggerBasis, FILLERS } from '../stylefit.mjs';
 import { loadoutTriggers } from '../triggers.mjs';
+import { chargeNote } from '../../../src/whatif/trigger-words.mjs';
 import abilitySlotsLevelRequirementList from '../../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json' with { type: 'json' };
 const abilityDetailMap = gameMap('abilityDetailMap');
 const indexOf = (h) => abilityDetailMap[h].sortIndex;
@@ -112,7 +113,7 @@ export function measureRuns(setup, pool, level) {
 const combos = (lists) => lists.reduce((a, l) => a.flatMap((r) => l.map((x) => [...r, x])), [[]]);
 const slug = (h) => (h ? h.split('/').pop() : 'none');
 
-// The loadouts of a list as the race's candidates, one per combination of its abilities' trigger candidates (loadoutTriggers: two for a heal). Each one's ops
+// The loadouts of a list as the race's candidates, one per combination of its abilities' trigger candidates (loadoutTriggers: two for a heal, and for a stun or silence where a monster charges). Each one's ops
 // put the whole loadout on, every ability at `level`, and set its triggers; an open slot the loadout does not fill is emptied.
 // list: [{ special, abilities, triggers }], triggers (optional): { <ability>: the id of the one trigger candidate to use }. inputs: loadoutTriggers' own.
 export function loadoutCands(setup, list, { level, inputs }) {
@@ -124,10 +125,11 @@ export function loadoutCands(setup, list, { level, inputs }) {
         const put = slots.filter((i) => at(i) || setup.abilities?.[i]?.abilityHrid).map((index) => ({ op: 'ability', player, index, ability: at(index), level }));
         return combos(used.map((h) => triggersOf(h).filter((t) => !only || t.id === only[h]).map((t) => ({ hrid: h, ...t })))).map((chosen) => {
             const triggers = Object.fromEntries(chosen.map((t) => [t.hrid, t.id])), split = chosen.filter((t) => triggersOf(t.hrid).length > 1).map((t) => t.id);
+            const ops = [...put, ...chosen.map((t) => ({ op: 'trigger', player, hrid: t.hrid, triggers: t.triggers }))];
             return {
                 id: `${player}:loadout=${slug(special)}|${abilities.map(slug).join(',')}${split.length ? '|' + split.join(',') : ''}`, kind: 'loadout', groups, player, monotone: false,
-                desc: `${player} loadout ${[special, ...abilities].filter(Boolean).map(slug).join(', ')}`, special, abilities, triggers, cost: { cost: 0, known: true, path: 'loadout', note: '' },
-                ops: [...put, ...chosen.map((t) => ({ op: 'trigger', player, hrid: t.hrid, triggers: t.triggers }))],
+                desc: `${player} loadout ${[special, ...abilities].filter(Boolean).map(slug).join(', ')}${chargeNote({ triggers, ops })}`, special, abilities, triggers, cost: { cost: 0, known: true, path: 'loadout', note: '' },
+                ops,
             };
         });
     });
