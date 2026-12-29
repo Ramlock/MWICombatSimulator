@@ -11,8 +11,9 @@ const weapon = (style, damage) => Object.values(items).find((i) => /main_hand|tw
 const WEAPON = { mage: weapon('magic', 'nature'), ranged: weapon('ranged'), stab: weapon('stab'), slash: weapon('slash'), tank: items['/items/cheese_bulwark'] };
 
 // A party of `members` ({ <name>: [class, held abilities] }), 120 Intelligence (every slot open); the first one is searched. `gains`: { <ability>: loot per day
-// it adds }, `base`: what each ability not named there adds; `firsts`: extra loot when that ability stands in the first normal slot. The setup as it is reads 0.
-export function scenarioOf(members, gains = {}, { sd = 100, firsts = {} } = {}) {
+// it adds }, `base`: what each ability not named there adds; `firsts`: extra loot when that ability stands in the first normal slot; `triggers`: [{ ability,
+// triggers, loot }], what casting an ability by that list adds. The setup as it is reads 0.
+export function scenarioOf(members, gains = {}, { sd = 100, firsts = {}, triggers = [] } = {}) {
     const names = Object.keys(members), each = (v) => Object.fromEntries(names.map((n) => [n, v]));
     const players = names.map((n) => {
         const [cls, held = []] = members[n], w = WEAPON[cls], s = structuredClone(source.players[0]);
@@ -22,7 +23,7 @@ export function scenarioOf(members, gains = {}, { sd = 100, firsts = {} } = {}) 
         s.abilities = [0, 1, 2, 3, 4].map((i) => (held[i] ? { abilityHrid: A(held[i]), level: 30 } : null));
         return s;
     });
-    const effects = [...Object.entries(firsts).map(([a, loot]) => ({ match: { op: 'ability', ability: A(a), index: 1 }, loot: loot + (gains[a] ?? 0) })), ...Object.entries(gains).map(([a, loot]) => ({ match: { op: 'ability', ability: A(a) }, loot }))];
+    const effects = [...triggers.map((t) => ({ match: { op: 'trigger', hrid: A(t.ability), triggers: t.triggers }, loot: t.loot })), ...Object.entries(firsts).map(([a, loot]) => ({ match: { op: 'ability', ability: A(a), index: 1 }, loot: loot + (gains[a] ?? 0) })), ...Object.entries(gains).map(([a, loot]) => ({ match: { op: 'ability', ability: A(a) }, loot }))];
     return { ...source, name: 'loadouts', players, effects, exports: undefined, budgets: each(0), model: { ...source.model, lootPerDay: 3e6, lootSd50: sd, supplies: each(1000), suppliesSd50: 0, need: each({ hp: 1, mp: 1 }), noiseSalt: 'l' },
         request: { goal: 'profit', levers: ['loadout'], maxSteps: 0 } };
 }

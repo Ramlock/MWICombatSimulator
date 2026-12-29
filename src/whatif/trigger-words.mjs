@@ -24,6 +24,12 @@ export function changeWords(c, w = EN, names = noNames) {
 const slug = (hrid) => String(hrid).split('/').pop();
 export const termOf = (t) => ({ dep: slug(t.dependencyHrid), cond: slug(t.conditionHrid), cmp: slug(t.comparatorHrid), ...(SIGN[slug(t.comparatorHrid)] ? { value: t.value } : {}) });
 
+// A loadout's abilities kept for an enemy's charge (their trigger candidate's id is CHARGING, tools/whatif/triggers.mjs loadoutTriggers), each as the text of a
+// trigger change: "<ability> trigger: <list>". row: { triggers: { <ability>: the candidate's id }, ops }. chargeNote: the same after a loadout's text.
+export const CHARGING = 'charging';
+export const chargeTexts = (row) => (row.ops || []).filter((o) => o.op === 'trigger' && row.triggers?.[o.hrid] === CHARGING).map((o) => `${slug(o.hrid)} ${EN.trigger}: ${listWords(o.triggers.map(termOf))}`);
+export const chargeNote = (row) => chargeTexts(row).map((x) => '; ' + x).join('');
+
 // Reading the runner's text back (changeWords with EN): a change, or null when the text is not one (it is then shown as it is).
 const ID = /^[a-z][a-z0-9_]*$/;
 function readTerm(s) {

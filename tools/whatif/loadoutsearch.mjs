@@ -9,7 +9,7 @@
 // Skip leaves a stage out: what stood before it goes on (nothing, for the first). Accept takes the best as they stand.
 import { playerFit, poolContext, abilityPool } from './stylefit.mjs';
 import { loadoutsOf, allowedOrders, firstLookLevel, measureRuns, loadoutCands } from './levers/loadout.mjs';
-import { meanEnemyHp } from './triggers.mjs';
+import { meanEnemyHp, zoneCharges } from './triggers.mjs';
 
 export const KEEP = 10, MAX_RUNS = 4, TANK_SETS = 20;
 export const TANK_ALONE_TWO_PASSES = true; // a tank playing alone gets the two passes of a tank in a party (sets, then specials); false: the full count in one stage
@@ -26,7 +26,7 @@ export async function searchLoadout({ setups, player, index, items, monsters, le
     if (!all.length) return out;
     const measured = {};
     for (const run of measureRuns(setup, pool, level)) measured[run.ability] = await measure(run);
-    const inputs = { enemyHp: meanEnemyHp(monsters), measured, partySize: setups.length };
+    const inputs = { enemyHp: meanEnemyHp(monsters), measured, partySize: setups.length, ...(zoneCharges(monsters) ? { charging: true } : {}) };
     out.inputs = inputs;
     const candsOf = (list) => loadoutCands(setup, list, { level, inputs });
 

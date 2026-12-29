@@ -7,10 +7,10 @@
 // ability, food or drink) is checked only when off cooldown; its terms are ANDed; an empty list always fires.
 // The owner's triggers are the player's triggerMap entry, else the game's defaultCombatTriggers.
 import dependencyMap from '../../src/combatsimulator/data/combatTriggerDependencyDetailMap.json' with { type: 'json' };
-import { EN, termWords, listWords, changeWords, termOf } from '../../src/whatif/trigger-words.mjs';
+import { EN, CHARGING, termWords, listWords, changeWords, termOf } from '../../src/whatif/trigger-words.mjs';
 import { gameMap } from './gameData.mjs'; // the maps of the set the rules setting picks
 const conditionMap = gameMap('combatTriggerConditionDetailMap'), abilityDetailMap = gameMap('abilityDetailMap'), itemDetailMap = gameMap('itemDetailMap');
-import { triggerBasis } from './stylefit.mjs';
+import { triggerBasis, endsCharge } from './stylefit.mjs';
 export { conditionMap };
 
 const P = '/combat_trigger_';
@@ -91,6 +91,23 @@ export function grid(samples, conditionHrid) {
 }
 const roundStep = (m) => (m >= 10000 ? 500 : m >= 1000 ? 50 : m >= 100 ? 10 : 1);
 
+// ---- The charge ----
+// An enemy that charges up a strong attack can be stopped by a stun or a silence, so an ability that has one can be kept for that moment. Whether that beats
+// casting it as before depends on the zone and tier: the searches measure it. zoneCharges: whether any monster of a zone (engine.mjs zoneMonsters; null in a
+// dungeon) charges; with none, neither search has one candidate more.
+const CHARGING_TERM = { dependencyHrid: P + 'dependencies/targeted_enemy', conditionHrid: P + 'conditions/charging_status', comparatorHrid: P + 'comparators/is_active', value: 0 };
+export const zoneCharges = (monsters) => !!monsters?.some((m) => m.charges);
+// The Triggers search's candidates for it: beside the ability's present trigger, and alone. A present trigger that always passes (the target has health) adds
+// nothing to it, so that one is tried alone only.
+function chargingCands(o, cur) {
+    if (o.kind !== 'ability' || !endsCharge(o.hrid)) return [];
+    const other = cur.filter((t) => t.conditionHrid !== CHARGING_TERM.conditionHrid), says = other.some((t) => !(t.dependencyHrid === CHARGING_TERM.dependencyHrid && t.conditionHrid === P + 'conditions/current_hp' && t.comparatorHrid === GE && t.value <= 1));
+    return [
+        ...(says && !cur.some((t) => t.conditionHrid === CHARGING_TERM.conditionHrid && t.comparatorHrid === CHARGING_TERM.comparatorHrid) ? [{ id: 'addcharging', change: { kind: 'add', term: termOf(CHARGING_TERM) }, triggers: [...other, { ...CHARGING_TERM }] }] : []),
+        { id: 'charging', change: { kind: 'list', terms: [termOf(CHARGING_TERM)] }, triggers: [{ ...CHARGING_TERM }] },
+    ];
+}
+
 // ---- Candidates ----
 const TRIG = (p, hrid, kind, id, desc, triggers, extra = {}) => ({ id: `${p}:trig:${short(hrid)}:${id}`, kind: 'trigger', owner: hrid, groups: [`${p}:trigger:${hrid}`], player: p, monotone: false, desc: `${p} ${short(hrid)} ${EN.trigger}: ${desc}`, ops: [{ op: 'trigger', player: p, hrid, triggers }], cost: { cost: 0, known: true, path: 'loadout tweak', note: '' }, ...extra });
 // The words come from src/whatif/trigger-words.mjs (the one wording, which the window reads back and words in the page's language).
@@ -103,7 +120,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // probe: store[player][owner] from installProbe (merged over seeds). opts.owners limits the owners searched;
 // opts.fixed skips owners (his option: a fixed trigger); opts.user maps owner -> [trigger lists] he gave, which
-// replace the generated candidates for that owner (3.5 item 5).
+// replace the generated candidates for that owner (3.5 item 5); opts.charging: whether the zone has a monster that charges (zoneCharges).
 export function triggerCands(setup, p, probe, opts = {}) {
     const out = [];
     for (const o of ownersOf(setup)) {
@@ -130,6 +147,7 @@ export function triggerCands(setup, p, probe, opts = {}) {
         const def = o.kind === 'ability' ? abilityDetailMap[o.hrid]?.defaultCombatTriggers : itemDetailMap[o.hrid]?.consumableDetail?.defaultCombatTriggers;
         if (def) push('default', changeWords({ kind: 'default', terms: def.map(termOf) }), structuredClone(def));
         for (const add of addedTerms(o, rec)) push(add.id, changeWords({ kind: 'add', term: termOf(add.t) }), [...cur.filter((x) => !(x.dependencyHrid === add.t.dependencyHrid && x.conditionHrid === add.t.conditionHrid)), add.t]);
+        if (opts.charging) for (const c of chargingCands(o, cur)) push(c.id, changeWords(c.change), c.triggers);
     }
     return out;
 }
@@ -191,10 +209,14 @@ export function meanEnemyHp(monsters) {
     return n > 0 ? monsters.reduce((a, m) => a + m.perFight * m.maxHp, 0) / n : 0;
 }
 
-// The triggers a loadout casts an ability with: [{ id, triggers }], two for a heal (the search keeps the better one of each loadout), else one.
-// inputs: { enemyHp: meanEnemyHp(...), measured: { <ability>: measureAbility's answer }, partySize }. An ability whose value cannot be worked out (it never
+// The triggers a loadout casts an ability with: [{ id, triggers }], two for a heal and, where a monster charges, for an ability that ends a charge (the search
+// keeps the better one of each loadout), else one.
+// inputs: { enemyHp: meanEnemyHp(...), measured: { <ability>: measureAbility's answer }, partySize, charging: zoneCharges(...) }. An ability whose value cannot be worked out (it never
 // landed a hit, or never healed, in its run) takes the game's own trigger, id 'game'.
-export function loadoutTriggers(hrid, { enemyHp, measured = {}, partySize = 1 }) {
+export function loadoutTriggers(hrid, inputs) {
+    return [...usualTriggers(hrid, inputs), ...(inputs.charging && endsCharge(hrid) ? [{ id: CHARGING, triggers: [{ ...CHARGING_TERM }] }] : [])];
+}
+function usualTriggers(hrid, { enemyHp, measured = {}, partySize = 1 }) {
     const game = [{ id: 'game', triggers: structuredClone(abilityDetailMap[hrid].defaultCombatTriggers || []) }];
     const basis = triggerBasis(hrid), m = measured[hrid];
     if (basis === 'enemies') return enemyHp > 0 ? [{ id: 'enemies', triggers: [TERM('all_enemies', 'current_hp', GE, AOE_SHARE * enemyHp)] }] : game;
