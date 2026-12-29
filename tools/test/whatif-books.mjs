@@ -12,6 +12,7 @@ import { booksChangeAt, switchChangeAt } from '../whatif/ladder.mjs';
 import { payback, abilityClock } from '../../src/whatif/payback.mjs';
 import { BOOK_OF, XP, booksNeeded } from '../whatif/levers/houses.mjs';
 import { loadScenario, runSynthetic } from '../whatif/synthetic.mjs';
+import { changeOf } from '../whatif/loadoutfinal.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let fails = 0;
@@ -126,6 +127,31 @@ const buy = () => 20000, limit = 365;
         check(part.runs < merged.runs && picks(back.result) === picks(m) && back.runs < merged.runs, `stop and resume, stopped ${where}: the same steps and the same books rows (${part.runs} runs, then ${back.runs}; ${merged.runs} with no stop)`, picks(back.result).slice(0, 600));
     }
     check(readFileSync(path.join(root, 'tools/whatif/core.mjs'), 'utf8').includes('await takeStep([rowNext]'), 'merge: the race after a books step waits for its rebuilt list of changes (takeStep is awaited)');
+}
+
+// ---- A books row that only looks good on the runs that judged it is not bought; a real one is, with the gain other runs give it ----
+{
+    const scen = structuredClone(scenario), who = scen.players[0].name;
+    scen.request = { ...scen.request, levers: ['abilitylevels', 'books'] };
+    scen.players[0].player.intelligenceLevel = 90;
+    scen.exports = { [who]: { learnedAbilities: scen.players[0].abilities.filter(Boolean).map((a) => ({ ...a, experience: XP[a.level - 1] })) } };
+    for (const b of Object.values(BOOK_OF)) scen.market.marketData[b.hrid] = { 0: { a: 20000, b: 19000 } };
+    scen.model.abilityUses = Object.fromEntries(scen.players.map((p) => [p.name, { '/abilities/poke': 400 }]));
+    const planted = (per, extra) => { const x = structuredClone(scen); x.effects.unshift({ match: { op: 'abilityLevel', player: who, index: 0 }, lootPerLevel: per, ...extra }); return x; };
+    const lucky = (await runSynthetic(planted(0, { lucky: { from: 20001, to: 30000, loot: 9e6 } }), { 'max-steps': 2 })).result, row = lucky.books.find((x) => x.player === who && x.kind === 'abilityLevel');
+    check(row.to > row.from && !row.step && !lucky.steps.some((s) => s.book === row) && ['unsettled', 'noPayback'].includes(row.notTaken) && Math.abs(row.gain) < 1e6, 'merge: books that pay back only on the runs that judged them are not bought, and the row says what other runs gave', JSON.stringify([row, lucky.steps.map((s) => s.desc)]));
+    const real = (await runSynthetic(planted(300000, {}), { 'max-steps': 2 })).result, r2 = real.books.find((x) => x.player === who && x.kind === 'abilityLevel'), st = real.steps.find((s) => s.book === r2);
+    check(st && st.payback === r2.payback && st.buyerNet === r2.gain && Math.abs(r2.gain - 300000 * (r2.to - r2.from) / scen.players.length) < 5 * r2.gainSe + 1, 'merge: real ones are bought, and the step shows the gain and payback of the runs that confirmed them', JSON.stringify([r2, st?.payback]));
+}
+
+// ---- A row's change as its check takes it (gain with the levels in it, growth after, growth given up) adds up to the change it was judged by ----
+{
+    const p = made(scenario.players[0]), name = p.name, learned = [{ abilityHrid: '/abilities/poke', level: 10, experience: XP[9] + 10 }];
+    p.abilities = [null, { abilityHrid: '/abilities/poke', level: 10 }];
+    const got = await booksForPlayer({ player: name, setup: p, learned, buy, limit, measure: fakeMeasure({ player: name }), firstHours: 75, fullHours: 300 }), all = [...got.checks];
+    check(all.some(([r]) => r.kind === 'abilityLevel') && all.some(([r]) => r.kind === 'switch' && r.was) && all.every(([r]) => r.ops) && got.rows.every((r) => !r.ops || got.checks.has(r)), 'books: every row with levels to buy has its change for the check', JSON.stringify(got.rows.map((r) => [r.kind, r.to])));
+    const off = all.filter(([r, c]) => { const back = payback(changeOf({ ...c, gain: r.gain }, { cost: c.price.cost }), { table: XP }); return !(Math.abs(back - r.payback) < 1e-6 * r.payback); });
+    check(!off.length, 'books: at the gain the row was judged by, the check\'s change pays back on the same day', JSON.stringify(off.slice(0, 2).map(([r]) => r)));
 }
 
 // ---- A books row after a step that moved or took out its ability ----

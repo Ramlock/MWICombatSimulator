@@ -1428,12 +1428,13 @@ export async function main(settings, seams) {
         }
         // STAGE B, the books stage (the private design's section 10): every held ability's books and every switch to a not-learned ability,
         // each measured once against this start (the baseline after foods and drinks) by the measuring loop and the break-even rule
-        // (books.mjs); no pick check. The rows go to result.books; the greedy steps below merge them into the plan by payback (placement B:
+        // (books.mjs). The rows go to result.books; the greedy steps below merge them into the plan by payback (placement B:
         // bookPool). Its states run on the pick check's seeds (sureSeeds), first block at --books-first-hours.
         // STAGE C, the loadouts' final check (loadoutfinal.mjs), follows it for each character: the loadouts stage L kept, at the character's real levels with
         // the books worth buying, against the same start and on the same seeds; it takes from the books stage what each held ability gives and how fast it
         // grows. Its rows go to result.loadout[<player>].final, and the merge below buys the best of them as one step.
         result.books = []; result.booksApart = [];
+        const bookChecks = new Map(); // a books row -> its change as confirmRow takes it, and `confirm`
         const loadoutPlans = new Map(); // player -> { rows, shown (the rows as the result has them), owned, held, xpNow, undone, step }
         if (booksOn) {
             const startOps = baseOps, setupsB = applyOps(setups0, startOps), n = setups0.length;
@@ -1465,6 +1466,8 @@ export async function main(settings, seams) {
                 for (const r of [...rows, ...apart]) r.desc = bookDesc(r);
                 result.books.push(...rows); result.booksApart.push(...apart);
                 for (const r of rows) console.log(`books: ${bookRowText(r)}`);
+                const confirmWith = (floor) => (row) => confirmRow(row, { measure: measureBy((state) => runStates([state], null, buySeeds), buySeeds), limit: payLimit, floor, block: SURE_BLOCK, max: SURE_MAX, hours: fin.h });
+                for (const [r, check] of got.checks) bookChecks.set(r, Object.assign(check, { confirm: confirmWith(0) })); // (floor 0: books have no "too small to matter" rule)
                 if (finalOn && result.loadout[p].best.length) {
                     const setup = setupsB.find((x) => x.name === p), owned = ownedAbilities(setups0.find((x) => x.name === p), learned), first = precisions({ firstHours: booksFirstH, fullHours: fin.h })[0];
                     const floor = barsFrom(sureSeeds(first.k).map((s) => cpOf(startOps, s, first.h)), { players: [p], n, goal, metric, fraction: minGainPct / 100 }).get(p);
@@ -1474,7 +1477,7 @@ export async function main(settings, seams) {
                     const shown = checked.map((r) => loadoutRowOf(p, r));
                     result.loadout[p].final = shown;
                     loadoutPlans.set(p, { rows: checked, shown, owned, held: got.held, xpNow: {}, undone: 0, step: null,
-                        confirm: (row) => confirmRow(row, { measure: measureBy((state) => runStates([state], null, buySeeds), buySeeds), limit: payLimit, floor, block: SURE_BLOCK, max: SURE_MAX, hours: fin.h }) });
+                        confirm: confirmWith(floor) });
                     for (const r of shown) console.log(`loadout: ${loadoutRowText(r)}`);
                 }
                 publish(result);
@@ -1713,15 +1716,19 @@ export async function main(settings, seams) {
             // accepted as it is always joins. The row with the shorter payback is bought; the race runs again on top of it.
             const racing = res.locked ? [res.locked] : res.set ?? res.groups?.[0] ?? [], versus = racing.length ? pickPayback(racing) : Infinity;
             let rowNext = step < maxSteps && !res.accepted?.length ? nextRow() : null;
-            // A loadout is checked on runs of its own before it is bought (loadoutfinal.mjs confirmRow); with its new figures, or without it, the next row is asked for again.
-            for (let plan; rowNext?.loadout && rowNext.est.payback < versus; rowNext = nextRow()) {
-                plan = loadoutPlans.get(rowNext.player);
-                const row = plan.rows[plan.shown.indexOf(rowNext.loadout)];
+            // A books row or a loadout is checked on runs of its own before it is bought (loadoutfinal.mjs confirmRow); with its new figures, or without it, the next row is asked for again.
+            for (; rowNext && rowNext.est.payback < versus; rowNext = nextRow()) {
+                const plan = rowNext.loadout ? loadoutPlans.get(rowNext.player) : null, row = plan ? plan.rows[plan.shown.indexOf(rowNext.loadout)] : bookChecks.get(rowNext.book);
                 if (row.confirmed) break;
                 checkOn(label, at, whatOf([rowNext]));
-                const sure = await plan.confirm(row);
+                const sure = await (plan ?? row).confirm(row);
                 if (sure === null) return stop(result);
-                Object.assign(rowNext.loadout, loadoutRowOf(rowNext.player, row));
+                if (plan) Object.assign(rowNext.loadout, loadoutRowOf(rowNext.player, row));
+                else {
+                    Object.assign(rowNext.book, { gain: row.gain, gainSe: row.gainSe, payback: row.payback });
+                    Object.assign(rowNext.est, { gain: row.gain, se: row.gainSe, net: row.gain, netSe: row.gainSe, payback: row.payback });
+                    if (!sure) rowNext.book.notTaken = row.status === 'unsettled' ? 'unsettled' : 'noPayback';
+                }
                 console.log(`${label}: ${rowNext.desc} ${sure ? 'confirmed' : `not confirmed (${row.status})`} on fresh runs, gain ${fmt(row.gain)} ± ${fmt(row.gainSe)}`);
                 if (!sure) checkOff();
                 publish(result);
