@@ -93,7 +93,7 @@ const { check, end } = createCheck();
 
 // ---- A dungeon: the same search, with the abilities and triggers only a dungeon has ----
 {
-    const sc = scenarioOf(PARTY, { ...TEN, toughness: -900000 }), den = { zone: '/actions/combat/chimerical_den', tier: 0 };
+    const sc = scenarioOf(PARTY, { ...TEN, toughness: -1100000 }), den = { zone: '/actions/combat/chimerical_den', tier: 0 };
     sc.model.dungeon = { completedPerHour: 6, failedShare: 0 };
     const r = await search(sc, den), l = r.result.loadout.Sword, ids = tried(r, 'loadout sets 1').map((x) => x.id);
     check(r.outcome.stopped === false && l.loadouts === 350 && ids.some((x) => x.includes('toughness')), 'dungeon: searched, a melee has Toughness too: 70 sets with 5 specials', String(l.loadouts));
