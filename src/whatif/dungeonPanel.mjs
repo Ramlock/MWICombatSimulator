@@ -56,7 +56,7 @@ export function dungeonChips(result, t, names = null) {
         one('runs', t('dungeon.runs'), runsHtml(d.completedPerHour), t('dungeon.runsTip') + ' ' + range),
         one('failed', t('dungeon.failed'), shareHtml(d.failedShare), t('dungeon.failedTip', { completed: d.completed, failed: d.failed })),
         one('tokens', t('dungeon.tokens'), coin(d.tokenValuePerDay), trades.join(' ')),
-        one('other', t(zero ? 'dungeon.profitShop' : 'dungeon.profitZero'), coin(other), t(zero ? 'dungeon.profitTip' : 'dungeon.profitZeroTip'), other.v < 0 ? 'whatif-chip-warn' : ''),
+        one('other', t(zero ? 'dungeon.profitShop' : 'dungeon.profitZero'), coin(other), t(zero ? 'dungeon.profitTip' : 'dungeon.profitZeroTip'), other?.v < 0 ? 'whatif-chip-warn' : ''),
     ];
 }
 

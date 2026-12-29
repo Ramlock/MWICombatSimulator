@@ -51,6 +51,8 @@ import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSet
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
 import { sealsOf } from "./whatif/seals.mjs";
 import { leverShown as whatIfLeverShown, noList as whatIfNoLoadoutList, chartRounds as whatIfChartRounds, chartEnded as whatIfChartEnded } from "./whatif/loadoutPanel.mjs";
+import { dungeonsOf, goalWord as whatIfGoalWord, isDungeonGoal } from "./whatif/dungeonPanel.mjs";
+import { fillZones as whatIfFillZones, nameZoneGroups as whatIfNameZoneGroups, fitPlaceFields as whatIfFitPlaceFields, pageZone as whatIfPageZone, setPagePlace as whatIfSetPagePlace, tokensPicked as whatIfTokensPicked } from "./whatif/placeFields.mjs";
 import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText, paybackText as whatIfPaybackText } from "./whatif/panel.mjs";
 import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, halted as whatIfHalted, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages, shownCharts as whatIfShownCharts } from "./whatif/chartView.mjs";
@@ -1235,9 +1237,9 @@ function showElement(element) {
 
 // #region Zones
 
-// "Planets only": one setting, two checkboxes (the page's zone picker and the What-if window's), kept in the browser under one key.
+// "Planets only": one setting, two checkboxes (the page's zone picker and the What-if window's, there named "Hide single monsters"), kept in the browser under one key.
 // On, a zone picker hides every option that is not a planet, except the selected one (picked with the toggle off, or set by a load
-// or an import), which stays until another is picked. Nothing here changes a selection.
+// or an import), which stays until another is picked. The What-if window's dungeons are always listed. Nothing here changes a selection.
 const PLANETS_ONLY_KEY = "zonesPlanetsOnly";
 const PLANETS_ONLY_TOGGLES = ["planetsOnlyToggle", "whatIfPlanetsOnlyToggle"];
 const PLANETS_ONLY_SELECTS = ["selectZone", "selectWhatIfZone"];
@@ -1248,7 +1250,8 @@ function planetsOnlyStored() {
 
 function applyPlanetsOnly(select) {
     const on = document.getElementById("planetsOnlyToggle").checked;
-    for (const option of select.options) option.hidden = on && option.dataset.planet !== "1" && option.value !== select.value;
+    for (const option of select.options) option.hidden = on && option.dataset.planet !== "1" && option.dataset.maxTier === undefined && option.value !== select.value;
+    if (select.id === "selectWhatIfZone") whatIfNameZoneGroups(whatIfT, on, Math.max(...WHATIF_DUNGEONS.map((d) => actionDetailMap[d.hrid].maxPartySize)));
 }
 
 function initPlanetsOnly() {
@@ -4133,6 +4136,7 @@ function initErrorHandling() {
 // #region What-if window. A search runs in this page (src/whatif/pageApi.mjs), or in the local what-if runner at RUNNER_URL when one is connected (how it is reached: whatIfCheckRunner; the rules: src/whatif/runnerLink.mjs);
 // the logic is in src/whatif/panel.mjs, the interface in docs/codebase/whatif-window.md. Every figure shown is the
 // runner's or the result's own; the window computes none.
+const WHATIF_DUNGEONS = dungeonsOf(actionDetailMap);
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
 const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, cutId: null, rounds: [], roundsFor: null, roundsLoaded: null, charts: null, paidCol: undefined, chartsOpen: new Set(), chartsOpenable: [], hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.host: where the watched search runs, 'page' or 'runner'; it stays with that search when a runner connects or goes. whatIf.page: the page's own search (whatIfPage).
@@ -4307,12 +4311,11 @@ function whatIfRenderChoices(fromPage) {
         select.replaceChildren(...[...document.getElementById(pageId).options].map((o) => {
             const copy = new Option(o.textContent, o.value);
             if (o.dataset.i18n) copy.dataset.i18n = o.dataset.i18n;
-            if (o.dataset.planet) copy.dataset.planet = o.dataset.planet;
             return copy;
         }));
         select.value = keep;
     };
-    copySelect('selectWhatIfZone', 'selectZone');
+    whatIfFillZones(WHATIF_DUNGEONS, fromPage ? whatIfPageZone() : document.getElementById('selectWhatIfZone').value);
     applyPlanetsOnly(document.getElementById('selectWhatIfZone'));
     copySelect('selectWhatIfTier', 'selectDifficulty');
 }
@@ -4470,6 +4473,7 @@ function whatIfRenderSetup() {
 // The boxes follow the goal and the zone (loadoutPanel.mjs leverShown). A hidden box keeps its tick for when it shows again, and is not searched.
 function whatIfAt() { return { goal: document.getElementById('selectWhatIfGoal').value, planet: document.getElementById('selectWhatIfZone').selectedOptions[0]?.dataset.planet === '1' }; }
 function whatIfShowLevers() {
+    whatIfFitPlaceFields(); // the tiers, goals and token setting the picked place has
     for (const input of document.querySelectorAll('#whatIfLevers input')) input.closest('.form-check').hidden = !whatIfLeverShown(input.value, whatIfAt());
     whatIfDrawNoAbilities();
 }
@@ -4591,12 +4595,13 @@ function whatIfShowSetup() {
     const s = req ?? { goal: document.getElementById('selectWhatIfGoal').value, zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value,
         budgets: Object.fromEntries(budgetInputs.map((i) => [i.dataset.player, whatIfBudgetValue(i)])), players: budgetInputs.map((i) => i.dataset.player),
         simulatedOnly: whatIfSlots(true).map((p) => p.name).filter((n) => whatIfSearchOff().has(n)),
-        maxPayback: Number(document.getElementById('inputWhatIfMaxPayback').value), levers: whatIfTicked() };
+        maxPayback: Number(document.getElementById('inputWhatIfMaxPayback').value), levers: whatIfTicked(), tokens: whatIfTokensPicked() };
     const tierText = (v) => (v === null || v === undefined || v === '' ? '—' : [...document.getElementById('selectWhatIfTier').options].find((o) => o.value === String(v))?.textContent ?? 'T' + v);
     document.getElementById('whatIfSummaryChips').replaceChildren(
         // Goal and zone names come from the locale, not from the selects' text: on a language change this runs before the page relabels the selects.
         chip(whatIfT('goalLabel'), whatIfT('goal.' + s.goal)),
         chip(whatIfT('zone'), (s.zone ? i18next.t('actionNames.' + s.zone) : '—') + ' · ' + tierText(s.tier)),
+        ...(s.tokens === 'zero' ? [chip(whatIfT('dungeon.tokensLabel'), whatIfT('dungeon.tokensZero'))] : []),
         ...(s.players || []).map((p) => chip(p, s.budgets?.[p] ? formatNumber(s.budgets[p]) : whatIfT('budgetPlaceholder'))),
         ...(s.simulatedOnly || []).map((p) => chip(p, whatIfT('simulatedOnly'))),
         chip(whatIfT('paybackChip'), s.maxPayback > 0 ? whatIfT('days', { n: s.maxPayback }) : whatIfT('budgetPlaceholder')),
@@ -4827,7 +4832,7 @@ function whatIfReadSettings(mark) {
     if (new Set(names).size !== names.length) return { message: whatIfSaid('sameNames') };
     const { comDrop, comExp, mooPass, personalBuffs } = getSimExtra(); // the community buffs, MooPass and the seals the page's own simulation runs with
     return { params: { slots, players: searched.map((s) => s.name), goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct,
-        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules(), comDrop, comExp, mooPass, seals: sealsOf(slots, (player) => personalBuffHrids(personalBuffs, player)), cowbells: countCowbells() } };
+        zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules(), comDrop, comExp, mooPass, seals: sealsOf(slots, (player) => personalBuffHrids(personalBuffs, player)), cowbells: countCowbells(), tokens: whatIfTokensPicked() } };
 }
 
 // The search request with the market prices of now: the snapshot is fetched here and sent with the request; when the fetch fails nothing
@@ -4916,7 +4921,7 @@ function whatIfDrawList() {
     select.replaceChildren(...whatIf.earlier.map((r) => {
         const option = document.createElement('option');
         option.value = r.id;
-        option.textContent = [whatIfWhenText(r.finished), (r.players || []).join(', '), r.goal === 'exp' ? whatIfT('goal.exp') : whatIfT('goal.profit'), r.stopped ? whatIfT('state.stopped') : ''].filter(Boolean).join(' · ');
+        option.textContent = [whatIfWhenText(r.finished), (r.players || []).join(', '), whatIfT('goal.' + whatIfGoalWord(r.goal)), r.stopped ? whatIfT('state.stopped') : ''].filter(Boolean).join(' · ');
         return option;
     }));
     const at = keep ? whatIf.earlier.findIndex((r) => r.id === keep.id && r.host === keep.host) : -1;
@@ -5005,9 +5010,15 @@ function whatIfDrawPlacesRun() {
     whatIfSyncToggles(box);
     alignNumbers();
 }
+// The window's settings for a run of places: its places are planets, so a goal only a dungeon has is refused, and the token setting is not sent.
+function whatIfPlacesSettings(mark) {
+    const read = whatIfReadSettings(mark);
+    if (!read.params) return read;
+    return isDungeonGoal(read.params.goal) ? { message: whatIfSaid('places.dungeonGoal') } : { params: { ...read.params, tokens: undefined } };
+}
 // The body key a Start would send now, without prices (null when a start would refuse the window's settings).
 function whatIfPlacesKeyNow() {
-    const read = whatIfReadSettings(false);
+    const read = whatIfPlacesSettings(false);
     return read.params ? whatIfPlacesKey(whatIfPlacesBody(whatIfSearchBody({ ...read.params, marketplace: null }), whatIfPicked(), whatIfPlanets(), whatIf.pl.survival, whatIfPlacesLimit())) : null;
 }
 // The one Places button (#buttonWhatIfPlaces): Search places, Starting, Stop, Stopping, Resume (placesAction decides); returns what a click does.
@@ -5039,7 +5050,7 @@ async function whatIfPlacesStart() {
     p.pending = 'starting'; whatIfDrawPlacesButton();
     try {
         whatIfMessage('');
-        const read = whatIfReadSettings(true);
+        const read = whatIfPlacesSettings(true);
         if (read.message) { whatIfMessage(read.message); return; }
         const planets = whatIfPlanets(), picked = whatIfPicked();
         if (!picked.length) { whatIfMessage(whatIfSaid('places.noPlaces')); return; }
@@ -5119,13 +5130,11 @@ function whatIfPlaceOpen(key) {
 function whatIfPlaceApplyClick(key) {
     const a = whatIfPlaceApply(whatIf.pl.status, key);
     if (!a || !whatIfApplyOps(a.ops, a.setups)) return;
-    for (const [id, pageId, value] of [['selectWhatIfZone', 'selectZone', a.zone], ['selectWhatIfTier', 'selectDifficulty', String(a.tier)]]) {
-        document.getElementById(id).value = value;
-        const page = document.getElementById(pageId);
-        if (page.value !== value) { page.value = value; page.dispatchEvent(new Event('change', { bubbles: true })); }
-    }
+    document.getElementById('selectWhatIfZone').value = a.zone;
+    document.getElementById('selectWhatIfTier').value = String(a.tier);
     applyPlanetsOnly(document.getElementById('selectWhatIfZone'));
     whatIfShowLevers();
+    whatIfSetPagePlace();
     whatIfMessage(whatIfSaid('places.applied', { place: whatIfZoneName(a.zone) + ' T' + a.tier }));
     whatIfShowDiff();
 }
@@ -5310,17 +5319,9 @@ function initWhatIf() {
         whatIfRenderSetup(); whatIfCheckPlayers(); });
     document.getElementById('buttonWhatIfSearch').addEventListener('click', whatIfSearchButton);
     document.getElementById('whatIfLevers').addEventListener('change', () => { whatIfShowShrineCaps(); whatIfDrawNoAbilities(); });
-    for (const id of ['selectWhatIfGoal', 'selectWhatIfZone']) document.getElementById(id).addEventListener('change', whatIfShowLevers);
-    // Zone and tier go both ways: a change in the window sets the page's select at once, with the page's own change event (its Combat Stats and
+    // Zone and tier go both ways: a change in the window sets the page's place at once, with the page's own change events (its Combat Stats and
     // the rest follow); the window takes the page's at each open (whatIfRenderChoices).
-    for (const [id, pageId] of [['selectWhatIfZone', 'selectZone'], ['selectWhatIfTier', 'selectDifficulty']]) {
-        document.getElementById(id).addEventListener('change', (event) => {
-            const page = document.getElementById(pageId);
-            if (page.value === event.target.value) return;
-            page.value = event.target.value;
-            page.dispatchEvent(new Event('change', { bubbles: true }));
-        });
-    }
+    for (const id of ['selectWhatIfGoal', 'selectWhatIfZone', 'selectWhatIfTier']) document.getElementById(id).addEventListener('change', () => { whatIfShowLevers(); if (id !== 'selectWhatIfGoal') whatIfSetPagePlace(); });
     // A setting changed in the window: the button reads Resume or Start on a stopped or failed search (whatIfDrawSearchButton).
     for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIfHalted(whatIf.state)) whatIfDrawSearchButton(); });
     document.getElementById('buttonWhatIfLoad').addEventListener('click', () => whatIfLoadResult());

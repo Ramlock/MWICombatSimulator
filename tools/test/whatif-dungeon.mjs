@@ -152,6 +152,10 @@ const withDungeon = (dungeon, more = {}) => ({ ...scenario, ...more, model: { ..
     const first = (r) => r.result.steps[0];
     check('goal runs: the change that adds completed runs is chosen, its gain per player in runs an hour', first(runs)?.id === 'Alice:body=crimson_plate_body+6' && Math.abs(first(runs).gainPerUser - 0.6) < 0.1 && !runs.result.refused, JSON.stringify(first(runs) && [first(runs).id, first(runs).gainPerUser]));
     check('goal profit: the change that adds Coin is chosen', first(profit)?.id === 'Alice:legs=crimson_plate_legs+5', JSON.stringify(first(profit)?.id));
+    // The base is 6 runs an hour with 2 % failed; the body adds 0.6, the legs none.
+    check('each chosen change carries the party\'s runs with it: 6.6 an hour with the body, 6 with the legs, the failed share beside them', Math.abs(first(runs).dungeon?.completedPerHour.v - 6.6) < 0.1 && first(runs).dungeon.completedPerHour.pm > 0 && Math.abs(first(profit).dungeon?.completedPerHour.v - 6) < 0.1 && Math.abs(first(runs).dungeon.failedShare.v - 0.02) < 0.005, JSON.stringify([first(runs)?.dungeon, first(profit)?.dungeon]));
+    const planet = await runSynthetic({ ...sc, model: { ...sc.model, dungeon: undefined } }, { ...only, zone: '/actions/combat/fly' });
+    check('on a planet no step carries runs', planet.result.steps.length > 0 && planet.result.steps.every((s) => !('dungeon' in s)) && !planet.result.dungeon);
     check('the result says how tokens were counted and what the dungeon gives as the party stands', profit.result.options.tokens === 'shop' && close(profit.result.dungeon.tokenValuePerDay.v, 900000) && profit.result.dungeon.failedShare.v < 0.05);
     const zero = await runSynthetic(sc, { ...only, tokens: 'zero', records: undefined }, { records: profit.records });
     check('tokens at 0 needs no new run of the party as it stands, and its base profit is lower by the tokens\' share', zero.result.options.tokens === 'zero' && close(profit.result.basePerUser - zero.result.basePerUser, 300000, 1e-6), `${profit.result.basePerUser} ${zero.result.basePerUser}`);

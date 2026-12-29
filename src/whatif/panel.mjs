@@ -13,7 +13,7 @@ import { guildLevels } from '../guildLevels.mjs';
 import { paybackDays, paybackUnit, HORIZON_DAYS } from './payback.mjs';
 import { FIGURE_MIN_SEEDS, figureSeeds, hasFigure, isRough } from './figure.mjs';
 import { LOADOUT_BOX_TICKED, isLoadoutStage, isLoadoutPart, loadoutStageLabel, partLabel, partTip, partBits, loadoutText, renderLoadoutRounds, renderLoadouts } from './loadoutPanel.mjs'; // the ability loadout search's blocks
-import { hasBuyer, goalKey, dungeonChips, runLine, stepHead, stepCells, refusedBlock } from './dungeonPanel.mjs'; // a dungeon's parts of the result
+import { hasBuyer, isDungeonGoal, goalKey, dungeonChips, runLine, stepHead, stepCells, refusedBlock } from './dungeonPanel.mjs'; // a dungeon's parts of the result
 
 // The optimizer's levers (tools/whatif/optimize.mjs LEVERS), in the order the window lists them. Seals and the
 // Labyrinth are not levers. Ability books are two boxes: `abilitylevels` (books on the abilities held) and `books` (a new ability in a slot,
@@ -1041,9 +1041,9 @@ function changesBlock(result, t, shown, td) {
         const w = e.why;
         if (e.state === 'apart') { const bare = t('result.ch.why.apartBare'), n = String(e.note ?? '').trim(); return !n || [bare, 'unknown cost'].includes(n.toLowerCase()) ? esc(bare) : t('result.ch.why.apart', { note: esc(n) }); } // "unknown cost: <note>", never the note twice
         if (!w) return esc(t('result.ch.state.' + e.state));
-        const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) });
+        const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) }), bar = isDungeonGoal(result.goal) ? w.bar / (result.partySize || 1) : w.bar;
         const by = (w.by || []).map(name).join(', ');
-        const main = w.out === 'bar' ? t(goalKey(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', result.goal), { bar: num(w.bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(w.bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by });
+        const main = w.out === 'bar' ? t(goalKey(result.goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', result.goal), { bar: num(bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by });
         return main + ' · ' + at;
     };
     const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];
