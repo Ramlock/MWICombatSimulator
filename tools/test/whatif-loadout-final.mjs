@@ -138,6 +138,11 @@ const GOOD = WORTH({ precision: { day1: 20000, per: 6000 }, maim: { day1: 10000,
     const planted = (loot) => { const x = partyOf(WORTH({ cleave: { day1: 500000, per: 3000 }, berserk: { day1: 500000, per: 3000 } })); for (const e of x.sc.effects) if (e.match.op === 'ability' && e.match.ability === A('maim')) { e.lucky = { from: 20001, to: 30000, loot: 9e6 }; e.loot += loot; } return x.sc; };
     const lucky = (await search(planted(0), { ...TINY, ...rich, maxSteps: 2 })).result, tried = lucky.loadout.Sword.final.filter((x) => x.abilities.includes(A('maim')));
     check(tried.length && !lucky.steps.length && tried.some((x) => x.gain < 0 && x.status !== 'in') && tried.every((x) => x.notTaken), 'a loadout that is better only on the runs it was chosen by is not bought, and its row says what other runs gave', tried.map(plain).join(' '));
+    // Another ability is worth a little more by itself, so every loadout still pays back after the check, the lucky one later than it looked.
+    const mixed = partyOf(WORTH({ cleave: { day1: 500000, per: 3000 }, berserk: { day1: 500000, per: 3000 }, scratch: { day1: 600000, per: 6000 } }));
+    for (const e of mixed.sc.effects) if (e.match.op === 'ability' && e.match.ability === A('maim')) e.lucky = { from: 20001, to: 30000, loot: 9e6 };
+    const listed = (await search(mixed.sc, { ...TINY, ...rich, maxSteps: 2 })).result.loadout.Sword.final;
+    check(listed.some((x) => x.abilities.includes(A('maim'))) && listed.every((x, i) => x.payback !== null && (!i || listed[i - 1].payback <= x.payback)), 'the loadouts are listed the soonest to pay back first, by the figures of the check on other runs', listed.map(plain).join(' '));
     const real = (await search(planted(9e6), { ...TINY, ...rich, maxSteps: 2 })).result, got = real.loadout.Sword.final.find((x) => x.step);
     // 9 M a day more of the party's loot, a third of it the character's; the lucky 9 M on top are not in it.
     check(got?.abilities.includes(A('maim')) && got.gain > 2e6 && got.gain < 3.6e6 && real.steps[0].loadout === got && real.steps[0].payback === got.payback, 'one that is better is bought, and shown with the gain of the runs that confirmed it', got ? plain(got) : 'none');

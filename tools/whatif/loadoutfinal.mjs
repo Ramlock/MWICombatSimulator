@@ -103,6 +103,9 @@ function roomOf({ xp, perDay }, ladder, from, limit) {
     return Math.max(0, value(top, ladder.high) - now);
 }
 
+// The order the loadouts are listed in: the soonest to pay back first, then the larger gain.
+export const soonestFirst = (a, b) => (a.payback ?? Infinity) - (b.payback ?? Infinity) || (b.gain ?? -Infinity) - (a.gain ?? -Infinity);
+
 // opts:
 // - player, setup (as it stands), best (result.loadout[player].best), owned (levers/houses.mjs ownedAbilities), listed (whether the character's list of learned
 //   abilities is known: without it a book count is an upper figure), held (books.mjs booksForPlayer `held`, measured for every held ability)
@@ -211,7 +214,7 @@ export async function finalCheck({ player, setup, best, owned, listed, held, buy
         if (!more) spent.add(next);
     }
     for (const r of rows) if (r.change) r.payback = breakEven(r.change, { table: XP, maxDays: limit });
-    return rows.sort((a, b) => (a.payback ?? Infinity) - (b.payback ?? Infinity) || (b.gain ?? -Infinity) - (a.gain ?? -Infinity));
+    return rows.sort(soonestFirst);
 }
 
 // The check of a loadout before it is bought, on runs it was not chosen on: finalCheck picks the best of several on one set of runs, and the best of several reads better there

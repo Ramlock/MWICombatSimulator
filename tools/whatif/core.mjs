@@ -32,7 +32,7 @@ import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, ownedAbilities, booksChange, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
 import { booksForPlayer, bookSlotNow, BOOKS_FIRST_HOURS } from './books.mjs'; // the books stage: ability books and switches, judged by the measuring loop
 import { searchLoadout, KEEP, MAX_RUNS, TANK_SETS, MEASURE } from './loadoutsearch.mjs'; // the loadout stage: whole ability sets
-import { finalCheck, confirmRow, loadoutNow, batched, rowOf as loadoutRowOf } from './loadoutfinal.mjs'; // its best ones at the character's real levels, with books
+import { finalCheck, confirmRow, loadoutNow, soonestFirst, batched, rowOf as loadoutRowOf } from './loadoutfinal.mjs'; // its best ones at the character's real levels, with books
 import { precisions } from './ladder.mjs';
 import { shrineCands, parseSteps as parseShrineSteps, parseCap as parseShrineCap } from './levers/shrines.mjs'; // guild shrines
 import { parseBudgetList, resolveBudgets, zeroSpend, affordable, pay, spendOf, NO_LIMIT_TEXT } from './budgets.mjs';
@@ -1723,7 +1723,7 @@ export async function main(settings, seams) {
                 checkOn(label, at, whatOf([rowNext]));
                 const sure = await (plan ?? row).confirm(row);
                 if (sure === null) return stop(result);
-                if (plan) Object.assign(rowNext.loadout, loadoutRowOf(rowNext.player, row));
+                if (plan) { Object.assign(rowNext.loadout, loadoutRowOf(rowNext.player, row)); result.loadout[rowNext.player].final = [...plan.shown].sort(soonestFirst); } // (plan.shown keeps its order: it goes with plan.rows)
                 else {
                     Object.assign(rowNext.book, { gain: row.gain, gainSe: row.gainSe, payback: row.payback });
                     Object.assign(rowNext.est, { gain: row.gain, se: row.gainSe, net: row.gain, netSe: row.gainSe, payback: row.payback });
