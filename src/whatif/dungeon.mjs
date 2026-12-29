@@ -74,19 +74,25 @@ export function goalFigure(cp, goal) {
     return cp.party.profitAfterTaxPerDay;
 }
 
-// The figures of a dungeon from its base runs, one checkpoint per seed: each { v, pm }, pm the margin at the caller's coverage (tOf(df): the t
-// multiplier). The failed share is of all the runs (not the mean of the seeds' shares), its margin from the seeds' own shares.
+// One figure from a list with one value per seed: { v, pm }, the mean and its margin at the caller's coverage (tOf(df): the t multiplier; none with one seed).
+function figOf(xs, tOf) {
+    const k = xs.length, v = xs.reduce((a, x) => a + x, 0) / k;
+    return { v, pm: k > 1 ? tOf(k - 1) * Math.sqrt(xs.reduce((a, x) => a + (x - v) ** 2, 0) / (k - 1) / k) : null };
+}
+// How a party's runs go: the completed runs an hour and the failed share, one checkpoint per seed. The failed share is of all the runs (not the mean of the
+// seeds' shares), its margin from the seeds' own shares; null when no run ended.
+export function runFigures(cps, tOf) {
+    const sum = (f) => cps.reduce((a, cp) => a + f(cp), 0), completed = sum((cp) => cp.dungeon.completed), failed = sum((cp) => cp.dungeon.failed), shares = cps.map((cp) => cp.dungeon.failedShare).filter((x) => x !== null);
+    return { completedPerHour: figOf(cps.map((cp) => cp.dungeon.completedPerHour), tOf), failedShare: shares.length ? { v: failed / (completed + failed), pm: shares.length === cps.length ? figOf(shares, tOf).pm : null } : null };
+}
+
+// The figures of a dungeon from its base runs, one checkpoint per seed: each { v, pm } (figOf).
 export function dungeonFigures(cps, tOf) {
-    const k = cps.length, t = k > 1 ? tOf(k - 1) : null;
-    const fig = (xs) => { const v = xs.reduce((a, x) => a + x, 0) / k; return { v, pm: k > 1 ? t * Math.sqrt(xs.reduce((a, x) => a + (x - v) ** 2, 0) / (k - 1) / k) : null }; };
+    const fig = (xs) => figOf(xs, tOf);
     const withTokens = (cp) => cp.party.profitAfterTaxPerDay + (cp.dungeon.tokensAtZero ? cp.party.tokenValuePerDay : 0);
     const sum = (f) => cps.reduce((a, cp) => a + f(cp), 0);
-    const completed = sum((cp) => cp.dungeon.completed), failed = sum((cp) => cp.dungeon.failed), ended = cps.filter((cp) => cp.dungeon.failedShare !== null);
-    const share = ended.length ? { v: failed / (completed + failed), pm: ended.length === k ? fig(cps.map((cp) => cp.dungeon.failedShare)).pm : null } : null;
     return {
-        seeds: k, simHours: sum((cp) => cp.simHours), completed, failed,
-        failedShare: share, // null: no run ended
-        completedPerHour: fig(cps.map((cp) => cp.dungeon.completedPerHour)),
+        seeds: cps.length, simHours: sum((cp) => cp.simHours), completed: sum((cp) => cp.dungeon.completed), failed: sum((cp) => cp.dungeon.failed), ...runFigures(cps, tOf),
         profitPerDay: fig(cps.map(withTokens)), profitTokensZeroPerDay: fig(cps.map((cp) => withTokens(cp) - cp.party.tokenValuePerDay)),
         tokenValuePerDay: fig(cps.map((cp) => cp.party.tokenValuePerDay)), expPerHour: fig(cps.map((cp) => cp.party.expPerHour)), deathsPerHour: fig(cps.map((cp) => cp.party.deathsPerHour)),
         perRun: cps[0].dungeon.perRun,
