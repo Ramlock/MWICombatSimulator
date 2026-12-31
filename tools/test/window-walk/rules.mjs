@@ -71,9 +71,10 @@ export function walkInPage(texts, sampleMs) {
                 if (b && (tr.dataset.whatifRow !== b.dataset.whatifChart || !b.getAttribute('aria-label') || b.tabIndex < 0)) say(`"${name}" has a button the row or the keyboard cannot use`);
             }
         },
-        // Left alone, the row that runs is the open one.
+        // Left alone, the row that runs is the open one. The page says whose the open rows are (data-open-rows); by hand they are the walk's own presses (settle), never the page's own doing.
         follows(tell) {
             if (busy || state() !== 'searching') { since.delete('follows'); return; }
+            if (byHand()) { since.delete('follows'); if (!leftByHand) tell('the open rows read as opened by hand, and nobody pressed one'); return; }
             const say = lasts('follows', 1500, tell), rows = shown(at('whatIfBack')) ? [] : openers(), running = rows.find((tr) => tr.dataset.state === 'running');
             if (running && opener(running) && (!expanded(running) || rows.filter(expanded).length > 1)) say(`"${running.dataset.kind}" runs and the open rows are ${rows.filter(expanded).map((tr) => tr.dataset.kind).join(', ') || 'none'}`);
         },
@@ -224,7 +225,7 @@ export function walkInPage(texts, sampleMs) {
             await rest();
         }
         busy = true;
-        try { await pressRows(out, had, rest); } finally { await settle(rest); busy = false; }
+        try { await pressRows(out, had, rest); } finally { await settle(rest); leftByHand = byHand(); busy = false; }
         return out;
     }
     const runningStage = () => openers().filter((tr) => tr.dataset.state === 'running').map((tr) => opener(tr)?.dataset.whatifChart ?? '').join();
@@ -245,6 +246,8 @@ export function walkInPage(texts, sampleMs) {
         }
     }
     let pressedRows = 0;
+    const byHand = () => at('whatIfProgress')?.dataset.openRows === 'hand';
+    let leftByHand = false; // the walk could not put the rows back (no part ran for a while): they stay as opened by hand until the next presses
     // The rows left as they are with nobody at the window: the one that runs (or, at rest, the one that was open) and no other.
     // The search may go on to its next part between two of the clicks: then again, until they stand so.
     async function settle(rest) {

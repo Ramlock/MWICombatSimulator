@@ -57,7 +57,8 @@ const plain = (h) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), nea
     check('ended: its chart shows the same changes as its list', h[0].latest.map((x) => x.id).join() === 'a,b' && h[1].latest.map((x) => x.id).join() === 'y' && poolModel(h[0]).mode !== 'empty');
     check('while it runs the chart follows the last round alone', live[0].latest.length === 0);
     const html = plain(renderRounds(l, t, null));
-    check('ended: the pool of an earlier round has its round in words', html.includes(t('rows.fromRound', { n: 1 })) && !html.includes(t('rows.fromRound', { n: 3 })) && html.split(t('progress.col.dropped')).length === 3, html);
+    check('ended: the pool of an earlier round has its round in words', html.includes(t('rows.fromRound', { n: 1 })) && !html.includes(t('rows.fromRound', { n: 3 })) && html.split(t('rows.over')).length >= 3, html);
+    check('ended: nothing in it reads measuring or ruled out (a change that was picked left the race too), and the head counts what the pools do', !html.includes(t('progress.col.dropped')) && !html.includes(t('rounds.state.measuring')) && l.candidates.contending === 1, html);
     check('ended: no record, no list', listRound([], is) === null && listRound(recs, (s) => s === 'foods') === null);
 }
 

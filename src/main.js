@@ -4187,8 +4187,12 @@ function whatIfDrawChartsNow() {
         parts: (whatIfShownProgress()?.parts ?? []).map((r) => ({ stage: whatIfPartStage(r), state: r.state, tried: r.candidates !== 0 && !(r.skipped && r.round === 1) })) });
     const changed = JSON.stringify(rows) !== JSON.stringify(whatIf.rows);
     whatIf.rows = rows; whatIf.rowNow = rows.now ?? null;
+    document.getElementById('whatIfProgress').dataset.openRows = whatIf.rowsOpen ? 'hand' : 'auto'; // whose the open rows are (the window's walk reads it)
     const all = !whatIfHasRows(), ctx = { running, ended: whatIfEndedStages(history, { running, live, done: whatIf.resultLoaded ? whatIf.resultRunning === false : whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser };
-    whatIf.charts.update(history, { ...ctx, show: (stage) => rows.show(stage) && (all || whatIfOwnStage(stage) === rows.now) });
+    // Its chips stand under its chart's title, as those of every other open row; over the box when it has no chart.
+    const chips = document.getElementById('whatIfChips');
+    whatIf.charts.update(history, { ...ctx, show: (stage) => rows.show(stage) && (all || whatIfOwnStage(stage) === rows.now), around: (stage) => (!all && stage === rows.now ? { before: chips } : null) });
+    if (!box.contains(chips) || all) box.before(chips);
     whatIf.moreCharts.update(history, { ...ctx, show: (stage) => !all && rows.show(stage) && whatIfOwnStage(stage) !== rows.now, around: whatIfRowList });
     whatIfDrawRounds(live);
     if (changed) whatIfDrawProgress(); // the rows' buttons and notes
@@ -4197,7 +4201,7 @@ function whatIfDrawChartsNow() {
 const whatIfLastRound = (stage) => whatIf.rounds.filter((r) => !r.provisional && whatIfOwnStage(r.stage) === stage).pop() ?? null;
 // What the list of a stage that no longer runs is drawn from: every pool as it last held a change.
 const whatIfListOf = (stage) => whatIfListRound(whatIf.rounds, (s) => s === stage) ?? whatIfLastRound(stage);
-const whatIfListHtml = (round) => (round.part ? whatIfRenderPartRows(round, whatIfT, whatIfNames(), whatIfStageName(round.stage)) : whatIfRenderRounds(round, whatIfT, whatIfNames()));
+const whatIfListHtml = (round) => (round.part ? whatIfRenderPartRows(round, whatIfT, whatIfNames(), whatIfStageName(round.stage)) : whatIfRenderRounds(round, whatIfT, whatIfNames(), whatIfShownProgress()?.parts?.find((r) => whatIfPartStage(r) === whatIfOwnStage(round.stage))?.simHours));
 // An open row under #whatIfMore: its chips over its chart and its list under it. A race over budget groups is drawn with its stage, which carries the list.
 function whatIfRowList(stage) {
     if (whatIfOwnStage(stage) !== stage) return null;

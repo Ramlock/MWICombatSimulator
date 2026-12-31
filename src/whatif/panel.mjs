@@ -70,6 +70,8 @@ export function fit(v, half) {
     const unit = 10 ** (Math.floor(Math.log10(half)) - 1);
     return Number((Math.round(v / unit) * unit).toFixed(Math.max(0, Math.round(-Math.log10(unit)))));
 }
+// A margin to its leading two digits, rounded up: beside a figure that is written in full (-5,000), 17,033 reads 18,000.
+const fitUp = (half) => { const f = fit(half, half); return f >= half ? f : f + 10 ** (Math.floor(Math.log10(half)) - 1); };
 // The margin (±) beside a figure is written in the figure's own unit and decimals as it is displayed (`shown`, after fit), rounded UP from the
 // raw error `raw` (a margin is never written smaller than it is): 2,293k ± 7,500 reads "2,293k ± 8k", 303k ± 300 reads "303k ± 1k". A margin of 0
 // or none has no unit to round up in: it reads as the plain number. The one helper every ± in the window goes through (html and plain text);
@@ -105,7 +107,7 @@ function figCell(html, t, seeds = null) {
 export const pmCell = (v, half, t, seeds = null) => figCell(pm(v, half), t, seeds);
 // A rough figure (figure.mjs isRough): the number and its ± as they are, never "≈ 0" (nearly every range reaches 0 that early), with no gain or loss colour; its row is greyed (whatif-rough).
 export const plainFig = (v, half) => roughFig(v, half); // the same for a figure that is no gain (dungeonPanel.mjs)
-const roughFig = (v, half) => (!Number.isFinite(v) ? '—' : half > 0 ? num(fit(v, half)) + ' ± ' + marginHtml(fit(v, half), half) : num(v));
+const roughFig = (v, half) => (!Number.isFinite(v) ? '—' : half > 0 ? num(fit(v, half)) + ' ± ' + marginHtml(fit(v, half), fitUp(half)) : num(v));
 const roughCell = (html) => `<td class="num">${html}</td>`;
 // One figure in a line of text: "no change", or "<value> ± <error>".
 const figure = (v, se, t, floor, waves = false) => (isNoChange(v, se, floor) ? noChange(v, se, t) : waves ? runsHtml({ v, pm: se }) : num(fit(v, se)) + ' ± ' + marginHtml(fit(v, se), se));
@@ -598,7 +600,8 @@ export function renderRoundChips(round, t, live = false) {
 
 const CLEAR = ['confirmed', 'few', 'contending']; // the statuses of a figure that is neither 'zero' (its range reaches 0) nor 'loses'
 const rowState = (l, isLead) => (l.status === 'near' || l.status === 'books' ? l.status : !hasFigure(l) ? 'waiting' : l.status === 'paused' ? 'paused' : isRough(l) ? 'measuringOf' : isLead ? 'leader' : 'measuring');
-export function renderRounds(round, t, names = null) {
+// hours: the simulated hours of the row the list belongs to; left out, the record's own (the whole search's up to that round).
+export function renderRounds(round, t, names = null, hours = null) {
     if (!round || !Array.isArray(round.pools)) return '';
     const who = (p) => p;
     const players = [...new Set(round.pools.flatMap((p) => (p.leaders || []).map((l) => l.player).filter(Boolean)))];
@@ -610,7 +613,7 @@ export function renderRounds(round, t, names = null) {
         `<span class="whatif-title">${esc(t('rounds.title'))}</span>`,
         // A real round record is a finished round; the first look (provisional) is the round still being run.
         fig(t('progress.col.round'), `<span data-rounds="round">${num(round.round + (round.roundsBefore ?? 0))}</span>`) + (prov ? chip(esc(t('progress.st.running')), 'whatif-st-running') : ''),
-        fig(t('rounds.simHours'), num(round.simHours)),
+        fig(t('rounds.simHours'), num(hours ?? round.simHours)),
         ...(prov ? [`<span data-rounds="firstLook">${chip(esc(plural(t, 'rounds.firstLook', round.firstLook?.total ?? 0, { have: round.firstLook?.have ?? 0, total: round.firstLook?.total ?? 0 })))}</span>`] : [
             fig(t('rounds.contending'), `<span data-rounds="contending">${num(c.contending)}</span>`),
             fig(t('rounds.paused'), `<span data-rounds="paused">${num(c.paused)}</span>`) + help(esc(t('rounds.pausedTip'))),
@@ -650,7 +653,7 @@ export function renderRounds(round, t, names = null) {
         // The pool's leader: its first firm row (they stand first), when that is a clear gain.
         const top = leaders.find((l) => hasFigure(l) && !isRough(l) && l.status !== 'near' && l.status !== 'books'), lead = top && CLEAR.includes(top.status) && Number(top.buyerNet ?? top.reading) > 0 ? top : null;
         const rows = leaders.map((l) => {
-            // (A pool of an earlier round, `from`: history.mjs listRound. Its changes all went out after it.)
+            // (A pool of an earlier round, `from`: history.mjs listRound. Its changes left the race after it, ruled out or because the pick was made: the record does not say which, so the row does not either.)
             // The state: one plain word per change (rowState) that says whether it is still measured; what its figure says so far and the counts are the cell's tooltip.
             // A rough figure greys the row (whatif-rough), and so does a range that reaches 0 (status zero).
             const sk = l.tooFew ? 'tooFew' : l.status, vals = { n: l.status === 'first' || l.status === 'near' ? l.seeds : l.readingSeeds, more: Math.max(0, readingMin - (l.readingSeeds ?? 0)), min: readingMin };
@@ -662,7 +665,7 @@ export function renderRounds(round, t, names = null) {
             const figures = rough ? roughCell(roughFig(l.reading, halfOf(l.low, l.high))) + roughCell(roughFig(l.buyerNet, halfOf(l.netLow, l.netHigh))) + roughCell(paybackCell({ payback: l.payback ?? null }, t))
                 : pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds) + pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds) + figCell(l.tooFew ? '—' : paybackCell({ payback: l.payback ?? null }, t, [l.buyerNet, halfOf(l.netLow, l.netHigh)]), t, figSeeds);
             const hours = Number.isFinite(l.hours) ? `<td class="num" title="${esc(t('rounds.hoursTitle', { search: formatNumber(l.searchHours), fresh: formatNumber(l.readHours) }))}">${num(l.hours)}</td>` : '<td class="num">—</td>';
-            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${rough || !hasFigure(l) ? ' class="whatif-rough"' : l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${figures}${p.from ? `<td data-row-state="out">${chip(esc(t('progress.col.dropped')))}</td>` : `<td data-row-state="${state}">${chip(esc(status), 'whatif-st-' + state, esc(statusTip))}</td>`}</tr>`;
+            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${rough || !hasFigure(l) ? ' class="whatif-rough"' : l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${figures}${p.from || (round.over && ['measuring', 'measuringOf', 'waiting'].includes(state)) ? `<td data-row-state="over">${chip(esc(t('rows.over')), '', p.from ? '' : esc(statusTip))}</td>` : `<td data-row-state="${state}">${chip(esc(status), 'whatif-st-' + state, esc(statusTip))}</td>`}</tr>`;
         }).join('');
         const head2 = `<th class="num c-cost">${esc(t('rounds.col.cost'))}</th><th class="num c-hours">${esc(t('rounds.col.hours'))}</th>${gainTh(t, goalKey('partyGain', round.goal), ' c-gain')}${gainTh(t, 'buyerGain', ' c-gain')}<th class="num c-pay">${esc(t('rounds.col.payback'))}</th><th class="c-status">${esc(t('rounds.col.status'))}</th>`;
         const thead = bySlot ? `<tr>${titleTh}${head2.replace(/<th /g, '<th rowspan="2" ')}</tr><tr>${slotHead}</tr>` : `<tr>${titleTh}${head2}</tr>`;

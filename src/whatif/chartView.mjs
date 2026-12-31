@@ -252,7 +252,7 @@ export function createChartHost(container, opts) {
     }
 
     return {
-        // history: buildHistory's result. ctx: { running (the stage name that runs now, or null), ended (stage name -> true when the stage has ended), flying (candidate ids with a run in flight), endedByUser (result.endedByUser), show (stage name -> whether its chart is on screen, shownCharts; left out: all), around (stage name -> { before, after }, nodes drawn over and under its charts; left out: none) }.
+        // history: buildHistory's result. ctx: { running (the stage name that runs now, or null), ended (stage name -> true when the stage has ended), flying (candidate ids with a run in flight), endedByUser (result.endedByUser), show (stage name -> whether its chart is on screen, shownCharts; left out: all), around (stage name -> { before, after }, nodes drawn over and under its charts, after may be left out; left out: none) }.
         update(history, ctx = {}) {
             const flying = new Set(ctx.flying || []), wanted = new Set(), order = [];
             const rows = history.stages.map((s) => ({ ...s, note: null }));
@@ -279,7 +279,7 @@ export function createChartHost(container, opts) {
                     draw(block, hadChart);
                     kids.push(block.el); wanted.add(block.id);
                 }
-                if (around) kids.push(around.after);
+                if (around?.after) kids.push(around.after);
                 setChildren(stageEl, kids);
             }
             setChildren(container, order);

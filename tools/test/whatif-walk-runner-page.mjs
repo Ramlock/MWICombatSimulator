@@ -68,7 +68,7 @@ try {
     check('the runner back: its search can go on', await reads(t, en.resume, 30000), `${await view(t)}, ${await t.js(`document.querySelector('${START}').textContent`)}`);
     await t.visit('runner: back');
     await t.click(START);
-    check('Resume after it: the search goes on', await reads(t, en.stop));
+    check('Resume after it: the search goes on', await reads(t, en.stop), `${await view(t)}, ${await t.js(`(() => { const b = document.querySelector('${START}'); return b.textContent + (b.disabled ? ' (disabled)' : '') + ', ' + document.getElementById('whatIfMessage').textContent; })()`)}`);
     await drive(t, plan);
     check('it ends', await t.until(`__walk.state() === 'done'`), await t.state());
     await sleep(500);

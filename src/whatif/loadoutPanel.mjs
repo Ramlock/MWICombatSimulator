@@ -53,7 +53,7 @@ export function renderLoadoutRounds(round, t, names, head) {
     const far = leaders.some((l) => Number.isFinite(l.behind)); // (an older runner sends none)
     const rows = leaders.map((l, i) => `<tr data-cand="${esc(l.id)}"><td class="num">${i + 1}</td><td class="chg">${esc(auras ? who(l) : localizeDesc(l.desc, names, [l.player], l.player))}</td><td class="num">${num(l.hours)}</td>${far ? `<td class="num" data-behind>${!Number.isFinite(l.behind) ? '—' : i === 0 && l.behind === 0 ? esc(t('rows.best')) : plainFig(l.behind, halfOf(l.behindLow, l.behindHigh))}</td>` : ''}</tr>`).join('');
     return `<div class="whatif-rounds whatif-sec" data-loadout-rounds data-list-stage="${esc(round.stage)}"><div class="whatif-parts-head">${head}</div><div class="small whatif-dim">${esc(t('loadout.noFigure'))}</div>` +
-        (rows ? `<table class="whatif-table"><thead><tr><th class="num">#</th><th>${esc(t(auras ? 'loadout.col.auras' : 'loadout.col.order'))}</th><th class="num">${esc(t('rounds.col.hours'))}</th>${far ? `<th class="num">${esc(t('rows.behind'))}</th>` : ''}</tr></thead><tbody>${rows}</tbody></table>` : '') + '</div>';
+        (rows ? `<table class="whatif-table"><thead><tr><th class="num c-n">#</th><th>${esc(t(auras ? 'loadout.col.auras' : 'loadout.col.order'))}</th><th class="num c-hours">${esc(t('rounds.col.hours'))}</th>${far ? `<th class="num c-behind">${esc(t('rows.behind'))}</th>` : ''}</tr></thead><tbody>${rows}</tbody></table>` : '') + '</div>';
 }
 
 // ---- The results: each character's best loadouts at its real levels (result.loadout[<player>].final, tools/whatif/loadoutfinal.mjs; a dungeon's, `party`: loadoutparty.mjs) ----

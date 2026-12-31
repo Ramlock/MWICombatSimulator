@@ -17,11 +17,12 @@ export const partFigureName = (col, t) => t(col === 'figure' ? 'rows.figure' : '
 
 export function renderPartRows(round, t, names = null, title = '') {
     const tables = (round.pools || []).map((p) => {
+        const words = (p.leaders || []).some((r) => r.tooFew); // a row with a sentence in the figures' place needs the room for it
         const rows = (p.leaders || []).map((r, i) => `<tr data-cand="${esc(r.id)}"><td class="num">${i + 1}</td><td class="chg">${esc(partRowText(r, t, names))}</td>` + (r.tooFew
-            ? `<td colspan="2" class="whatif-dim" data-no-figure="${esc(r.status ?? '')}">${['noSeller', 'castsUnknown'].includes(r.status) ? t('loadout.' + r.status, { ability: r.missing ? esc(abilityName(r.missing, names)) : '' }) : '—'}</td>`
+            ? `<td colspan="2" class="whatif-dim wrap" data-no-figure="${esc(r.status ?? '')}">${['noSeller', 'castsUnknown'].includes(r.status) ? t('loadout.' + r.status, { ability: r.missing ? esc(abilityName(r.missing, names)) : '' }) : '—'}</td>`
             : `${p.sortedBy === 'figure' ? `<td class="num">${plainFig(r.value, halfOf(r.low, r.high))}</td>` : pmCell(r.value, halfOf(r.low, r.high), t)}<td class="num">${num(r.seeds)}</td>`) + '</tr>').join('');
         const own = String(p.key).endsWith(':levels') && round.pools.length > 1 ? `${esc(String(p.key).slice(0, -':levels'.length))} · ` : '';
-        return `<table class="whatif-table" data-pool="${esc(p.key)}"><thead><tr><th class="num">#</th><th>${own}${esc(t('rows.what'))}</th><th class="num">${esc(partFigureName(p.sortedBy, t))}</th><th class="num">${esc(t('progress.col.runs'))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+        return `<table class="whatif-table" data-pool="${esc(p.key)}"><thead><tr><th class="num c-n">#</th><th>${own}${esc(t('rows.what'))}</th><th class="num ${words ? 'c-why' : 'c-behind'}">${esc(partFigureName(p.sortedBy, t))}</th><th class="num c-hours">${esc(t('progress.col.runs'))}</th></tr></thead><tbody>${rows}</tbody></table>`;
     }).join('');
     return `<div class="whatif-rounds whatif-sec" data-part-rows data-list-stage="${esc(round.stage)}"><div class="whatif-parts-head"><span class="whatif-title">${esc(title)}</span></div>${tables}</div>`;
 }

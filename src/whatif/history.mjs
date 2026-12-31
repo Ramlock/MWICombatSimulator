@@ -88,15 +88,18 @@ const inIt = (p) => (p?.leaders || []).some((l) => l.status !== 'refuted');
 // Of a pool's entries, one per round in order ([{ r: the record, p: the pool in it }]), the last with a change still in it, else the last.
 const lastListed = (list) => list.filter((x) => inIt(x.p)).pop() ?? list[list.length - 1];
 // The record the list of a stage that no longer runs is drawn from: its last round's, with every pool the stage had as it last held a change. A pool from a round before the last one says so
-// (`from`, its round) and has nothing in the running. Null with no record. records: the search's; own(stage): whether a record is of the stage.
+// (`from`, its round) and has nothing in the running. `over`: nothing in it is measured any more. Null with no record. records: the search's; own(stage): whether a record is of the stage.
 export function listRound(records, own) {
     const stages = lastRuns(records.filter((r) => own(r.stage))), stage = stages[stages.length - 1];
     if (!stage) return null;
     const recs = stage.records, last = recs[recs.length - 1], keys = [...new Set(recs.flatMap((r) => r.pools.map((p) => p.key)))];
-    return { ...last, pools: keys.map((key) => {
+    const pools = keys.map((key) => {
         const { r, p } = lastListed(recs.map((r) => ({ r, p: r.pools.find((q) => q.key === key) })).filter((x) => x.p));
         return r === last ? p : { ...p, contending: 0, paused: 0, from: r.round };
-    }) };
+    });
+    // A character's changes leave the race when it has its pick, and the record still counts them: the list's head counts what its pools do.
+    const sum = (k) => pools.reduce((a, p) => a + (p[k] ?? 0), 0);
+    return { ...last, over: true, pools, ...(last.candidates && pools.some((p) => p.from) ? { candidates: { ...last.candidates, contending: sum('contending'), paused: sum('paused') } } : {}) };
 }
 
 function poolHistory(key, recs, paidCol, over = false) {
