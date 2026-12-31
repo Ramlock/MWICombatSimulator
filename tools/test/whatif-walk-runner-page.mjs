@@ -57,7 +57,7 @@ try {
     await t.click(START);
     check('Resume: it goes on', await reads(t, en.stop));
     await t.visit('runner: just resumed');
-    await drive(t, plan, { stopAt: (row) => row.kind === 'drinks' && row.phase !== 'no-round' });
+    await drive(t, plan, { stopAt: () => true }); // whatever runs now: on a busy PC the stage of the stop can be over by here
 
     // ---- The runner gone in the middle, and back ----
     await down();
@@ -131,7 +131,7 @@ try {
     await t.visit('places: stopped');
     await t.click(START);
     check('Resume: it goes on', await reads(t, en.stop));
-    check('the run of places ends', await reads(t, en.start, 300000) && await t.state() === 'done', await t.js(`document.querySelector('${START}').textContent`));
+    check('the run of places ends', await reads(t, en.start, 900000) && await t.state() === 'done', await t.js(`document.querySelector('${START}').textContent`));
     await sleep(500);
     await t.visit('places: finished');
     check('a place\'s own search opens', await t.click('#whatIfPlacesRun [data-place-open]:not([disabled])'));

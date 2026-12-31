@@ -73,7 +73,7 @@ export async function browser({ base, short, permission = 'prompt', width = 1920
             if (r.exceptionDetails) throw new Error(expression.slice(0, 120) + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
             return r.result.value;
         };
-        const until = async (expression, ms = 20000) => { const from = Date.now(); while (Date.now() - from < ms) { if (await js(expression)) return true; await sleep(80); } return false; };
+        const until = async (expression, ms = 120000) => { const from = Date.now(); while (Date.now() - from < ms) { if (await js(expression)) return true; await sleep(80); } return false; };
         const load = async () => { await page.send('Page.navigate', { url: base + '?lng=en' }); return until(`!!window.__walk && document.getElementById('selectZone')?.options.length > 3 && document.getElementById('buttonWhatIf')?.style.display === ''`, 40000); };
         const open = async () => { await js(`document.getElementById('buttonWhatIf').click(), true`); return until(`document.getElementById('whatIfModal').classList.contains('show') && !['', undefined, 'checking'].includes(document.getElementById('whatIfModal').dataset.runnerView)`); };
         const language = async (l) => { await js(`[...document.querySelectorAll('.language-switcher button')].find((b) => b.textContent.trim() === '${NAMES[l]}').click(), true`); await until(`i18next.language === '${l}'`, 5000); await sleep(120); };

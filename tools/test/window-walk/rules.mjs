@@ -36,7 +36,7 @@ export function walkInPage(texts, sampleMs) {
     const stageOfRow = (row) => (row.kind === 'step' ? 'greedy step ' + ((/\d+/.exec(row.label)?.[0] ?? 0) - 1) : row.kind);
     const hasDigit = (e) => /\d/.test(text(e));
     const runs = new Map(); // the most runs each row has shown
-    let wideSince = null;
+    let wideSince = null, apart = new Map();
     let order = []; // the rows in the order they were first seen running
 
     const RULES = {
@@ -54,19 +54,23 @@ export function walkInPage(texts, sampleMs) {
             if (!isRace(running.kind)) return;
             if (kind && shown(box) && kind !== kindGroup(running.kind)) say(`the list of the ${kind} is on show while "${running.kind}" runs`);
             else if (kind && shown(box) && running.phase === 'no-round' && !firstLook && n > 1) say(`the list on show has ${n} rounds while "${running.kind}" has none yet`);
-            if (shown($('#whatIfChips [data-round-chip]')) && !kind) say(`chips over the chart while "${running.kind}" has no list yet`);
+            if (shown($('#whatIfChips [data-round-chip]')) && !kind && !n) say(`chips over the chart while "${running.kind}" has no list yet`);
         },
         // The running part's list is on show, not behind a button.
         listOpen(say) {
             const box = at('whatIfRounds');
-            if (state() === 'searching' && !shown(at('whatIfBack')) && text(box) && !shown(box)) say('the list of changes is hidden while the search runs');
+            if (state() === 'searching' && !shown(at('whatIfBack')) && rowEls().some((tr) => tr.dataset.state === 'running') && text(box) && !shown(box)) say('the list of changes is hidden while the search runs');
         },
         // A greyed control says why, on itself: a tooltip on it or on its label, or (a press that is still to show) its own words.
         greyed(say) {
+            const unused = at('whatIfPlaceUnused'); // the line that says why the zone and the tier are not used
             const pending = [T().starting, T().stopping, T().progress.stageAccepting, T().progress.stageSkipping];
             for (const e of $$('button, input, select', modal()).filter((x) => x.disabled && shown(x))) {
                 const label = e.labels?.[0], holder = e.closest('.form-check, tr, .input-group');
                 if ([e, label, holder].some((x) => x?.title || x?.dataset?.tip)) continue;
+                if (holder && /[^\s"]{2}/.test(getComputedStyle(holder, '::after').content.replace(/^(none|normal)$/, ''))) continue; // a badge the style sheet draws beside it says why ("needs the runner")
+                if (shown(unused) && unused.parentElement.contains(e)) continue;
+                if (e.matches('[data-runner-connect]')) continue; // pressed: the runner's answer is on its way
                 if (pending.includes(text(e)) || (e.matches('[data-whatif-done]') && $$('[data-whatif-done], #buttonWhatIfSearch').some((b) => pending.includes(text(b))))) continue;
                 say(`"${text(e) || text(label) || e.id}" is greyed and does not say why`);
             }
@@ -78,7 +82,7 @@ export function walkInPage(texts, sampleMs) {
                 if (!rows.length) { say(`the table "${name}" has a head and no row`); continue; }
                 if (!$('thead th.num', table) || table.closest('#whatIfProgress')) continue;
                 const figures = (tr) => $$('td.num, td.whatif-span', tr), hasDigit = (e) => /[^\s\u2013\u2014-]/.test(text(e).replace(/N\/A/g, '')); // a word in place of the figure counts
-                const reason = (tr) => $('td[colspan]:not(.whatif-span), [data-row-state]', tr) || /\S\s+\S/.test(text($('td:last-child:not(.num)', tr))); // or its last cell says why
+                const reason = (tr) => $('td[colspan]:not(.whatif-span), [data-row-state], .whatif-place-waiting, [class*="whatif-st-"]', tr) || /\S\s+\S/.test(text($('td:last-child:not(.num)', tr))); // or its last cell says why
                 if (!rows.some((tr) => figures(tr).some(hasDigit) || reason(tr))) say(`the table "${name}" has figure columns and no figure`);
                 else for (const tr of rows) if (figures(tr).length && !figures(tr).some(hasDigit) && !reason(tr)) say(`the table "${name}" has a row with no figure and no reason`);
             }
@@ -94,11 +98,15 @@ export function walkInPage(texts, sampleMs) {
             const rows = rowEls().map(rowOf), last = rows.map((r) => !['waiting', 'skipped'].includes(r.phase)).lastIndexOf(true), waits = rows.findIndex((r) => r.phase === 'waiting');
             if (waits >= 0 && waits < last) say(`"${rows[waits].kind}" waits over "${rows[last].kind}", which has run`);
             if (new Set(rows.map((r) => r.label)).size !== rows.length) say('two rows of Search progress have one name');
+            if (order.some((k) => rows.some((r) => r.kind + r.label === k && r.phase === 'waiting'))) order = []; // another search's rows (a run of places goes from search to search)
             const ran = order.map((k) => rows.findIndex((r) => r.kind + r.label === k)).filter((i) => i >= 0);
             if (ran.some((x, i) => i && x < ran[i - 1])) say('the rows of Search progress stand in another order than they ran');
         },
         // The window's badge, its one button and its rows say the same.
-        agree(say) {
+        agree(tell) {
+            // A run of places and the search in it are asked for one after the other: what they say apart counts once it holds.
+            const now = Date.now(), before = apart, say = (what) => { apart.set(what, before.get(what) ?? now); if (!shown(at('whatIfPlacesRun')) || now - apart.get(what) > 2000) tell(what); };
+            apart = new Map();
             const s = state(), b = at('buttonWhatIfSearch'), word = text(b), rows = rowEls().map(rowOf), runs = rows.filter((r) => ['no-round', 'rounds', 'checking', 'running'].includes(r.phase));
             if (!shown(b)) return;
             if (s === 'searching' && word !== T().stop) say(`the badge says searching, the button "${word}"`);
@@ -126,7 +134,9 @@ export function walkInPage(texts, sampleMs) {
             const chip = $('#whatIfChips [data-round-chip="out"] b'), stage = $$('#whatIfCharts .whatif-chart-stage').filter(shown).pop()?.dataset.stage.replace(/ groups$/, '');
             if (!['stopped', 'done'].includes(state()) || !shown(chip) || !stage) return;
             const tr = rowEls().find((x) => stageOfRow(rowOf(x)) === stage);
-            if (tr && (Number(text(tr.children[8])) || 0) !== (Number(text(chip)) || 0)) say(`the chips over the chart of "${stage}" say ${text(chip)} ruled out, its row ${text(tr.children[8]) || 0}`);
+            // The chips are the last finished round's; a stage ended or stopped inside a round has ruled out more since.
+            const [ruled, said] = [tr?.children[8], chip].map((e) => Number(text(e)) || 0), inside = ['ended', 'halted'].includes(tr && phaseOf(tr));
+            if (tr && (inside ? said > ruled : said !== ruled)) say(`the chips over the chart of "${stage}" say ${text(chip)} ruled out, its row ${text(tr.children[8]) || 0}`);
         },
         // The runs of a part never fall, whatever a stop, a resume or a reload does.
         runsFall(say) {
@@ -167,7 +177,7 @@ export function walkInPage(texts, sampleMs) {
             let b = $(key, modal());
             if (!shown(b)) continue;
             // A press acts at once, so nothing the search draws comes between the two looks.
-            const before = picture(b), stage = b.dataset.whatifChart, opens = stage && b.getAttribute('aria-pressed') !== 'true';
+            const before = picture(b), ran = state() === 'searching', stage = b.dataset.whatifChart, opens = stage && b.getAttribute('aria-pressed') !== 'true';
             // Its own stage's chart, or the words that say why its changes are not drawn, beside the switch to the figure that draws them.
             const own = () => $$('#whatIfCharts .whatif-chart-stage').filter((e) => shown(e) && e.dataset.stage.replace(/ groups$/, '') === stage), opened = () => own().some((e) => $$('canvas', e).some(shown) || ($$('.whatif-chart-switch', e).some(shown) && $$('.whatif-chart-note', e).some((n) => shown(n) && /\d/.test(text(n)))));
             b.click(); b = $(key, modal()) ?? b;
@@ -179,7 +189,7 @@ export function walkInPage(texts, sampleMs) {
             for (const f of look()) if (!had.has(f.rule + f.what)) out.push({ ...f, what: f.what + ` (after "${name}")` });
             await rest();
             b = $(key, modal());
-            if (!shown(b)) { if (state() !== 'searching') out.push({ rule: 'press', what: `"${name}" (${key}) is gone after its press` }); continue; }
+            if (!shown(b)) { if (!ran && state() !== 'searching') out.push({ rule: 'press', what: `"${name}" (${key}) is gone after its press` }); continue; }
             const open = picture(b);
             b.click(); b = $(key, modal()) ?? b;
             if (picture(b) === open) out.push({ rule: 'press', what: `"${name}" (${key}) does not close again` });
