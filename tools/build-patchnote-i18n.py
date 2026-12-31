@@ -8,6 +8,22 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2027-01-08": [
+        "假设分析：“地点”现在是“搜索范围”下的一个选项，共用一个开始、停止和继续按钮，以及一个以往搜索列表",
+        "假设分析：重新加载页面或打开第二个标签页时，会显示运行器中正在进行的搜索（需要新版运行器）；因运行器关闭而中断的搜索，等它恢复后即可继续",
+        "假设分析：地点运行不再在试过能打断蓄力的技能之前就排除巨龙星球",
+        "生活神龛不再对战斗生效（之前设置了稀有或学者生活神龛等级的结果偏高），其等级也不再带到其他玩家或导入的配置中",
+        "玩家 1 未参与模拟时也会显示结果，标题会注明是谁的结果",
+        "假设分析：每个阶段都会说明未运行或无可尝试的情况，以及按钮不可用的原因",
+        "假设分析：阶段进度条不再倒退，提前结束阶段或搜索也不再弹出错误框",
+        "假设分析：地点运行只显示当前搜索地点的报告",
+        "假设分析：打开以往的搜索时，不再残留其他搜索的内容或空图表",
+        "假设分析：物品名称不再重复部位，未被接受的改动有了单独的标题",
+        "假设分析：“单项改动”的帮助说明了改动以什么为基础测量",
+        "深色模式：列表箭头、提示文字和窗口的关闭按钮清晰可见，所有文本框均为深色，滚动条随开关变化",
+        "规则：“蓄力期间被眩晕或沉默会消耗冷却”已在游戏中得到确认，不再列入未验证的规则",
+        "提示文字会跟随所选语言",
+    ],
     "2027-01-03": [
         "假设分析：浏览器尚未允许运行器时，顶部显示“连接”按钮；搜索地点会自动连接",
         "假设分析：搜索进行时组合列表保持显示；最佳食物和饮料只显示明确的改动",
@@ -370,6 +386,22 @@ EN = [
 ]
 
 PT = [
+    [
+        "E se: Locais agora é uma opção em O que buscar, com um só botão Iniciar, Parar e Retomar e uma só lista de buscas anteriores",
+        "E se: a página recarregada ou uma segunda aba mostra a busca que está rodando no executor (precisa do executor novo), e uma busca interrompida porque o executor fechou pode ser retomada quando ele voltar",
+        "E se: a execução de locais não descarta mais o Planeta Dragão antes de testar uma técnica que interrompe o carregamento",
+        "Santuários de ofícios não contam mais no combate (resultados anteriores com nível de Raridade ou Erudito de ofícios estavam altos demais), e seus níveis não passam mais para outro jogador nem para um conjunto importado",
+        "Os resultados agora aparecem quando o jogador 1 não está na simulação, e o título diz de quem são",
+        "E se: cada etapa diz quando não rodou ou não tinha nada para testar, e por que um botão está desativado",
+        "E se: a barra de progresso de uma etapa não volta mais, e encerrar cedo uma etapa ou uma busca não abre mais uma caixa de erro",
+        "E se: a execução de locais mostra só o relatório do local que está sendo buscado",
+        "E se: buscas anteriores abrem sem restos de outra busca nem gráficos vazios",
+        "E se: os nomes dos itens não repetem mais o slot, e as mudanças não aceitas têm título próprio",
+        "E se: a ajuda de \"Cada alteração sozinha\" diz sobre o que as mudanças são medidas",
+        "Modo escuro: as setas das listas, as dicas e o X das janelas ficam fáceis de ver, todo campo de texto é escuro, e as barras de rolagem seguem a opção",
+        "Regras: \"Atordoar ou silenciar durante uma carga gasta a recarga\" foi confirmada no jogo e saiu da lista de regras não conferidas",
+        "As dicas seguem o idioma escolhido",
+    ],
     [
         "E se: um botão Conectar no topo enquanto o navegador ainda precisa permitir o executor, e a busca de locais conecta sozinha",
         "E se: a lista de combinações fica à vista durante a busca, e Melhores comidas e bebidas mostram só mudanças claras",
