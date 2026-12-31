@@ -42,7 +42,7 @@ const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'appli
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.map': 'application/json' };
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/api/version') return send(res, 200, TEST_VERSION);
+    if (url.pathname === '/api/version') return void setTimeout(() => send(res, 200, TEST_VERSION), 1000); // late on purpose: a check that does not wait for the runner fails every time, not now and then
     if (url.pathname === '/api/search' && req.method === 'POST') {
         let data = '';
         req.on('data', (c) => (data += c));
@@ -124,9 +124,10 @@ try {
         await saveWindow(shot);
     }
 
-    // 4. The search request carries the export for that player, nobody else.
+    // 4. The search request carries the export for that player, nobody else. Start sends it to the runner only once the window has its answer; before, it runs in the page.
+    check('the window has found its runner', await until(`document.getElementById('whatIfModal').dataset.runnerView === 'search'`));
     await js(`(() => { const f = window.fetch; window.fetch = (u, o) => String(u).includes('marketplace.json') ? Promise.resolve(new Response(JSON.stringify({ marketData: { '/items/apple': { 0: { a: 10, b: 9 } } }, timestamp: 1700000000 }), { status: 200 })) : f(u, o); document.querySelectorAll('#whatIfBudgets input[data-player]').forEach((i) => { i.value = '1000000'; }); document.getElementById('buttonWhatIfSearch').click(); return true; })()`);
-    check('the request is sent', await until(`true`) && await (async () => { const t0 = Date.now(); while (!received && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 200)); return !!received; })());
+    check('the request is sent', await (async () => { const t0 = Date.now(); while (!received && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 200)); return !!received; })());
     check('the request carries the export for Ayla and nobody else', !!received?.export && Object.keys(received.export).join() === 'Ayla' && JSON.stringify(received.export.Ayla.inventory) === JSON.stringify(own.inventory) && JSON.stringify(received.export.Ayla.learnedAbilities) === JSON.stringify(own.learnedAbilities), JSON.stringify(received?.export)?.slice(0, 200));
     check('the request\'s levers include Items you own and Ability loadout, not the hidden Abilities', !!received && received.levers.includes('owned') && received.levers.includes('loadout') && !received.levers.includes('abilities'), JSON.stringify(received?.levers));
 
