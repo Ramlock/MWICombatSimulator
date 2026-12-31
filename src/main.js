@@ -4803,7 +4803,7 @@ function whatIfWatch(id, host) {
         whatIf.partialVersion = 0; // the report so far is asked for again (the runner sends it only when newer than this)
         if (!whatIf.resultLoaded) whatIf.round = null; // an earlier search's stays with its report
     }
-    whatIf.searchId = id; whatIf.host = host;
+    whatIf.searchId = id; whatIf.host = host; whatIf.lost = null;
     whatIf.pressed = null; whatIf.status = null;
     whatIf.watch = { timer: null, busy: false, again: false, fastUntil: 0 };
     whatIfPoll(whatIf.watch);
@@ -5316,7 +5316,10 @@ function whatIfSetView(view) {
     if (!whatIfConnected()) whatIf.version = null;
     whatIfDrawVersion();
     whatIfDrawRunnerPanes();
-    if (whatIf.host === 'runner' && whatIf.state === 'running' && !whatIf.watch && !whatIfConnected()) whatIf.state = null; // the runner went with its search: Start is this page's
+    if (whatIf.host === 'runner' && whatIf.state === 'running' && !whatIf.watch && !whatIfConnected()) { // the runner went with its search: Start is this page's, and the search's rows stand as stopped ones until it is back
+        whatIf.state = null; whatIf.lost = whatIf.searchId;
+        if (whatIf.status) { whatIf.status = { ...whatIf.status, state: 'stopped' }; whatIfDrawProgress(); }
+    }
     document.getElementById('whatIfEngineNote').hidden = view !== 'search' || !runnerEngineDiffers(whatIf.version, runnerEngineOf([...document.scripts].map((s) => s.src)));
     whatIfDrawPlacesTick();
     whatIfDrawSearchButton();
@@ -5385,7 +5388,7 @@ async function whatIfCheckRunner(connect = false) {
         if (['runnerGone', 'places.gone'].includes(whatIf.message?.key) || whatIf.message?.key?.startsWith('link.')) whatIfMessage('');
         if (whatIf.pl.away && whatIf.pl.status?.state === 'running' && !whatIfPageRuns()) whatIfPlacesFollow(whatIf.pl.id, false); // the run it was away with: it runs on, or stopped with the runner
         whatIfLoadList();
-        if (whatIf.host === 'runner' && whatIf.state === 'running' && !whatIf.watch) whatIfWatch(whatIf.searchId, 'runner'); // it was away for a moment: its search runs on, or stopped with it
+        if (whatIf.host === 'runner' && !whatIf.pending && !whatIf.watch && (whatIf.state === 'running' || (whatIf.searchId && whatIf.lost === whatIf.searchId))) whatIfWatch(whatIf.searchId, 'runner'); // it was away for a moment: its search runs on, or stopped with it
     } else if (view === 'waiting') whatIf.retry = setTimeout(whatIfCheckRunner, RUNNER_RETRY_MS);
 }
 
