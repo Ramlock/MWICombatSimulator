@@ -57,6 +57,14 @@ try {
     const darkPage = await pageBar(), darkArrow = await arrow();
     check('dark: the scroll bar of the page itself is dark', darkPage !== null && darkPage < 110, String(darkPage));
     check('dark: the arrow of a list stands out from its field', darkArrow > 90, String(darkArrow));
+    // The grey hints and the text an empty field shows can be read: 4.5 to 1 against what is behind them (WCAG AA).
+    const contrasts = await js(`(() => {
+        const lum = (c) => { const v = c.match(/[\\d.]+/g).slice(0, 3).map((n) => { const s = n / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+        const behind = (e) => { for (; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (!/, 0\\)$/.test(b)) return b; } return 'rgb(0, 0, 0)'; };
+        const ratio = (e, part) => { const a = lum(getComputedStyle(e, part).color), b = lum(behind(e)); return Math.round(100 * (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) / 100; };
+        return { hint: ratio(document.querySelector('#whatIfShrineCaps .text-muted')), number: ratio(document.querySelector('#whatIfShrineCaps input[data-shrine]'), '::placeholder'), text: ratio(document.getElementById('inputSetSolo'), '::placeholder') }; })()`);
+    check('dark: the hint over the shrine levels and the text of empty fields can be read', Object.values(contrasts).every((r) => r >= 4.5), JSON.stringify(contrasts));
+    check('dark: the cross of every window is light', await js(`[...document.querySelectorAll('.btn-close')].every((e) => getComputedStyle(e).filter.includes('invert(1)') || e.classList.contains('btn-close-white'))`));
     check('dark: every list has the same arrow', await js(`new Set([...document.querySelectorAll('select.form-select')].map((e) => getComputedStyle(e).backgroundImage)).size === 1`));
     await flip();
     check('Dark Mode off: none of them is', !(await js(`document.body.classList.contains('dark-mode')`)) && !(await schemes()).includes('dark'), await schemes());

@@ -18,14 +18,15 @@
 
         /* Bootstrap's own grey for hints (#6c757d) is too dark to read on the dark page. */
         body.dark-mode .text-secondary { --bs-secondary-rgb: 180, 180, 180; }
+        body.dark-mode .text-muted { color: rgb(180, 180, 180) !important; }
+        body.dark-mode .form-control::placeholder { color: rgb(180, 180, 180); opacity: 1; }
 
         body.dark-mode header {
             background-color: #666;
         }
 
         body.dark-mode input[type="number"],
-        body.dark-mode #whatIfBudgets input.form-control,
-        body.dark-mode #inputWhatIfMinGain,
+        body.dark-mode .form-control,
         body.dark-mode .form-select,
         body.dark-mode .input-group-text,
         body.dark-mode .accordion-button,
@@ -40,6 +41,9 @@
 
         /* The arrow of a list: Bootstrap's own, light (its #343a40 can't be seen on the dark field). */
         body.dark-mode .form-select:not([multiple]) { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23f0f0f0' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e"); }
+
+        /* The cross that closes a window: Bootstrap's is black (this is its .btn-close-white). */
+        body.dark-mode .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
 
         .whatif-table td, .whatif-table th { padding: 2px 8px; white-space: nowrap; vertical-align: middle; }
         .whatif-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
