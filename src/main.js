@@ -4700,8 +4700,11 @@ function whatIfAway() {
     if (whatIf.away?.id !== whatIf.searchId) whatIf.away = { id: whatIf.searchId, live: false, round: null, rounds: [], result: null, resultRunning: false };
     return whatIf.away;
 }
-// The line over the report with the button back to the watched search.
-function whatIfDrawBack() { document.getElementById('whatIfBack').hidden = !whatIf.pl.shown && !(whatIf.resultLoaded && whatIf.away?.live && whatIf.away.id === whatIf.searchId); }
+// The line over the report with the button back to the watched search. That search's rows stay over an earlier search's report only while it runs: at rest they would read as the report's own.
+function whatIfDrawBack() {
+    document.getElementById('whatIfProgress').hidden = whatIf.state !== 'running' && !!whatIfAway();
+    document.getElementById('whatIfBack').hidden = !whatIf.pl.shown && !(whatIf.resultLoaded && whatIf.away?.live && whatIf.away.id === whatIf.searchId);
+}
 function whatIfBackToSearch() {
     if (whatIf.pl.shown) { whatIf.pl.shown = null; whatIfDrawPlacesRun(); } // the run of places that goes
     const own = whatIf.away;
@@ -4741,8 +4744,8 @@ function whatIfShowStatus(status) {
     else if (whatIfHalted(status.state) && view.resultRunning === true) show(view.result, 'stopped'); // what it got to stays, marked
     else if (status.state === 'running' && view.resultRunning === 'stopped' && (away || !whatIf.resultLoaded)) show(view.result, true); // resumed, no new report yet: the old report loses its stopped mark
     else if (!away && status.state === 'running' && whatIf.resultRunning === true && whatIf.result && whatIfSoFarKey(whatIfSoFarOf(whatIf.result, true)) !== whatIf.soFarKey) whatIfShowResult(whatIf.result, true); // the "so far" rows follow a new round or stage
-    if (away) whatIfDrawBack();
-    else whatIfDrawCharts(); // after the result: the chart notes a stage the user ended before its first round (result.endedByUser)
+    whatIfDrawBack();
+    if (!away) whatIfDrawCharts(); // after the result: the chart notes a stage the user ended before its first round (result.endedByUser)
     if (status.state !== 'running') whatIfStopWatching();
     if (status.state !== 'running') whatIfLoadList(); // a stopped search is listed too, and one that failed after an earlier stop
     whatIfShowSetup();
