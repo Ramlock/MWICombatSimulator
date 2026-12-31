@@ -47,7 +47,7 @@ import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
 import { renameOldItems } from "./renamedItems.mjs";
 import { setupInRules } from "./setupInRules.mjs";
 import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minGain.mjs';
-import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, partOnShow as whatIfPartOnShow, roundOnShow as whatIfRoundOnShow, renderNoRound as whatIfRenderNoRound, renderRoundChips as whatIfRenderRoundChips, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, exportHolds as whatIfExportHolds, noAbilityList as whatIfNoAbilityList, SEARCH_OFF_KEY as WHATIF_SEARCH_OFF_KEY, parseSearchOff as whatIfParseSearchOff, searchOffText as whatIfSearchOffText, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
+import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, partOnShow as whatIfPartOnShow, ownStage as whatIfOwnStage, roundOnShow as whatIfRoundOnShow, renderNoRound as whatIfRenderNoRound, renderRoundChips as whatIfRenderRoundChips, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, exportHolds as whatIfExportHolds, noAbilityList as whatIfNoAbilityList, SEARCH_OFF_KEY as WHATIF_SEARCH_OFF_KEY, parseSearchOff as whatIfParseSearchOff, searchOffText as whatIfSearchOffText, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory } from "./whatif/history.mjs";
 import { sealsOf } from "./whatif/seals.mjs";
 import { leverShown as whatIfLeverShown, noList as whatIfNoLoadoutList, chartRounds as whatIfChartRounds, chartEnded as whatIfChartEnded } from "./whatif/loadoutPanel.mjs";
@@ -4138,7 +4138,7 @@ function initErrorHandling() {
 // runner's or the result's own; the window computes none.
 const WHATIF_DUNGEONS = dungeonsOf(actionDetailMap);
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
-const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, cutId: null, rounds: [], roundsFor: null, away: null, loadedId: null, roundsLoaded: null, charts: null, paidCol: undefined, chartsOpen: new Set(), chartsOpenable: [], noChart: [], blankCharts: [], hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
+const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, cutId: null, rounds: [], roundsFor: null, away: null, loadedId: null, roundsLoaded: null, charts: null, paidCol: undefined, chartsOpen: new Set(), chartsOpenable: [], noChart: [], blankCharts: [], chartLast: null, hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.host: where the watched search runs, 'page' or 'runner'; it stays with that search when a runner connects or goes. whatIf.page: the page's own search (whatIfPage).
 // whatIf.loadedId: the search whose report was put on show from "Earlier searches" (while whatIf.resultLoaded); whatIf.away: the watched search's own view meanwhile (whatIfAway).
 // whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
@@ -4162,7 +4162,7 @@ function whatIfDrawChartsNow() {
     if (!box) return;
     const live = whatIf.state === 'running' && whatIf.status?.state === 'running' && !whatIf.resultLoaded; // an earlier search's chart is of no running one
     const first = live && whatIf.round?.provisional === true ? whatIf.round : null;
-    if (!whatIf.rounds.length && !first && !whatIf.result?.endedByUser) { whatIf.charts?.clear(); return; }
+    if (!whatIf.rounds.length && !first && !whatIf.result?.endedByUser) { whatIf.charts?.clear(); whatIf.chartLast = null; if (!live) whatIfDrawChips(null, false); return; }
     if (!whatIf.charts) {
         const names = () => whatIfNames();
         whatIf.charts = whatIfCreateCharts(box, {
@@ -4180,6 +4180,8 @@ function whatIfDrawChartsNow() {
     const history = whatIfBuildHistory(whatIfChartRounds(whatIf.rounds), { firstLook: first && whatIfChartRounds([first]).length ? first : null, paidCol: whatIf.paidCol });
     const endedByUser = whatIfChartEnded((whatIf.result ?? whatIf.status?.partial)?.endedByUser);
     const shown = whatIfShownCharts(history, { part: live ? whatIfPartOnShow(whatIf.status) : null, open: whatIf.chartsOpen, all: whatIf.resultLoaded || !whatIf.status?.progress?.parts?.length, endedByUser });
+    whatIf.chartLast = shown.now ?? null;
+    if (!live) whatIfDrawChips(null, false);
     whatIf.charts.update(history, { show: shown.show, running, ended: whatIfEndedStages(history, { running, live, done: whatIf.resultLoaded ? whatIf.resultRunning === false : whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser });
     if (JSON.stringify([shown.openable, shown.noChart, shown.blank]) !== JSON.stringify([whatIf.chartsOpenable, whatIf.noChart, whatIf.blankCharts])) { whatIf.chartsOpenable = shown.openable; whatIf.noChart = shown.noChart; whatIf.blankCharts = shown.blank; whatIfDrawProgress(); } // the rows' Chart buttons and notes
 }
@@ -4659,10 +4661,16 @@ function whatIfDrawProgress() {
     alignNumbers();
 }
 
+// The chips over the chart. At rest they count the changes of the chart they stand over, the last one on show, and not of the round the list keeps (a finished search's is its last pick's).
+function whatIfDrawChips(round, live) {
+    const own = live ? round : whatIfChartRounds(whatIf.rounds).filter((r) => whatIfOwnStage(r.stage) === whatIf.chartLast).pop() ?? null;
+    whatIfMorphInto(document.getElementById('whatIfChips'), whatIfRenderRoundChips(own, whatIfT, live));
+}
+
 // The search rounds and the chips over the chart, both from whatIf.round while it is the running part's (panel.mjs partOnShow; before its first record a line says so), drawn in place as the progress box (a help mark keeps its hover). `live`: the search runs, so its changes are still being measured.
 function whatIfDrawRounds(live) {
     const part = live ? whatIfPartOnShow(whatIf.status) : null, round = whatIfRoundOnShow(whatIf.round, part);
-    whatIfMorphInto(document.getElementById('whatIfChips'), whatIfRenderRoundChips(round, whatIfT, live));
+    whatIfDrawChips(round, live);
     whatIfMorphInto(document.getElementById('whatIfRounds'), round ? whatIfRenderRounds(round, whatIfT, whatIfNames()) : whatIfRenderNoRound(part, whatIfT));
 }
 

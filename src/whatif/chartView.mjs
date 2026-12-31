@@ -111,16 +111,15 @@ export function endedStages(history, { running = null, live = false, done = fals
 // and the ended ones opened from their progress row (`open`, a Set of stage names). `all`: every one (a result put on show from "Earlier searches", which has no progress rows).
 // endedByUser: result.endedByUser (a stage ended before its first round finished has no chart to open).
 // Returns { show: stage -> bool, openable: the stage names a button can open, in order, noChart: the stages ended before their first round finished,
-// blank: the ended ones with nothing left to draw }.
+// blank: the ended ones with nothing left to draw, now: the stage whose chart is on show without a button (the part that runs; at rest the last one) }.
 export function shownCharts(history, { part = null, open = new Set(), all = false, endedByUser = {} } = {}) {
-
     const noChart = Object.keys(endedByUser || {}).filter((k) => endedByUser[k] === 0 && !history.stages.some((s) => ownStage(s.stage) === k && s.rounds > 0));
     // A stage that had nothing to try has no chart: no button opens it, and at rest the last one that has a chart is on show.
     const tried = history.stages.filter((s) => s.pools.some((p) => p.lines.length || p.latest.length)), names = (list) => [...new Set(list.map((s) => ownStage(s.stage)))];
     // Nor does an ended one whose every change was ruled out before it had a figure to draw: its row says so (`blank`).
     const ran = tried.filter((s) => s.rounds > 0), drawn = names(ran.filter((s) => s.pools.some((p) => p.noPayback || poolModel(p).mode !== 'empty'))), blank = names(ran).filter((n) => !drawn.includes(n)), last = names(tried).pop() ?? noChart[noChart.length - 1], now = part ? part.stage : last;
-    if (all) return { show: () => true, openable: [], noChart: [], blank: [] };
-    return { show: (stage) => ownStage(stage) === now || (open.has(ownStage(stage)) && drawn.includes(ownStage(stage))), openable: drawn.filter((n) => n !== now), noChart, blank };
+    if (all) return { show: () => true, openable: [], noChart: [], blank: [], now };
+    return { show: (stage) => ownStage(stage) === now || (open.has(ownStage(stage)) && drawn.includes(ownStage(stage))), openable: drawn.filter((n) => n !== now), noChart, blank, now };
 }
 
 const setChildren = (parent, kids) => { if (parent.childNodes.length !== kids.length || kids.some((k, i) => parent.childNodes[i] !== k)) parent.replaceChildren(...kids); };
