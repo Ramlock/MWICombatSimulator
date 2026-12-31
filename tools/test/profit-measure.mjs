@@ -1,15 +1,17 @@
 // Test: the profit measure's recording side (tools/calibration/recording.mjs) on synthetic records: days at an offset,
 // the rate and margins, export choice, the day's main fight, setup drift, and the "no recording after a day played"
 // check, which is tested both where it must warn and where it must not; and the engine of each day (tools/calibration/engines.mjs):
-// a day cut at a patch, the trend file's sections, and every pinned commit unpacked, loaded and run for a moment.
+// a day cut at a patch, the trend file's sections, and every pinned commit unpacked, loaded and run for a moment; and the recorded figure without
+// drop luck (tools/calibration/expected.mjs) on a made drop table whose mean loot is worked out by hand here.
 // Usage: node tools/test/profit-measure.mjs        Exit code 0 on pass, 1 on fail.
 import * as R from '../calibration/recording.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { ENGINES, dayParts, missingParts, addTrendLine, loadEngine, canRun } from '../calibration/engines.mjs';
+import { killRules, lootValueOfKills } from '../calibration/expected.mjs';
 let failed = 0;
 const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); if (!cond) failed++; };
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps * Math.max(1, Math.abs(b));
@@ -65,6 +67,16 @@ check('a day with no fight the simulator can run: no zone, every fight left out'
 check('a fight outside every window is counted apart', d.unmatched === 1 && d.encounters === 2);
 check('block sums per slot: loot minus foods and drinks', d.blocks[0].slots[0].post === 90 && d.blocks[1].slots[0].post === 290 && d.blocks[1].slots[1].post === 300 && near(d.blocks[0].hours, 1) && d.blocks[11].hours === 0);
 check('foods and drinks used are listed per slot', d.consumed[0].join() === '/items/cake,/items/tea');
+
+// The monsters whose loot a fight's record holds: all of a completed fight's, none of one left, lost or cut from its loot.
+const mon = (hrid, killMs) => ({ hrid, killMs }), got = [{ loot: { '/items/coin': 1 } }, { loot: {} }], nothing = [{ loot: {} }];
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+check('kills: every monster of a fight all seen killed, with loot or not', same(R.killsOf({ monsters: [mon('a', 5), mon('b', 6), mon('a', 7)], players: nothing }), { a: 2, b: 1 }));
+check('kills: a kill not seen counts when anyone got loot, no monster counts when nobody did', same(R.killsOf({ monsters: [mon('a', 5), mon('b', null)], players: got }), { a: 1, b: 1 }) && same(R.killsOf({ monsters: [mon('a', 5), mon('b', null)], players: nothing }), {}));
+check('kills: none of a fight whose loot was never recorded', same(R.killsOf({ diffSkipped: true, monsters: [mon('a', 5)], players: nothing }), {}));
+const rk = { ...rec, encounters: new Map([...rec.encounters].map(([k, x]) => [k, { ...x, kills: { a: 2, b: 1 } }])) };
+const dk = R.recordedDay(rk, '2026-12-10', value, cost);
+check('a block holds the kills of its own fights of the main fight, once for the party', same(dk.blocks[0].kills, { a: 2, b: 1 }) && same(dk.blocks[1].kills, { a: 2, b: 1 }) && dk.blocks.slice(2).every((b) => same(b.kills, {})));
 
 // Fights after a window's last snapshot belong to it (same game combat session) and stretch its hours.
 const rs = { windows: new Map(), encounters: new Map(), snapshots: [] };
@@ -133,6 +145,10 @@ check('the next line goes to the end of that section', t2 === t1 + '| 2026-12-12
 check('a backfilled old day goes to the old section', addTrendLine(t2, T[0], '| 2026-12-09 | 5 |', head, T) === t2.replace('| 2026-12-10 | 2 |\n', '| 2026-12-10 | 2 |\n| 2026-12-09 | 5 |\n'));
 const t3 = addTrendLine(old, T[2], '| 2026-12-20 | 6 |', head, T), t4 = addTrendLine(t3, T[1], '| 2026-12-11 | 3 |', head, T);
 check('a section made late goes before the later one', t4 === t1 + t3.slice(old.length));
+const wide = ['| Day | Gap | More |', '| --- | --- | --- |'];
+const t5 = addTrendLine(t2, T[1], '| 2026-12-13 | 7 | x |', wide, T);
+check('a line with a new column starts a new table below the old lines, which stay as they are', t5 === t2 + ['', ...wide, '| 2026-12-13 | 7 | x |', ''].join('\n'));
+check('the next line with that column goes to the same table', addTrendLine(t5, T[1], '| 2026-12-14 | 8 | y |', wide, T) === t5 + '| 2026-12-14 | 8 | y |\n');
 const left = (text, day) => missingParts(text, dayParts(day, T)).map((p) => p.label).join();
 check('a day with a whole line is done, both parts', left(old, '2026-12-10') === '' && left(old, '2026-12-09') === '2026-12-09');
 check('a part with its own line is done, the other is not', left(old.replace('2026-12-10', '2026-12-10 until 12:30'), '2026-12-10') === '2026-12-10 from 12:30');
@@ -151,6 +167,31 @@ for (const { commit } of ENGINES) {
         dragon.push(!!en.gameMap('actionDetailMap')['/actions/combat/dragon_planet']);
         const run = await en.runParty({ setups: [fighter], seed: 1, checkpoints: [0.2], tier: 0, zone: '/actions/combat/fly' });
         const c = run.checkpoints[0];
+        // Mean loot by hand: tier 2, a party of two. Monster A: Coin at 0.2 + 0.05 a tier, 10 to 30; Coin at 0.9, always 5 (over 1 at this tier, so 1);
+        // Coin from tier 3 on (never here); rare: Coin at 0.01, 1000 to 3000. Monster B: Coin at 0.1, always 100. A tier adds 20 % to a normal drop's rate,
+        // and before the 2026-12-23 patch 10 %: then 0.36 and 0.432 stand for 0.42 and 0.504, and 0.12 and 0.144 for 0.14 and 0.168.
+        const [ha1, ha2, hb1, hb2] = commit === ENGINES[0].commit ? [2596.8, 966, 82.8, 36] : [2679.6, 1002, 96.6, 42];
+        const monsters = (await import(pathToFileURL(path.join(en.tree, 'src', 'combatsimulator', 'data', 'combatMonsterDetailMap.json')).href)).default;
+        const coin = (dropRate, minCount, maxCount, more = {}) => ({ itemHrid: '/items/coin', dropRate, minCount, maxCount, minDifficultyTier: 0, ...more });
+        monsters['/monsters/made_a'] = { hrid: '/monsters/made_a', dropTable: [coin(0.2, 10, 30, { dropRatePerDifficultyTier: 0.05 }), coin(0.9, 5, 5), coin(1, 1e6, 1e6, { minDifficultyTier: 3 })], rareDropTable: [coin(0.01, 1000, 3000)] };
+        monsters['/monsters/made_b'] = { hrid: '/monsters/made_b', dropTable: [coin(0.1, 100, 100)], rareDropTable: [] };
+        // Player 1 made a quarter of the run's kills at drop rate x1, the rest at x1.2, with rare find x1.5; player 2 all at x1, with half the drops (level gap). Quantity +20 %.
+        const g1 = (dropRate, n) => ({ dropRate, rareFind: 1.5, dropQuantity: 0.2, deaths: { '/monsters/made_a': n } });
+        const rules = { killMultipliers: { player1: { x: g1(1, 5), y: g1(1.2, 15) }, player2: { x: { dropRate: 1, rareFind: 1, dropQuantity: 0.2, deaths: { '/monsters/made_a': 20 } } } }, debuffOnLevelGap: { player1: 0, player2: -0.5 }, numberOfPlayers: 2, difficultyTier: 2 };
+        const P = en.loadPrices(), worth = (kills) => lootValueOfKills(en, rules, kills, ['A', 'B'], P);
+        // A x 100, player 1: Coin (25 x 0.42 + 75 x 0.504) x 20 x 1.2 / 2 = 579.6; the sure 5: 100 x 5 x 1.2 / 2 = 300; rare 100 x 0.015 x 2000 x 1.2 / 2 = 1800.
+        // Player 2: 100 x 0.42 x 20 x 0.5 x 1.2 / 2 = 252; 150; 100 x 0.01 x 2000 x 0.5 x 1.2 / 2 = 600.
+        const [a1, a2] = worth({ '/monsters/made_a': 100 });
+        check(`engine ${at}: the mean loot of 100 kills is the one worked out by hand`, near(a1, ha1) && near(a2, ha2));
+        // B x 10, which the run did not meet, so shared as all its kills: player 1 (2.5 x 0.14 + 7.5 x 0.168) x 100 x 1.2 / 2 = 96.6; player 2 10 x 0.14 x 100 x 0.5 x 1.2 / 2 = 42.
+        const [b1, b2] = worth({ '/monsters/made_b': 10 }), [c1, c2] = worth({ '/monsters/made_a': 100, '/monsters/made_b': 10 });
+        check(`engine ${at}: a monster the run did not meet, and the kills of two add up`, near(b1, hb1) && near(b2, hb2) && near(c1, a1 + b1) && near(c2, a2 + b2));
+        check(`engine ${at}: no kill, no loot`, worth({}).every((x) => x === 0));
+        // The run's own kills put back in give the run's own profit but for its foods and drinks (this fighter has none).
+        const own = { setups: [fighter], tier: 0, zone: '/actions/combat/fly', seed: 1 }, ran = await killRules(en, { ...own, hours: 0.2 }), kills = {};
+        for (const g of Object.values(ran.killMultipliers.player1)) for (const [m, n] of Object.entries(g.deaths)) kills[m] = (kills[m] || 0) + n;
+        const [mine] = lootValueOfKills(en, ran, kills, ['A'], P);
+        check(`engine ${at}: a run's own kills are worth that run's loot`, mine > 0 && near(mine / ran.hours * 24, c.players.A.profitAfterTaxPerDay, 1e-6));
         check(`engine ${at} runs a fight and gives the figures the measure reads`, c.encounters > 0 && [c.encountersPerHour, c.party.profitPerDay, c.party.profitAfterTaxPerDay, c.party.rareAfterTaxPerDay, c.players.A.profitAfterTaxPerDay].every(Number.isFinite));
     } catch (err) { check(`engine ${at}: ${err.message}`, false); }
 }
@@ -162,7 +203,7 @@ try {
     const day = '2026-12-28', [d0] = R.dayBounds(day), members = { 1: fighter, selected: [1] };
     const lineOf = (type, key, data) => JSON.stringify({ v: 1, seen: `${day}T12:00:00`, rec: { type, key, data: { server: 'live', ...data } } });
     const recWin = (from, hours, zone) => lineOf('window', 'win:' + from, { startedAt: d0 + from * H, endedAt: d0 + (from + hours) * H, combatStartTime: zone, zone, difficultyTier: 0, numberOfPlayers: 1, battles: 1, players: [{ slot: 0, stats: { abilities: [] } }], group: { t: d0, export: members } });
-    const recEnc = (at, zone) => lineOf('encounter', 'enc:' + at, { startedAt: d0 + at * H, endedAt: d0 + at * H + 60e3, combatStartTime: zone, players: [{ slot: 0, loot: { '/items/coin': 1000 }, consumablesUsed: {} }] });
+    const recEnc = (at, zone) => lineOf('encounter', 'enc:' + at, { startedAt: d0 + at * H, endedAt: d0 + at * H + 60e3, combatStartTime: zone, monsters: [{ hrid: '/monsters/fly', killMs: 5e3 }], players: [{ slot: 0, loot: { '/items/coin': 1000 }, consumablesUsed: {} }] });
     const lab = [recWin(1, 5, '/actions/labyrinth/explore'), recEnc(2, '/actions/labyrinth/explore')], fly = [recWin(8, 2, '/actions/combat/fly'), recEnc(8.5, '/actions/combat/fly'), recEnc(9.5, '/actions/combat/fly')];
     const tool = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'calibration', 'profit.mjs');
     const prices = path.resolve(path.dirname(tool), 'marketplace-2026-11-03.json');
@@ -172,11 +213,14 @@ try {
         writeFileSync(path.join(dir, 'combat-2026-12.jsonl'), lines.join('\n') + '\n');
         const run = spawnSync(process.execPath, [tool, '--combat', dir, '--setups', dir, '--out', path.join(dir, 'out'), '--trend', trend, '--utc-offset', '-3', '--days', day, '--prices', prices, '--seeds', '2', '--hours', '0.2'], { encoding: 'utf8' });
         if (run.status) console.log(run.stdout, run.stderr);
-        return { code: run.status, line: existsSync(trend) ? readFileSync(trend, 'utf8').split('\n').find((l) => l.startsWith(`| ${day} |`)) ?? '' : '' };
+        const detail = path.join(dir, 'out', 'days', `${day}.json`);
+        return { code: run.status, detail: existsSync(detail) ? JSON.parse(readFileSync(detail, 'utf8')) : null, line: existsSync(trend) ? readFileSync(trend, 'utf8').split('\n').find((l) => l.startsWith(`| ${day} |`)) ?? '' : '' };
     };
     const only = measure('only', lab), mixed = measure('mixed', [...lab, ...fly]);
     check('a day of Labyrinth alone: a line saying so, exit 0', only.code === 0 && only.line.includes('| none the simulator can run |') && only.line.includes('5.0 h of labyrinth left out: the simulator cannot run it'));
     check('a Labyrinth day with a shorter fight it can run: that fight measured, the Labyrinth hours left out, exit 0', mixed.code === 0 && mixed.line.includes('| fly T0 1p | 2.0 h, 2, 2 |') && mixed.line.includes('5.0 h of labyrinth left out') && !/NaN|n\/a/.test(mixed.line));
+    const w = mixed.detail?.withoutLuck, one = w?.recorded.value / 24; // two fights in two hours: one fly an hour
+    check('the day has its figure without drop luck, for the party and each player, in the detail and the line', one > 0 && one < 1000 && near(w.recorded.margin, 0) && near(mixed.detail.perPlayer.A.withoutLuck.recorded.value, w.recorded.value) && near(w.gap.value, w.recorded.value - mixed.detail.afterTax.predicted.value) && mixed.line.split('|').length === only.line.split('|').length && mixed.line.split('|').length === 14);
 } finally { rmSync(tmp, { recursive: true, force: true }); }
 
 process.exit(failed ? 1 : 0);

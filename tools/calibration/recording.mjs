@@ -84,6 +84,15 @@ export function usesOf(p, fightMs) {
     return used;
 }
 
+// The monsters whose loot a fight's record holds: { monsterHrid: count }. A fight gives its loot when it is completed, so all its monsters count, one whose
+// kill was not seen too, once all are seen killed or anyone got loot; a fight left or lost gives none, and a diffSkipped one's loot was never recorded.
+export function killsOf(d) {
+    const out = {}, monsters = d.monsters || [];
+    const completed = !d.diffSkipped && (monsters.every((m) => m.killMs != null) || (d.players || []).some((p) => Object.keys(p.loot || {}).length));
+    if (completed) for (const m of monsters) out[m.hrid] = (out[m.hrid] || 0) + 1;
+    return out;
+}
+
 // Streams the recording files once and keeps what the measure needs for the given days (live server only).
 // Returns { encounters: Map key -> enc, windows: Map id -> longest window snapshot, snapshots: [{t, comFlat}], exports: Map id -> {t, party} }.
 export async function readRecording(files, days) {
@@ -107,7 +116,7 @@ export async function readRecording(files, days) {
                 sessions.add(d); // also a fight of another day: its false end can reach into these
                 if (!(d.startedAt >= lo && d.startedAt < hi)) continue;
                 encounters.set(o.rec.key, {
-                    key: o.rec.key, startedAt: d.startedAt, endedAt: d.endedAt, combatStartTime: d.combatStartTime,
+                    key: o.rec.key, startedAt: d.startedAt, endedAt: d.endedAt, combatStartTime: d.combatStartTime, kills: killsOf(d),
                     players: (d.players || []).map((p) => ({ slot: p.slot, loot: p.loot || {}, consumablesUsed: usesOf(p, d.endedAt - d.startedAt) })),
                 });
                 continue;
@@ -173,7 +182,7 @@ function stretchedWindows(rec) {
 // One day of the recording, valued with value(loot) -> {post, pre, rarePost} and cost(consumablesUsed) -> number:
 // the day's main fight (zone, tier, party size with the most recorded hours), its hours from the windows (each
 // running to its last encounter's end), and per
-// 1-hour block and per player slot the summed values. Other fights' hours are reported as excluded.
+// 1-hour block and per player slot the summed values (and per block the monsters killed, kills: killsOf). Other fights' hours are reported as excluded.
 // bounds: a part of the day (engines.mjs dayParts); the blocks stay the day's hours, and one the part cuts holds only its time inside.
 // canRun(zone): whether the simulator can run that fight; the day's fight is picked among those only, the others' hours are excluded
 // (runs: false). With none it can run, zone is null and only the excluded fights and their count (otherEncounters) are filled.
@@ -193,7 +202,7 @@ export function recordedDay(rec, day, value, cost, [start, end] = dayBounds(day)
     const main = wins.filter((w) => `${w.zone}|${w.tier}|${w.n}` === mainKey);
     const blocks = Array.from({ length: 24 }, (_, i) => {
         const b0 = Math.max(start, day0 + i * HOUR_MS), b1 = Math.min(end, day0 + (i + 1) * HOUR_MS);
-        return { hours: main.reduce((a, w) => a + overlap(w.startedAt, w.endedAt, b0, b1), 0) / HOUR_MS, slots: {} };
+        return { hours: main.reduce((a, w) => a + overlap(w.startedAt, w.endedAt, b0, b1), 0) / HOUR_MS, slots: {}, kills: {} };
     });
     let encounters = 0, unmatched = 0, other = 0;
     const consumed = {};
@@ -204,6 +213,7 @@ export function recordedDay(rec, day, value, cost, [start, end] = dayBounds(day)
         if (`${w.zone}|${w.tier}|${w.n}` !== mainKey) { other++; continue; }
         encounters++;
         const b = blocks[Math.floor((e.startedAt - day0) / HOUR_MS)];
+        for (const [h, k] of Object.entries(e.kills || {})) b.kills[h] = (b.kills[h] || 0) + k;
         for (const p of e.players) {
             const s = (b.slots[p.slot] ??= { post: 0, pre: 0, rarePost: 0, cons: 0 });
             const v = value(p.loot), c = cost(p.consumablesUsed);

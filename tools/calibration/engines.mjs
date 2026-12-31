@@ -15,7 +15,7 @@ export const ENGINES = [
     { from: null, commit: '30b9984a3906a4929850303d6f857dbd50be34ac' }, // before the 2026-12-23 patch: its src/ is the same as at the tag rules-before-2026-12-23
     { from: '2026-12-24T02:02:00Z', commit: 'e591a2bdbe2d7406ba502aa11f23ceb7589b3c60' }, // the 2026-12-23 patch: tag rules-from-2026-12-23; it holds 5a6c6f92, the live game's data and rules of that patch
 ];
-export const NEEDS = ['runParty', 'loadPrices', 'dropValue', 'consumableCost', 'rareTableItems'];
+export const NEEDS = ['runParty', 'loadPrices', 'dropValue', 'consumableCost', 'rareTableItems', 'metrics'];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -42,7 +42,7 @@ export function missingParts(text, parts) {
 }
 
 // The trend text with a day's line at the end of its engine's section; the section is made, with the table's head, when it is not there yet.
-// Every other line stays as it is.
+// Every other line stays as it is. A section whose last table has other columns (written before a column was added) gets a new table below it.
 export function addTrendLine(text, engine, line, tableHead, engines = ENGINES) {
     const lines = text.replace(/\n+$/, '').split('\n');
     const at = (e) => { const h = headingOf(e); return h ? lines.findIndex((l) => l === h || l.startsWith(h + ',')) : 0; };
@@ -54,7 +54,9 @@ export function addTrendLine(text, engine, line, tableHead, engines = ENGINES) {
     }
     let last = next - 1;
     while (last > start && !lines[last].startsWith('|')) last--;
-    lines.splice(last + 1, 0, line);
+    let top = last;
+    while (top > start && lines[top - 1].startsWith('|')) top--;
+    lines.splice(last + 1, 0, ...(lines[top] === tableHead[0] ? [] : ['', ...tableHead]), line);
     return lines.join('\n') + '\n';
 }
 
