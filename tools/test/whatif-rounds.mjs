@@ -333,6 +333,33 @@ const goal = 'profit';
     check(e.state === 'near' && e.why.out === 'near' && e.why.runs === 8 && e.why.bar === 10 && e.why.pct === 0.12 && e.why.round === 7, 'run limit: the saved entry says so, with the bar, its share and the runs', JSON.stringify([e.state, e.why]));
 }
 
+// The narrowing of a dungeon's foods and coffees (eliminate's `narrow`): at each number of runs only the best estimates of a player go on ('behind').
+{
+    const at = (id, q, k, extra = {}) => { const c = cand(id, q, 50, 0, extra); c.est.seeds = Array.from({ length: k }, (_, i) => i + 1); return c; }; // +- 150: nothing here beats anything
+    const narrow = [{ runs: 2, keep: 4 }, { runs: 4, keep: 2 }], E = (list, extra = {}) => R.eliminate(list, { goal, mult: 3, bars: new Map(), ties: new Map(), narrow, ...extra }), on = (list) => list.filter((c) => !c.out).map((c) => c.id).join();
+    const six = (k) => [at('a', 1, k), at('b', 6, k), at('c', 3, k), at('d', 5, k), at('e', 2, k), at('f', 4, k)], more = (list, k) => { for (const c of list) if (!c.out) c.est.seeds = Array.from({ length: k }, (_, i) => i + 1); };
+    let s = six(1); E(s); check(on(s) === 'a,b,c,d,e,f', 'narrowing: before the first step everything goes on');
+    s = six(2); const pool = E(s)[0];
+    check(on(s) === 'b,c,d,f' && s[0].out === 'behind' && s[4].out === 'behind' && s[0].behindOf.runs === 2 && s[0].behindOf.keep === 4 && pool.changes.length === 4, 'narrowing: at 2 runs the 4 best estimates go on, the others are behind', on(s));
+    more(s, 3); E(s); check(on(s) === 'b,c,d,f', 'narrowing: nothing more between two steps');
+    more(s, 4); E(s); check(on(s) === 'b,d' && s[2].behindOf.runs === 4 && s[2].behindOf.keep === 2, 'narrowing: at 4 runs the 2 best', on(s));
+    s = six(2); E(s, { narrow: null }); check(on(s) === 'a,b,c,d,e,f', 'narrowing: none unless it is asked for');
+    s = [...six(4)]; s[1].est.seeds = [1]; E(s); check(on(s) === 'a,b,c,d,e,f', 'narrowing: a step waits for every set in the running');
+    s = [...six(4)]; s[0].est.seeds = [1, 2]; s[0].status = 'paused'; E(s); check(on(s) === 'b,d', 'narrowing: one set aside (it gets no runs) does not hold the step back', on(s));
+    s = [...six(2), ...six(2).map((c) => ({ ...c, id: 'B' + c.id, player: 'B' }))]; E(s, { byPlayer: true, order: ['A', 'B'] });
+    check(on(s) === 'b,c,d,f,Bb,Bc,Bd,Bf', 'narrowing: each player has his own best', on(s));
+    // What a set beat stays out when that set is itself behind; and a failed winner brings neither back.
+    s = six(2); const beaten = at('low', -100, 2); beaten.out = 'beaten'; beaten.beatenBy = [s[0]]; s.push(beaten); E(s); E(s);
+    check(s[0].out === 'behind' && beaten.out === 'beaten', 'narrowing: what a set had beaten stays out when it falls behind');
+    s[1].refuted = true; const back = R.reopen(s, s[1], { goal, mult: 3, bars: new Map(), ties: new Map(), narrow });
+    check(!back.some((c) => c.id === 'a' || c.id === 'e') && s[0].out === 'behind', 'narrowing: a set that is behind does not come back when a winner fails its check', back.map((c) => c.id).join());
+    // The last ones at the run limit of such a race: about at the limit, so the race ends and the best of them has its check.
+    s = [at('x', 12, 16), at('y', 11, 16)]; const last = E(s, { bars: new Map([['A', 10]]), nearRuns: 16, tieRuns: 16 })[0];
+    check(s.every((c) => c.out === 'near') && last.changes.length === 0, 'narrowing: the last sets still about at the limit stop there, so the race ends', s.map((c) => c.out).join());
+    s = six(2); E(s); R.stampOut(s, { round: 1, stage: 'foods' }); const e = R.changeEntry({ desc: 'a', kind: 'food', ...s[0] }, { goal, n: 1 });
+    check(e.state === 'out' && e.why.out === 'behind' && e.why.runs === 2 && e.why.keep === 4 && e.why.round === 1, 'narrowing: the saved entry says how many went on and after how many runs', JSON.stringify(e.why));
+}
+
 // The bar of each player (buyer.mjs barsFrom, the function core.mjs and a script on saved runs both use): 1% of his own loot-per-user-minus-supplies mean.
 {
     const B = await import(pathToFileURL(path.join(root, 'tools/whatif/buyer.mjs')).href);

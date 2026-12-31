@@ -1342,6 +1342,12 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('every change: on the EXP goal the bar is a share of the party EXP per hour', /best case under 0\.12 % of the party(?:'|&#39;|&apos;)s EXP per hour \(.*20.*\), your Smallest gain worth showing/.test(panel.renderResult({ ...r, goal: 'exp' }, t)));
     const older = panel.renderResult({ ...r, changes: r.changes.map((c) => (c.why?.out === 'bar' ? { ...c, why: { ...c.why, pct: undefined } } : c)) }, t);
     check('every change: a result from before the field was the limit (no share saved) says the 1 % it was measured against, and does not name the field', /best case under 1 % of the buyer(?:'|&#39;|&apos;)s own profit per day \([^)]*20[^)]*\) ·/.test(older) && !older.includes(', your Smallest gain'));
+    // The two of a dungeon: behind in the foods' or coffees' race, and left out by the gear's one short run, whose figure has no range.
+    for (const l of ['en', 'pt', 'zh']) {
+        const tl = (k, v = {}) => String(lookup(locales[l], k) ?? 'MISSING ' + k).replace(/\{\{(\w+)\}\}/g, (_, n) => String(v[n])), dun = { ...r, changes: [ent('b1', 'P1', 'equip', 4, 'out', { out: 'behind', runs: 4, keep: 20, round: 3, stage: 'foods' }), ent('l1', 'P1', 'equip', 7, 'out', { out: 'look', hours: 12, keep: 100, round: 1, stage: 'screen' }, { seeds: 1, runHours: 12, party: { v: 7, pm: null }, buyer: { v: 7, pm: null } })] };
+        const rows = /<table[^>]*id="whatIfChanges"[^>]*>([^]*?)<\/table>/.exec(panel.renderResult(dun, tl))?.[1] ?? '', rowOf = (id) => ([...rows.matchAll(/<tr data-change-state[^>]*>[^]*?<\/tr>/g)].map((m) => m[0]).find((x) => x.includes(`<td>${id}</td>`)) ?? ''), whyOf = (id) => (/whatif-why">([^]*?)<\/td>/.exec(rowOf(id))?.[1] ?? '').replace(/<[^>]+>/g, '');
+        check(`every change (${l}): one behind says how many went on and after how many runs; one left out by the short run says its hours, and shows no range`, /20/.test(whyOf('b1')) && /4/.test(whyOf('b1')) && /100/.test(whyOf('l1')) && /12/.test(whyOf('l1')) && !rowOf('l1').includes('±') && !/MISSING|undefined|NaN|\{\{/.test(rowOf('b1') + rowOf('l1')), JSON.stringify([whyOf('b1'), whyOf('l1'), rowOf('l1').slice(0, 500)]));
+    }
     check('every change: the figure is value ± margin', /data-change-state="leader"[^]*?±/.test(list));
     // Every row under its player and kind: a never-raced change keeps its own player and kind; only an entry with truly no player is ownerless,
     // and "Other" only for a kind outside CHANGE_KINDS. The unknown-cost reason does not repeat itself.
@@ -1354,7 +1360,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('every change: the unknown-cost reason reads "unknown cost: <note>", or just "unknown cost" when the note is empty or says the same', why('ap') === 'unknown cost: no seller' && why('aq') === 'unknown cost' && why('ar') === 'unknown cost', JSON.stringify(['ap', 'aq', 'ar'].map(why)));
     const old = panel.renderResult({ ...r, changes: undefined }, t);
     check('an old result (no saved entries) opens with the note, and no list', /data-changes-old/.test(old) && !/id="whatIfChanges"/.test(old));
-    for (const l of ['pt', 'zh']) check(`every change: the strings exist in ${l}`, ['list', 'listNote', 'old', 'figure', 'stateCol', 'current', 'at', 'why.bar', 'why.payback', 'why.beaten', 'why.tied', 'why.apart', 'why.apartBare', ...panel.CHANGE_KINDS.map((k) => 'kind.' + k), 'state.out', 'state.leader', 'state.contending', 'state.paused', 'state.refuted'].every((k) => typeof lookup(locales[l], 'result.ch.' + k) === 'string'));
+    for (const l of ['pt', 'zh']) check(`every change: the strings exist in ${l}`, ['list', 'listNote', 'old', 'figure', 'stateCol', 'current', 'at', 'why.bar', 'why.payback', 'why.beaten', 'why.tied', 'why.behind', 'why.look', 'why.apart', 'why.apartBare', ...panel.CHANGE_KINDS.map((k) => 'kind.' + k), 'state.out', 'state.leader', 'state.contending', 'state.paused', 'state.refuted'].every((k) => typeof lookup(locales[l], 'result.ch.' + k) === 'string'));
 }
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

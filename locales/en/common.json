@@ -531,6 +531,8 @@
                     "payback": "cannot pay back within {{days}}, even at its best",
                     "beaten": "beaten by {{by}}",
                     "tied": "tied with {{by}}",
+                    "behind": "behind the best {{keep}} after {{n}} runs, so not measured further",
+                    "look": "one run of {{hours}} h only: behind the best {{keep}} there, so not measured further",
                     "apart": "unknown cost: {{note}}",
                     "apartBare": "unknown cost"
                 }

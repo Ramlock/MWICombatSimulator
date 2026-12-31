@@ -24,7 +24,7 @@ const FOOD = { op: 'food', item: '/items/apple_yogurt' }, COFFEE = { op: 'drink'
 function alice(r, stage) {
     const last = r.rounds.filter((x) => x.stage === stage).at(-1), pool = last.pools.filter((p) => p.key.startsWith('Alice:')).flatMap((p) => p.leaders);
     const best = r.result.best[stage].Alice, near = pool.filter((l) => l.status === 'near').map((l) => l.id), mine = r.result.changes.filter((c) => c.player === 'Alice');
-    return { near, standing: pool.filter((l) => l.status !== 'near').length, best, near2: mine.filter((c) => c.state === 'near').map((c) => c.id), leader: mine.filter((c) => c.state === 'leader').map((c) => c.id), leftOut: r.result.notConfirmed.filter((c) => c.player === 'Alice').map((c) => c.id), ops: r.result.baselineOps.filter((o) => o.player === 'Alice') };
+    return { near, standing: pool.filter((l) => l.status !== 'near').length, best, near2: mine.filter((c) => c.state === 'near').map((c) => c.id), nearRuns: mine.filter((c) => c.state === 'near').map((c) => c.why.runs), leader: mine.filter((c) => c.state === 'leader').map((c) => c.id), leftOut: r.result.notConfirmed.filter((c) => c.player === 'Alice').map((c) => c.id), ops: r.result.baselineOps.filter((o) => o.player === 'Alice') };
 }
 const brief = (r, stage) => { const a = alice(r, stage); return JSON.stringify({ ...a, best: { ...a.best, items: a.best?.items?.map((x) => x.item ?? x) } }).slice(0, 900); };
 
@@ -37,7 +37,7 @@ for (const [name, base] of [['foods', FOOD], ['coffees', COFFEE], ['foods in a d
     check(['Bob', 'Cara'].every((p) => yes.result.best[stage][p].unchanged), `${name}: a player whose every change loses stays as he is`);
     const no = await run({ ...base, loot: -15_000, luck: 24_000 }), b = alice(no, stage);
     check(b.near.length >= 1 && b.standing === 0 && b.best.unchanged === true && !b.ops.length, `${name}: one that only looked good on the search's runs is not taken`, brief(no, stage));
-    check(b.near2.length === b.near.length && !b.leftOut.length && no.outcome.stopped === false, `${name}: it stays listed as about at the limit, in no left-out list, and the search ends`, brief(no, stage));
+    check(b.near2.length === b.near.length && !b.near.some((id) => b.leftOut.includes(id)) && b.nearRuns.every((n) => n === (base.dungeon ? 16 : 8)) && no.outcome.stopped === false, `${name}: it stays listed as about at the limit after ${base.dungeon ? 16 : 8} runs, in no left-out list, and the search ends`, brief(no, stage));
 }
 
 // Stopped inside that check and resumed: the same end.

@@ -19,6 +19,8 @@ const abilityDetailMap = gameMap('abilityDetailMap');
 export const LOOK = { hours: 3, keep: 100 }; // the short look before a race: one run each, the best rows go on
 export const FILL_KEEP = 100; // the foods or the coffee sets of a character that go on from the same look
 export const RACE_HOURS = 12;
+// The race of the foods or coffee sets (rounds.mjs narrowTo): 2 runs for all, 4 for the best 40 of a character, 8 for the best 20, 16 (--tie-runs) for the best 5; the best of those gets the check.
+export const FILL_STEPS = [{ runs: 2, keep: 40 }, { runs: 4, keep: 20 }, { runs: 8, keep: 5 }];
 export const AURA_KEEP = 30; // the splits of the auras that go on from their short look
 export const AGAIN_ROWS = 300;
 export const PARTY_KEEP = 5; // the loadouts of a character that get the final check

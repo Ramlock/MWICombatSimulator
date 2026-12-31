@@ -1056,7 +1056,7 @@ function changesBlock(result, t, shown, td) {
         if (!w) return esc(t('result.ch.state.' + e.state));
         const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) }), goal = goalOf(e, result), bar = isDungeonGoal(goal) || byWave(e) ? w.bar / (result.partySize || 1) : w.bar;
         const by = (w.by || []).map(name).join(', ');
-        const main = w.out === 'bar' ? t(goalKey(goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', goal), { bar: num(bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by });
+        const main = w.out === 'bar' ? t(goalKey(goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', goal), { bar: num(bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by, keep: num(w.keep), n: num(w.runs), hours: num(w.hours) });
         return main + ' · ' + at;
     };
     const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];

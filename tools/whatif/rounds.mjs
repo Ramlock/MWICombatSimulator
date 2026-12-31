@@ -207,9 +207,9 @@ export function acceptTakes(live, gainOf, { byPlayer, players, locked, cmp }) {
 //    even its best case cannot pay back in time. A free candidate is never cut this way, or
 //  - (profit goal) the upper end of the party's own gain is below 0: the current setup beats it, whatever its buyer saves (partyLoses below).
 // A change that none of these put out stops being measured at the run limit when it is still about at the bar (stopNear below): `out` 'near'.
-// `out` is kept on the candidate ('beaten' | 'bar' | 'payback' | 'tied' | 'near'), who returns inside the race (the caller clears it when a new race starts) only
+// `out` is kept on the candidate ('beaten' | 'bar' | 'payback' | 'tied' | 'near' | 'behind'), who returns inside the race (the caller clears it when a new race starts) only
 // as a 'tied' one whose A goes out or a 'beaten' one whose beaters have all left (releaseOut below), or as a 'beaten' or 'tied' one of a pool whose winner fails
-// its pick check (reopen below); a 'bar', 'payback' or 'near' one never does. The current setup is worked out again every round. A refuted candidate (it failed the pick check) and a time-only lever (never picked) take no
+// its pick check (reopen below); a 'bar', 'payback', 'near' or 'behind' (narrowTo) one never does. The current setup is worked out again every round. A refuted candidate (it failed the pick check) and a time-only lever (never picked) take no
 // part. Returns one entry per pool, in the pool order: { key, player, changes: the changes still standing, noChange: the current setup is
 // standing, size }. A pool with one change and no current setup has its last candidate standing; one with the current setup alone ends as
 // "no change".
@@ -240,6 +240,17 @@ function tieOf(list, { goal, mult, ties, tieRuns = 0 }) {
     if (!Number.isFinite(hi) || !(width > 0 || long)) return;
     if (others.every((b) => b.player === A.player && (long || (hi - rawLo(b, goal, mult) < width && rawHi(b, goal, mult) - lo < width)))) for (const b of others) { b.out = 'tied'; b.tiedTo = A; }
 }
+// The narrowing of a dungeon's foods and coffees (`narrow`, loadoutparty.mjs FILL_STEPS: [{ runs, keep }], the runs rising; none elsewhere): many sets of one player that long runs would
+// hardly tell apart, so the runs go to fewer and fewer of them. Once every set in the running has `runs` runs, only the `keep` best estimates of its pool go on; the others go out as 'behind'
+// (`behindOf`: the runs and how many went on). That says nothing sure about any one of them: it did not lose, its place is better spent. The best at the end still has the pick check. A set
+// set aside by the contention test does not hold the step back (it gets no runs). What a set that is behind had beaten stays out, as for a tied one (hasLeft).
+function narrowTo(list, { goal, mult, narrow }) {
+    const live = list.filter((c) => !c.out), runs = Math.min(...live.filter((c) => c.status !== 'paused').map((c) => (c.est && !c.est.look ? c.est.seeds?.length ?? 0 : 0)));
+    const step = narrow?.findLast((s) => runs >= s.runs);
+    if (!step || live.length <= step.keep || !Number.isFinite(runs)) return;
+    const v = new Map(live.map((c) => [c, bounds(c, goal, mult).v]));
+    for (const c of [...live].sort((a, b) => v.get(b) - v.get(a) || (a.id < b.id ? -1 : 1)).slice(step.keep)) { c.out = 'behind'; c.behindOf = { runs, keep: step.keep }; }
+}
 // The one place that brings a change back into the race without a failed pick check: its `out` is cleared. Used by eliminate() after every cut and by the race
 // after the pick check refutes a leader. Returns the changes that came back.
 //  - 'tied': it comes back when its A has gone out (any `out`) or been refuted.
@@ -251,7 +262,7 @@ function tieOf(list, { goal, mult, ties, tieRuns = 0 }) {
 //    another change that beats it now puts it back out; its contention status is cleared, as in reopen().
 // The chain is followed: a change that comes back stands again, so what it had put out itself stays out while it stands and comes back if it leaves in its turn, in
 // the same round or a later one. The changes to bring back are picked before any is, so the order of the list decides nothing.
-const hasLeft = (e) => e.refuted || (!!e.out && e.out !== 'tied');
+const hasLeft = (e) => e.refuted || (!!e.out && e.out !== 'tied' && e.out !== 'behind');
 export function releaseOut(cands) {
     const back = cands.filter((c) => (c.out === 'tied' && c.tiedTo && (c.tiedTo.out || c.tiedTo.refuted)) || (c.out === 'beaten' && c.beatenBy?.every(hasLeft)));
     for (const c of back) { if (c.out === 'beaten') c.status = undefined; c.out = undefined; c.tiedTo = undefined; c.beatenBy = undefined; }
@@ -316,7 +327,7 @@ export function partyLoses(c, { goal, mult }) {
 // `current` false: the current setup is no candidate (severalEnd below: whole loadouts at one level, which only another loadout can beat).
 // `oneBeater`: a change is judged against the highest lower end alone and keeps that one in `beatenBy`: who goes out is the same, and thousands of changes do
 // not each hold a list of thousands.
-export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), ties = new Map(), payLimit = 0, nearRuns = 0, tieRuns = 0, order = [], current = true, oneBeater = false }) {
+export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), ties = new Map(), payLimit = 0, nearRuns = 0, tieRuns = 0, narrow = null, order = [], current = true, oneBeater = false }) {
     const groups = new Map();
     for (const c of cands) {
         if (c.refuted || c.timeOnly) continue;
@@ -341,6 +352,7 @@ export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(
             for (const c of list) if (!c.out) { const by = beaters(c); if (by.length) { c.out = 'beaten'; c.beatenBy = by; } }
             stopNear(list, { goal, mult, bars, nearRuns });
         } while (releaseOut(list).length);
+        narrowTo(list, { goal, mult, narrow });
         tieOf(list, { goal, mult, ties, tieRuns });
         pools.push({ key, player: byPlayer ? list[0].player : null, changes: list.filter((c) => !c.out), noChange: current && !inRace().some((e) => e !== CURRENT && spanOf(e, goal, mult).lo > 0), size: list.length });
     }
@@ -461,7 +473,7 @@ export function stampOut(cands, { round, stage, bars = new Map(), barPct, payLim
     for (const c of cands) {
         if (!c.out) { delete c.outAt; continue; }
         if (c.outAt && c.outAt.out === c.out) continue;
-        c.outAt = { out: c.out, round, stage, ...(c.out === 'bar' || c.out === 'near' ? { bar: c.out === 'near' ? nearBar(bars, c.player) : bars.get(c.player) ?? null, pct: barPct } : {}), ...(c.out === 'near' ? { runs: c.est?.seeds?.length ?? null } : {}), ...(c.out === 'payback' ? { payLimit } : {}) };
+        c.outAt = { out: c.out, round, stage, ...(c.out === 'bar' || c.out === 'near' ? { bar: c.out === 'near' ? nearBar(bars, c.player) : bars.get(c.player) ?? null, pct: barPct } : {}), ...(c.out === 'near' ? { runs: c.est?.seeds?.length ?? null } : {}), ...(c.out === 'payback' ? { payLimit } : {}), ...(c.out === 'behind' ? c.behindOf : {}) };
     }
 }
 // The one saved entry of a change: its latest figure (the party gain per user `party` and, on the profit goal, the buyer's net `buyer`, each { v, pm } with pm

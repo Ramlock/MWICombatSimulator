@@ -25,6 +25,7 @@ import { drinkFillCands } from './drinkfill.mjs';
 import { dropChainStates } from './pools.mjs';
 import { rowsOf, rowOps, resultRows } from './oneperslot.mjs';
 import { nearPickOf, reachesLimit } from './nearpick.mjs';
+import { GEAR_LOOK, needsGearLook, gearGoOn } from './gearlook.mjs';
 import { tMult, dfOf, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf, stampOut, changeEntry, leadersFirst, severalEnd, severalBest } from './rounds.mjs';
 import { mergeProbes, triggerCands, localCands, zoneCharges, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
 import { chargeNote } from '../../src/whatif/trigger-words.mjs';
@@ -32,7 +33,7 @@ import { skillCands, skillReport, parseSkillLeft } from './levers/skills.mjs';
 import { upgradeCands, ownedAbilities, booksChange, LEVER_NAMES as UPGRADE_LEVERS } from './levers/houses.mjs'; // houses, abilitylevels, books (phase 3)
 import { booksForPlayer, bookSlotNow, BOOKS_FIRST_HOURS } from './books.mjs'; // the books stage: ability books and switches, judged by the measuring loop
 import { searchLoadout, KEEP, MAX_RUNS, TANK_SETS, MEASURE } from './loadoutsearch.mjs'; // the loadout stage: whole ability sets
-import { searchParty, partyCheck, stepsOf, partyRows, optionsOf, LOOK as PARTY_LOOK, FILL_KEEP, RACE_HOURS, PARTY_KEEP, PARTY_SCHEDULE } from './loadoutparty.mjs'; // a dungeon's: the whole party, its auras first
+import { searchParty, partyCheck, stepsOf, partyRows, optionsOf, LOOK as PARTY_LOOK, FILL_KEEP, FILL_STEPS, RACE_HOURS, PARTY_KEEP, PARTY_SCHEDULE } from './loadoutparty.mjs'; // a dungeon's: the whole party, its auras first
 import { finalCheck, confirmRow, loadoutNow, soonestFirst, batched, rowOf as loadoutRowOf } from './loadoutfinal.mjs'; // its best ones at the character's real levels, with books
 import { precisions } from './ladder.mjs';
 import { shrineCands, parseSteps as parseShrineSteps, parseCap as parseShrineCap } from './levers/shrines.mjs'; // guild shrines
@@ -105,6 +106,8 @@ export async function main(settings, seams) {
     const frontFirst = Number(arg('leaders-first', 1)) > 0; // the last decision's leaders get their next run before the other changes (rounds.mjs leadersFirst; 0 = the order the changes were built in)
     const look = lookOptions(arg, { unitH }); // the short first look before round 1 of a race that asks for one (the drinks): --look-runs (5, 0 = none) runs of --look-hours (2)
     const fillKeep = Number(arg('fill-keep', FILL_KEEP)); // (a dungeon) the foods or coffee sets of a player that race after their short look
+    const fillSteps = Number(arg('fill-steps', 1)) > 0 ? FILL_STEPS : null; // (a dungeon) their race narrows step by step (rounds.mjs narrowTo), its run limit where it ends (--tie-runs); 0 = it races as a planet's does
+    const gearKeep = Number(arg('gear-keep', GEAR_LOOK.keep)); // (a dungeon) the gear rows of each order that race after one run of 12 hours of every row (gearlook.mjs; 0 = every row races)
     const maxRounds = Number(arg('max-rounds', 0)); // rounds per race (0 = no limit: the search ends by stop, --max-minutes, or when nothing can still help)
     const finK = Number(arg('confirm-seeds', 16)); // seeds of the pick check, the foods and drinks confirmation, the final confirmation (and a trigger refinement's judgement)
     const finH = Number(arg('confirm-hours', dungeonOf(gameMap('actionDetailMap')[zoneOf(arg('zone', '/actions/combat/infernal_abyss'))]) ? 50 : 300)); // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours); 50 in a dungeon, whose runs are steadier
@@ -1004,7 +1007,8 @@ export async function main(settings, seams) {
         const it = slotItem(applyOps(setups0, base), o.player, o.slot);
         return it ? { item: it.itemHrid, level: it.enhancementLevel + o.delta } : null;
     };
-    async function race(cands, base, { stage, byPlayer, onRefute, onRound, onEnd, onBack, reopenFor = [], failedSets = new Set(), left = null, extraRows = null, asCheck = false, several = null, withLook = false, hours = unitH }) {
+    async function race(cands, base, { stage, byPlayer, onRefute, onRound, onEnd, onBack, reopenFor = [], failedSets = new Set(), left = null, extraRows = null, asCheck = false, several = null, withLook = false, narrow = null, hours = unitH }) {
+        const nearLimit = several ? 0 : narrow && nearRuns ? Math.max(nearRuns, tieRuns) : nearRuns; // a race that narrows stops its last sets where it would call them tied, not before: its steps come first
         const H = hours, bk = keyOf(base), n = setups0.length, raceAt = ++raceNo, hoursBefore = unitH;
         unitH = H;
         rankFor(base); // until round 1 has its runs (below)
@@ -1051,7 +1055,7 @@ export async function main(settings, seams) {
         // The leaders this race's pick check left out, by ending (the round record's candidates.leftOut, the Search rounds table).
         const leftOutBy = { loss: 0, small: 0, unsure: 0 };
         const fallBack = (failed, limits) => {
-            const back = reopen(cands, failed, { goal, mult: pauseMult, byPlayer, ...limits, payLimit, nearRuns, tieRuns, order: players });
+            const back = reopen(cands, failed, { goal, mult: pauseMult, byPlayer, ...limits, payLimit, nearRuns: nearLimit, tieRuns, narrow, order: players });
             stageBack += back.length;
             console.log(`  ${stage}: ${failed.desc} left out by its pick check; ${back.length ? `back in the race: ${back.map((c) => c.desc).join(', ')}` : 'nothing it had put out comes back'}`);
             onBack?.(failed, back);
@@ -1186,7 +1190,7 @@ export async function main(settings, seams) {
             // The elimination rule (rounds.mjs eliminate): per pool, the changes and the current setup; who is out leaves the race (c.out), until what put it out has left (releaseOut).
             // The bar of each player is worked out from the base runs this round already has (no run of its own).
             const barsNow = several ? { bars: new Map(), ties: new Map(), current: false, oneBeater: true } : barsOf(base, maxK * baseMult);
-            const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, ...barsNow, payLimit: several ? 0 : payLimit, nearRuns: several ? 0 : nearRuns, tieRuns: several ? 0 : tieRuns, order: players });
+            const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, ...barsNow, payLimit: several ? 0 : payLimit, nearRuns: nearLimit, tieRuns: several ? 0 : tieRuns, narrow, order: players });
             stampOut(cands, { round: stageRound, stage, bars: barsNow.bars, barPct: minGainPct, payLimit }); // why each change that is out went out (result.changes)
             const cont = contention(active.filter((c) => !c.out), { K: leadersK, mult: pauseMult, goal, byPlayer, rank: rankFirst, order: players });
             // The progress row and the table follow the cut at once, not after the leaders' check below (which may take minutes): "In the running" and
@@ -1244,7 +1248,7 @@ export async function main(settings, seams) {
             // race: which race of the search this is, counted from 1 (a stage races again after a failed check, from round 1); a resumed search counts them alike.
             const rec = { round: stageRound, stage, race: raceAt, simHours: wallH, simHoursAll: [...cache.values()].reduce((a, r) => a + r.hours, 0), unitHours: H, coverage, pauseMult, leadersK, goal, readingMin: readMin, ...(several ? { several: { keep: several.keep, maxRuns: several.maxRuns } } : {}),
                 candidates: { total: cands.length, contending: counts.contending, paused: counts.paused, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => c.out && c.out !== 'near').length, near: counts.near, locked: lockedBy.size, leftOut: { ...leftOutBy } },
-                nearRuns, limit: limitOf(barsNow.bars, cands),
+                nearRuns: several ? nearRuns : nearLimit, limit: limitOf(barsNow.bars, cands),
                 // rangeWidth: the width (high minus low, per user per day) of the pool's top leader's range (none while its figure is a rough one); rangeWidthPrev: the same pool's width one round
                 // earlier of this race (absent on the stage's first round, or when that round had no range). Computed here once; the panel only prints them.
                 pools: poolsNow.map((p) => {
@@ -1344,13 +1348,49 @@ export async function main(settings, seams) {
         });
         rankBy(measureOf(ownGoal, ranked));
         for (const list of asked) {
-            for (const c of list) { const cp = runOf(c); c.lookFigure = goal === 'profit' ? (c.buyers ?? [c.player]).reduce((a, p) => a + lootOf(cp) / setups0.length - suppliesOf(cp, p), 0) : metric(cp); }
+            for (const c of list) c.lookFigure = lookFigureOf(c, runOf(c));
             const go = new Set();
             for (const c of [...list].sort((a, b) => b.lookFigure - a.lookFigure)) if (go.size < keep) go.add(unitOf(c));
             for (const c of list) if (!go.has(unitOf(c))) c.out = 'look';
         }
         const left = cands.filter((c) => c.out !== 'look');
         console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${stage}, short look by ${goal}: ${left.length} of ${cands.length} rows left after runs of ${h} h`);
+        return left;
+    }
+    // What a look ranks a row by, from its one run: on the profit goal the buyer's share of the loot less his own supplies.
+    const lookFigureOf = (c, cp) => (goal === 'profit' ? (c.buyers ?? [c.player]).reduce((a, p) => a + lootOf(cp) / setups0.length - suppliesOf(cp, p), 0) : metric(cp));
+    // The look of a dungeon's gear race (gearlook.mjs), before every such race: a Change moves what each row is worth, so each race looks again. A time-only row is always measured (it
+    // is shown, never picked). A row left out has no run of the race: it is in the result's list of changes with the figure of its one run and no range, unless a race measured it before.
+    // Resolves to the rows that race, or null on a stop.
+    async function gearLooked(cands, base, stage) {
+        for (const c of cands) if (c.out === 'look') c.out = undefined;
+        const asked = cands.filter((c) => !c.timeOnly && !c.refuted), costs = asked.map((c) => ({ cost: c.cost.cost })), h = GEAR_LOOK.hours;
+        if (!needsGearLook(costs, gearKeep)) return cands;
+        const seeds = seedsFor(GEAR_LOOK.baseRuns, lookOffset), opsOf = (c) => [...base, ...c.ops], runOf = (c) => cpOf(opsOf(c), seeds[0], h);
+        report({ stage, look: true, candidatesLeft: cands.length, runsDone: 0, runsPlanned: asked.length });
+        const ran = await ensure([...seeds.map((seed) => ({ ops: base, seed, h, tag: 'look' })), ...asked.map((c) => ({ ops: opsOf(c), seed: seeds[0], h, tag: 'look' }))]);
+        delete progress.look;
+        if (!ran) return null;
+        const baseCps = seeds.map((s) => cpOf(base, s, h)), mean = (f) => baseCps.reduce((a, cp) => a + f(cp), 0) / baseCps.length;
+        rankBy(measureOf(ownGoal, [{ rows: [...asked.map((c) => runsOf([runOf(c)])), runsOf(baseCps)], keep: 1 }]));
+        const now = new Map(), rows = [];
+        for (const c of asked) {
+            await breathe();
+            const who = (c.buyers ?? [c.player]).join();
+            if (!now.has(who)) now.set(who, mean((cp) => lookFigureOf(c, cp)));
+            c.lookFigure = lookFigureOf(c, runOf(c)) - now.get(who);
+            rows.push({ id: c.id, cost: c.cost.cost, gain: c.lookFigure });
+        }
+        const go = gearGoOn(rows, gearKeep), party = goal === 'profit' ? mean(lootOf) : 0;
+        for (const c of asked) if (!go.has(c.id)) {
+            c.out = 'look';
+            const was = changeLog.get(c.id);
+            if (was && was.why?.out !== 'look') continue;
+            const gain = goal === 'profit' ? lootOf(runOf(c)) - party : c.lookFigure, one = { ...c, est: { gain, se: NaN, ...(goal === 'profit' ? { net: c.lookFigure, netSe: NaN } : {}), seeds: [seeds[0]], look: h }, outAt: { out: 'look', round: 1, stage, hours: h, keep: gearKeep } };
+            changeLog.set(c.id, { ...changeEntry(one, { goal, n: setups0.length, coverage }), ...(goal !== ownGoal ? { rankedBy: goal } : {}) });
+        }
+        const left = cands.filter((c) => c.out !== 'look');
+        console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${stage}, short look by ${goal}: ${left.length} of ${cands.length} rows left after one run of ${h} h each`);
         return left;
     }
     async function lookedRace(cands, base, stage, several) {
@@ -1464,7 +1504,7 @@ export async function main(settings, seams) {
                 if (!open) return stop(result);
                 const racing = open;
                 for (;;) {
-                    const res = await race(open, start, { stage: kind, byPlayer: true, onRefute: refute, onRound, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), withLook: kind === 'drinks', ...(dungeon ? { hours: RACE_HOURS } : {}) });
+                    const res = await race(open, start, { stage: kind, byPlayer: true, onRefute: refute, onRound, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), withLook: kind === 'drinks', ...(dungeon ? { hours: RACE_HOURS, narrow: fillSteps } : {}) });
                     if (!res) return stop(result);
                     // A player whose race ended with nothing standing, only fillings stopped at the run limit: the best of them is checked in the place of a pick (nearpick.mjs), once. A Skip leaves him as he is.
                     const atLimit = new Set(res.skipped ? [] : players.filter((p) => !res.locked.has(p)).map((p) => nearPickOf(open.filter((c) => c.player === p), rankFirst)).filter(Boolean));
@@ -1807,7 +1847,9 @@ export async function main(settings, seams) {
                 refusePick(c, c, p, { inRace: true });
                 publish(result);
             };
-            const res = await race(cur, baseOps, { stage: at, byPlayer: false, onRefute: refuteStep, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), failedSets: failedAt(baseOps), left: (p) => (p in budgets ? budgets[p] - (spent[p] ?? 0) : 0), extraRows: step < maxSteps ? bookRows : null });
+            const racers = dungeon ? await gearLooked(cur, baseOps, at) : cur;
+            if (!racers) return stop(result);
+            const res = await race(racers, baseOps, { stage: at, byPlayer: false, onRefute: refuteStep, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), failedSets: failedAt(baseOps), left: (p) => (p in budgets ? budgets[p] - (spent[p] ?? 0) : 0), extraRows: step < maxSteps ? bookRows : null });
             if (!res) return stop(result);
             // From here until its pick is taken (takeStep) or left out (the next race), the Change's work is its check on its row (checkOn): the original base the
             // first step's single rows need, a trigger pick's refinement and its measurement, a budget-group race, the pick check itself. A race that picked

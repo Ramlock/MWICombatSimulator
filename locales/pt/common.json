@@ -529,6 +529,8 @@
                     "payback": "não se paga em {{days}}, nem no melhor caso",
                     "beaten": "superada por {{by}}",
                     "tied": "empatada com {{by}}",
+                    "behind": "atrás das {{keep}} melhores depois de {{n}} execuções, então não é mais medida",
+                    "look": "só uma execução de {{hours}} h: ficou atrás das {{keep}} melhores nela, então não é mais medida",
                     "apart": "custo desconhecido: {{note}}",
                     "apartBare": "custo desconhecido"
                 }
