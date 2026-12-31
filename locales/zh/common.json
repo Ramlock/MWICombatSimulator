@@ -326,6 +326,7 @@
         "stop": "停止",
         "resume": "继续",
         "earlier": "以往的搜索",
+        "earlierNone": "还没有以往的搜索。",
         "earlierOnShow": "这是以往的搜索。",
         "backToSearch": "返回当前搜索",
         "storeFull": "浏览器没有足够的空间保存这次搜索。请在磁盘有更多空间后再试。",

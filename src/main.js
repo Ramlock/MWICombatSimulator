@@ -4980,6 +4980,9 @@ function whatIfDrawList() {
     }));
     const at = keep ? whatIf.earlier.findIndex((r) => r.id === keep.id && r.host === keep.host && r.kind === keep.kind) : -1;
     if (at >= 0) select.selectedIndex = at;
+    const show = document.getElementById('buttonWhatIfLoad'); // with no earlier search there is nothing to show
+    show.disabled = select.disabled = !whatIf.earlier.length;
+    show.title = select.title = whatIf.earlier.length ? '' : whatIfT('earlierNone');
 }
 
 // Show a saved search or run of places: the one picked in "Earlier searches", or `entry` ({ id, host, stopped }: a place's [Open] in the places table).

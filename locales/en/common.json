@@ -327,6 +327,7 @@
         "stop": "Stop",
         "resume": "Resume",
         "earlier": "Earlier searches",
+        "earlierNone": "No earlier search yet.",
         "earlierOnShow": "This is an earlier search.",
         "backToSearch": "Return to the current search",
         "storeFull": "The browser has no space left to store this search. Try again once the disk has more space.",
