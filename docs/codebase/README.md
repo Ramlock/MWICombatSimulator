@@ -1,6 +1,6 @@
 # MWI Combat Simulator — codebase documentation
 
-Documents upstream `testing` at commit `95db2f6` of `https://github.com/shykai/MWICombatSimulatorTest.git`, the code the live site `https://shykai.github.io/MWICombatSimulatorTest/dist/` is built from. Describes what the code does today, without fixes or judgments. All `path:line` references are relative to the repo root at that commit. `UNCLEAR:` marks what could not be determined.
+What the code of this fork does today, without fixes or judgments. The engine, inputs, results and data pages were checked against the code of release 1.1.2 (2026-12-31). Pages point to a function by name and file, never by line number. `upstream` is `https://github.com/shykai/MWICombatSimulatorTest.git`, branch `testing`.
 
 ## Files
 
@@ -19,7 +19,7 @@ Documents upstream `testing` at commit `95db2f6` of `https://github.com/shykai/M
 - `results-and-profit.md`: what `SimResult` counts; drop, revenue, expense and profit arithmetic and its assumptions.
 - `profit-measure.md`: `tools/calibration/profit.mjs`, the simulator's predicted daily profit against the Combat Tracker's recorded profit, day by day with 99 % margins, and the check for a day played with no recording.
 - `game-data.md`: one row per file in `src/combatsimulator/data/`, with unused fields.
-- `observed-gaps.md`: unused data, dead code, TODOs, hard-coded constants, ignored inputs.
+- `observed-gaps.md`: unused data, dead code, hard-coded constants, ignored inputs.
 - `game-data-fields.md`: where the game sends each kind of character data (message, field path), for our read-only exporter; why the HTML is not a source.
 - `whatif-gear.md`: the what-if in level 95 gear: the gear rule, the repeat loop, the runner's run and its record.
 - `whatif-places.md`: the what-if over places (zones and tiers): the place list, the first, second and closing looks, the survival rule, the cut, the runner's run of places and its record.
@@ -27,6 +27,8 @@ Documents upstream `testing` at commit `95db2f6` of `https://github.com/shykai/M
 - `whatif-runner.md`: the local what-if runner (runs the optimizer at the lowest priority for the public page), its interface, who may ask it, and the optimizer's per-player budget, progress, stop and result fields.
 - `whatif-loadout.md`: the ability loadout search: which abilities each class may use, the full sets, the cast orders, the trigger values, the search over them, the final check at real levels with books and payback, the whole party together in a dungeon, its blocks in the window.
 - `combat-tracker.md`: the live damage panel (what it counts, whose buffs were in a hit, how it watches the recorder, where it is kept); how the game draws damage numbers (notes kept from the per-player colouring, removed in userscript 0.6.0).
+- `toolasha-loot-tracker.md`: how Toolasha tracks combat loot and what our exporter can read; `loot-capture-snippet.md`: the console script that captured the messages for it.
+- `guild-chat.md`: how the game delivers guild chat (research and a proposal).
 
 `js/i18n.js` is the i18next translation setup (about 1.3 MB of strings). `dist/` is the committed webpack build the site serves.
 
@@ -37,7 +39,7 @@ index.html + src/main.js (UI, state, rendering)
    │ postMessage {type:"start_simulation", players[], zone|labyrinth, simulationTimeLimit, extra}
    ▼
 src/worker.js ──(all zones / labyrinths)── src/multiWorker.js → one src/worker.js per task, pooled
-   │ builds Zone/Labyrinth, Player.createFromDTO, extra buffs
+   │ src/simSetup.js: Zone/Labyrinth, players, talismans, extra buffs (shared with the What-if)
    ▼
 CombatSimulator.simulate (discrete-event loop over a min-heap of events, ns time)
    │ events → CombatUtilities.processAttack / abilities / consumables / regen
@@ -45,7 +47,7 @@ CombatSimulator.simulate (discrete-event loop over a min-heap of events, ns time
 SimResult (counts only: kills, deaths, damage, XP, consumables, mana, time alive)
    │ postMessage {type:"simulation_result", simResult} (+ progress every 1000 events)
    ▼
-src/main.js: kills/h, XP/h, drops (calcDropMaps from kill counts), prices → revenue, expenses, profit
+src/main.js: kills/h, XP/h, drops (calcDropMaps, src/combatsimulator/lootPricing.js), prices → revenue, expenses, profit
 ```
 
-The engine never rolls item drops or prices anything; drops and profit are computed in `src/main.js` from kill counts and consumable counts after the run.
+The engine never rolls item drops or prices anything; after the run, drops are computed in `src/combatsimulator/lootPricing.js` from the kills and their multipliers, and profit in `src/main.js`.
