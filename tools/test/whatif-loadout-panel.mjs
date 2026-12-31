@@ -77,7 +77,10 @@ const race = (stage, more = {}) => ({ stage, runsPlanned: 100, runsDone: 40, can
     const h = panel.renderRounds(round, t, names), text = plain(h);
     check('rounds: the leaders in order, by the game\'s names, and why there is no gain', /data-loadout-rounds/.test(h) && text.indexOf('Critical Aura, Toxic Pollen, Entangle') > 0 && text.indexOf('Speed Aura, Toxic Pollen, Rejuvenate') > text.indexOf('Critical Aura') && text.includes(texts.en.loadout.noFigure), text);
     check('rounds: no gain of the common level is shown', !/98[78]|87[67]/.test(h), h);
-    check('the chart leaves its rounds and its ended stages out', L.chartRounds([round, { stage: 'screen' }]).length === 1 && JSON.stringify(L.chartEnded({ 'loadout sets 1': 0, screen: 2 })) === '{"screen":2}' && L.chartEnded(undefined) === undefined);
+    check('rounds: with no figure of how far each stands behind, an older runner\'s, no column is made for it', !/data-behind/.test(h));
+    const far = structuredClone(round); Object.assign(far.pools[0].leaders[0], { behind: 0, behindLow: null, behindHigh: null }); Object.assign(far.pools[0].leaders[1], { behind: -120000, behindLow: -190000, behindHigh: -50000 });
+    const f = panel.renderRounds(far, t, names), ft = plain(f);
+    check('rounds: each loadout\'s distance behind the best one with its margin, and the best one named so', (f.match(/data-behind/g) || []).length >= 1 && /-120/.test(ft) && /±/.test(ft) && !/98[78]|87[67]/.test(f), ft);
     check('no "so far" row in the chosen changes comes from its rounds', panel.soFarSteps(round, { stage: 'loadout sets 1' }).length === 0);
 }
 

@@ -107,19 +107,23 @@ export function endedStages(history, { running = null, live = false, done = fals
     return (stage) => stage !== running && (live || done || stage !== last);
 }
 
-// Which stages' charts are on screen: the one of the part on show (`part`, panel.mjs partOnShow) and no other's, also while it has none yet; with no such part (nothing runs) the last stage's;
-// and the ended ones opened from their progress row (`open`, a Set of stage names). `all`: every one (a result put on show from "Earlier searches", which has no progress rows).
-// endedByUser: result.endedByUser (a stage ended before its first round finished has no chart to open).
-// Returns { show: stage -> bool, openable: the stage names a button can open, in order, noChart: the stages ended before their first round finished,
-// blank: the ended ones with nothing left to draw, now: the stage whose chart is on show without a button (the part that runs; at rest the last one) }.
-export function shownCharts(history, { part = null, open = new Set(), all = false, endedByUser = {} } = {}) {
+// Which rows of Search progress are open (each with its own chart and list), and what the others have to open. By itself one row is open: the part on show (`part`, panel.mjs partOnShow), also
+// while it has no figure yet; with no such part (nothing runs) the last race that tried something. `open`: null for that, or the Set of stage names the player opened by hand: then exactly those.
+// `parts`: the rows, [{ stage, state, tried (it had something to try) }]; a done one that sent no record at all is an older runner's (`old`). `all`: every stage (a search with no rows to open).
+// endedByUser: result.endedByUser (a stage ended before its first round finished has nothing to open).
+// Returns { show: stage -> bool, openable: the stage names a row can open, in order, opened: the ones that are open, noChart: the stages ended before their first round finished,
+// blank: the ended ones whose every change was ruled out before it had a figure, old, now: the stage that is open by itself }.
+export function shownCharts(history, { part = null, open = null, all = false, endedByUser = {}, parts = [] } = {}) {
     const noChart = Object.keys(endedByUser || {}).filter((k) => endedByUser[k] === 0 && !history.stages.some((s) => ownStage(s.stage) === k && s.rounds > 0));
-    // A stage that had nothing to try has no chart: no button opens it, and at rest the last one that has a chart is on show.
     const tried = history.stages.filter((s) => s.pools.some((p) => p.lines.length || p.latest.length)), names = (list) => [...new Set(list.map((s) => ownStage(s.stage)))];
-    // Nor does an ended one whose every change was ruled out before it had a figure to draw: its row says so (`blank`).
-    const ran = tried.filter((s) => s.rounds > 0), drawn = names(ran.filter((s) => s.pools.some((p) => p.noPayback || poolModel(p).mode !== 'empty'))), blank = names(ran).filter((n) => !drawn.includes(n)), last = names(tried).pop() ?? noChart[noChart.length - 1], now = part ? part.stage : last;
-    if (all) return { show: (stage) => names(tried).includes(ownStage(stage)) || noChart.includes(ownStage(stage)), openable: [], noChart: [], blank: [], now };
-    return { show: (stage) => ownStage(stage) === now || (open.has(ownStage(stage)) && drawn.includes(ownStage(stage))), openable: drawn.filter((n) => n !== now), noChart, blank, now };
+    const ran = tried.filter((s) => s.rounds > 0), drawn = names(ran.filter((s) => s.part || s.pools.some((p) => p.old || p.noPayback || poolModel(p).mode !== 'empty'))), blank = names(ran).filter((n) => !drawn.includes(n));
+    const now = part ? part.stage : names(tried.filter((s) => !s.part)).pop() ?? names(tried).pop() ?? noChart[noChart.length - 1];
+    if (all) return { show: (stage) => names(tried).includes(ownStage(stage)) || noChart.includes(ownStage(stage)), openable: [], opened: [], noChart: [], blank: [], old: [], now };
+    // A row that waits has nothing to open, also while a resumed search has yet to come back to it.
+    const canOpen = (n) => !parts.length || parts.some((r) => r.stage === n && !['waiting', 'skipped'].includes(r.state));
+    const openable = [...drawn.filter(canOpen), ...(part && part.stage !== null && part.row?.state === 'running' && !drawn.includes(part.stage) ? [part.stage] : [])], opened = open ? openable.filter((n) => open.has(n)) : openable.filter((n) => n === now);
+    const old = !history.stages.length ? [] : parts.filter((r) => r.stage !== null && r.state === 'done' && r.tried && r.stage !== part?.stage && !history.stages.some((s) => ownStage(s.stage) === r.stage) && !noChart.includes(r.stage)).map((r) => r.stage);
+    return { show: (stage) => opened.includes(ownStage(stage)), openable, opened, noChart, blank, old, now };
 }
 
 const setChildren = (parent, kids) => { if (parent.childNodes.length !== kids.length || kids.some((k, i) => parent.childNodes[i] !== k)) parent.replaceChildren(...kids); };
@@ -165,8 +169,8 @@ export function createChartHost(container, opts) {
         const note = block.note, box = block.box;
         // Nothing to draw yet: the bare frame (axes, the 0 level) while figures are still to come, no chart at all once the stage has ended.
         const empty = model.mode === 'empty';
-        box.hidden = empty && block.ended;
-        note.textContent = [empty && !pool.noPayback ? t(block.ended ? 'chart.noFiguresEnded' : 'chart.noFigures') : block.firstLook ? t('chart.firstLook') : '',
+        box.hidden = empty && (block.ended || !!pool.old);
+        note.textContent = [pool.col === 'behind' && !pool.old ? t('rows.behindNote') : '', pool.old ? t('rows.old') : empty && !pool.noPayback ? t(['gain', 'figure'].includes(pool.col) ? 'rows.unmeasured' : block.ended ? 'chart.noFiguresEnded' : 'chart.noFigures') : block.firstLook ? t('chart.firstLook') : '',
             model.column.some((c) => c.rough) ? t('chart.legendRough', { n: FIGURE_MIN_SEEDS }) : '', model.column.some((c) => c.near && Number.isFinite(c.value)) ? t('chart.legendNear') : '',
             pool.noPayback ? t(pool.noPayback === 1 ? 'chart.noPaybackOne' : 'chart.noPayback', { n: pool.noPayback }) : ''].filter(Boolean).join(' ');
         note.hidden = note.textContent === '';
@@ -180,7 +184,7 @@ export function createChartHost(container, opts) {
         chart.$view = {
             xMax: model.xMax, sepX: colored ? layout.sepX : NaN, pulse: new Set(model.column.filter((c) => c.pulse).map((c) => c.id)),
             levels: [
-                { value: 0, text: opts.format(0), color: THEME.zero, dash: [] },
+                { value: 0, text: pool.col === 'behind' ? t('rows.best') : opts.format(0), color: THEME.zero, dash: [] },
                 ...(Number.isFinite(model.toBeat) ? [{ value: model.toBeat, text: t('chart.toBeat') + ' ' + format(model.toBeat), color: TO_BEAT_LINE, dash: [2, 4] }] : []),
                 ...limitLevels(model.limit, t, format),
             ],
@@ -190,7 +194,7 @@ export function createChartHost(container, opts) {
         x.min = model.xMin; x.max = colored ? layout.xEnd : model.xMax;
         x.title = { display: true, text: t('chart.round'), color: THEME.text }; // renewed on every draw, as the y title is: a language change redraws the chart
         x.ticks.stepSize = Math.max(1, Math.ceil((model.xMax - model.xMin) / 12)); x.ticks.includeBounds = false; // a tick per round (or every few), none at the column's odd end
-        const title = (payback ? t('chart.paybackUp', { col: t('rounds.col.payback') }) : t(model.col === 'buyerNet' ? 'col.buyerGain' : 'col.partyGain'));
+        const title = (payback ? t('chart.paybackUp', { col: t('rounds.col.payback') }) : t({ buyerNet: 'col.buyerGain', behind: 'rows.behind', gain: 'rows.gain', figure: 'rows.figure' }[model.col] ?? 'col.partyGain'));
         const next = { min: model.axis.min, max: model.axis.max };
         y.reverse = model.reverse; y.title = { display: true, text: title, color: THEME.text };
         y.ticks = { color: THEME.text, includeBounds: false, callback: (v) => (v === 0 ? opts.format(0) : empty ? '' : format(v)) }; // a bare frame has no scale yet, only its 0
@@ -248,7 +252,7 @@ export function createChartHost(container, opts) {
     }
 
     return {
-        // history: buildHistory's result. ctx: { running (the stage name that runs now, or null), ended (stage name -> true when the stage has ended), flying (candidate ids with a run in flight), endedByUser (result.endedByUser), show (stage name -> whether its chart is on screen, shownCharts; left out: all) }.
+        // history: buildHistory's result. ctx: { running (the stage name that runs now, or null), ended (stage name -> true when the stage has ended), flying (candidate ids with a run in flight), endedByUser (result.endedByUser), show (stage name -> whether its chart is on screen, shownCharts; left out: all), around (stage name -> { before, after }, nodes drawn over and under its charts; left out: none) }.
         update(history, ctx = {}) {
             const flying = new Set(ctx.flying || []), wanted = new Set(), order = [];
             const rows = history.stages.map((s) => ({ ...s, note: null }));
@@ -260,20 +264,22 @@ export function createChartHost(container, opts) {
                 if (!stageEl) { stageEl = document.createElement('div'); stageEl.className = 'whatif-chart-stage'; stageEl.dataset.stage = s.stage; stageEl.append(Object.assign(document.createElement('div'), { className: 'whatif-chart-stagehead small' })); stages.set(s.stage, stageEl); }
                 const head = stageEl.firstChild, running = ctx.running === s.stage;
                 head.replaceChildren(); const b = document.createElement('b'); b.textContent = opts.stageLabel(s.stage); head.append(b);
-                head.append(' · ' + (s.rounds ? t(s.rounds === 1 ? 'chart.roundsOne' : 'chart.rounds', { n: s.rounds }) : '') + (running ? (s.rounds ? ' · ' : '') + t('chart.running') : ''));
+                if (!s.part) head.append(' · ' + (s.rounds ? t(s.rounds === 1 ? 'chart.roundsOne' : 'chart.rounds', { n: s.rounds }) : '') + (running ? (s.rounds ? ' · ' : '') + t('chart.running') : ''));
                 if (s.note) { head.textContent = s.note; head.className = 'whatif-chart-stagehead small whatif-dim'; } else head.className = 'whatif-chart-stagehead small';
                 wanted.add(s.stage); order.push(stageEl);
-                const kids = [head];
+                const around = ctx.around?.(s.stage); // { before, after }: the row's chips and its list, for a row whose list stands with its chart
+                const kids = [head, ...(around ? [around.before] : [])];
                 for (const pool of s.pools) {
                     const block = blockFor(stageEl, s.stage, pool);
                     if (block.pool.col !== pool.col) block.axis = null; // another column: its axis does not slide from the old one's
                     block.pool = pool; block.flying = running ? flying : new Set(); block.firstLook = s.firstLook; block.ended = !running && !!ctx.ended?.(s.stage);
-                    block.title.textContent = (pool.player ? pool.player + ' · ' : '') + t('rounds.pool.' + pool.kind);
+                    block.title.textContent = (pool.player && pool.col !== 'behind' ? pool.player + ' · ' : '') + t('rounds.pool.' + (pool.col === 'behind' ? 'behind' : pool.kind));
                     drawSwitch(block);
                     const hadChart = !!block.chart;
                     draw(block, hadChart);
                     kids.push(block.el); wanted.add(block.id);
                 }
+                if (around) kids.push(around.after);
                 setChildren(stageEl, kids);
             }
             setChildren(container, order);

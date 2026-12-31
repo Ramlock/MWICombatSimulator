@@ -138,6 +138,8 @@ try {
     await sleep(800);
     await t.visit('places: a place\'s search on show');
     await report(t, 'a run of places');
+    const rowPresses = await t.js(`__walk.rowsPressed()`);
+    check(`rows of Search progress were opened and closed by the button and by the row (${rowPresses} presses)`, rowPresses > 20);
     say('states seen: ' + Object.keys(await t.js(`__walk.seen`)).sort().join(', '));
 } catch (err) { check('the walk goes on to its end', false, err.stack); } finally { await b.close(); site.close(); if (runner) await runner.close(); try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a file is still held */ } }
 finish();

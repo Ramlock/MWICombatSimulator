@@ -20,7 +20,7 @@ const source = NAMES.map(cut).join('\n');
 function makeWindow(runner) {
     const timers = [], win = {};
     win.top = win;
-    const whatIf = { searchId: null, host: 'runner', state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pending: null, rounds: [], roundsFor: null, away: null, loadedId: null, roundsLoaded: null, pl: {}, chartsOpen: new Set(), chartsOpenable: [], view: 'search', open: true, turn: 0, retry: null, round: null };
+    const whatIf = { searchId: null, host: 'runner', state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pending: null, rounds: [], roundsFor: null, away: null, loadedId: null, roundsLoaded: null, pl: {}, rowsOpen: null, rows: null, rowNow: null, view: 'search', open: true, turn: 0, retry: null, round: null };
     const element = { innerHTML: '', hidden: false, querySelectorAll: () => [] }, back = { hidden: true };
     const env = {
         whatIf, window: win, document: { getElementById: (id) => (id === 'whatIfBack' ? back : element), querySelectorAll: () => [] },

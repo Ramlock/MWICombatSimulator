@@ -62,7 +62,7 @@ const { check, end } = createCheck();
     check(sets.length === 175 && beaten.length === 165 && beaten.every((x) => x.beatenBy), `melee: every loadout tried is kept, with the one that beat it (${beaten.length} out)`);
     const left = r.rounds.filter((x) => x.stage === 'loadout sets 1').map((x) => x.candidates.contending + x.candidates.paused);
     check(left.length < 3 && left.pop() === 10 && left.every((n) => n > 10), 'melee: the stage ends as soon as ten stand, before the 4 runs', JSON.stringify([left, l.stages[0]]));
-    check(mostRuns(r) <= 4 && r.rounds.every((x) => x.pools.every((p) => p.leaders.every((w) => w.readingSeeds === 0))), 'melee: at most 4 runs each, none on fresh seeds', String(mostRuns(r)));
+    check(mostRuns(r) <= 4 && r.rounds.filter((x) => !x.part).every((x) => x.pools.every((p) => p.leaders.every((w) => w.readingSeeds === 0))), 'melee: at most 4 runs each, none on fresh seeds', String(mostRuns(r)));
     const parts = r.lastProgress.parts.map((p) => `${p.kind}:${p.index}:${p.state}`);
     check(parts[0] === 'loadout-sets:1:done' && parts[1] === 'loadout-orders:1:done' && !parts.some((p) => p.startsWith('loadout-specials')), 'melee: a progress row for each stage', parts.join());
 }

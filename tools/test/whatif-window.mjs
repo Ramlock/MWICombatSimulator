@@ -525,7 +525,7 @@ try {
         const rec = (stage, n, leaders, key = 'Player 1:free') => ({ round: n, stage, simHours: 100 * n, coverage: 0.99, candidates: { total: 8, contending: 6, paused: 2, refuted: 0, locked: 0 }, pools: [{ key, size: 8, contending: 6, paused: 2, sortedBy: 'buyerNet', leaders }] });
         const foodsRecs = [1, 2, 3, 4, 5].map((n) => rec('foods', n, [row('a', 1000 + 20 * n, 400 - 40 * n, 8), row('b', 700 + 10 * n, 450 - 50 * n, 8), row('c', 300 + 30 * n, 500 - 60 * n, 8, { desc: 'Player 1 food: blueberry_donut -> strawberry_donut, apple_gummy -> orange_gummy (trigger kept)' }), row('d', 200, 300, 8, { status: 'paused', desc: 'Player 1 drinks: empty -> wisdom_coffee' })]));
         const screenRecs = [rec('screen', 1, [row('a', 50, 30, 8)], 'free')];
-        const canvasInk = (stage, pool) => js(`(() => { const c = document.querySelector('#whatIfCharts .whatif-chart[data-stage="${stage}"][data-pool="${pool}"] canvas'); if (!c) return -1; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n; })()`);
+        const canvasInk = (stage, pool) => js(`(() => { const c = document.querySelector(':is(#whatIfCharts, #whatIfMore) .whatif-chart[data-stage="${stage}"][data-pool="${pool}"] canvas'); if (!c) return -1; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n; })()`);
         check('chart: nothing is drawn before a round record arrives (no empty canvas)', await js(`document.querySelectorAll('#whatIfCharts canvas').length === 0`));
         savedRounds = [...foodsRecs, ...screenRecs];
         pendingRounds = [...foodsRecs, ...screenRecs];
@@ -567,15 +567,20 @@ try {
         inFlightNow = { runs: 0, ids: [] };
         check('chart: no run in flight: no note and no pulse', await until(`!/in flight/.test(document.getElementById('whatIfProgress').textContent) && Chart.getChart(document.querySelector('#whatIfCharts .whatif-chart[data-stage="foods"] canvas')).$view.pulse.size === 0`, 4000));
         inFlightNow = null; raceProgress = false; progressStage = 'screen';
-        // With the progress rows on screen only the running stage's chart stands; an ended stage's opens and closes with the button of its row.
+        // With the progress rows on screen the running row alone is open; an ended one opens and closes with its button or a click on the row, its chart and its list under the running one's.
         {
-            const blocks = `[...document.querySelectorAll('#whatIfCharts .whatif-chart')].map((c) => c.dataset.stage).sort().join()`, button = `document.querySelector('#whatIfProgress [data-whatif-chart="foods"]')`;
+            const blocks = `[...document.querySelectorAll('#whatIfCharts .whatif-chart, #whatIfMore .whatif-chart')].map((c) => c.dataset.stage).sort().join()`, isOpen = (v) => `document.querySelector('#whatIfProgress [data-whatif-chart="foods"]')?.getAttribute('aria-expanded') === '${v}'`, moreList = `[...document.querySelectorAll('#whatIfMore [data-list-stage]')].map((e) => e.dataset.listStage + ':' + e.querySelectorAll('tr[data-cand]').length).join()`, button = `document.querySelector('#whatIfProgress [data-whatif-chart="foods"]')`;
             chartParts = [{ kind: 'foods', index: 0, state: 'done', runsPlanned: 48, runsDone: 48, round: 5, contending: 4, paused: 2, dropped: 2, runs: 48, simHours: 500 }, { kind: 'screen', index: 0, state: 'running', runsPlanned: 48, runsDone: 12, round: 1, contending: 6, paused: 2, dropped: 0, runs: 12, simHours: 100 }];
-            check('chart button: with the progress rows on screen only the running stage\'s chart stands, and the ended stage\'s row has a Show chart button', await until(`${blocks} === 'screen' && ${button}?.textContent === 'Show chart'`), await js(blocks));
+            check('chart button: with the progress rows on screen only the running stage\'s chart stands, and the ended stage\'s row has a button that opens it', await until(`${blocks} === 'screen' && ${isOpen(false)}`), await js(blocks));
             await js(`${button}.click(), true`);
-            check('chart button: a press opens that stage\'s chart beside the running one, drawn, and the button reads Hide chart', await until(`${blocks} === 'foods,screen' && ${button}?.textContent === 'Hide chart' && ${button}.getAttribute('aria-pressed') === 'true'`) && (await canvasInk('foods', 'Player 1:free')) > 2000, await js(blocks));
+            check('chart button: a press opens that stage\'s chart, drawn, and its list, beside the running one', await until(`${blocks} === 'foods,screen' && ${isOpen(true)} && /^foods:[1-9]/.test(${moreList})`) && (await canvasInk('foods', 'Player 1:free')) > 2000, await js(blocks));
             await js(`${button}.click(), true`);
-            check('chart button: a second press closes it', await until(`${blocks} === 'screen' && ${button}?.textContent === 'Show chart'`), await js(blocks));
+            check('chart button: a second press closes it', await until(`${blocks} === 'screen' && ${isOpen(false)} && ${moreList} === ''`), await js(blocks));
+            await js(`document.querySelector('#whatIfProgress tr[data-whatif-row="foods"] .whatif-part-label b').click(), true`);
+            check('row: a click on it opens the same', await until(`${blocks} === 'foods,screen' && ${isOpen(true)} && /^foods:[1-9]/.test(${moreList})`), await js(blocks));
+            await js(`${button}.focus(), true`);
+            for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+            check('row: Enter on its button closes it, and the focus stays on the button', await until(`${blocks} === 'screen' && ${isOpen(false)} && document.activeElement === ${button}`), await js(blocks));
             // Foods ended by the user after round 5, drinks before their first round, a loadout part runs: the window shows that part alone (its line, then its list), and the foods' chart from its button.
             {
                 const liveWas = live, roundsWas = rounds;
@@ -583,12 +588,13 @@ try {
                 chartParts = [chartParts[0], { kind: 'drinks', index: 0, state: 'done', skipped: true, runsPlanned: 9, runsDone: 9, round: 1, contending: 6, paused: 0, dropped: 0, runs: 9, simHours: 90 }, { kind: 'loadout-sets', index: 1, player: 'Player 1', state: 'running', runsPlanned: 48, runsDone: 2, round: 1, contending: 6, paused: 0, dropped: 0, runs: 2, simHours: 100 }];
                 const listText = `document.getElementById('whatIfRounds').textContent.trim()`, chips = `document.getElementById('whatIfChips').textContent.trim()`;
                 check('a loadout part runs with no record: no chart, no list and no chips of another part, one line in their place', await until(`${listText} === 'Player 1: every loadout, same level · Waiting for the first run.' && ${blocks} === '' && ${chips} === ''`), await js(`JSON.stringify([${listText}.slice(0, 200), ${blocks}, ${chips}])`));
-                check('the ended foods have their Show chart button; the drinks, ended before their first round, have none and their row says so', await until(`${button}?.textContent === 'Show chart' && !document.querySelector('#whatIfProgress [data-whatif-chart="drinks"]') && /ended before its first round finished/.test(document.querySelector('#whatIfProgress tr[data-kind="drinks"] [data-no-chart]')?.textContent)`));
-                rounds = { round: { ...roundRec(1, 6, 900, 1100), stage: 'loadout sets 1', pools: [{ key: 'all', size: 6, contending: 6, paused: 0, sortedBy: 'reading', leaders: [row('l1', 100, 50, 2, { desc: 'Player 1 loadout fireball 60, heal 40' }), row('l2', 90, 50, 2, { desc: 'Player 1 loadout heal 40, fireball 60' })] }] }, version: 4.002 };
-                check('its first record puts its list on show, with no click, and still no chart', await until(`!!document.querySelector('#whatIfRounds [data-loadout-rounds] tr[data-cand="l1"]') && document.querySelector('#whatIfRounds [data-loadout-rounds]').getBoundingClientRect().height > 0 && ${blocks} === ''`), await js(`${listText}.slice(0, 200)`));
+                check('the ended foods have their button; the drinks, ended before their first round, have none and their row says so', await until(`${isOpen(false)} && !document.querySelector('#whatIfProgress [data-whatif-chart="drinks"]') && /ended before its first round finished/.test(document.querySelector('#whatIfProgress tr[data-kind="drinks"] [data-no-chart]')?.textContent)`));
+                rounds = { round: { ...roundRec(1, 6, 900, 1100), stage: 'loadout sets 1', pools: [{ key: 'all', size: 6, contending: 6, paused: 0, sortedBy: 'reading', leaders: [row('l1', 100, 50, 2, { behind: 0, behindLow: null, behindHigh: null, desc: 'Player 1 loadout fireball 60, heal 40' }), row('l2', 90, 50, 2, { behind: -50, behindLow: -80, behindHigh: -20, desc: 'Player 1 loadout heal 40, fireball 60' })] }] }, version: 4.002 };
+                pendingRounds = [rounds.round];
+                check('its first record puts its list and its chart on show, with no click', await until(`!!document.querySelector('#whatIfRounds [data-loadout-rounds] tr[data-cand="l1"]') && document.querySelector('#whatIfRounds [data-loadout-rounds]').getBoundingClientRect().height > 0 && ${blocks} === 'loadout sets 1' && document.querySelectorAll('#whatIfRounds [data-behind]').length === 2`), await js(`${listText}.slice(0, 200)`));
                 await shot('whatIfModal', 'whatif-part-loadout.png');
                 await js(`${button}.click(), true`);
-                check('the foods\' button opens their chart over the loadout list', await until(`${blocks} === 'foods' && ${button}?.textContent === 'Hide chart' && !!document.querySelector('#whatIfRounds [data-loadout-rounds]')`) && (await canvasInk('foods', 'Player 1:free')) > 2000, await js(blocks));
+                check('the foods\' button opens their chart and list under the loadouts\'', await until(`${blocks} === 'foods,loadout sets 1' && ${isOpen(true)} && /^foods:[1-9]/.test(${moreList}) && !!document.querySelector('#whatIfRounds [data-loadout-rounds]')`) && (await canvasInk('foods', 'Player 1:free')) > 2000, await js(blocks));
                 await shot('whatIfModal', 'whatif-part-foods-open.png');
                 await js(`${button}.click(), true`);
                 live = { ...liveWas, version: 4.003 }; rounds = { round: roundsWas.round, version: 4.004 };
@@ -896,7 +902,7 @@ try {
     // The chart of a finished search comes from its file (GET /api/results/<id>/rounds), through the same history and drawing as the live one.
     {
         const keys = () => js(`[...document.querySelectorAll('#whatIfCharts .whatif-chart')].map((c) => c.dataset.stage + '|' + c.dataset.pool).sort().join()`);
-        check('chart: the finished search still shows the charts it drew while running', await keys() === 'foods|Player 1:free,screen|free');
+        check('chart: the finished search still shows the charts it drew while running', await keys() === 'foods|Player 1:free,loadout sets 1|all,screen|free', await keys());
         await until(`document.getElementById('selectWhatIfResult').options.length > 0`);
         const before = roundsFetches;
         await js(`document.getElementById('buttonWhatIfLoad').click(), true`);

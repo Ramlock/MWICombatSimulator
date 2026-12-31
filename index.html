@@ -241,6 +241,14 @@
         .whatif-parts-table tr.whatif-part-running > td { background: rgba(61, 139, 253, .13) !important; }
         .whatif-parts-table tr.whatif-part-running > td:first-child { box-shadow: inset 3px 0 0 #3d8bfd; }
         .whatif-parts-table tr.whatif-part-waiting, .whatif-parts-table tr.whatif-part-skipped { opacity: .5; }
+        .whatif-parts-table tr[data-whatif-row] { cursor: pointer; }
+        .whatif-parts-table tr[data-whatif-row]:hover > td { background: rgba(255, 255, 255, .06); }
+        /* the rows' names stand in one line, with the button (or its empty place) before them, also where a name wraps */
+        .whatif-parts-table td.whatif-part-label, .whatif-parts-table th:nth-child(2) { padding-left: 1.5rem; }
+        .whatif-row-open { background: none; border: 0; color: #adb5bd; padding: 0; margin-left: -1.25rem; width: 1.25rem; font-size: 1rem; line-height: 1; }
+        .whatif-row-open[aria-expanded="true"] { color: #6ea8fe; }
+        .whatif-row-open:focus-visible { outline: 2px solid #6ea8fe; border-radius: .2rem; }
+        #whatIfMore .whatif-chart-stage { border-top: 1px solid #495057; padding-top: .5rem; margin-top: .75rem; }
         .whatif-parts-table td.whatif-part-btns { white-space: normal; }
         .whatif-parts-table td.whatif-part-btns .btn { display: block; margin: .1rem 0; }
         .whatif-parts-table td.whatif-part-btns .whatif-btn-slot { visibility: hidden; }
@@ -2208,11 +2216,15 @@
                         <span class="me-2" data-i18n="common:whatIf.earlierOnShow">This is an earlier search.</span>
                         <button type="button" class="btn btn-secondary btn-sm" id="buttonWhatIfBack" data-i18n="common:whatIf.backToSearch">Return to the current search</button>
                     </div>
+                    <!-- The rows of Search progress of an earlier search on show (whatIfDrawProgress in src/main.js) -->
+                    <div id="whatIfEarlierRows"></div>
                     <div id="whatIfDiff"></div>
                     <div id="whatIfResult"></div>
                     <div id="whatIfChips"></div>
                     <div id="whatIfCharts"></div>
                     <div id="whatIfRounds"></div>
+                    <!-- The other rows of Search progress that are open, each with its own chart and list -->
+                    <div id="whatIfMore"></div>
                 </div>
             </div>
         </div>

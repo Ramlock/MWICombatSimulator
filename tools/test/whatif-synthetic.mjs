@@ -108,12 +108,13 @@ const hasOp = (s, player, slot, delta) => JSON.stringify(s).includes(`"player":"
     check('together: a set of two buyers shows the payback and net of a real buyer and net, the longest payback (each on his own cost), and one tooltip line per buyer on each of its lines (of every set step with two or more buyers)', bs.length === 2 && bs.every(([, b]) => b.cost > 0 && Number.isFinite(b.payback)) && s0.payer === longest[0] && s0.payback === longest[1].payback && s0.buyerNet === longest[1].buyerNet && (html.match(/result\.setBuyer/g) || []).length === res.steps.reduce((a, s) => a + (s.buyers && Object.keys(s.buyers).length > 1 ? Object.keys(s.buyers).length * s.members.length : 0), 0), JSON.stringify({ payer: s0?.payer, payback: s0?.payback, buyers: s0?.buyers }));
     check('together: the window draws one line per player, each with their own name, and the members\' own gains in the tooltip', /data-set="2"/.test(html) && /title="result\.setMarginals/.test(html) && /<td data-set-player>Alice<\/td>/.test(html) && /<td data-set-player>Bob<\/td>/.test(html) && !/title="[^"]*&lt;/.test(html), (/title="result\.setMarginals[^"]*"/.exec(html) || [''])[0].slice(0, 300));
 }
+const raceRounds = run.rounds.filter((x) => !x.part); // a part that is no race has a record too (rowfigures.mjs, checked by whatif-row-figures.mjs)
 console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length} rounds, ${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 // No leader check that can change nothing (core.mjs needsReading): a leader whose pick check has its verdict (shown 'confirmed') takes no more reading runs in
 // that race, so its reading seeds stay where the verdict fell, never past SURE_MAX; a round in which no leader needs one makes no reading run (read on a search with no rounds ahead).
 {
     const { SURE_MAX } = await imp('tools/whatif/sure.mjs');
-    const real = run.rounds.filter((r) => !r.provisional), at = new Map(), grew = [];
+    const real = raceRounds.filter((r) => !r.provisional), at = new Map(), grew = [];
     for (const r of real) for (const l of r.pools.flatMap((p) => p.leaders)) {
         const key = `${r.stage}|${l.id}`;
         if (at.has(key) && l.readingSeeds !== at.get(key)) grew.push(`${r.stage} round ${r.round} ${l.id}: ${at.get(key)} -> ${l.readingSeeds}`);
@@ -135,7 +136,7 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
     const part = (l) => (!hasFigure(l) ? 2 : isRough(l) ? 1 : 0), cols = ['buyerNet', 'payback', 'reading'], inParts = (rows) => rows.every((l, i) => i === 0 || part(rows[i - 1]) <= part(l));
     const good = (p) => (p.leaders.some(hasFigure) ? cols.includes(p.sortedBy) && inParts(p.leaders) && builtUp(p.leaders.filter((l) => !hasFigure(l))) && p.sortPending === undefined : p.sortedBy === null && cols.includes(p.sortPending) && builtUp(p.leaders));
     // The changes stopped at the run limit ('near') follow the leaders in a list of their own; the rule below is the leaders'.
-    const pools = run.rounds.flatMap((r) => r.pools).map((p) => ({ ...p, leaders: p.leaders.filter((l) => l.status !== 'near') })).filter((p) => p.leaders.length);
+    const pools = raceRounds.flatMap((r) => r.pools).map((p) => ({ ...p, leaders: p.leaders.filter((l) => l.status !== 'near') })).filter((p) => p.leaders.length);
     check('order: in every round record each pool follows the rule (firm figures first, then rough ones, then changes with no run; build order and sortedBy null while none has a run)', pools.length > 0 && pools.every(good) && pools.every((p) => p.leaders.every((l) => Number.isInteger(l.built))), String(pools.filter((p) => !good(p)).length));
     check('order: a pool\'s range width is a firm top row\'s, never a rough one\'s', pools.filter((p) => Number.isFinite(p.rangeWidth)).every((p) => part(p.leaders[0]) === 0) && pools.some((p) => Number.isFinite(p.rangeWidth)));
     check('order: from round 1 on every listed change has a figure, some rough and some firm in one table', pools.every((p) => p.leaders.every(hasFigure)) && pools.some((p) => p.leaders.some(isRough) && !p.leaders.every(isRough)), String(pools.filter((p) => !p.leaders.every(hasFigure)).length));
@@ -182,13 +183,13 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
 }
 // The fields the window's chart reads (round records): the payback's own range on every leader row, `prev` (its place in the pool's table the round before), and progress.inFlight.
 {
-    const rows = run.rounds.flatMap((r) => r.pools.flatMap((p) => p.leaders));
+    const rows = raceRounds.flatMap((r) => r.pools.flatMap((p) => p.leaders));
     check('chart fields: every leader row has paybackLow and paybackHigh (a number or null)', rows.length > 0 && rows.every((l) => 'paybackLow' in l && 'paybackHigh' in l && [l.paybackLow, l.paybackHigh].every((v) => v === null || Number.isFinite(v))));
     const priced = rows.filter((l) => l.cost > 0 && Number.isFinite(l.netHigh) && l.netHigh > 0);
     check('chart fields: the short end of the payback is the cost over the high end of the buyer\'s gain, the long end the cost over its low end (open, null, when that is not above 0); a free row has none', priced.length > 0 && priced.every((l) => Math.abs(l.paybackLow - l.cost / l.netHigh) < 1e-6 && (l.netLow > 0 ? Math.abs(l.paybackHigh - l.cost / l.netLow) < 1e-6 && l.paybackLow <= l.paybackHigh : l.paybackHigh === null)) && rows.filter((l) => !(l.cost > 0)).every((l) => l.paybackLow === null && l.paybackHigh === null) && rows.some((l) => l.cost > 0 && l.netLow > 0), `${priced.length} priced rows`);
     check('chart fields: no payback range where there is no reading (a row with no buyer\'s gain yet)', rows.filter((l) => l.buyerNet === null).every((l) => l.paybackLow === null && l.paybackHigh === null));
     const races = []; // one list per race: a step whose set or pick failed its check races again under the same stage name, from round 1
-    for (const r of run.rounds) { if (r.round === 1) races.push([]); races.at(-1).push(r); }
+    for (const r of raceRounds) { if (r.round === 1) races.push([]); races.at(-1).push(r); }
     let firstOk = true, laterOk = true, anyPrev = false, anyNew = false;
     for (const list of races) list.forEach((r, i) => { for (const p of r.pools) { const was = i > 0 ? list[i - 1].pools.find((q) => q.key === p.key) : null; for (const l of p.leaders) {
         const place = was ? was.leaders.findIndex((x) => x.id === l.id) + 1 : 0;

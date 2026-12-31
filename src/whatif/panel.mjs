@@ -102,7 +102,7 @@ function figCell(html, t, seeds = null) {
     if (Number.isFinite(seeds) && seeds < FIGURE_MIN_SEEDS) return `<td class="num whatif-dim" title="${esc(t('rounds.needsMoreRuns'))}">—</td>`;
     return `<td class="num">${html}</td>`;
 }
-const pmCell = (v, half, t, seeds = null) => figCell(pm(v, half), t, seeds);
+export const pmCell = (v, half, t, seeds = null) => figCell(pm(v, half), t, seeds);
 // A rough figure (figure.mjs isRough): the number and its ± as they are, never "≈ 0" (nearly every range reaches 0 that early), with no gain or loss colour; its row is greyed (whatif-rough).
 export const plainFig = (v, half) => roughFig(v, half); // the same for a figure that is no gain (dungeonPanel.mjs)
 const roughFig = (v, half) => (!Number.isFinite(v) ? '—' : half > 0 ? num(fit(v, half)) + ' ± ' + marginHtml(fit(v, half), half) : num(v));
@@ -369,8 +369,8 @@ function endNote(status, t) {
 }
 
 // Progress line from GET /api/search/<id>: the runner's own fields, shown as they come.
-// `charts`: { openable: [stage names], open: Set, noChart: [stage names] } (chartView.mjs shownCharts): openable, the ended stages whose chart is not on screen by itself (their rows get a
-// button that opens and closes it); noChart, the ones ended before their first round finished (their rows say so).
+// `charts` (chartView.mjs shownCharts): { openable, opened, noChart, blank, old }, stage names: openable, the rows that open their own chart and list (by a click on the row or by its button);
+// opened, the ones that are open; noChart, the ones ended before their first round finished, blank and old: each says so in its Details, and opens nothing.
 export function renderProgress(status, t, pressed = null, stopping = false, names = null, charts = null) {
     if (!status) return '';
     const p = status.progress || {};
@@ -397,12 +397,12 @@ const fill = (t, key, params) => t(key, params);
 const plural = (t, key, n, params) => t(Number(n) === 1 ? key + 'One' : key, params);
 // A part's key (the buttons' data-whatif-part, and the pressed button main.js keeps): the same part keeps the same key across polls.
 export const partKey = (r) => r.kind + ':' + (r.index ?? 0);
-// The stage name a race part's round records go by (tools/whatif/core.mjs), or null for a part that is no race.
-const partStage = (r) => (r.kind === 'step' ? `greedy step ${r.index}` : ['foods', 'drinks', 'screen'].includes(r.kind) ? r.kind : isLoadoutPart(r) ? `${r.kind.replace('-', ' ')} ${r.index}` : null);
+// The stage name a part's round records go by (tools/whatif/core.mjs), or null for a row that is no part of its own.
+export const partStage = (r) => (r.kind === 'step' ? `greedy step ${r.index}` : ['foods', 'drinks', 'screen', 'base', 'confirmation'].includes(r.kind) ? r.kind : isLoadoutPart(r) ? `${r.kind.replace('-', ' ')} ${r.index}` : null);
 // A race over budget groups ('<stage> groups') belongs to its stage.
 export const ownStage = (stage) => String(stage).replace(/ groups$/, '');
 // The part of a running search that the charts, the list and the chips are of (the one place that decides it): the one whose picks are checked, else the one that runs, else (between two
-// parts) the last one started. { row, stage (null: a part that is no race) }, or null where no part decides: the search does not run, no part has started, or the progress has no parts.
+// parts) the last one started. { row, stage (partStage) }, or null where no part decides: the search does not run, no part has started, or the progress has no parts.
 export function partOnShow(status) {
     const parts = status?.state === 'running' && Array.isArray(status.progress?.parts) ? status.progress.parts : [];
     const started = parts.filter((r) => r.state !== 'waiting' && r.state !== 'skipped');
@@ -412,12 +412,13 @@ export function partOnShow(status) {
 // The round record the list and the chips draw: `round`, or null when it is another part's than the one on show.
 export const roundOnShow = (round, part) => (round && part && ownStage(round.stage) !== part.stage ? null : round);
 // The line in the list's place while the part on show runs and has no record yet; '' for any other.
-export const renderNoRound = (part, t) => (part && part.stage !== null && part.row.state === 'running' ? `<div class="small whatif-dim" data-no-round="${esc(part.stage)}"><b>${esc(rowLabel(part.row, t))}</b> · ${esc(t('chart.noFigures'))}</div>` : '');
-function chartButton(r, charts, t) {
+export const renderNoRound = (part, t) => (part && part.stage !== null && part.row.state === 'running' ? `<div class="small whatif-dim" data-no-round="${esc(part.stage)}"><b>${esc(rowLabel(part.row, t))}</b> · ${esc(t(['base', 'confirmation', 'loadout-party'].includes(part.row.kind) ? 'rows.atEnd' : 'chart.noFigures'))}</div>` : '');
+// The button that opens and closes a row's own chart and list, for the keyboard and as the sign that the row can be clicked; '' for a row with nothing to open.
+function rowOpener(r, label, charts, t) {
     const stage = partStage(r);
-    if (stage === null || !charts?.openable?.includes(stage)) return '';
-    const open = charts.open.has(stage);
-    return `<button type="button" class="btn btn-outline-light btn-sm py-0" data-whatif-chart="${esc(stage)}" aria-pressed="${open}">${esc(t(open ? 'progress.chartHide' : 'progress.chartShow'))}</button>`;
+    if (stage === null || r.state === 'waiting' || r.state === 'skipped' || !charts?.openable?.includes(stage)) return '';
+    const open = charts.opened.includes(stage), title = esc(t(open ? 'rows.close' : 'rows.open', { row: label }));
+    return `<button type="button" class="whatif-row-open" data-whatif-chart="${esc(stage)}" aria-expanded="${open}" aria-label="${title}" title="${title}">${open ? '▾' : '▸'}</button>`;
 }
 // The window's status poll (main.js whatIfPoll, the one poll loop): the wait before the next poll. POLL_MS normally; FAST_POLL_MS while a press is
 // still to show: until `fastUntil` (set FAST_FOR_MS after a press of Stop, Resume or a stage button), and, for a pressed stage button, as long as
@@ -441,7 +442,7 @@ export function stageLabel(stage, t, players = null) {
     return s === 'foods' ? t('progress.partFoods') : s === 'drinks' ? t('progress.partDrinks') : s === 'screen' ? t('progress.partScreen') : step ? stepLabel(t, step[1]) : s;
 }
 // A progress row's name.
-function rowLabel(r, t) {
+export function rowLabel(r, t) {
     return isLoadoutPart(r) ? partLabel(r, t)
         : r.kind === 'foods' ? t('progress.partFoods')
         : r.kind === 'drinks' ? t('progress.partDrinks')
@@ -544,7 +545,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         const failed = !r.checking && Array.isArray(r.failed) && r.failed.length ? r.failed : [];
         const lastFail = failed[failed.length - 1];
         const bits = r.checking ? [`<span class="whatif-part-what">${whatHtml(r.checkWhat)}</span>`, `<span class="whatif-part-runs">${checkRuns}</span>`]
-            : [...partBits(r, t), ...(over && r.candidates === 0 ? [`<span class="whatif-part-runs" data-nothing>${esc(t('progress.nothingToTry'))}</span>`] : []), ...(over && charts?.blank?.includes(partStage(r)) ? [`<span class="whatif-part-runs" data-blank-chart>${esc(t('chart.noFiguresEnded'))}</span>`] : []), ...(over && (charts?.noChart?.includes(partStage(r)) || (isLoadoutPart(r) && r.skipped && r.round === 1)) ? [`<span class="whatif-part-runs" data-no-chart>${esc(t('chart.noRounds', { stage: label }))}</span>`] : []), ...(r.kept && r.state !== 'waiting' ? [`<span class="whatif-part-kept">${plural(t, 'progress.keptRuns', r.kept.total, { kept: num(r.kept.kept), total: num(r.kept.total) })}</span>`] : []),
+            : [...partBits(r, t), ...(over && r.candidates === 0 ? [`<span class="whatif-part-runs" data-nothing>${esc(t('progress.nothingToTry'))}</span>`] : []), ...(over && charts?.blank?.includes(partStage(r)) ? [`<span class="whatif-part-runs" data-blank-chart>${esc(t('chart.noFiguresEnded'))}</span>`] : []), ...(over && (charts?.noChart?.includes(partStage(r)) || (isLoadoutPart(r) && r.skipped && r.round === 1)) ? [`<span class="whatif-part-runs" data-no-chart>${esc(t('chart.noRounds', { stage: label }))}</span>`] : []), ...(over && charts?.old?.includes(partStage(r)) ? [`<span class="whatif-part-runs" data-old-runner>${esc(t('rows.old'))}</span>`] : []), ...(r.kept && r.state !== 'waiting' ? [`<span class="whatif-part-kept">${plural(t, 'progress.keptRuns', r.kept.total, { kept: num(r.kept.kept), total: num(r.kept.total) })}</span>`] : []),
                 ...(lastFail ? [`<span class="whatif-part-what" data-left-out="${failed.length}" data-ending="${esc(lastFail.ending ?? '')}">${esc(t(lastFail.ending === 'unsure' ? (over ? 'progress.unsureEnded' : 'progress.unsureGoesOn') : over ? 'progress.leftOutEnded' : 'progress.leftOutGoesOn'))} ${whatHtml(lastFail)}</span>`] : []),
                 // The changes that winner had put out and that came back into the race (progress.stageBack), while the race goes on.
                 ...(lastFail && !over && Number(r.back) > 0 ? [`<span class="whatif-part-runs whatif-part-back">${plural(t, 'progress.backInRace', r.back, { n: num(r.back) })}</span>`] : []),
@@ -552,9 +553,12 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
                 ...(rounded && Number(r.near) > 0 ? [`<span class="whatif-part-runs whatif-part-near">${plural(t, 'progress.near', r.near, { n: num(r.near) })}</span>`] : []),
                 // The runs going at this moment (progress.inFlight.runs, the core's count), on the running race stage's row only.
                 ...(race && Number(p.inFlight?.runs) > 0 ? [`<span class="whatif-part-runs whatif-part-flying">${plural(t, 'progress.inFlight', p.inFlight.runs, { n: num(p.inFlight.runs) })}</span>`] : [])];
+        const opener = rowOpener(r, label, charts, t);
+        // Stopped before it had a figure to open on.
+        if (cls === 'halted' && charts && !opener) bits.push(`<span class="whatif-part-runs" data-no-chart>${esc(t('rows.halted'))}</span>`);
         const failTip = failed.map((f) => plainOf(t('progress.leftOutTip', { change: whatHtml(f), ending: f.ending ? endingText(f, t, f.goal) : esc(t('progress.leftOutPlain')), gain: pm(f.gainPerUser, f.sePerUser), buyer: pm(f.buyerNet, f.buyerNetSe), seeds: num(f.seeds) }))).join('\n');
         const detail = bits.length ? `<td class="whatif-part-detail"><div class="whatif-part-detail-in" title="${esc(bits.map(plainOf).join(' · '))}">${bits.join('')}</div>${help(esc(failTip))}</td>` : '<td class="whatif-part-detail"></td>';
-        return `<tr class="whatif-part whatif-part-${cls}${rounded ? ' whatif-part-race' : ''}" data-kind="${esc(r.kind)}" data-state="${cls}"><td class="whatif-part-mark">${mark}</td><td class="whatif-part-label"><b>${esc(label)}</b>${help(esc(labelTip))}</td><td>${st}</td>${round}${runs}${cell(r.simHours)}${cell(over ? null : rounded ? r.contending : left)}${cell(over ? null : r.paused)}${cell(r.dropped)}${pctCell}${detail}<td class="whatif-part-btns">${race ? stageButtons(t, r.acceptable, partKey(r), pressed, stopping, isLoadoutPart(r) ? partButtonTips(r) : undefined) : chartButton(r, charts, t)}</td></tr>`;
+        return `<tr class="whatif-part whatif-part-${cls}${rounded ? ' whatif-part-race' : ''}" data-kind="${esc(r.kind)}" data-state="${cls}"${opener ? ` data-whatif-row="${esc(partStage(r))}"` : ''}><td class="whatif-part-mark">${mark}</td><td class="whatif-part-label">${opener}<b>${esc(label)}</b>${help(esc(labelTip))}</td><td>${st}</td>${round}${runs}${cell(r.simHours)}${cell(over ? null : rounded ? r.contending : left)}${cell(over ? null : r.paused)}${cell(r.dropped)}${pctCell}${detail}<td class="whatif-part-btns">${race ? stageButtons(t, r.acceptable, partKey(r), pressed, stopping, isLoadoutPart(r) ? partButtonTips(r) : undefined) : ''}</td></tr>`;
     }).join('');
     const cols = ['', 'stage', 'state', 'round', 'runs', 'hours', 'contending', 'paused', 'dropped', 'progress', 'detail', ''];
     const head = cols.map((c, i) => `<th${i >= 3 && i <= 8 ? ' class="num"' : ''}>${c ? esc(t('progress.col.' + c)) : ''}${c === 'progress' ? help(esc(t('progress.col.progressTip'))) : ''}</th>`).join('');
@@ -625,7 +629,7 @@ export function renderRounds(round, t, names = null) {
         // A pool the core has not sorted yet (no row has enough runs for a figure; `sortedBy` null, the column it will sort by in `sortPending`) keeps the build order.
         const colName = (c) => t(c === 'reading' ? goalKey('col.partyGain', round.goal) : c === 'buyerNet' ? 'col.buyerGain' : 'rounds.col.' + c);
         const order = p.sortedBy ? ' · ' + t('rounds.sortedBy', { col: colName(p.sortedBy) }) : p.sortPending ? ' · ' + t('rounds.sortedByLater', { col: colName(p.sortPending) }) : '';
-        const title = `${esc(t('rounds.pool.' + kind))}</b> ${owner ? chip(esc(who(owner))) : ''}${prov ? chip(esc(counts)) : chip(`<span class="whatif-chip-k">${esc(t('progress.col.contending'))}</span> ${num(p.contending)}`) + chip(`<span class="whatif-chip-k">${esc(t('progress.col.paused'))}</span> ${num(p.paused)}`) + (p.near ? chip(`<span class="whatif-chip-k">${esc(t('rounds.near'))}</span> ${num(p.near)}`) : '')}${order ? chip(esc(order.replace(/^ · /, ''))) : ''}${help(esc(width.replace(/^ · /, '')))}<b>`;
+        const title = `${esc(t('rounds.pool.' + kind))}</b> ${owner ? chip(esc(who(owner))) : ''}${p.from ? chip(esc(t('rows.fromRound', { n: p.from }))) : ''}${prov ? chip(esc(counts)) : chip(`<span class="whatif-chip-k">${esc(t('progress.col.contending'))}</span> ${num(p.contending)}`) + chip(`<span class="whatif-chip-k">${esc(t('progress.col.paused'))}</span> ${num(p.paused)}`) + (p.near ? chip(`<span class="whatif-chip-k">${esc(t('rounds.near'))}</span> ${num(p.near)}`) : '')}${order ? chip(esc(order.replace(/^ · /, ''))) : ''}${help(esc(width.replace(/^ · /, '')))}<b>`;
         // A candidate ruled out is not listed (the heading counts it).
         const leaders = (p.leaders || []).filter((l) => l.status !== 'refuted');
         // A foods or drinks pool: one column per slot, the cell holding only the new item of a slot the candidate changes and nothing where the slot
@@ -646,6 +650,7 @@ export function renderRounds(round, t, names = null) {
         // The pool's leader: its first firm row (they stand first), when that is a clear gain.
         const top = leaders.find((l) => hasFigure(l) && !isRough(l) && l.status !== 'near' && l.status !== 'books'), lead = top && CLEAR.includes(top.status) && Number(top.buyerNet ?? top.reading) > 0 ? top : null;
         const rows = leaders.map((l) => {
+            // (A pool of an earlier round, `from`: history.mjs listRound. Its changes all went out after it.)
             // The state: one plain word per change (rowState) that says whether it is still measured; what its figure says so far and the counts are the cell's tooltip.
             // A rough figure greys the row (whatif-rough), and so does a range that reaches 0 (status zero).
             const sk = l.tooFew ? 'tooFew' : l.status, vals = { n: l.status === 'first' || l.status === 'near' ? l.seeds : l.readingSeeds, more: Math.max(0, readingMin - (l.readingSeeds ?? 0)), min: readingMin };
@@ -657,13 +662,13 @@ export function renderRounds(round, t, names = null) {
             const figures = rough ? roughCell(roughFig(l.reading, halfOf(l.low, l.high))) + roughCell(roughFig(l.buyerNet, halfOf(l.netLow, l.netHigh))) + roughCell(paybackCell({ payback: l.payback ?? null }, t))
                 : pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds) + pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds) + figCell(l.tooFew ? '—' : paybackCell({ payback: l.payback ?? null }, t, [l.buyerNet, halfOf(l.netLow, l.netHigh)]), t, figSeeds);
             const hours = Number.isFinite(l.hours) ? `<td class="num" title="${esc(t('rounds.hoursTitle', { search: formatNumber(l.searchHours), fresh: formatNumber(l.readHours) }))}">${num(l.hours)}</td>` : '<td class="num">—</td>';
-            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${rough || !hasFigure(l) ? ' class="whatif-rough"' : l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${figures}<td data-row-state="${state}">${chip(esc(status), 'whatif-st-' + state, esc(statusTip))}</td></tr>`;
+            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${rough || !hasFigure(l) ? ' class="whatif-rough"' : l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${figures}${p.from ? `<td data-row-state="out">${chip(esc(t('progress.col.dropped')))}</td>` : `<td data-row-state="${state}">${chip(esc(status), 'whatif-st-' + state, esc(statusTip))}</td>`}</tr>`;
         }).join('');
         const head2 = `<th class="num c-cost">${esc(t('rounds.col.cost'))}</th><th class="num c-hours">${esc(t('rounds.col.hours'))}</th>${gainTh(t, goalKey('partyGain', round.goal), ' c-gain')}${gainTh(t, 'buyerGain', ' c-gain')}<th class="num c-pay">${esc(t('rounds.col.payback'))}</th><th class="c-status">${esc(t('rounds.col.status'))}</th>`;
         const thead = bySlot ? `<tr>${titleTh}${head2.replace(/<th /g, '<th rowspan="2" ')}</tr><tr>${slotHead}</tr>` : `<tr>${titleTh}${head2}</tr>`;
         return `<div class="whatif-sec">${listTable(t, leaders.length, () => `<table class="whatif-table"><thead>${thead}</thead><tbody>${rows}</tbody></table>`)}</div>`;
     }).filter((h, i, all) => !(i > 0 && h.includes('data-none') && all[i - 1].includes('data-none'))).join(''); // a run of empty pools is ONE "None." line, not one per pool
-    return `<div class="whatif-rounds whatif-sec"><div class="whatif-parts-head">${head}</div>${tables}</div>`;
+    return `<div class="whatif-rounds whatif-sec" data-list-stage="${esc(ownStage(round.stage))}"><div class="whatif-parts-head">${head}</div>${tables}</div>`;
 }
 
 // Seconds as h:mm:ss (a clock reading of the runner's figure, not a new figure).
@@ -1089,7 +1094,7 @@ function changesBlock(result, t, shown, td) {
     return closedList('ch.list', 'whatIfChanges', out, { n: rows.length }, t, head);
 }
 
-export function renderResult(result, t, now = Date.now(), names = null, running = false, soFar = []) {
+export function renderResult(result, t, now = Date.now(), names = null, running = false, soFar = [], rows = false) {
     if (!result) return '';
     const L = [];
     // The top line: the running (or stopped) mark and the base profit share one row of chips, which wraps only when the width runs out; with no
@@ -1311,8 +1316,8 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (result.apart?.length) D.push(closedList('apart', 'whatIfApart', result.apart.map((a) => `<tr>${td(esc(a.player ?? ''))}${td(shown(a))}${td(chip(esc(a.note)))}</tr>`), {}, t, [H.player, H.change, ['']]));
     if ((result.steps || []).some(upper) || (result.singles || []).some(upper) || (result.overBudget || []).some(upper)) D.push(`<div class="mt-2">${chip('≤ ' + esc(t('result.upperChip')))}${help(esc(t('result.upperNote')))}</div>`);
     // The "See details" toggle opens the details and the search rounds (#whatIfRounds, drawn by main.js under the result) together. While the search
-    // runs the rounds are always on show, so the toggle is the details' alone, and there is none with no details.
-    const live = running === true, details = D.join('');
+    // runs, or has rows that open their own lists (`rows`), the rounds are no part of it: the toggle is the details' alone, and there is none with no details.
+    const live = running === true || rows, details = D.join('');
     if (details || (!live && (result.round || running))) L.push(`<div class="whatif-details-line">${foldLine(live ? 'whatIfDetails' : 'whatIfDetails whatIfRounds', '', '', t('result.detailsShow'), t('result.detailsHide'))}</div><div class="whatif-more whatif-details" id="whatIfDetails" hidden>${details}</div>`);
     return L.join('');
 }

@@ -117,7 +117,7 @@ export const soonestFirst = (a, b) => (a.payback ?? Infinity) - (b.payback ?? In
 // number of its books is settled as a row of the books stage is.
 // Returns the rows, one per loadout, the ones that pay back soonest first, or null on a stop. row.status: sureOf's, or 'noSeller' | 'castsUnknown'. row.depth: the precisions its
 // ladders had; row.quick: not all of them.
-export async function finalCheck({ player, setup, best, owned, listed, held, buy, affordable, limit, floor, measure, schedule }) {
+export async function finalCheck({ player, setup, best, owned, listed, held, buy, affordable, limit, floor, measure, schedule, onRows = () => {} }) {
     const heldNow = (setup.abilities || []).filter((a) => a?.abilityHrid), first = schedule[0];
     const rows = best.map((b) => {
         const put = b.ops.filter((o) => o.op === 'ability' && o.ability);
@@ -192,7 +192,9 @@ export async function finalCheck({ player, setup, best, owned, listed, held, buy
     const couldPay = (r) => { const s = spreadOf(r, r.change, limit); return s.covers(1, r.room) && (s.end.sum + s.end.e + r.room) / limit >= floor; };
     const couldBeat = (r, b) => (r.change.cost > b.change.cost ? spreadOf(lessRow(r, b), instead(r.change, b.change), limit).covers(1, r.room) : !spreadOf(lessRow(b, r), instead(b.change, r.change), limit).covers(-1, -r.room));
 
-    await Promise.all(rows.map((r) => measureRow(r, schedule.slice(0, 1))));
+    // (onRows: the loadouts read so far, after each new reading; for the window alone)
+    const seen = () => { if (!stopped) onRows(rows.filter((r) => r.status)); };
+    await Promise.all(rows.map(async (r) => { await measureRow(r, schedule.slice(0, 1)); seen(); }));
     if (stopped) return null;
     // Only what could be recommended is read again: the best of those standing until it is settled in, then, with none that pays back at its centre, the
     // unsettled one with the highest high end.
@@ -206,12 +208,14 @@ export async function finalCheck({ player, setup, best, owned, listed, held, buy
         if (again.length) {
             await Promise.all(again.map((r) => measureRow(r, schedule.slice(0, r.depth + 1))));
             if (stopped) return null;
+            seen();
             continue;
         }
         if (next.status === 'in') break;
         const more = await refine(next);
         if (more === null) return null;
         if (!more) spent.add(next);
+        else seen();
     }
     for (const r of rows) if (r.change) r.payback = breakEven(r.change, { table: XP, maxDays: limit });
     return rows.sort(soonestFirst);

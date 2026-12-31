@@ -43,6 +43,8 @@ try {
     check('an earlier search on show, none runs: no rows of another search over its report', (await t.rows()).length === 0);
     await t.visit('an earlier search on show, none runs');
     await report(t, 'the second search');
+    const rowPresses = await t.js(`__walk.rowsPressed()`);
+    check(`rows of Search progress were opened and closed by the button and by the row (${rowPresses} presses)`, rowPresses > 20);
     say('states seen: ' + Object.keys(await t.js(`__walk.seen`)).sort().join(', '));
 } catch (err) { check('the walk goes on to its end', false, err.stack); } finally { await b.close(); site.close(); }
 finish();

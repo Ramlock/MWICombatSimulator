@@ -180,9 +180,11 @@ export function createRunner(opts = {}) {
         const newer = (s?.rounds ?? []).filter((x) => x.v > since).map((x) => x.r);
         if (s?.state === 'running') return { state: 'running', progress, ...(s.partial && s.partialVersion > since ? { partial: s.partial, partialVersion: s.partialVersion } : {}), ...(s.round && s.roundVersion > since ? { round: s.round, roundVersion: s.roundVersion } : {}), ...(newer.length ? { rounds: newer } : {}) };
         const result = resultOf(dir);
-        if (result) return { state: 'done', progress, result };
-        if (s?.state === 'error') return { state: 'error', progress, error: s.error };
-        if (request) return { state: 'stopped', progress };
+        // The rounds finished since the caller's last poll, the final check's among them; a caller that has none yet reads them all from the file (/rounds).
+        const last = since > 0 && newer.length ? { rounds: newer } : {};
+        if (result) return { state: 'done', progress, result, ...last };
+        if (s?.state === 'error') return { state: 'error', progress, error: s.error, ...last };
+        if (request) return { state: 'stopped', progress, ...last };
         return null;
     }
     // The run of several searches going on now (a run of places, a run in level 95 gear), as the 409 body that names it; null for none. `but`: a kind left out.
@@ -318,7 +320,8 @@ export function createRunner(opts = {}) {
                 const saved = savedReport(m[1]);
                 if (!saved) return send(res, 404, { error: 'no such result' });
                 const request = requestOf(dirOf(m[1]));
-                return send(res, 200, { ...readJsonOr(saved.file), ...(request ? { request } : {}) });
+                const progress = readJsonOr(path.join(dirOf(m[1]), 'progress.json')); // its rows of Search progress, for the window
+                return send(res, 200, { ...readJsonOr(saved.file), ...(request ? { request } : {}), ...(progress?.parts ? { progress } : {}) });
             }
             // A run of places and a run in level 95 gear answer the same calls, each on its own address.
             if (req.method === 'POST' && (m = /^\/api\/(places|gear)$/.exec(p))) {

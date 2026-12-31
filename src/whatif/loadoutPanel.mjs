@@ -1,7 +1,7 @@
 // The ability loadout search in the What-if window (docs/codebase/whatif-loadout.md, "In the window"): which boxes show, its notice, its progress rows, its
 // rounds and its results table. DOM-free, as panel.mjs is: it computes no figure, every number is a field of the result or of the progress.
 // panel.mjs and this file import each other: only inside functions, so the order they load in does not matter.
-import { esc, num, chip, help, gainCell, paybackText, exportHolds, localizeDesc } from './panel.mjs';
+import { esc, num, plainFig, halfOf, chip, help, gainCell, paybackText, exportHolds, localizeDesc } from './panel.mjs';
 import { byWave, goalKey, hasBuyer } from './dungeonPanel.mjs';
 import { chargeTexts } from './trigger-words.mjs';
 
@@ -44,15 +44,16 @@ export function partBits(row, t) {
 // "loadout a 63, b 5" (a candidate's or a step's text, its player taken off) in the page's language: the abilities in cast order. `word`: one id to its name.
 export const loadoutText = (rest, word) => (rest.startsWith('loadout ') ? word(rest.slice('loadout '.length)) : null);
 
-// The rounds of one of its stages: who leads, with no gain. Every loadout there is measured at one common level against the setup at its real levels, so only
-// the order means something; the figures come with the final check.
+// The rounds of one of its stages: who leads, and how far each stands behind the best, with no gain. Every loadout there is measured at one common level against the setup at its real
+// levels, so only the order and the distances mean something; the gains come with the final check.
 export function renderLoadoutRounds(round, t, names, head) {
     // A split of the auras is "Ann fierce_aura, Bob revive": who holds which, the ability in the page's language.
     const auras = /^loadout auras /.test(round.stage), who = (l) => l.desc.split(', ').map((x) => { const at = x.lastIndexOf(' '), id = x.slice(at + 1); return `${x.slice(0, at)}: ${names?.get('abilityNames', id) ?? id}`; }).join(', ');
     const leaders = round.pools.flatMap((p) => p.leaders || []).filter((l) => l.status !== 'refuted');
-    const rows = leaders.map((l, i) => `<tr data-cand="${esc(l.id)}"><td class="num">${i + 1}</td><td class="chg">${esc(auras ? who(l) : localizeDesc(l.desc, names, [l.player], l.player))}</td><td class="num">${num(l.hours)}</td></tr>`).join('');
-    return `<div class="whatif-rounds whatif-sec" data-loadout-rounds><div class="whatif-parts-head">${head}</div><div class="small whatif-dim">${esc(t('loadout.noFigure'))}</div>` +
-        (rows ? `<table class="whatif-table"><thead><tr><th class="num">#</th><th>${esc(t(auras ? 'loadout.col.auras' : 'loadout.col.order'))}</th><th class="num">${esc(t('rounds.col.hours'))}</th></tr></thead><tbody>${rows}</tbody></table>` : '') + '</div>';
+    const far = leaders.some((l) => Number.isFinite(l.behind)); // (an older runner sends none)
+    const rows = leaders.map((l, i) => `<tr data-cand="${esc(l.id)}"><td class="num">${i + 1}</td><td class="chg">${esc(auras ? who(l) : localizeDesc(l.desc, names, [l.player], l.player))}</td><td class="num">${num(l.hours)}</td>${far ? `<td class="num" data-behind>${!Number.isFinite(l.behind) ? '—' : i === 0 && l.behind === 0 ? esc(t('rows.best')) : plainFig(l.behind, halfOf(l.behindLow, l.behindHigh))}</td>` : ''}</tr>`).join('');
+    return `<div class="whatif-rounds whatif-sec" data-loadout-rounds data-list-stage="${esc(round.stage)}"><div class="whatif-parts-head">${head}</div><div class="small whatif-dim">${esc(t('loadout.noFigure'))}</div>` +
+        (rows ? `<table class="whatif-table"><thead><tr><th class="num">#</th><th>${esc(t(auras ? 'loadout.col.auras' : 'loadout.col.order'))}</th><th class="num">${esc(t('rounds.col.hours'))}</th>${far ? `<th class="num">${esc(t('rows.behind'))}</th>` : ''}</tr></thead><tbody>${rows}</tbody></table>` : '') + '</div>';
 }
 
 // ---- The results: each character's best loadouts at its real levels (result.loadout[<player>].final, tools/whatif/loadoutfinal.mjs; a dungeon's, `party`: loadoutparty.mjs) ----
@@ -87,8 +88,3 @@ export function renderLoadouts(result, t, names = null, floor = null) {
             (twoPasses ? `<div class="small whatif-dim" data-two-passes>${esc(t(party ? 'loadout.specialsAfter' : 'loadout.twoPasses'))}</div>` : '');
     }).join('');
 }
-
-// ---- The chart ----
-// It plots gains, so its stages have none (above): their rounds, and the marks of the ones the user ended, are left out.
-export const chartRounds = (rounds) => rounds.filter((r) => !isLoadoutStage(r.stage));
-export const chartEnded = (ended) => ended && Object.fromEntries(Object.entries(ended).filter(([stage]) => !isLoadoutStage(stage)));

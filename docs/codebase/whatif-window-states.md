@@ -4,7 +4,7 @@ Most faults of the window sat in a state no test visited: a stage skipped before
 
 ## The walk
 
-- Three page tests drive real searches of an invented party in the built page. Each looks at every state of every kind of row once, in the three languages, and presses each open-and-close button twice.
+- Three page tests drive real searches of an invented party in the built page. Each looks at every state of every kind of row once, in the three languages, presses each open-and-close button twice, and opens and closes every row of Search progress by its button and by a click on the row.
   - `tools/test/whatif-walk-page.mjs`: a search of several players in the page, stopped, resumed and reloaded.
   - `tools/test/whatif-walk-earlier-page.mjs`: a search of one player with a winner accepted, an earlier search opened while it runs and after.
   - `tools/test/whatif-walk-runner-page.mjs`: the same window with a runner on a free port: not allowed yet, connected, stopped, resumed, gone in the middle of a search and back, the page reloaded and a second tab while a search runs, a dungeon, a run of places. The runner's runs are stand-ins (`synthetic`), so its figures say nothing about the game.
@@ -17,9 +17,11 @@ Most faults of the window sat in a state no test visited: a stage skipped before
 
 | Rule | What holds in every state |
 | --- | --- |
-| `owner` | The chart, the list and the chips are of the part that runs, or its row's own button opened them. |
+| `owner` | Every chart and every list on show is of a row that is open, and an open row shows its own: a picture and a list with changes in it. |
+| `opens` | A row that ran opens its chart and list, or says in words why there are none; one that has not run opens nothing. |
+| `follows` | With nothing opened by hand, the row that runs is the open one. |
 | `listOpen` | The running part's list is on show, never behind See details. |
-| `press` | A button that opens something changes the window, and a second press puts it back. |
+| `press` | A button that opens something changes the window, and a second press puts it back. A row's button and the row itself open its chart and list and nothing of another row, close them again, and the button keeps the keyboard's focus. |
 | `greyed` | A greyed control says why, in a tooltip on it or on its label. |
 | `tables` | No table with a head and no row, or with figure columns and no figure; a row with no figure gives its reason. |
 | `said` | A part that is done has runs or words why it has none. A chart on show has a picture or a line in its place. |

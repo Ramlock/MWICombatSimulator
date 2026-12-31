@@ -42,6 +42,7 @@ import { enhanceBar } from './bestinslot.mjs';
 import { defaultPlayer } from '../calibration/default-player.mjs';
 import { isAura, playerFit, misfit, abilityMisfit } from './stylefit.mjs';
 import { createParts } from './progress.mjs';
+import { standBehind, partRecord, loadoutFigures } from './rowfigures.mjs'; // what the window's rows open on, beside the race records
 import { createStageRuns } from './stageruns.mjs'; // the runs each stage has made, over its races and a resume
 import { lookOptions, shortLook } from './shortlook.mjs'; // the short first look of the coffee stage
 import { MIN_GAIN_PCT } from '../../src/whatif/minGain.mjs';
@@ -967,11 +968,19 @@ export async function main(settings, seams) {
         rows.sort((a, b) => (part(a) - part(b)) || (part(a) === 2 ? byBuilt(a, b) : cmp(a, b)));
         return { sortedBy: col };
     }
+    // What the race ranks a change by, run by run: { seed: value } of the change with that id (`ran`: id -> { c, seeds }), for standBehind.
+    function rankedValues(base, ran) {
+        const n = setups0.length;
+        return (id) => { const got = ran.get(id); return got && Object.fromEntries(got.seeds.map((s) => { const cp = cpOf([...base, ...got.c.ops], s, unitH); return [s, goal === 'profit' ? [].concat(got.c.buyers ?? got.c.player).reduce((a, p) => a + lootOf(cp) / n - suppliesOf(cp, p), 0) : metric(cp) / n]; })); };
+    }
+    // A part that is no race sends its figures as a round record of its own (rowfigures.mjs).
+    const partRound = (stage, pools) => outSink.round(partRecord(stage, goal, coverage, pools));
     // The first look at a race (round 1): a provisional round record from the cache alone. Every change still standing has a row: its figure by the race's own rule
     // (estimateOn, raceFigure) on those of the round's runs that have finished, so nothing jumps when the round ends; one with no run yet says 'waiting'. Same rows, same order, same pools as a
     // round record, with `provisional: true` and the count of candidates that have a figure. Read-only: no field of a candidate is set that a
     // choice reads, and nothing here is used to pause, lock or choose.
-    function firstLook(cands, base, byPlayer, stage, round) {
+    function firstLook(cands, base, byPlayer, stage, round, several = null) {
+        const looked = new Map(); // (several) id -> { c, seeds }, for how far each stands behind the best
         const bk = keyOf(base), done = (key, s) => !!cache.get(key + '#' + s)?.byHours[unitH];
         const ranOf = (key) => [...(seedIndex.get(key) || [])].filter((s) => s <= confirmOffset && done(key, s)).sort((a, b) => a - b), baseRan = ranOf(bk);
         const pools = new Map(); let have = 0, total = 0;
@@ -984,12 +993,13 @@ export async function main(settings, seams) {
             const vSeeds = ranOf(c.vkey).filter((s) => done(bk, s)).slice(0, c.k || firstK), k = vSeeds.length;
             if (k) have++;
             const e = k ? estimateOn(base, c, unitH, vSeeds, baseRan.slice(0, Math.max(k, (c.k || firstK) * baseMult))) : null;
+            if (several && k) looked.set(c.id, { c, seeds: vSeeds });
             pool.rows.push(rowShape(base, c, e && raceFigure(c, e), { seeds: k, readingSeeds: 0, few: false, status: k ? 'first' : 'waiting', screen: e ? screenOf(e) : null, built }));
         }
-        return { provisional: true, round, ...(stageRounds.get(stage) ? { roundsBefore: stageRounds.get(stage) } : {}), stage, simHours: wallLog.reduce((a, r) => a + r.h, 0), unitHours: unitH, coverage, pauseMult, leadersK, goal, readingMin: readMin, firstLook: { have, total },
+        return { provisional: true, ...(several ? { several: true } : {}), round, ...(stageRounds.get(stage) ? { roundsBefore: stageRounds.get(stage) } : {}), stage, simHours: wallLog.reduce((a, r) => a + r.h, 0), unitHours: unitH, coverage, pauseMult, leadersK, goal, readingMin: readMin, firstLook: { have, total },
             candidates: { total: cands.length, contending: total, paused: 0, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => !c.refuted && c.out && c.out !== 'near').length, near: cands.filter((c) => !c.refuted && c.out === 'near').length, locked: 0 },
             nearRuns, limit: limitOf(barsOn(base, baseRan.slice(0, Math.max(firstK, ...cands.map((c) => c.k || 0)) * baseMult)).bars, cands),
-            pools: [...pools].sort(poolSorter(players)).map(([key, p]) => { const order = sortRows(p.rows, key); return { key, size: p.size, contending: p.size, paused: 0, line: null, rangeWidth: null, ...order, leaders: p.rows.slice(0, leadersK) }; }) };
+            pools: [...pools].sort(poolSorter(players)).map(([key, p]) => { const order = sortRows(p.rows, key), shown = p.rows.slice(0, leadersK); if (several) standBehind(shown, rankedValues(base, looked), coverage); return { key, size: p.size, contending: p.size, paused: 0, line: null, rangeWidth: null, ...order, leaders: shown }; }) };
     }
     // Two shares of each player's own profit per day under the unchanged setup. `bars`: the limit that rules a change out, the smallest gain worth
     // showing (minGainPct, the window's field). `ties`: TIE_FRACTION, how close two changes must be to count as tied (rounds.mjs tieOf); it does not follow
@@ -1173,7 +1183,7 @@ export async function main(settings, seams) {
                 const now = Date.now();
                 if (!force && now - lastLook < 3000) return;
                 lastLook = now;
-                outSink.round(firstLook(cands, base, byPlayer, stage, stageRound));
+                outSink.round(firstLook(cands, base, byPlayer, stage, stageRound, several));
             };
             const onRun = first ? () => {
                 const was = doneSweeps;
@@ -1212,7 +1222,7 @@ export async function main(settings, seams) {
             // nearestSeparation: the rounds it still needs to separate its top two); round 1's first look goes out again with only the changes still standing.
             stageCont = { separate: several ? null : nearestSeparation(standing, { goal, mult: pauseMult, rounds: stageRound }) };
             report();
-            if (first) outSink.round(firstLook(cands, base, byPlayer, stage, stageRound));
+            if (first) outSink.round(firstLook(cands, base, byPlayer, stage, stageRound, several));
             // A pool's last candidate standing is read even when it is not among the K best by rank (it is the one that can be locked).
             const leaders = [...new Set([...cont.pools.flatMap((p) => p.leaders), ...standing.filter((p) => !p.noChange && p.changes.length === 1 && !p.changes[0].est?.look).map((p) => p.changes[0])])]; // (one back from the short look has its long runs first)
             front = leaders;
@@ -1273,6 +1283,7 @@ export async function main(settings, seams) {
                     // `prev` on each leader row: its place in this pool's table the round before (null when it was not among the leaders then, or on the stage's first round).
                     const placed = placePrev.get(p.key);
                     lr.push(...nearRows(p.key));
+                    if (several) standBehind(lr, rankedValues(base, new Map(p.leaders.map((c) => [c.id, { c, seeds: c.est?.seeds ?? [] }]))), coverage);
                     for (const l of lr) l.prev = placed?.get(l.id) ?? null;
                     placePrev.set(p.key, new Map(lr.map((l, i) => [l.id, i + 1])));
                     return { key: p.key, size: p.size, contending: now.contending, paused: now.paused, near: now.near, line: Number.isFinite(p.line) ? p.line : null, rangeWidth: w, ...(was !== null ? { rangeWidthPrev: was } : {}), ...order, leaders: lr };
@@ -1602,7 +1613,8 @@ export async function main(settings, seams) {
                     const setup = setupsB.find((x) => x.name === p), owned = ownedAbilities(setups0.find((x) => x.name === p), learned), first = precisions({ firstHours: booksFirstH, fullHours: fin.h })[0];
                     const floor = barsFrom(sureSeeds(first.k).map((s) => cpOf(startOps, s, first.h)), { players: [p], n, goal, metric, fraction: minGainPct / 100 }).get(p);
                     const checked = await finalCheck({ player: p, setup, best: result.loadout[p].best, owned, listed: !!learned, held: got.held, buy: (h) => pricer.buy(h, 0).cost, affordable: (cost) => affordable({ player: p, cost }, budgets, null), limit: payLimit, floor,
-                        measure: measureBy(batched((list) => runStates(list, finalStage))), schedule: precisions({ firstHours: booksFirstH, fullHours: fin.h }) });
+                        measure: measureBy(batched((list) => runStates(list, finalStage))), schedule: precisions({ firstHours: booksFirstH, fullHours: fin.h }),
+                        onRows: (list) => partRound(finalStage, [{ key: p + ':levels', rows: loadoutFigures(list.map((r) => loadoutRowOf(p, r)), loadoutDesc) }]) });
                     if (!checked) return stop(result);
                     const shown = checked.map((r) => loadoutRowOf(p, r));
                     result.loadout[p].final = shown;
@@ -1845,6 +1857,7 @@ export async function main(settings, seams) {
                 // The rows below are measured against the baseline, this figure stays the original base.
                 if (!await ensure(req([], fin.h, fin.k * baseMult, 'base'))) return stop(result);
                 Object.assign(result, baseFigure(pick([], fin.h, fin.k * baseMult).map((i) => val([], i, fin.h))));
+                if (!toCheck) partRound('base', [{ key: 'base', col: 'figure', rows: [{ id: 'base', value: result.basePerUser, pm: result.basePm, seeds: fin.k * baseMult }] }]);
                 ({ rows: result.singles, notShown: result.singlesNotShown } = singleRows(cands, baseOps, result.singles));
                 publish(result); // snapshot 4: the first race has a pick (each change alone, the base)
             }
@@ -1983,6 +1996,8 @@ export async function main(settings, seams) {
             const own = goal === 'profit' ? { sharedGainPerUser: shared.gain / n, sharedSePerUser: shared.se / n, sharedSeSamePerUser: shared.seSame / n, ownSuppliesByPlayer: ownBy, paybackOwnByPlayer: Object.fromEntries(players.map((p) => [p, paybackOwnOf(spent[p] || 0, shared.gain / n, ownBy[p])])) } : {};
             const buyerByPlayer = goal === 'profit' ? Object.fromEntries(players.map((p) => { const b = buyerNet(vcp, bcp, p, n, errorRule, z, bcpSame); return [p, { gain: b.net, se: b.se, seSame: b.seSame, payback: spent[p] > 0 && b.net > 0 ? spent[p] / b.net : null }]; })) : undefined;
             result.confirmation = { seeds: { base: fs, result: vs }, gain, se, ...perUser(gain, se), accepted: gain > 0 && gain >= z * se, cost: total, runningSpend: { ...spent }, payback: goal === 'profit' && gain > 0 ? total / gain : null, ...own, ...(buyerByPlayer ? { buyerByPlayer } : {}), ops: baseOps };
+            const c = result.confirmation;
+            partRound('confirmation', [{ key: 'confirmation', rows: [{ id: 'set', value: c.gainPerUser, error: c.sePerUser, seeds: vs.length }, ...(buyerByPlayer ? players.map((p) => ({ id: 'buyer:' + p, player: p, value: buyerByPlayer[p].gain, error: buyerByPlayer[p].se, seeds: vs.length })) : [])] }]);
             // Whether the party passes the tier with the found changes: its runs with them, on fresh seeds.
             if (dungeon) { const after = dungeonFigures(vcp, (df) => tMult(coverage, df)); result.dungeon.after = { ...after, failing: !after.failedShare || after.failedShare.v > FAILED_RUNS_LIMIT }; }
         }
@@ -2026,6 +2041,8 @@ export async function main(settings, seams) {
             if (row) members.push({ id: `${row.id}@${row.levels.map((l) => l.to).join(',')}`, kind: 'loadout', player: p, ops: row.ops, monotone: false, desc: loadoutDesc(row), cost: got.choice[p].price, loadout: row,
                 groups: [...[0, 1, 2, 3, 4].map((i) => `${p}:ability${i}`), ...row.levels.map((l) => `${p}:trigger:${l.ability}`)], est: { gain: row.gain * n, se: row.gainSe * n, ...(goal === 'profit' ? { net: row.gain, netSe: row.gainSe } : {}), payback: row.payback, accepted: true, stage: 'loadout' } });
         }
+        const shown = () => partRound(at, who.map((p) => ({ key: p + ':levels', rows: loadoutFigures(result.loadout[p].final, loadoutDesc) })));
+        shown();
         publish(result);
         const checked = members.length ? await checkSet(members, measureSet(base, fin, 'loadouts', at), { z, goal }) : { passed: false, set: [] };
         if (checked === null) return false;
@@ -2034,6 +2051,7 @@ export async function main(settings, seams) {
         // What each player's own part gives that player, with the others' in place, on the runs that confirmed it.
         for (const m of taken) { const r = checked.marginals.get(m) ?? checked.fresh, gain = goal === 'profit' ? r.buyerNet : r.gain / n; Object.assign(m.loadout, { gain, gainSe: goal === 'profit' ? r.buyerNetSe : r.se / n, seeds: r.seeds, hours: fin.h, payback: payLimit && gain > 0 ? Math.max(m.cost.cost, 0) / gain : null }); }
         for (const p of who) for (const r of result.loadout[p].final) if (![...taken].some((m) => m.loadout === r)) r.notTaken = r.chosen ? 'notConfirmed' : r.tied && takes(p) ? 'tied' : ['noSeller', 'overBudget'].includes(r.status) || (r.status === 'unsettled' && takes(p)) ? r.status : r.status === 'in' && takes(p) ? 'better' : 'noGain';
+        shown();
         checkOff();
         return checked.passed ? checked : null;
     }

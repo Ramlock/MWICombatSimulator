@@ -155,9 +155,11 @@ export function createPageSearch(opts = {}) {
         const newer = (s?.rounds ?? []).filter((x) => x.v > since).map((x) => x.r);
         if (s?.state === 'running') return { state: 'running', progress, ...(s.partial && s.partialVersion > since ? { partial: s.partial, partialVersion: s.partialVersion } : {}), ...(s.round && s.roundVersion > since ? { round: s.round, roundVersion: s.roundVersion } : {}), ...(newer.length ? { rounds: newer } : {}) };
         const result = s?.result ?? (await store.readAux('result.json')), notStored = s?.notStored ? { notStored: true } : {};
-        if (result) return { state: 'done', progress, result, ...notStored };
-        if (s?.state === 'error') return { state: 'error', progress, error: s.error, ...(s.storeFull ? { storeFull: true } : {}) };
-        if (await store.readAux('request.json')) return { state: 'stopped', progress, ...notStored };
+        // The rounds finished since the caller's last poll, the final check's among them; a caller that has none yet reads them all from rounds().
+        const last = since > 0 && newer.length ? { rounds: newer } : {};
+        if (result) return { state: 'done', progress, result, ...last, ...notStored };
+        if (s?.state === 'error') return { state: 'error', progress, error: s.error, ...last, ...(s.storeFull ? { storeFull: true } : {}) };
+        if (await store.readAux('request.json')) return { state: 'stopped', progress, ...last, ...notStored };
         return null;
     }
 
@@ -217,7 +219,8 @@ export function createPageSearch(opts = {}) {
 
     async function result(id) {
         const store = await storeOf(id), r = (await store.readAux('result.json')) ?? (await store.readAux('partial.json')), body = r && await store.readAux('request.json');
-        return body ? { ...r, request: requestShown(body) } : r;
+        const progress = r && await store.readAux('progress.json'); // its rows of Search progress, for the window
+        return r && { ...r, ...(body ? { request: requestShown(body) } : {}), ...(progress?.parts ? { progress } : {}) };
     }
 
     const rounds = async (id) => (await (await storeOf(id)).readAux('rounds.json')) ?? [];

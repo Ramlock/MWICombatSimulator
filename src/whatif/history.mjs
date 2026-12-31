@@ -9,6 +9,9 @@ import { figureSeeds, hasFigure, isRough } from './figure.mjs';
 const COLUMNS = {
     buyerNet: { value: 'buyerNet', low: 'netLow', high: 'netHigh', better: 'higher' },
     reading: { value: 'reading', low: 'low', high: 'high', better: 'higher' },
+    behind: { value: 'behind', low: 'behindLow', high: 'behindHigh', better: 'higher' }, // how far a whole loadout stands behind the best one (0), in a race at one common level
+    gain: { value: 'value', low: 'low', high: 'high', better: 'higher' }, // a part that is no race (tools/whatif/rowfigures.mjs): a gain,
+    figure: { value: 'value', low: 'low', high: 'high', better: 'higher' }, // or the setup's own figure
     payback: { value: 'payback', low: 'paybackLow', high: 'paybackHigh', better: 'lower' },
 };
 export const columnOf = (col) => COLUMNS[col] ?? COLUMNS.reading;
@@ -61,17 +64,19 @@ function pointOf(row, round, cols) {
 //   lines: one per candidate that was among the pool's leaders in some round: { id, desc, player, points: [{ round, value, low, high, openHigh, seeds, aside, rough }],
 //          rank (1-based in the latest round, null when not among its leaders), inLatest, lastRound }; the points are the rounds where the candidate had a figure.
 //   col: the column drawn; paid: the table is sorted by payback, so `paidCol` picked it (the ranks stay the table's); noPayback: the latest leaders with a figure and no payback, on a payback chart.
+//   old: a race of whole loadouts whose rows carry no distance to the best one (an older runner's): nothing to draw.
 //   limit: the player's limit on this axis in the latest round, { low, high }, or null (limitOn).
 //   toBeat (none when the chart's column is not the one the table is sorted by: that race does not rank by it): [{ round, value }] per round, the lowest lower end among the leaders that have a firm figure (a rough one is drawn and sets no line; so is a change stopped at the run limit, status 'near', which is no leader) (for a payback, the highest upper end: the worse end).
 //   latest: the latest round's leaders in the table's order: { id, rank, prev (the position in the round before, null when new or not given), value, low, high, openHigh, aside, rough, near }.
 // `firstLook`: the provisional record of the round being run (the first look at a stage's round 1, `provisional: true`), or null. A stage that has no finished round
 // yet gets its pools from it, with no lines and `firstLook: true`: the chart shows the first look as bars only (an empty frame while no change has a run). A stage with finished rounds ignores it.
-export function buildHistory(records, { firstLook = null, paidCol = PAID_COLS[0] } = {}) {
+// `running`: the stage that runs now, or null. A pool of any other stage whose changes all went out keeps the last round that had some (lastListed), for its chart as for its list (listRound).
+export function buildHistory(records, { firstLook = null, paidCol = PAID_COLS[0], running = null } = {}) {
     const stages = lastRuns(records).map(({ stage, records: recs }) => {
         const keys = [];
         for (const r of recs) for (const p of r.pools) if (!keys.includes(p.key)) keys.push(p.key);
         const last = recs[recs.length - 1];
-        return { stage, rounds: last.round, firstRound: recs[0].round, lastRound: last.round, firstLook: false, pools: keys.map((key) => poolHistory(key, recs, paidCol)) };
+        return { stage, ...(last.part ? { part: true } : {}), rounds: last.round, firstRound: recs[0].round, lastRound: last.round, firstLook: false, pools: keys.map((key) => poolHistory(key, recs, paidCol, stage !== running)) };
     });
     if (firstLook && firstLook.provisional === true && typeof firstLook.stage === 'string' && Array.isArray(firstLook.pools) && !stages.some((s) => s.stage === firstLook.stage)) {
         stages.push({ stage: firstLook.stage, rounds: 0, firstRound: firstLook.round, lastRound: 0, firstLook: true, pools: firstLook.pools.map((p) => poolHistory(p.key, [{ ...firstLook, provisional: false }], paidCol)) });
@@ -79,10 +84,25 @@ export function buildHistory(records, { firstLook = null, paidCol = PAID_COLS[0]
     return { stages };
 }
 
-function poolHistory(key, recs, paidCol) {
+const inIt = (p) => (p?.leaders || []).some((l) => l.status !== 'refuted');
+// Of a pool's entries, one per round in order ([{ r: the record, p: the pool in it }]), the last with a change still in it, else the last.
+const lastListed = (list) => list.filter((x) => inIt(x.p)).pop() ?? list[list.length - 1];
+// The record the list of a stage that no longer runs is drawn from: its last round's, with every pool the stage had as it last held a change. A pool from a round before the last one says so
+// (`from`, its round) and has nothing in the running. Null with no record. records: the search's; own(stage): whether a record is of the stage.
+export function listRound(records, own) {
+    const stages = lastRuns(records.filter((r) => own(r.stage))), stage = stages[stages.length - 1];
+    if (!stage) return null;
+    const recs = stage.records, last = recs[recs.length - 1], keys = [...new Set(recs.flatMap((r) => r.pools.map((p) => p.key)))];
+    return { ...last, pools: keys.map((key) => {
+        const { r, p } = lastListed(recs.map((r) => ({ r, p: r.pools.find((q) => q.key === key) })).filter((x) => x.p));
+        return r === last ? p : { ...p, contending: 0, paused: 0, from: r.round };
+    }) };
+}
+
+function poolHistory(key, recs, paidCol, over = false) {
     const text = String(key), at = text.lastIndexOf(':'), player = at >= 0 ? text.slice(0, at) : null, kind = at >= 0 ? text.slice(at + 1) : text;
     const withPool = recs.map((r) => ({ r, p: r.pools.find((q) => q.key === key) })).filter((x) => x.p);
-    const sorted = withPool.map((x) => x.p.sortedBy ?? x.p.sortPending).filter(Boolean).pop() ?? 'reading', paid = sorted === 'payback', col = paid && PAID_COLS.includes(paidCol) ? paidCol : sorted, cols = columnOf(col);
+    const sorted = withPool.map((x) => x.p.sortedBy ?? x.p.sortPending).filter(Boolean).pop() ?? 'reading', behind = /^loadout /.test(recs[0].stage) && !recs[0].part, paid = !behind && sorted === 'payback', col = behind ? 'behind' : paid && PAID_COLS.includes(paidCol) ? paidCol : sorted, cols = columnOf(col);
     const lines = new Map(), toBeat = [];
     for (const { r, p } of withPool) {
         const lows = [];
@@ -100,7 +120,7 @@ function poolHistory(key, recs, paidCol) {
         }
         if (lows.length && col === sorted) toBeat.push({ round: r.round, value: cols.better === 'lower' ? Math.max(...lows) : Math.min(...lows) });
     }
-    const lastRec = withPool[withPool.length - 1], latestRound = lastRec ? lastRec.r.round : null;
+    const lastRec = over ? lastListed(withPool) : withPool[withPool.length - 1], latestRound = lastRec ? lastRec.r.round : null;
     const latestRows = (lastRec?.p.leaders || []).filter((row) => row.status !== 'refuted');
     const latest = latestRows.map((row, i) => {
         const line = lines.get(row.id), pt = pointOf(row, latestRound, cols);
@@ -109,5 +129,7 @@ function poolHistory(key, recs, paidCol) {
     });
     // A change whose gain is 0 or less has a figure and no payback: the payback chart cannot draw it, and says how many there are.
     const noPayback = col === 'payback' ? latestRows.filter((row) => hasFigure(row) && !Number.isFinite(row.payback)).length : 0;
-    return { key, player, kind, col, paid, noPayback, better: cols.better, limit: limitOn(lastRec?.r, player, cols), lines: [...lines.values()].filter((l) => l.points.length), toBeat, latest, latestRound };
+    // Leaders with a figure and none behind the best: a runner from before that figure sent them. There is nothing to draw, and the window says to download it again.
+    const old = behind && latestRows.some(hasFigure) && !latestRows.some((row) => Number.isFinite(row.behind));
+    return { key, player, kind, col, ...(old ? { old: true } : {}), paid, noPayback, better: cols.better, limit: limitOn(lastRec?.r, player, cols), lines: [...lines.values()].filter((l) => l.points.length), toBeat, latest, latestRound };
 }

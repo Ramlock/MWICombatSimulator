@@ -1,8 +1,9 @@
 // The rules of the What-if window that hold in every state (docs/codebase/whatif-window-states.md), written once: whatif-walk-page.mjs and its sisters put
 // `walkInPage` into the page before the page's own scripts, and it looks at what is on show, never at the window's code.
 //   __walk.look()             the rules on the window as it stands -> [{ rule, what }]
-//   __walk.press()            every open-and-close button on show is pressed twice: each press changes something besides the button, the second puts it back
-//   __walk.record(texts)      the figures on show against the search's own stored record (a window at rest: stopped, finished, reopened)
+//   __walk.press()            every open-and-close button on show is pressed twice: each press changes something besides the button, the second puts it back; every row of Search
+//                             progress is opened and closed by its button and by a click on the row: it shows its own chart and list, and nothing of another row
+//   __walk.record(texts)      the figures on show against the search's own stored record (a window at rest: stopped, finished, reopened), with every row opened
 //   __walk.rows()             the rows of Search progress: [{ kind, label, phase, round }]; phase: waiting, skipped, no-round, rounds, checking, running (a part that is no race), done, ended, halted
 //   __walk.found, __walk.seen the faults found by the sampler (every SAMPLE_MS while the window is open, each once, with the state it was in), and the states it saw
 // texts: { <language>: the whatIf block of locales/<language>/common.json }.
@@ -24,42 +25,62 @@ export function walkInPage(texts, sampleMs) {
         return s === 'done' && chip === T().progress.st.ended ? 'ended' : s;
     };
     const rowOf = (tr) => ({ kind: tr.dataset.kind, label: text($('.whatif-part-label b', tr)), phase: phaseOf(tr), round: Number(text(tr.children[3])) || 0 });
-    // Which kind of part the list on show is of: the part that ran when its changes were first seen (a list left on show was drawn first under its own part).
-    const kindGroup = (kind) => (kind.startsWith('loadout-') ? 'loadout' : ['screen', 'step'].includes(kind) ? 'changes' : kind), owners = new Map();
-    const listKind = (box, running) => {
-        const ids = $$('tr[data-cand]', box).map((tr) => tr.dataset.cand);
-        if (!ids.length) return null;
-        for (const id of ids) if (!owners.has(id)) owners.set(id, new Set([kindGroup(running)]));
-        const own = ids.map((id) => owners.get(id));
-        return own.some((o) => o.has(kindGroup(running))) ? kindGroup(running) : [...own[0]][0];
-    };
+    // The rows that open a chart and a list: an earlier search's own while it is on show, else the watched search's. A row's button carries the stage its figures go by.
+    const openers = () => { const own = $$('#whatIfEarlierRows tr.whatif-part').filter(shown); return own.length ? own : shown(at('whatIfBack')) ? [] : rowEls(); };
+    const opener = (tr) => $('[data-whatif-chart]', tr), expanded = (tr) => opener(tr)?.getAttribute('aria-expanded') === 'true', plain = (stage) => String(stage).replace(/ groups$/, '');
+    const rowBut = (stage) => openers().map(opener).find((b) => b?.dataset.whatifChart === stage);
+    const blocks = (stage) => $$('#whatIfCharts .whatif-chart-stage, #whatIfMore .whatif-chart-stage').filter((e) => shown(e) && (stage === undefined || plain(e.dataset.stage) === stage));
+    const lists = (stage) => $$('#whatIfRounds [data-list-stage], #whatIfMore [data-list-stage]').filter((e) => shown(e) && (stage === undefined || e.dataset.listStage === stage));
+    // A picture with something in it, or the words that say why its changes are not drawn (beside the switch to the figure that draws them).
+    const drawn = (e) => $$('canvas', e).some((c) => shown(c) && window.Chart?.getChart(c)?.data.datasets.length > 0) || ($$('.whatif-chart-switch', e).some(shown) && $$('.whatif-chart-note', e).some((n) => shown(n) && /\d/.test(text(n))));
+    // A part of which nothing could be measured (loadouts no one sells) says so in place of the picture; its list has the reasons.
+    const nothing = (stage) => blocks(stage).some((e) => $$('.whatif-chart-note', e).some((n) => shown(n) && text(n) === T().rows.unmeasured)) && lists(stage).some((l) => { const rows = $$('tr[data-cand]', l); return rows.length > 0 && rows.every((tr) => text($('[data-no-figure]', tr)).length > 1); });
+    const filled = (stage) => lists(stage).some((l) => $$('tr[data-cand]', l).some((tr) => /\d/.test(text(tr)))), waitLine = (stage) => $$('#whatIfRounds [data-no-round]').some((e) => shown(e) && e.dataset.noRound === stage && text(e));
+    // While the first runs of the part that runs are out, its chart is an empty frame that says so and its list has its changes with no figure yet.
+    const waits = (stage) => openers().some((tr) => tr.dataset.state === 'running' && opener(tr)?.dataset.whatifChart === stage) && blocks(stage).some((e) => $$('.whatif-chart-note', e).some((n) => shown(n) && text(n).includes(T().chart.noFigures))) && lists(stage).some((l) => $('tr[data-cand]', l));
+    const opened = (stage) => (blocks(stage).some(drawn) && filled(stage)) || waits(stage) || nothing(stage) || waitLine(stage), gone = (stage) => !blocks(stage).length && !lists(stage).length && !waitLine(stage);
+    let busy = false; // the walk itself opens and closes rows
+    // What a rule says counts once it has held for `ms` (figures that are fetched or drawn a moment later).
+    const since = new Map(), lasts = (rule, ms, tell) => { const now = Date.now(), before = since.get(rule) ?? new Map(), next = new Map(); since.set(rule, next); return (what) => { next.set(what, before.get(what) ?? now); if (now - next.get(what) > ms) tell(what); }; };
     const stageOfRow = (row) => (row.kind === 'step' ? 'greedy step ' + ((/\d+/.exec(row.label)?.[0] ?? 0) - 1) : row.kind);
     const hasDigit = (e) => /\d/.test(text(e));
     const runs = new Map(); // the most runs each row has shown
+    let clockWas = 0, overWas = [];
     let wideSince = null, apart = new Map();
     let order = []; // the rows in the order they were first seen running
 
     const RULES = {
-        // What is on show belongs to the part that runs, or its own row's button opened it.
-        owner(say) {
-            if (state() !== 'searching' || shown(at('whatIfBack'))) return;
-            const running = rowEls().map((tr) => ({ tr, ...rowOf(tr) })).find((r) => r.tr.dataset.state === 'running');
-            if (!running) return;
-            const opened = rowEls().filter((tr) => $('[data-whatif-chart][aria-pressed="true"]', tr)).map((tr) => stageOfRow(rowOf(tr)));
-            for (const e of $$('#whatIfCharts .whatif-chart-stage').filter(shown)) {
-                const stage = e.dataset.stage.replace(/ groups$/, '');
-                if (stage !== stageOfRow(running) && !opened.includes(stage)) say(`the chart of "${stage}" is on show while "${running.kind}" runs`);
+        // Every chart and every list on show is of a row that is open, and an open row shows its own.
+        owner(tell) {
+            const rows = openers(), open = rows.filter(expanded).map((tr) => opener(tr).dataset.whatifChart), empty = lasts('owner', 1500, tell);
+            if (!rows.length) return;
+            const wait = $$('#whatIfRounds [data-no-round]').filter(shown).map((e) => e.dataset.noRound);
+            for (const [what, list] of [['chart', blocks().map((e) => plain(e.dataset.stage))], ['list', lists().map((e) => e.dataset.listStage)], ['line', wait]]) for (const stage of new Set(list)) {
+                if (!open.includes(stage)) tell(`the ${what} of "${stage}" is on show and its row is not open (open: ${open.join(', ') || 'none'})`);
+                if (what === 'list' && list.filter((s) => s === stage).length > 1) tell(`the list of "${stage}" is on show twice`);
             }
-            const box = at('whatIfRounds'), kind = isRace(running.kind) ? listKind(box, running.kind) : null, firstLook = !!$('[data-rounds="firstLook"]', box), n = Number(text($('[data-rounds="round"]', box))) || 0;
-            if (!isRace(running.kind)) return;
-            if (kind && shown(box) && kind !== kindGroup(running.kind)) say(`the list of the ${kind} is on show while "${running.kind}" runs`);
-            else if (kind && shown(box) && running.phase === 'no-round' && !firstLook && n > 1) say(`the list on show has ${n} rounds while "${running.kind}" has none yet`);
-            if (shown($('#whatIfChips [data-round-chip]')) && !kind && !n) say(`chips over the chart while "${running.kind}" has no list yet`);
+            for (const stage of open) if (!opened(stage)) empty(`the row "${stage}" is open and shows no ${blocks(stage).some(drawn) ? 'list' : 'chart'}`);
+        },
+        // A row that ran opens its chart and list, or says in words why there are none; one that has not run opens nothing.
+        opens(tell) {
+            const say = lasts('opens', 1500, tell);
+            for (const tr of openers()) {
+                const phase = phaseOf(tr), b = opener(tr), name = text($('.whatif-part-label b', tr));
+                if (['waiting', 'skipped'].includes(phase)) { if (b || tr.dataset.whatifRow) say(`"${name}" has not run and can be opened`); continue; }
+                if (!b && !$('[data-no-chart], [data-blank-chart], [data-nothing], [data-old-runner]', tr)) say(`"${name}" (${phase}) opens nothing and does not say why`);
+                if (b && (tr.dataset.whatifRow !== b.dataset.whatifChart || !b.getAttribute('aria-label') || b.tabIndex < 0)) say(`"${name}" has a button the row or the keyboard cannot use`);
+            }
+        },
+        // Left alone, the row that runs is the open one.
+        follows(tell) {
+            if (busy || state() !== 'searching') { since.delete('follows'); return; }
+            const say = lasts('follows', 1500, tell), rows = shown(at('whatIfBack')) ? [] : openers(), running = rows.find((tr) => tr.dataset.state === 'running');
+            if (running && opener(running) && (!expanded(running) || rows.filter(expanded).length > 1)) say(`"${running.dataset.kind}" runs and the open rows are ${rows.filter(expanded).map((tr) => tr.dataset.kind).join(', ') || 'none'}`);
         },
         // The running part's list is on show, not behind a button.
         listOpen(say) {
             const box = at('whatIfRounds');
-            if (state() === 'searching' && !shown(at('whatIfBack')) && rowEls().some((tr) => tr.dataset.state === 'running') && text(box) && !shown(box)) say('the list of changes is hidden while the search runs');
+            if (!busy && state() === 'searching' && !shown(at('whatIfBack')) && rowEls().some((tr) => tr.dataset.state === 'running') && text(box) && !shown(box)) say('the list of changes is hidden while the search runs');
         },
         // A greyed control says why, on itself: a tooltip on it or on its label, or (a press that is still to show) its own words.
         greyed(say) {
@@ -91,7 +112,7 @@ export function walkInPage(texts, sampleMs) {
         said(say) {
             for (const tr of rowEls()) if (['done', 'ended'].includes(phaseOf(tr)) && !hasDigit(tr.children[4]) && !text($('.whatif-part-detail', tr))) say(`"${tr.dataset.kind}" is ${phaseOf(tr)} with no run and no word why`);
             const running = rowEls().filter((tr) => tr.dataset.state === 'running').map((tr) => stageOfRow(rowOf(tr)));
-            for (const e of $$('#whatIfCharts .whatif-chart-stage').filter(shown)) if (!running.includes(e.dataset.stage.replace(/ groups$/, '')) && !$$('canvas', e).some(shown) && !$('.whatif-chart-stagehead.whatif-dim', e) && !$$('.whatif-chart-note', e).some((x) => shown(x) && text(x))) say(`the chart of "${e.dataset.stage}" is on show with no picture`);
+            for (const e of blocks()) if (!running.includes(plain(e.dataset.stage)) && !waitLine(plain(e.dataset.stage)) && !$$('canvas', e).some(shown) && !$('.whatif-chart-stagehead.whatif-dim', e) && !$$('.whatif-chart-note', e).some((x) => shown(x) && text(x))) say(`the chart of "${e.dataset.stage}" is on show with no picture`);
         },
         // The rows of Search progress stand in the order they run: no row that waits over one that has run, and those that ran in the order they were seen to.
         order(say) {
@@ -135,13 +156,16 @@ export function walkInPage(texts, sampleMs) {
             if (!['stopped', 'done'].includes(state()) || !shown(chip) || !stage) return;
             const tr = rowEls().find((x) => stageOfRow(rowOf(x)) === stage);
             // The chips are the last finished round's; a stage ended or stopped inside a round has ruled out more since.
-            const [ruled, said] = [tr?.children[8], chip].map((e) => Number(text(e)) || 0), inside = ['ended', 'halted'].includes(tr && phaseOf(tr));
+            const [ruled, said] = [tr?.children[8], chip].map((e) => Number(text(e)) || 0), inside = ['ended', 'halted', 'rounds'].includes(tr && phaseOf(tr)); // (a run of places: its search's row is asked for a moment after the badge)
             if (tr && (inside ? said > ruled : said !== ruled)) say(`the chips over the chart of "${stage}" say ${text(chip)} ruled out, its row ${text(tr.children[8]) || 0}`);
         },
         // The runs of a part never fall, whatever a stop, a resume or a reload does.
         runsFall(say) {
             if (shown(at('whatIfBack')) || !rowEls().length) return;
-            if (shown(at('whatIfPlacesRun')) && rowEls().some((tr) => rowOf(tr).phase === 'waiting' && runs.has(rowOf(tr).kind + text(tr.children[1])))) runs.clear(); // a run of places goes from search to search: these rows are another one's
+            // A run of places goes from search to search: a row that was done and is not, or a clock that went back, is the next search's.
+            const clock = (/(\d+):(\d\d):(\d\d)/.exec(text($('#whatIfProgress .whatif-parts-head'))) ?? []).slice(1).reduce((a, x) => a * 60 + Number(x), 0), over = rowEls().filter((tr) => tr.dataset.state === 'done').map((tr) => tr.dataset.kind);
+            if (shown(at('whatIfPlacesRun')) && (clock < clockWas || rowEls().some((tr) => tr.dataset.state !== 'done' && overWas.includes(tr.dataset.kind)) || rowEls().some((tr) => rowOf(tr).phase === 'waiting' && runs.has(rowOf(tr).kind + text(tr.children[1]))))) runs.clear();
+            clockWas = clock; overWas = over;
             for (const tr of rowEls()) { const r = rowOf(tr), n = Number((text(tr.children[4]).split('/')[0]).replace(/[^\d]/g, '')) || 0, was = runs.get(r.kind + text(tr.children[1])) ?? 0; if (n < was) say(`"${r.kind}" showed ${was} runs and now ${n}`); if (n > was) runs.set(r.kind + text(tr.children[1]), n); }
         },
         // Two figures or chips of one line never touch.
@@ -178,21 +202,17 @@ export function walkInPage(texts, sampleMs) {
     const pressedOnce = new Set();
     async function press() {
         const out = [], had = new Set(look().map((f) => f.rule + f.what)), rest = () => new Promise((r) => setTimeout(r, 60));
-        const keyOf = (b) => (b.id ? '#' + b.id : b.dataset.whatifChart ? `[data-whatif-chart="${b.dataset.whatifChart}"]` : `[data-whatif-more="${b.dataset.whatifMore}"]`);
-        const keys = $$('[data-whatif-chart], [data-whatif-more], #buttonWhatIfRunnerSetup, #buttonWhatIfEditSetup', modal()).filter((b) => shown(b) && !b.disabled).map((b) => [keyOf(b), text(b)])
+        const keyOf = (b) => (b.id ? '#' + b.id : `[data-whatif-more="${b.dataset.whatifMore}"]`);
+        const keys = $$('[data-whatif-more], #buttonWhatIfRunnerSetup, #buttonWhatIfEditSetup', modal()).filter((b) => shown(b) && !b.disabled).map((b) => [keyOf(b), text(b)])
             .filter(([key]) => { const once = state() + key; if (!key.startsWith('#')) return true; if (pressedOnce.has(once)) return false; pressedOnce.add(once); return true; });
         for (const [key, name] of keys) {
             let b = $(key, modal());
             if (!shown(b)) continue;
             // A press acts at once, so nothing the search draws comes between the two looks.
-            const before = picture(b), ran = state() === 'searching', stage = b.dataset.whatifChart, opens = stage && b.getAttribute('aria-pressed') !== 'true';
-            // Its own stage's chart, or the words that say why its changes are not drawn, beside the switch to the figure that draws them.
-            const own = () => $$('#whatIfCharts .whatif-chart-stage').filter((e) => shown(e) && e.dataset.stage.replace(/ groups$/, '') === stage), opened = () => own().some((e) => $$('canvas', e).some(shown) || ($$('.whatif-chart-switch', e).some(shown) && $$('.whatif-chart-note', e).some((n) => shown(n) && /\d/.test(text(n)))));
+            const before = picture(b), ran = state() === 'searching';
             b.click(); b = $(key, modal()) ?? b;
             let after = picture(b);
             if (after === before) { await rest(); b = $(key, modal()) ?? b; after = picture(b); }
-            for (let i = 0; opens && !opened() && i < 20; i++) await rest(); // the charts are drawn at most every so often
-            if (after !== before && opens && !opened()) out.push({ rule: 'press', what: `"${name}" (${key}) opens no picture: ${own().map(text).join(' / ') || 'nothing of its stage'}` });
             if (after === before) out.push({ rule: 'press', what: `"${name}" (${key}) changes nothing` });
             for (const f of look()) if (!had.has(f.rule + f.what)) out.push({ ...f, what: f.what + ` (after "${name}")` });
             await rest();
@@ -203,7 +223,39 @@ export function walkInPage(texts, sampleMs) {
             if (picture(b) === open) out.push({ rule: 'press', what: `"${name}" (${key}) does not close again` });
             await rest();
         }
+        busy = true;
+        try { await pressRows(out, had, rest); } finally { await settle(rest); busy = false; }
         return out;
+    }
+    const runningStage = () => openers().filter((tr) => tr.dataset.state === 'running').map((tr) => opener(tr)?.dataset.whatifChart ?? '').join();
+    const stagesOf = () => openers().map((tr) => opener(tr)?.dataset.whatifChart).filter(Boolean);
+    // Every row that can be opened, by its button (what Enter and Space press, which keeps the focus) and by a click on the row, there and back.
+    async function pressRows(out, had, rest) {
+        for (const stage of stagesOf()) for (const how of ['button', 'row']) for (let n = 0; n < 2; n++) {
+            const b = rowBut(stage), ran = runningStage(), was = state();
+            if (!b) break;
+            const open = b.getAttribute('aria-expanded') === 'true', right = () => { const now = rowBut(stage); return !!now && (now.getAttribute('aria-expanded') === 'true') === !open && (open ? gone(stage) : opened(stage)); };
+            if (how === 'button') { b.focus(); b.click(); } else $('.whatif-part-label b', b.closest('tr')).click();
+            for (let i = 0; !right() && i < 25; i++) await rest();
+            if (runningStage() !== ran || state() !== was) break; // the search went on to its next part between the press and the look
+            pressedRows++;
+            if (!right()) out.push({ rule: 'press', what: `the ${how} of "${stage}" does not ${open ? 'close' : 'open'} its chart and list (button ${rowBut(stage)?.getAttribute('aria-expanded')}, ${blocks(stage).length} charts, ${lists(stage).length} lists)` });
+            else if (how === 'button' && document.activeElement !== rowBut(stage)) out.push({ rule: 'press', what: `the button of "${stage}" loses the keyboard's focus when it is pressed` });
+            for (const f of look()) if (!had.has(f.rule + f.what)) out.push({ ...f, what: f.what + ` (after the ${how} of "${stage}")` });
+        }
+    }
+    let pressedRows = 0;
+    // The rows left as they are with nobody at the window: the one that runs (or, at rest, the one that was open) and no other.
+    // The search may go on to its next part between two of the clicks: then again, until they stand so.
+    async function settle(rest) {
+        for (let round = 0; round < 10; round++) {
+            for (let i = 0; state() === 'searching' && !runningStage() && i < 50; i++) await rest(); // between two parts
+            const now = runningStage(), wrong = (stage) => { const b = rowBut(stage); return !!b && (b.getAttribute('aria-expanded') === 'true') !== (stage === now); };
+            if (!now) return;
+            for (const stage of stagesOf()) { if (runningStage() !== now) break; if (wrong(stage)) { rowBut(stage).click(); await rest(); } }
+            await rest();
+            if (runningStage() === now && !stagesOf().some(wrong)) return;
+        }
     }
 
     // The search's stored files (src/whatif/idbStore.mjs): { <id>: { <name>: value } }.
@@ -234,20 +286,33 @@ export function walkInPage(texts, sampleMs) {
                 if (runs > 0) { compared++; if (!near(on, runs)) say(`"${p.kind}" shows ${on} runs, the record has ${runs}`); }
             });
         }
-        const last = report?.round ?? rounds[rounds.length - 1], list = $$('#whatIfRounds tr[data-cand]').filter(shown);
-        const leaders = new Map((last?.pools ?? []).flatMap((p) => p.leaders ?? []).map((l) => [l.id, l]));
-        for (const tr of list) {
-            const l = leaders.get(tr.dataset.cand);
-            if (!l) { say(`the list has a change its last round has not (${last?.stage} ${last?.round})`); break; }
-            const hours = $$('td.num', tr).map(raw).filter((v) => v !== null);
-            if (Number.isFinite(l.hours)) { compared++; if (!hours.some((v) => near(v, l.hours))) say(`the list has no ${l.hours} hours for a change that has them`); }
+        // Every row opened at once: each list holds the changes and the figures of its own part's last round, each chart only changes of its own part.
+        busy = true;
+        const shut = stagesOf().filter((s) => rowBut(s).getAttribute('aria-expanded') !== 'true'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        for (const s of shut) { rowBut(s)?.click(); await wait(30); }
+        for (let i = 0; !stagesOf().every(opened) && i < 40; i++) await wait(50);
+        for (const f of look()) out.push({ ...f, what: f.what + ' (every row open)' });
+        for (const stage of stagesOf().length ? stagesOf() : lists().map((e) => e.dataset.listStage)) {
+            const own = rounds.filter((r) => !r.provisional && plain(r.stage) === stage), last = own[own.length - 1], held = new Map(own.flatMap((r) => r.pools.filter((p) => p.leaders.some((l) => l.status !== 'refuted')).map((p) => [p.key, p]))), pools = [...held.values()]; // each pool as it last held a change
+            if (!last) { say(`"${stage}" can be opened and the record has nothing of it`); continue; }
+            const leaders = new Map(pools.flatMap((p) => p.leaders ?? []).map((l) => [l.id, l])), ever = new Set(own.flatMap((r) => r.pools.flatMap((p) => p.leaders.map((l) => l.id))));
+            for (const tr of lists(stage).flatMap((l) => $$('tr[data-cand]', l))) {
+                const l = leaders.get(tr.dataset.cand);
+                if (!l) { say(`the list of "${stage}" has a change its last rounds have not (round ${last.round})`); break; }
+                const figures = $$('td.num', tr).map(raw).filter((v) => v !== null);
+                if (Number.isFinite(l.hours)) { compared++; if (!figures.some((v) => near(v, l.hours))) say(`the list of "${stage}" has no ${l.hours} hours for a change that has them`); }
+                for (const [value, low, high] of [last.part ? [l.value, l.low, l.high] : [l.behind, l.behindLow, l.behindHigh]]) if (Number.isFinite(value) && value !== 0) { compared++; if (!figures.some((v) => near(v, value) || Math.abs(v - value) <= (high - low) / 4 ) && !(low < 0 && high > 0 && $$('td.num', tr).some((td) => /^≈ 0/.test(text(td))))) say(`the list of "${stage}" has not the figure ${value} of "${l.id}"`); }
+            }
+            for (const c of blocks(stage).flatMap((e) => $$('canvas', e))) for (const d of window.Chart.getChart(c)?.data.datasets ?? []) { compared++; if (!ever.has(d.id)) say(`the chart of "${stage}" draws "${d.id}", which is not of its part`); }
         }
+        for (const s of shut) { rowBut(s)?.click(); await wait(30); }
+        busy = false;
         const steps = $$('[data-whatif-apply^="steps:"]').filter(shown).length, want = (report?.steps ?? []).filter((s) => !s.timeOnly && !/^time/.test(String(s.costPath || ''))).length;
         if (text(at('whatIfResult')) && steps !== want) say(`${steps} chosen changes can be applied, the record has ${want}`);
         return Object.assign(out, { compared });
     }
 
-    const w = window.__walk = { look, press, record: async (id) => { const r = await record(id); return { found: r, compared: r.compared ?? 0 }; }, rows: () => rowEls().map(rowOf), found: [], seen: {}, state, again() { order = []; runs.clear(); }, keep(list, where) {
+    const w = window.__walk = { look, press, record: async (id) => { const r = await record(id); return { found: r, compared: r.compared ?? 0 }; }, rows: () => rowEls().map(rowOf), rowsPressed: () => pressedRows, found: [], seen: {}, state, again() { order = []; runs.clear(); }, keep(list, where) {
         for (const f of list) { const same = f.rule + f.what.replace(/\d[\d.,]*/g, '#'); if (!kept.has(same)) { kept.add(same); w.found.push({ ...f, where: where ?? whereNow() }); } }
     } };
     const kept = new Set();

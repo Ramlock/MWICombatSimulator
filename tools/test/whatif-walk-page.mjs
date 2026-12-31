@@ -44,6 +44,8 @@ try {
     say(`${await t.visitAtRest('finished')} figures compared with the record`);
     await report(t, 'the first search to its end');
 
+    const rowPresses = await t.js(`__walk.rowsPressed()`);
+    check(`rows of Search progress were opened and closed by the button and by the row (${rowPresses} presses)`, rowPresses > 20);
     say('states seen: ' + Object.keys(await t.js(`__walk.seen`)).sort().join(', '));
 } catch (err) { check('the walk goes on to its end', false, err.stack); } finally { await b.close(); site.close(); }
 finish();
