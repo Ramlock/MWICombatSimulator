@@ -305,5 +305,18 @@ for (const input of ['#selectDrink_0', '#selectDrink_2', '#selectAbility_0', '#s
     });
 }
 
+// ---- Whose results are shown: the open tab's player when they were in the run, else the first one who was ----
+const shownFor = (tab, ran) => {
+    const drawn = [], show = Object.fromEntries(['showKills', 'showDeaths', 'showExperienceGained', 'showConsumablesUsed', 'showHpSpent', 'showManaUsed', 'showHitpointsGained', 'showManapointsGained', 'showDamageDone', 'showDamageTaken'].map((f) => [f, (r, who) => drawn.push(who)]));
+    const p = page(['showSimulationResult'], { ...show, currentSimResults: {}, selectedPlayers: ran, currentPlayerTabId: String(tab), renderWipeEvents: nothing, setMoneyText: nothing, renderUnpricedDrops: nothing, alignNumbers: nothing, renderCombatCharts: nothing });
+    for (let i = 1; i <= 5; i++) p.el(`player${i}-tab`).textContent = ` Name ${i} `;
+    p.ctx.showSimulationResult({ dropRateMultiplier: Object.fromEntries(ran.map((i) => ['player' + i, 1])) });
+    return { drawn: [...new Set(drawn)], parts: drawn.length, named: p.el('simulationResultPlayer').textContent };
+};
+for (const [what, tab, ran, who] of [['the open tab is player 1, not ticked, and 2 and 3 ran', 1, [2, 3], 2], ['the open tab is player 4, not ticked, and 3 and 5 ran', 4, [3, 5], 3], ['control: the open tab ran', 3, [2, 3], 3], ['control: the open tab is not ticked and player 1 ran', 2, [1, 3], 1]]) {
+    await check(`shown player, ${what}: every part shows player ${who}, and the title names them`, () => { const r = shownFor(tab, ran); return [same(r.drawn, ['player' + who]) && r.parts === 10 && r.named === `: Name ${who}`, r]; });
+}
+await check('shown player: the title has the place for the name', () => html.includes('id="simulationResultPlayer"'));
+
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);
