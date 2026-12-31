@@ -894,9 +894,11 @@ export function bestBlock(result, t, names = null, running = false, floor = null
         const per = best[kind] || {}, kindGoal = result.rankedBy?.[kind] ?? result.goal; // (a dungeon: what ranked that stage)
         const all = Object.keys(per);
         if (!all.length) return '';
-        // A player the search left alone (the final's "no change", not a so-far leader that carries a status) has no row: his row holds no
-        // information. When every player is that, the table is one line: the heading, "no change" and the stage note.
-        const who = all.filter((p) => !(per[p].unchanged && !(per[p].soFar && per[p].unclear)));
+        // A player the search left alone (the final's "no change") has no row: it would hold no information. When no player has a row, the table is one
+        // line: the heading, "no change" ("no clear change yet" while a player's stage still runs) and the stage note.
+        // Nor has a so-far leader without a clear gain (`unclear`: no change can be told yet, or the shared loot falls): it has no figure to show, and
+        // the rounds table under the charts, on show while the search runs, has the candidate itself.
+        const waits = (p) => !!per[p].soFar && !!per[p].unclear, who = all.filter((p) => !per[p].unchanged && !waits(p));
         const slots = Math.max(1, ...who.map((p) => Math.max(per[p].slots ?? 0, ...(per[p].items || []).map((x, k) => (x.slot ?? k) + 1))));
         const rows = who.map((p) => {
             const e = per[p], items = e.items || [];
@@ -906,23 +908,11 @@ export function bestBlock(result, t, names = null, running = false, floor = null
                 const x = items.find((y, k) => (y.slot ?? k) === i);
                 return `<td class="chg">${x ? slotText(x, itemText) : (e.empty || []).includes(i) ? emptyWord(t) : '—'}</td>`;
             }).join('');
-            // The so-far note: a range that reaches 0 says it is not yet different from no change, else how many fresh runs it has and how many it still needs.
-            // The core flags a leader without a clear gain (`unclear`, and `loses` when the shared loot falls): the row shows the player's current items
-            // (the final's unchanged form) and the status; the leader's items and figures are the status cell's tooltip, a fact.
-            const unclear = e.soFar && e.unclear;
-            const plainPm = (v, half) => (Number.isFinite(v) ? formatNumber(fit(v, half)) +(half > 0 ? ' ± ' + (Math.abs(v) <= half ? formatNumber(fit(half, half)) : marginText(fit(v, half), half)) : '') : '—');
-            const tip = !unclear ? '' : e.loses ? t('rounds.status.losesTip') : t('rounds.status.bestTip', {
-                items: (e.candidate || []).map((x) => names?.get('itemNames', slugOf(x.item)) ?? slugOf(x.item)).join(', ') || '—',
-                figures: e.tooFew ? t('rounds.tooFew') : `${t(goalKey('col.partyGain', kindGoal))} ${plainPm(e.gainPerUser, halfOf(e.low, e.high))}; ${t('col.buyerGain')} ${plainPm(e.buyerNet, halfOf(e.netLow, e.netHigh))}`,
-                n: e.readingSeeds ?? 0 });
-            const few = unclear ? `<br><span class="whatif-dim small" data-best-status="${e.loses ? 'loses' : 'zero'}" title="${esc(tip)}">${esc(t(e.loses ? 'rounds.status.loses' : 'rounds.status.zero'))}</span>` : '';
             let nums, note = '';
             // A row with no figure is one cell over the two gain columns, centred between their headings (a left-aligned word sat under the gap
             // left of the first heading, as if in a column of its own).
             const spanCell = (text) => `<td colspan="2" class="whatif-dim whatif-span">${esc(text)}</td>`;
-            if (unclear) nums = spanCell('—');
-            else if (e.unchanged) nums = spanCell(t('result.noChange'));
-            else if (e.soFar && e.tooFew) nums = spanCell(t('rounds.tooFew'));
+            if (e.soFar && e.tooFew) nums = spanCell(t('rounds.tooFew'));
             else if (e.soFar) {
                 nums = pmCell(e.gainPerUser, halfOf(e.low, e.high), t, e.readingSeeds) + pmCell(e.buyerNet, halfOf(e.netLow, e.netHigh), t, e.readingSeeds);
             } else {
@@ -933,14 +923,14 @@ export function bestBlock(result, t, names = null, running = false, floor = null
                 const own = Number.isFinite(e.fresh?.gainPerUser) && Number.isFinite(e.fresh?.buyerNet) ? e.fresh.gainPerUser - e.fresh.buyerNet : e.ownSuppliesPerDay;
                 if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: own } }, p, t, gainSe, floor);
             }
-            return `<tr><td>${esc(p)}${few}${e.acceptedAsIs ? asIsMark(t) : ''}</td>${cells}${nums}<td class="small">${note}</td></tr>`;
+            return `<tr><td>${esc(p)}${e.acceptedAsIs ? asIsMark(t) : ''}</td>${cells}${nums}<td class="small">${note}</td></tr>`;
         });
         // A group with an entry still so far (its stage is running) carries the same "so far" mark as the steps heading.
         const endedRound = result.endedByUser?.[kind];
         // A stage the user has ended no longer reads "so far": it says "ended by you after round N" alone (its pick check shows on its progress row).
-        const soFar = (endedRound === undefined && who.some((p) => per[p].soFar) ? chip(esc(t('result.soFar')), 'whatif-st-running', esc(t(running === 'stopped' ? 'result.stoppedMark' : 'result.running'))) : '')
+        const soFar = (endedRound === undefined && (who.some((p) => per[p].soFar) || all.some(waits)) ? chip(esc(t('result.soFar')), 'whatif-st-running', esc(t(running === 'stopped' ? 'result.stoppedMark' : 'result.running'))) : '')
             + (endedRound !== undefined ? `<span data-ended="${kind}">${chip(esc(t('progress.st.ended')))}${help(esc(endedText(t, endedRound, result.endedBySkip?.[kind])))}</span>` : '');
-        if (!who.length) return `<div class="whatif-h whatif-chips" data-best="${kind}" data-best-none><span>${esc(label)}</span>${chip(esc(t('result.noChange')))}${soFar}</div>`;
+        if (!who.length) return `<div class="whatif-h whatif-chips" data-best="${kind}" data-best-none><span>${esc(label)}</span>${chip(esc(t(all.some(waits) ? 'rounds.status.zero' : 'result.noChange')))}${soFar}</div>`;
         const head = `<th>${esc(t('col.player'))}</th>` + Array.from({ length: slots }, (_, i) => `<th>${esc(t('result.slot', { n: i + 1 }))}</th>`).join('') + colHead(t, kindGoal) + '<th></th>';
         // The search picks on its own runs and the rounds table orders by the fresh ones: when a player's pick is not the table's first row, one line says so.
         const pickNote = who.some((p) => per[p].soFar && per[p].notFirst) ? `<div class="small text-secondary" data-best-note="${kind}">${esc(t('result.pickNote'))}</div>` : '';
@@ -1243,7 +1233,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (result.singlesNotShown > 0 && (anySingles || !running)) D.push(`<div class="small text-secondary mb-2" data-singles="not-shown">${yet ? plural(t, 'result.singlesNotShownYet', result.singlesNotShown, { n: num(result.singlesNotShown), need: num(readMin) }) : t('result.singlesNotShown', { n: num(result.singlesNotShown) })}</div>`);
     const H = { player: [t('col.player')], change: [t('col.change')], cost: [t('col.cost'), true], payback: [t('col.payback'), true] };
     const td = (html, isNum = false) => `<td${isNum ? ' class="num"' : ''}>${html}</td>`;
-    D.push(changesBlock(result, t, shown, td));
+    if (result.changes || running !== true) D.push(changesBlock(result, t, shown, td)); // (a running search that has read no change yet is no old result)
     if (result.overBudget?.length) {
         // The list sits closed behind one toggle, as the grey singles do; the heading keeps its count.
         D.push(closedList('overBudget', 'whatIfOverBudget', result.overBudget.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}${td(costCell(a) + pathAfter(a, t), true)}</tr>`), {}, t, [H.player, H.change, H.cost]));
@@ -1293,8 +1283,10 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     }
     if (result.apart?.length) D.push(closedList('apart', 'whatIfApart', result.apart.map((a) => `<tr>${td(esc(a.player ?? ''))}${td(shown(a))}${td(chip(esc(a.note)))}</tr>`), {}, t, [H.player, H.change, ['']]));
     if ((result.steps || []).some(upper) || (result.singles || []).some(upper) || (result.overBudget || []).some(upper)) D.push(`<div class="mt-2">${chip('≤ ' + esc(t('result.upperChip')))}${help(esc(t('result.upperNote')))}</div>`);
-    // The "See details" toggle opens the details and the search rounds (#whatIfRounds, drawn by main.js under the result) together.
-    if (D.length || result.round || running) L.push(`<div class="whatif-details-line">${foldLine('whatIfDetails whatIfRounds', '', '', t('result.detailsShow'), t('result.detailsHide'))}</div><div class="whatif-more whatif-details" id="whatIfDetails" hidden>${D.join('')}</div>`);
+    // The "See details" toggle opens the details and the search rounds (#whatIfRounds, drawn by main.js under the result) together. While the search
+    // runs the rounds are always on show, so the toggle is the details' alone, and there is none with no details.
+    const live = running === true, details = D.join('');
+    if (details || (!live && (result.round || running))) L.push(`<div class="whatif-details-line">${foldLine(live ? 'whatIfDetails' : 'whatIfDetails whatIfRounds', '', '', t('result.detailsShow'), t('result.detailsHide'))}</div><div class="whatif-more whatif-details" id="whatIfDetails" hidden>${details}</div>`);
     return L.join('');
 }
 

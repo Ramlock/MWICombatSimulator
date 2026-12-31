@@ -4572,7 +4572,7 @@ function whatIfShowResult(result, running = false, loaded = false) {
     whatIfSyncToggles(box);
     whatIfDrawBack();
     // The search rounds sit under the result but open and close with its "See details" toggle (data-whatif-more lists both ids); with no toggle
-    // (no result yet) they show.
+    // that lists them (no result yet, or a search that runs) they show.
     const details = document.getElementById('whatIfDetails');
     document.getElementById('whatIfRounds').hidden = !!box.querySelector('[data-whatif-more~="whatIfRounds"]') && (!details || details.hidden);
     alignNumbers();

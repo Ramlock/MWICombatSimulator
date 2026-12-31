@@ -129,7 +129,6 @@ const notTheGameWord = {
     'whatIf.result.ending.slow:back': '"pays back" is the verb phrase (retorno), not the Back equipment slot (Costas)',
     'whatIf.result.ending.slowTip:back': '"pays back" is the verb phrase (retorno), not the Back equipment slot (Costas)',
     'whatIf.rounds.status.pausedTip:back': '"comes back by itself" is the verb phrase (volta sozinha), not the Back equipment slot (Costas)',
-    'whatIf.rounds.status.bestTip:items': 'the word is the placeholder name {{items}}; the text names the candidate, no game Items label is meant',
     'whatIf.result.bestGainExp:party': 'the placeholder is named party; the text is "gain {{value}}", no game party (grupo) is meant',
     'controls.equipmentSets:equipment': 'renamed on purpose to the short Conjuntos so the three buttons fit on one row; the game\'s Equipamento is left out',
     'whatIf.get.linuxStep2:install': 'Instale is the imperative of Instalar; the English "nvm install 24" is a shell command kept as written',

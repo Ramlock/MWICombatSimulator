@@ -789,10 +789,19 @@ try {
     const pickEntry = (o) => ({ soFar: true, slots: 3, empty: [2], items: [{ item: '/items/donut', slot: 0, trigger: null, same: true }, { item: '/items/spaceberry_cake', slot: 1, trigger: null }], readingSeeds: 8, gainPerUser: 12, low: 9, high: 15, buyerNet: 40, netLow: 30, netHigh: 50, ...o });
     const liveWith = (entry, version) => ({ partial: { ...foodsOnly, setups: result.setups, steps: [result.steps[0]], singles: result.singles, basePerUser: result.basePerUser, best: { foods: { 'Player 1': entry }, drinks: result.best.drinks } }, version });
     rounds = { round: statusRec(), version: 5 };
-    live = liveWith(pickEntry({ notFirst: true }), 6); // (one version counter for the live report and the rounds)
-    await until(`!!document.querySelector('#whatIfRounds tr[data-status="zero"]') && !!document.querySelector('#whatIfResult [data-best-note="foods"]')`);
+    // Foods with no clear change yet: one line, no table; the search rounds under the charts have the candidates.
+    live = liveWith(pickEntry({ unclear: true, unchanged: true }), 5.5); // (one version counter for the live report and the rounds)
+    check('a running search, foods with no clear change yet: the group is its title line, with no table', await until(`!!document.querySelector('#whatIfRounds tr[data-status="zero"]') && !!document.querySelector('#whatIfResult [data-best="foods"][data-best-none]')`) && await js(`(() => { const e = document.querySelector('#whatIfResult [data-best="foods"]'); return e.tagName === 'DIV' && e.textContent.includes('no clear change yet') && e.textContent.includes('so far') && !document.querySelector('#whatIfResult table[data-best="foods"]'); })()`));
+    // While the search runs the rounds stay on show over every report so far; See details opens and closes the other details only.
+    const onShow = () => js(`['whatIfRounds', 'whatIfDetails'].map((id) => { const e = document.getElementById(id); return !!e && e.offsetParent !== null; }).join()`);
+    const closedNow = await onShow(), toggle = `document.querySelector('.whatif-fold[data-whatif-more~="whatIfDetails"]').click(), true`;
+    await js(toggle); const openNow = await onShow();
+    await js(toggle); const closedAgain = await onShow();
+    check('a running search: the search rounds stay on show, whatever See details says', [closedNow, openNow, closedAgain].join(' ') === 'true,false true,true true,false', [closedNow, openNow, closedAgain].join(' '));
+    if (shots) { await js(`document.querySelector('#whatIfResult .whatif-best').scrollIntoView({ block: 'start' }), true`); await new Promise((r) => setTimeout(r, 300)); await shot('whatIfModal', 'rounds-stay-on-show.png'); }
+    live = liveWith(pickEntry({ notFirst: true }), 6);
+    await until(`!!document.querySelector('#whatIfResult [data-best-note="foods"]')`);
     await openFolds('whatIfDetails');
-    check('See details opens the search rounds with the details', await js(`!document.getElementById('whatIfRounds').hidden && !document.getElementById('whatIfDetails').hidden`));
     for (const [w, h] of [[1920, 1080], [1366, 768]]) {
         await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
         await new Promise((r) => setTimeout(r, 500));
@@ -1156,6 +1165,7 @@ try {
     }
     holdRunning = false;
     check('the new search finishes and its result shows', await until(`document.getElementById('whatIfState').textContent === 'Done' && document.getElementById('whatIfResult').textContent.includes('Magic 1')`));
+    await until(`!!document.querySelector('#selectWhatIfResult option[value="search-1"]')`); // the list is read again once the search is done
     await js(`(() => { document.getElementById('whatIfResult').innerHTML = ''; document.getElementById('selectWhatIfResult').value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
     check('an earlier result is still reachable under Earlier searches', await until(`document.getElementById('selectWhatIfResult').options.length >= 1 && document.getElementById('whatIfResult').textContent.includes('Magic 1')`));
     // A search the runner reports failed: the state chip reads Error, and nothing in the progress area reads Running or Searching.
