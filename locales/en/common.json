@@ -585,7 +585,7 @@
             "bestGainExp": "gain {{party}}",
             "bestBaseline": "Everything below is measured on top of these foods and drinks.",
             "singles": "Each change alone",
-            "singlesNote": "(against the setup the search started from; grey = not a clear gain for both the party and the buyer)",
+            "singlesNote": "(each on top of the best foods and drinks; grey = not a clear gain for both the party and the buyer)",
             "noSingles": "No changes were measured.",
             "noSinglesYet": "{{n}} searched; none has been checked on {{need}} fresh runs yet.",
             "noSinglesYetOne": "{{n}} searched; it has not been checked on {{need}} fresh runs yet.",

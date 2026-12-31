@@ -583,7 +583,7 @@
             "bestGainExp": "ganho {{party}}",
             "bestBaseline": "Tudo abaixo é medido em cima dessas comidas e bebidas.",
             "singles": "Cada alteração sozinha",
-            "singlesNote": "(contra o setup de onde a busca partiu; cinza = ganho não claro para o grupo e para o comprador)",
+            "singlesNote": "(cada uma em cima das melhores comidas e bebidas; cinza = ganho não claro para o grupo e para o comprador)",
             "noSingles": "Nenhuma mudança foi medida.",
             "noSinglesYet": "{{n}} buscadas; nenhuma foi verificada em {{need}} execuções novas ainda.",
             "noSinglesYetOne": "{{n}} buscada; ainda não foi verificada em {{need}} execuções novas.",

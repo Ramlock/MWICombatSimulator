@@ -584,7 +584,7 @@
             "bestGainExp": "收益 {{party}}",
             "bestBaseline": "以下所有内容均在这些食物和饮料的基础上测量。",
             "singles": "单项改动",
-            "singlesNote": "（相对于搜索起始配置；灰色 = 对队伍和购买者并非都有明确收益）",
+            "singlesNote": "（每项均在最佳食物和饮料的基础上测量；灰色 = 对队伍和购买者并非都有明确收益）",
             "noSingles": "没有测量任何改动。",
             "noSinglesYet": "已搜索 {{n}} 个；尚无一个经过 {{need}} 次新运行的检验。",
             "noSinglesYetOne": "已搜索 {{n}} 个；尚无一个经过 {{need}} 次新运行的检验。",
