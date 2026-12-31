@@ -5,6 +5,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
+import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome } from '../chrome-launcher.mjs';
@@ -19,12 +20,29 @@ const shotPlayer = shotPlayerAt > 0 ? process.argv[shotPlayerAt + 1] : null;
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
 
+// The game's side: the shipped userscript on a stand-in game page. send(message) hands it a message of the game; import() is the party the page's
+// "Import party from game" button takes (the snapshot in the script's storage); copied() is the text of "Copy group export". Invented figures.
+function gameTab() {
+    class ME { constructor(d) { this._d = d; this.currentTarget = { url: 'wss://api.milkywayidle.com/ws' }; } get data() { return this._d; } }
+    const store = {}, commands = {}, timers = [], el = () => ({ style: {}, remove() {}, appendChild() {}, addEventListener() {} }); let clip = null;
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'userscript', 'mwics-exporter.user.js'), 'utf8'), {
+        console, URL, setTimeout: (fn) => timers.push(fn), setInterval: () => 1, clearInterval() {}, unsafeWindow: { MessageEvent: ME, addEventListener() {} },
+        document: { documentElement: { lang: 'en' }, body: { appendChild() {} }, createElement: el, createTextNode: (text) => ({ text }), addEventListener() {}, getElementById: () => null, querySelector: () => null },
+        GM_registerMenuCommand: (n, f) => { commands[n] = f; }, GM_setClipboard: (t) => { clip = t; }, GM_getValue: (k, d) => (k in store ? store[k] : d), GM_setValue: (k, v) => { store[k] = v; }, GM_xmlhttpRequest() {},
+    });
+    return {
+        send: (msg) => { void new ME(JSON.stringify(msg)).data; for (let i = 0; timers.length && i < 50; i++) timers.shift()(); },
+        import: () => { const s = JSON.parse(store.mwicsGroupSnapshot); return { ...s.group, selected: s.selected }; },
+        copied: () => { commands['Copy group export (party, for Group Combat import)'](); return JSON.parse(clip); },
+    };
+}
+
 let received = null;
 const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.map': 'application/json' };
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/api/version') return send(res, 200, TEST_VERSION);
+    if (url.pathname === '/api/version') return void setTimeout(() => send(res, 200, TEST_VERSION), 1000); // late on purpose: a check that does not wait for the runner fails every time, not now and then
     if (url.pathname === '/api/search' && req.method === 'POST') {
         let data = '';
         req.on('data', (c) => (data += c));
@@ -106,9 +124,10 @@ try {
         await saveWindow(shot);
     }
 
-    // 4. The search request carries the export for that player, nobody else.
+    // 4. The search request carries the export for that player, nobody else. Start sends it to the runner only once the window has its answer; before, it runs in the page.
+    check('the window has found its runner', await until(`document.getElementById('whatIfModal').dataset.runnerView === 'search'`));
     await js(`(() => { const f = window.fetch; window.fetch = (u, o) => String(u).includes('marketplace.json') ? Promise.resolve(new Response(JSON.stringify({ marketData: { '/items/apple': { 0: { a: 10, b: 9 } } }, timestamp: 1700000000 }), { status: 200 })) : f(u, o); document.querySelectorAll('#whatIfBudgets input[data-player]').forEach((i) => { i.value = '1000000'; }); document.getElementById('buttonWhatIfSearch').click(); return true; })()`);
-    check('the request is sent', await until(`true`) && await (async () => { const t0 = Date.now(); while (!received && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 200)); return !!received; })());
+    check('the request is sent', await (async () => { const t0 = Date.now(); while (!received && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 200)); return !!received; })());
     check('the request carries the export for Ayla and nobody else', !!received?.export && Object.keys(received.export).join() === 'Ayla' && JSON.stringify(received.export.Ayla.inventory) === JSON.stringify(own.inventory) && JSON.stringify(received.export.Ayla.learnedAbilities) === JSON.stringify(own.learnedAbilities), JSON.stringify(received?.export)?.slice(0, 200));
     check('the request\'s levers include Items you own and Ability loadout, not the hidden Abilities', !!received && received.levers.includes('owned') && received.levers.includes('loadout') && !received.levers.includes('abilities'), JSON.stringify(received?.levers));
 
@@ -136,6 +155,31 @@ try {
     await closeImport();
     await reopenWindow();
     check('a later per-player paste without the lists leaves the kept export and the mark as they were', JSON.stringify(JSON.parse(await kept('Player 2') || 'null')) === JSON.stringify(kept2) && await until(`document.querySelector('#whatIfBudgets [data-export-status="Player 2"]')?.textContent === 'items and abilities: Tracker import'`));
+
+    // 7. The Coin held, the whole way: the game's item message, the party snapshot, the import, the budget box.
+    const coinItem = (count) => ({ itemLocationHrid: '/item_locations/inventory', itemHrid: '/items/coin', enhancementLevel: 0, count }), game = gameTab();
+    const itemsMessage = (count) => game.send({ type: 'items_updated', endCharacterItems: [coinItem(count)] });
+    const importParty = async (obj) => { await js(`document.getElementById('buttonImportExport').click(), true`); await importGroup(obj); await closeImport(); await reopenWindow(); };
+    const box = () => js(`document.querySelector('#whatIfBudgets input[data-player="Cora"]')?.value`), note = () => js(`document.querySelector('#whatIfBudgets [data-no-coin="Cora"]')?.hidden === false`);
+    game.send({ type: 'init_character_data', character: { id: 1, name: 'Cora' }, characterSkills: [{ skillHrid: '/skills/attack', level: 44 }], characterItems: [coinItem(1000)], characterAbilities: [], characterActions: [], partyInfo: null });
+    itemsMessage(2500);
+    await importParty(game.import());
+    check('after "Import party from game" the own player\'s budget starts at the Coin held now', (await box()) === '2500', String(await box()));
+    check('the Coin is in the kept export alone: not in the kept sim slots, nor anywhere else in storage', !/\\?"coin\\?"/.test(await keptGroup()) && await js(`Object.keys(localStorage).filter((k) => /"coin":2500/.test((localStorage.getItem(k) || '').replace(/\\\\/g, ''))).join() === 'whatIfExport:Cora'`));
+    check('the copied party text carries no Coin', !JSON.stringify(game.copied()).includes('"coin"') && !JSON.stringify(game.copied()).includes('2500'));
+    itemsMessage(0);
+    await importParty(game.import());
+    check('a Coin of 0: the box is empty, with its note', (await box()) === '' && await note());
+    itemsMessage(7000);
+    await importParty(game.import());
+    check('the next import takes the Coin of its moment, and the note goes', (await box()) === '7000' && !(await note()), String(await box()));
+    const older = game.import(); delete older[1].coin;
+    await importParty(older);
+    check('an older Tracker, with no Coin in the import: the box is empty, and the Coin kept before is not used', (await box()) === '' && !(await note()), String(await box()));
+    await js(`(() => { const i = document.querySelector('#whatIfBudgets input[data-player="Cora"]'); i.value = '333'; i.dispatchEvent(new Event('input')); return true; })()`);
+    itemsMessage(8000);
+    await importParty(game.import());
+    check('a budget the player typed stays over a new import', (await box()) === '333', String(await box()));
     page.close();
 } finally {
     await chrome.close();

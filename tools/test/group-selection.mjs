@@ -46,6 +46,11 @@ const withTal = splitGroupImport({ 1: { ...ownSlot, talismans: eqTal, talismanIn
 check('split: the talisman inventory leaves the slot and comes out with the export; the equipped talismans field stays in the slot as it was', same(withTal.slots['1'], { name: 'Ayla', player: { attackLevel: 1 }, talismans: eqTal }) && same(withTal.exports['1'].talismanInventory, talInv));
 const keptTal = parseExport(JSON.stringify(withTal.exports['1']));
 check('split: the export the page keeps (its paste parse) holds the talisman inventory', keptTal.ok && same(keptTal.data.talismanInventory, talInv));
+// The Coin held (userscript 0.17.3) leaves the slot too: a number, 0 included; alone it is enough for an export.
+const coinOf = (coin, more) => { const s = splitGroupImport({ 1: { name: 'Ayla', player: { attackLevel: 1 }, coin, ...more } }); return [s.slots['1'], s.exports['1'] ?? null]; };
+const bare = { name: 'Ayla', player: { attackLevel: 1 } };
+check('split: the Coin held leaves the slot and comes out with the export, 0 too', same(coinOf(2500, { inventory: [] }), [bare, { name: 'Ayla', coin: 2500, inventory: [] }]) && same(coinOf(0), [bare, { name: 'Ayla', coin: 0 }]) && parseExport('{"coin":0}').ok);
+check('split: a coin that is no amount is dropped from the slot and kept nowhere', ['x', null, -1, [5]].every((v) => same(coinOf(v), [bare, null])));
 check('split: a slot that is not an object passes through', splitGroupImport({ 1: 'not json' }).slots['1'] === 'not json' && same(splitGroupImport({ 1: null }).exports, {}));
 
 // The userscript's Copy group output goes back through the page's paste

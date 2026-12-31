@@ -2409,7 +2409,7 @@ async function main(settings, seams) {
     }
     // Two shares of each player's own profit per day under the unchanged setup. `bars`: the limit that rules a change out, the smallest gain worth
     // showing (minGainPct, the window's field). `ties`: TIE_FRACTION, how close two changes must be to count as tied (rounds.mjs tieOf); it does not follow
-    // the field, since at 0.12 % far fewer pairs would tie and a race would go on with changes nobody can tell apart. Each is the mean over the base's seeds the round already has (cached runs, none of its own). His own profit is what the buyer's
+    // the field, since at its default far fewer pairs would tie and a race would go on with changes nobody can tell apart. Each is the mean over the base's seeds the round already has (cached runs, none of its own). His own profit is what the buyer's
     // gain is measured in: the party's loot per user minus his own supplies; on another goal the party figure, as rankedOf() reads it. A player
     // whose figure is zero or negative has no bar above 0 (eliminate() applies no cut to him).
     const TIE_FRACTION = 0.01;
@@ -5695,8 +5695,8 @@ __webpack_require__.r(__webpack_exports__);
 // With plan.kinds (the ticked ones of the foods and drinks levers, in that order) a part comes first for each: 'foods' (Stage F) and 'drinks' (Stage D), each its
 // own three halvings run as one part; the runner reports stage 'foods' / 'drinks' and the part shows the current batch).
 // With plan.loadouts (how many characters have their ability loadout searched) each one has its rows after the foods and drinks: 'loadout-sets', then
-// 'loadout-specials' (a tank only, so it is there once it runs), 'loadout-orders' and, with plan.loadoutFinal (the profit goal), 'loadout-final' (its best
-// ones at the character's real levels, with books); index = the character's place among them, from 1.
+// 'loadout-specials' (a tank only, so it is there once it runs), 'loadout-orders'; after every character's, with plan.loadoutFinal (the profit goal), 'loadout-final' of each (its best
+// ones at the character's real levels, with books): the order core.mjs runs them in; index = the character's place among them, from 1.
 // A row whose winner is under its pick check carries checking, checkWhat ({ player, desc }), checkWho (foods and drinks: { index, of }), checkDone / checkPlanned;
 // a row whose winner a check left out carries failed ([{ stage, player, desc, seeds, gainPerUser, sePerUser, buyerNet?, buyerNetSe? }], in order); a race row carries
 // candidates (all of the stage's candidates, the bar's total), back (progress.stageBack: the changes a winner left out by its check brought back into the race) and, while a resumed round runs, kept ({ kept, total }: its runs the record held).
@@ -5794,8 +5794,8 @@ function createParts(plan) {
                 const r = rows.find((x) => x.kind === kind);
                 out.push(r ? { ...r } : { kind, index: 0, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
             }
-            const every = Array.from({ length: loadouts }, (_, i) => i + 1), own = every.flatMap((i) => ['loadout-sets', 'loadout-specials', 'loadout-orders', ...(loadoutFinal ? ['loadout-final'] : [])].map((kind) => [kind, i]));
-            const loadoutRows = loadoutParty && loadouts ? [...(loadouts > 1 ? [['loadout-auras', 1]] : []), ...own, ...every.map((i) => ['loadout-again', i]), ['loadout-party', 1]] : own;
+            const every = Array.from({ length: loadouts }, (_, i) => i + 1), own = every.flatMap((i) => ['loadout-sets', 'loadout-specials', 'loadout-orders'].map((kind) => [kind, i]));
+            const loadoutRows = loadoutParty && loadouts ? [...(loadouts > 1 ? [['loadout-auras', 1]] : []), ...own, ...every.map((i) => ['loadout-again', i]), ['loadout-party', 1]] : [...own, ...(loadoutFinal ? every.map((i) => ['loadout-final', i]) : [])];
             for (const [kind, i] of loadoutRows) {
                 const r = rows.find((x) => x.kind === kind && x.index === i);
                 // player: whose it is; goOn, of (progress.loadoutKept, by stage): how many of its loadouts went on to the next, of how many.
@@ -6795,4 +6795,4 @@ function zoneOf(value, known = COMBAT_ZONES) {
 /***/ })
 
 }]);
-//# sourceMappingURL=src_whatif_pageApi_mjs.2caf6ca0.js.map
+//# sourceMappingURL=src_whatif_pageApi_mjs.856684ea.js.map

@@ -4,6 +4,13 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.17.3 (2026-12-31)
+
+- "Import party from game" has your setup as it is in the game now: triggers, abilities, food, drinks, talismans, house rooms, achievements and guild buffs. Before, a change of one of these was in the import only after the game page was loaded again.
+- "Import party from game" also has the Coin you hold at that moment, so your budget in the What-if window starts at it. "Copy group export" never has it, as before; "Liquid Coin" in Settings turns it off.
+- A change that the game sends in several parts, as when a loadout is put on, is in the import whole, about half a second after its last part.
+- Recorder: a change of your setup opens a new window, so each recorded window names the setup its fights were fought with. A fight during which the setup changed (a house room built, say) carries `mixed` in the file. A profile opened after combat was stopped no longer puts your new setup on the window before.
+
 ### 0.17.2 (2026-12-27)
 
 - New: when the recording has stopped, the game page reloads by itself: after 10 minutes of a fight with nothing at all from the game, or when two fights in a row cannot be read. A notice counts down 30 s first; "Not now" keeps the page. The countdown waits while there is unsent text in the chat box. It happens at most once an hour, and what was recorded, the fight under way too, is saved before it; that fight still counts as one when it goes on after the reload. Not when the game has closed the session of this page, as when the server stops. "Reload the game page by itself when the recording has stopped" in Settings turns it off; the notices of 0.17.1 stay.

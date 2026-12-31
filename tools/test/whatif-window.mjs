@@ -576,6 +576,25 @@ try {
             check('chart button: a press opens that stage\'s chart beside the running one, drawn, and the button reads Hide chart', await until(`${blocks} === 'foods,screen' && ${button}?.textContent === 'Hide chart' && ${button}.getAttribute('aria-pressed') === 'true'`) && (await canvasInk('foods', 'Player 1:free')) > 2000, await js(blocks));
             await js(`${button}.click(), true`);
             check('chart button: a second press closes it', await until(`${blocks} === 'screen' && ${button}?.textContent === 'Show chart'`), await js(blocks));
+            // Foods ended by the user after round 5, drinks before their first round, a loadout part runs: the window shows that part alone (its line, then its list), and the foods' chart from its button.
+            {
+                const liveWas = live, roundsWas = rounds;
+                live = { partial: { ...foodsOnly, setups: result.setups, endedByUser: { foods: 5, drinks: 0 } }, version: 4.001 };
+                chartParts = [chartParts[0], { kind: 'drinks', index: 0, state: 'done', skipped: true, runsPlanned: 9, runsDone: 9, round: 1, contending: 6, paused: 0, dropped: 0, runs: 9, simHours: 90 }, { kind: 'loadout-sets', index: 1, player: 'Player 1', state: 'running', runsPlanned: 48, runsDone: 2, round: 1, contending: 6, paused: 0, dropped: 0, runs: 2, simHours: 100 }];
+                const listText = `document.getElementById('whatIfRounds').textContent.trim()`, chips = `document.getElementById('whatIfChips').textContent.trim()`;
+                check('a loadout part runs with no record: no chart, no list and no chips of another part, one line in their place', await until(`${listText} === 'Player 1: every loadout, same level · Waiting for the first run.' && ${blocks} === '' && ${chips} === ''`), await js(`JSON.stringify([${listText}.slice(0, 200), ${blocks}, ${chips}])`));
+                check('the ended foods have their Show chart button; the drinks, ended before their first round, have none and their row says so', await until(`${button}?.textContent === 'Show chart' && !document.querySelector('#whatIfProgress [data-whatif-chart="drinks"]') && /ended before its first round finished/.test(document.querySelector('#whatIfProgress tr[data-kind="drinks"] [data-no-chart]')?.textContent)`));
+                rounds = { round: { ...roundRec(1, 6, 900, 1100), stage: 'loadout sets 1', pools: [{ key: 'all', size: 6, contending: 6, paused: 0, sortedBy: 'reading', leaders: [row('l1', 100, 50, 2, { desc: 'Player 1 loadout fireball 60, heal 40' }), row('l2', 90, 50, 2, { desc: 'Player 1 loadout heal 40, fireball 60' })] }] }, version: 4.002 };
+                check('its first record puts its list on show, with no click, and still no chart', await until(`!!document.querySelector('#whatIfRounds [data-loadout-rounds] tr[data-cand="l1"]') && document.querySelector('#whatIfRounds [data-loadout-rounds]').getBoundingClientRect().height > 0 && ${blocks} === ''`), await js(`${listText}.slice(0, 200)`));
+                await shot('whatIfModal', 'whatif-part-loadout.png');
+                await js(`${button}.click(), true`);
+                check('the foods\' button opens their chart over the loadout list', await until(`${blocks} === 'foods' && ${button}?.textContent === 'Hide chart' && !!document.querySelector('#whatIfRounds [data-loadout-rounds]')`) && (await canvasInk('foods', 'Player 1:free')) > 2000, await js(blocks));
+                await shot('whatIfModal', 'whatif-part-foods-open.png');
+                await js(`${button}.click(), true`);
+                live = { ...liveWas, version: 4.003 }; rounds = { round: roundsWas.round, version: 4.004 };
+                await until(`document.querySelector('#whatIfRounds [data-rounds="round"]') === null || !document.querySelector('#whatIfRounds [data-loadout-rounds]')`);
+            }
+            chartParts = [chartParts[0], { kind: 'screen', index: 0, state: 'running', runsPlanned: 48, runsDone: 12, round: 1, contending: 6, paused: 2, dropped: 0, runs: 12, simHours: 100 }];
             // The switch over a paid chart (a screen stage started again, whose changes cost Coin): by gain at first, the change under 0 drawn; by payback after a press, with the note.
             const paidRec = rec('screen', 1, [row('p', 900, 100, 8, { cost: 5e6, payback: 5.5, paybackLow: 5, paybackHigh: 6.3 }), row('q', -300, 100, 8, { cost: 1e6 })], 'paid'); paidRec.goal = 'profit'; paidRec.limit = { pct: 0.12, by: { 'Player 1': 400 } }; paidRec.pools[0].sortedBy = 'payback';
             pendingRounds = [paidRec];

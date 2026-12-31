@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.17.2
+// @version      0.17.3
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server: the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -275,15 +275,15 @@
     // ctx: { characterObj (init_character_data), clientObj, toggles, members (trimBattle result), partyInfo (groupRoster's party), profiles (trimProfile results),
     // ownExport, fightStart }. fightStart (ms, fightStartOf of the last battle start): a member's profile seen before it is old.
     // ownExport (the snapshot for the simulator page only, never the clipboard copy): the user's own slot also carries
-    // the inventory, the talisman inventory and the learned abilities, as the character export writes them (the page keeps them for the What-if searches
-    // and never puts them in a sim slot). Coin is never in it, and no other member has either.
+    // the inventory, the talisman inventory, the learned abilities and the liquid Coin, as the character export writes them (the page keeps them for the What-if searches
+    // and never puts them in a sim slot). The clipboard copy has none of them, Coin above all: players paste it to each other. No other member has any.
     // Returns { group, slots: [{ slot, name, self, have[], missing[], seen?, old? }] }, or null when no slot has any data. A member slot
     // whose profile was opened carries seen (the profile's time, ms) and, in the export, profileSeen (the same time, ISO; the simulator's import
     // keeps it as an inert key of that slot). old lists why that profile is out of date: 'beforeFight' (seen before fightStart) and
     // 'abilities' (its abilities differ from the battle start's); absent when it is not.
     function buildGroupExport(ctx) {
         const base = { ...defaultToggles(), ...(ctx.toggles || {}) };
-        const on = { ...base, learnedAbilities: ctx.ownExport ? !!base.learnedAbilities : false, inventory: ctx.ownExport ? !!base.inventory : false, talismanInventory: ctx.ownExport ? !!base.talismanInventory : false, coin: false };
+        const on = { ...base, learnedAbilities: ctx.ownExport ? !!base.learnedAbilities : false, inventory: ctx.ownExport ? !!base.inventory : false, talismanInventory: ctx.ownExport ? !!base.talismanInventory : false, coin: ctx.ownExport ? !!base.coin : false };
         const co = ctx.characterObj || null, client = ctx.clientObj || null;
         const selfId = co?.character?.id ?? null;
         const profiles = ctx.profiles || [];
@@ -856,7 +856,7 @@
         const S = {
             server, tal: noTalismans(), selfId: null, zone: null, cur: null, prev: null, win: null, windows: [], encounters: [], quests: [],
             dot: [], series: [], carry: [], manaFood: [], manaWait: [], idx: 0, stats: { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 },
-            groups: new Map(), lastGroup: null,
+            groups: new Map(), lastGroup: null, setup: null, winSetup: null,
         };
         // The group export of each recent window, by its start (in memory only, never in the saved record: it is about 64 KB a window).
         // setGroup(g) gives the current one; a new window takes the last one given, and the browser part gives it again after the battle start.
@@ -866,7 +866,14 @@
             S.groups.set(startedAt, g);
             while (S.groups.size > REC.MAX_GROUPS) S.groups.delete(S.groups.keys().next().value);
         }
-        function setGroup(g) { S.lastGroup = g || null; if (S.win && S.win.open) groupFor(S.win.startedAt, S.lastGroup); }
+        // An open window whose own setup is not the present one keeps the group it has: its fights are over, or were fought before the change.
+        function setGroup(g) { S.lastGroup = g || null; if (S.win && S.win.open && S.winSetup === S.setup) groupFor(S.win.startedAt, S.lastGroup); }
+        // The own setup as it is now (setupKey), told at each change and before each battle start: a window holds the fights of one own setup. during: a fight
+        // is under way. The game's client does not say whether that fight goes on with the old one, so it is marked: mixed.
+        function setSetup(key, during) {
+            if (during && S.setup !== null && key !== S.setup && S.cur && Object.values(S.cur.mU).some((u) => u.hp > 0)) S.cur.mixed = true;
+            S.setup = key;
+        }
         let gd = gameData(getClient());
 
         // One watcher may listen: start(message, t, selfId) after a battle start, cast({ t, side, slot, ability }) for each act with an ability that
@@ -1020,7 +1027,9 @@
             const key = winKey(msg, players, monsters);
             const w = S.win;
             const zoneChanged = w && w.zone && S.zone && w.zone !== S.zone;
-            if (w && w.key === key && !zoneChanged) {
+            const setupChanged = S.winSetup !== null && S.setup !== S.winSetup;
+            if (w && w.key === key && !zoneChanged && !setupChanged) {
+                S.winSetup = S.setup;
                 if (gap !== null) { w.fragments[w.fragments.length - 1].endedAt = gap; w.fragments.push({ startedAt: t, endedAt: t, encounters: 0 }); }
                 monstersSeen(w, monsters);
                 diffBuffs(w, snap, t, msg.battleId);
@@ -1038,6 +1047,7 @@
             S.windows.push(nw);
             if (S.windows.length > REC.MAX_WINDOWS) S.windows.shift();
             S.win = nw;
+            S.winSetup = S.setup;
         }
 
         function monstersSeen(w, monsters) {
@@ -1359,7 +1369,7 @@
         }
         function clear() { S.windows = []; S.encounters = []; S.quests = []; S.win = null; S.cur = null; S.prev = null; S.dot = []; S.series = []; S.carry = []; S.manaFood = []; S.manaWait = []; S.stats = { skippedUpdates: 0, lateUpdates: 0, closed: 0, negativeDiffs: 0 }; S.groups = new Map(); }
 
-        return { now: clock.now, handle, stop, setSelf, setZone, setGroup, watch, exportData, persistable, restore, forget, clear, state: S };
+        return { now: clock.now, handle, stop, setSelf, setZone, setGroup, setSetup, watch, exportData, persistable, restore, forget, clear, state: S };
     }
 
     // ================= Live damage panel: whose buffs were in a hit (pure; no DOM) =================
@@ -2224,6 +2234,85 @@
         return [...m.values()];
     }
 
+    // The rest of the character's setup after the game's own messages, laid over init_character_data (co) the way the game's page keeps it (its public client,
+    // read 2026-12-31). Returns whether anything the export shows changed. A message without the field it is known for changes nothing.
+    const SETUP_TYPES = ['combat_triggers_updated', 'all_combat_triggers_updated', 'action_type_consumable_slots_updated', 'abilities_updated', 'character_stats_updated', 'house_rooms_updated', 'achievements_updated', 'guild_updated', 'guild_buffs_updated', 'talismans_updated', 'character_updated'];
+    function applySetupMessage(co, msg) {
+        const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v), list = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
+        const take = (...keys) => { const got = keys.filter((k) => isMap(msg[k])); for (const k of got) co[k] = msg[k]; return got.length > 0; };
+        switch (msg.type) {
+            case 'combat_triggers_updated': {
+                const food = msg.combatTriggerTypeHrid === '/combat_trigger_types/consumable', hrid = food ? msg.itemHrid : msg.abilityHrid, key = food ? 'consumableCombatTriggersMap' : 'abilityCombatTriggersMap';
+                if (!hrid || msg.combatTriggers === undefined) return false;
+                co[key] = { ...co[key], [hrid]: msg.combatTriggers || [] };
+                return true;
+            }
+            case 'all_combat_triggers_updated': return take('consumableCombatTriggersMap', 'abilityCombatTriggersMap');
+            case 'action_type_consumable_slots_updated': return take('actionTypeFoodSlotsMap', 'actionTypeDrinkSlotsMap');
+            case 'house_rooms_updated': return take('characterHouseRoomMap');
+            case 'guild_buffs_updated': if (msg.characterGuildBuffMap === undefined) return false; co.characterGuildBuffMap = msg.characterGuildBuffMap || {}; return true;
+            case 'guild_updated': { // comes for much else too; the page takes no map (a guild left) as an empty one
+                const was = JSON.stringify(co.guildBuildingLevelMap || {});
+                co.guildBuildingLevelMap = msg.guildBuildingLevelMap || {};
+                return JSON.stringify(co.guildBuildingLevelMap) !== was;
+            }
+            case 'character_stats_updated': {
+                if (!isMap(msg.combatUnit)) return false;
+                const was = co.combatUnit;
+                co.combatUnit = msg.combatUnit.combatAbilities === undefined && was ? { ...msg.combatUnit, combatAbilities: was.combatAbilities } : msg.combatUnit;
+                return true;
+            }
+            case 'achievements_updated': {
+                const m = new Map(list(co.characterAchievements).map((a) => [a.achievementHrid, a]));
+                let done = false;
+                for (const a of list(msg.achievements)) { const was = m.get(a.achievementHrid); if (!!a.isCompleted !== !!(was && was.isCompleted)) done = true; m.set(a.achievementHrid, a); }
+                co.characterAchievements = [...m.values()];
+                return done;
+            }
+            case 'talismans_updated': {
+                if (!Array.isArray(co.characterTalismans)) return false;
+                const m = new Map(list(co.characterTalismans).map((x) => [x.id, x]));
+                for (const x of list(msg.endCharacterTalismans)) if (x.id != null) m.set(x.id, x);
+                for (const id of Array.isArray(msg.deletedTalismanIds) ? msg.deletedTalismanIds : []) m.delete(id);
+                co.characterTalismans = [...m.values()];
+                return true;
+            }
+            case 'character_updated': {
+                if (!isMap(msg.character) || !co.character || msg.character.id !== co.character.id) return false;
+                const was = co.character.name;
+                co.character = msg.character;
+                return co.character.name !== was;
+            }
+            case 'abilities_updated': case 'action_completed': return applyAbilities(co, list(msg.endCharacterAbilities).filter((a) => a.abilityHrid));
+        }
+        return false;
+    }
+    // A learned ability has its slot (slotNumber, 0 when not equipped), so the equipped ones (combatUnit.combatAbilities, what the export reads) follow at once.
+    // Where the slots of those equipped now are not known, only their levels follow. More experience alone is no change.
+    function applyAbilities(co, updates) {
+        if (!updates.length) return false;
+        const m = new Map((co.characterAbilities || []).filter(Boolean).map((a) => [a.abilityHrid, a])), worn = ((co.combatUnit && co.combatUnit.combatAbilities) || []).filter((a) => a && a.abilityHrid);
+        const slotsKnown = worn.every((a) => m.has(a.abilityHrid) && m.get(a.abilityHrid).slotNumber > 0);
+        let changed = false;
+        for (const u of updates) { const was = m.get(u.abilityHrid) || {}; if (u.level !== was.level || (u.slotNumber || 0) !== (was.slotNumber || 0)) changed = true; m.set(u.abilityHrid, u); }
+        co.characterAbilities = [...m.values()];
+        if (!changed) return false;
+        const now = slotsKnown ? co.characterAbilities.filter((a) => a.slotNumber > 0).sort((a, b) => a.slotNumber - b.slotNumber) : worn.map((a) => m.get(a.abilityHrid) || a);
+        co.combatUnit = { ...co.combatUnit, combatAbilities: now.map((a) => ({ abilityHrid: a.abilityHrid, level: a.level || 1 })) };
+        return true;
+    }
+    // The own setup a fight is fought with, as a comparable text: what buildExport gives, without what a battle start shows by itself (the levels; the talisman
+    // power, which follows from the rest) and without the triggers of what is not equipped. No client data: reading it is slow, and the text only has to be the same for the same setup.
+    function setupKey(co, tal) {
+        const e = buildExport(co, null, { ...defaultToggles(), skillLevels: false, gear: true, consumables: true, equippedAbilities: true, houseRooms: true, achievements: true, guildBuffs: true, learnedAbilities: false, inventory: false, talismanInventory: false, coin: false }, tal);
+        const sorted = (o) => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)), trig = (h) => (h && Array.isArray(e.triggerMap[h]) ? e.triggerMap[h] : []).filter(Boolean).map((t) => [t.dependencyHrid, t.conditionHrid, t.comparatorHrid, t.value]);
+        const eaten = (slots) => slots[COMBAT].map((x) => [x.itemHrid, trig(x.itemHrid)]);
+        return JSON.stringify([
+            e.player.equipment.map((i) => [i.itemLocationHrid, i.itemHrid, i.enhancementLevel]).sort((a, b) => (a[0] < b[0] ? -1 : 1)), e.talismans ? e.talismans.lines.map((l) => [l.modifier, l.grade]) : [],
+            eaten(e.food), eaten(e.drinks), e.abilities.map((a) => [a.abilityHrid, a.level, trig(a.abilityHrid)]), sorted(e.houseRooms), sorted(e.achievements).filter((a) => a[1]).map((a) => a[0]), sorted(e.guildCombatBuffLevels),
+        ]);
+    }
+
     // Who helped whom, from what view() gives: a row per giver in party order, a cell per player with what the giver's buffs added to that player's damage
     // (null: nothing); on the giver's own place, the own damage. A last row (slot -1) holds the buffs of unknown origin, if any.
     function helpTable(v) {
@@ -2648,7 +2737,7 @@
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, createGameClock, CLOCK, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, sourceLines, gainLines, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
+        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, createGameClock, CLOCK, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, sourceLines, gainLines, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, applySetupMessage, SETUP_TYPES, setupKey, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
         return;
     }
 
@@ -2675,7 +2764,7 @@
         loadTalismans: (id) => { try { return JSON.parse(GM_getValue(TALISMAN_PREFIX + id, 'null')); } catch { return null; } },
         saveTalismans: (id, v) => { try { GM_setValue(TALISMAN_PREFIX + id, JSON.stringify(v)); } catch (err) { console.error('[MWI Combat Tracker] could not save the talismans', err); } },
     });
-    const VERSION = '0.17.2'; // keep equal to @version (a test checks it)
+    const VERSION = '0.17.3'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', HELPER_MARK_KEY = 'mwicsHelperPaired', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
@@ -2810,12 +2899,44 @@
     let liveActions = null, livePartyInfo = null, actionsWhole = false, partyNewer = false;
     function noteParty(info) { livePartyInfo = info || null; partyNewer = info !== undefined; }
     function noteAction(obj) { const ea = obj && obj.endCharacterAction; if (ea && Array.isArray(liveActions)) liveActions = liveActions.map((a) => (a && a.id === ea.id ? ea : a)); }
-    // The worn gear and the inventory follow the game's own change lists; before, they stayed those of the page's load. A change of a worn slot is published.
+    // The fight under way, told by the head of the queue and the party at its battle start: null once combat was stopped or changed, up to the next battle start.
+    let fightAt = null;
+    function fightKey() { const a = currentAction({ actions: liveActions, partyInfo: livePartyInfo }), head = Array.isArray(liveActions) && liveActions[0]; return JSON.stringify([head ? head.id : null, a.hrid, a.status]); }
+    function checkFight() { if (fightAt !== null && fightAt !== fightKey()) fightAt = null; }
+    function tellSetup(during) {
+        if (!latest || !recToggles.recorder) return;
+        try { recorder.setSetup(setupKey(latest.characterObj, recorder.state.tal), during); } catch (err) { console.error('[MWI Combat Tracker] ' + new Date().toISOString() + ' could not read the own setup', err); }
+    }
+    // The setup follows the game's own messages; before, all but the gear and the levels stayed those of the page's load. A page that has not seen
+    // init_character_data has nothing to lay a change over, and says nothing.
+    function noteSetupMsg(obj) {
+        if (!latest || !applySetupMessage(latest.characterObj, obj)) return;
+        publishSoon();
+        tellSetup(fightAt !== null);
+    }
+    // One change in the game (a loadout) can send several messages. The snapshot waits until a whole wait of QUIET_MS brought no other one, at most ROUNDS waits,
+    // so that the simulator page never reads a setup half old and half new. settling: the wait under way, 0 for none.
+    const SETTLE = { QUIET_MS: 300, ROUNDS: 6 };
+    let settling = 0, moreCame = false;
+    function publishSoon() {
+        if (settling) { moreCame = true; return; }
+        settling = 1; moreCame = false;
+        setTimeout(settle, SETTLE.QUIET_MS);
+    }
+    function settle() {
+        if (moreCame && settling < SETTLE.ROUNDS) { settling++; moreCame = false; setTimeout(settle, SETTLE.QUIET_MS); return; }
+        settling = 0;
+        writeSnapshot();
+    }
+    // The worn gear and the inventory follow the game's own change lists. A change of a worn slot is published, and one of the Coin held,
+    // which an import takes as it is then.
     function noteItems(obj) {
         const list = obj && obj.endCharacterItems;
         if (!latest || !Array.isArray(list) || !list.length) return;
+        const coin = () => (latest.characterObj.characterItems || []).find((i) => i && i.itemLocationHrid === INVENTORY && i.itemHrid === COIN)?.count || 0, had = coin();
         latest.characterObj.characterItems = applyItemUpdates(latest.characterObj.characterItems, list);
-        if (list.some((i) => i && COMBAT_SLOTS.includes(i.itemLocationHrid))) publishSnapshot();
+        if (coin() !== had) publishSoon();
+        if (list.some((i) => i && COMBAT_SLOTS.includes(i.itemLocationHrid))) { publishSoon(); tellSetup(fightAt !== null); }
     }
     // So do the skill levels; a new level of a combat skill is published.
     function noteSkills(obj) {
@@ -2835,6 +2956,7 @@
     function noteFightMsg(type, obj) {
         if (type === 'party_updated') noteParty(obj && obj.partyInfo);
         else if (type === 'actions_updated') liveActions = applyActionsUpdate(liveActions, obj && obj.endCharacterActions);
+        checkFight();
         publishSnapshot();
     }
     function noteBattle(obj) { const m = trimBattle(obj); if (m.length) { grp.members = m; partyNewer = false; grp.fightStart = fightStartOf(obj); saveGroup(); publishSnapshot(); } }
@@ -2874,7 +2996,8 @@
         return buildGroupExport({ characterObj: latest.characterObj, clientObj: clientData(), toggles: loadToggles(), members: grp.members, partyInfo: partyNewer ? livePartyInfo : undefined, profiles: grp.profiles, fightStart: grp.fightStart, ownExport: !!ownExport, tal: recToggles.recorder ? recorder.state.tal : null });
     }
     function liveFight(now) { return currentFight({ actions: liveActions, partyInfo: livePartyInfo, clientObj: clientData(), now }); }
-    function publishSnapshot() {
+    function publishSnapshot() { if (!settling) writeSnapshot(); } // else settle() writes it, whole
+    function writeSnapshot() {
         try {
             const r = buildGroup(true);
             if (r) {
@@ -2909,13 +3032,15 @@
                     noteMessage(type || (message.includes('"close_session"') ? 'close_session' : null), socket.url, Date.now());
                     if (type === 'init_character_data' || message.includes('"init_character_data"')) {
                         const obj = JSON.parse(message);
-                        if (obj.type === 'init_character_data') { latest = { characterObj: obj, receivedAt: new Date() }; liveActions = Array.isArray(obj.characterActions) ? obj.characterActions.slice() : null; actionsWhole = !!liveActions; noteParty(obj.partyInfo); publishSnapshot(); if (recToggles.recorder) { recorder.handle(obj, Date.now()); recordGroup(); sink.notify(); } }
+                        if (obj.type === 'init_character_data') { latest = { characterObj: obj, receivedAt: new Date() }; liveActions = Array.isArray(obj.characterActions) ? obj.characterActions.slice() : null; actionsWhole = !!liveActions; noteParty(obj.partyInfo); checkFight(); writeSnapshot(); if (recToggles.recorder) { recorder.handle(obj, Date.now()); tellSetup(fightAt !== null); recordGroup(); sink.notify(); } }
                     } else if (type === 'profile_shared') {
                         noteProfile(JSON.parse(message));
                     } else if (type === 'party_updated' || type === 'actions_updated') {
                         noteFightMsg(type, JSON.parse(message));
                     } else if (type === 'skills_updated') {
                         noteSkills(JSON.parse(message));
+                    } else if (type && SETUP_TYPES.includes(type) && !REC_TYPES.includes(type)) {
+                        noteSetupMsg(JSON.parse(message));
                     } else if (type && REC_TYPES.includes(type)) {
                         if (type === 'new_battle' || type === 'battle_updated') noteBattleMessage(Date.now());
                         if (type === 'new_battle') noteFightRead();
@@ -2926,12 +3051,15 @@
                         if (recToggles.recorder) {
                             const who = SOCKET_CHARACTER_RE.exec(String(socket.url));
                             if (who) recorder.setSelf(Number(who[1]));
+                            if (type === 'new_battle') tellSetup(false);
                             if (type === 'new_battle') recorder.setZone(currentAction({ actions: actionsWhole ? liveActions : null, partyInfo: livePartyInfo }).hrid);
                             recorder.handle(obj, Date.now());
                             if (type === 'new_battle') recordGroup(); // after the recorder picked the window this battle belongs to
                             if (recorder.state.dirty >= 20) saveRecorded();
                             sink.notify();
                         }
+                        if (type === 'new_battle') fightAt = fightKey();
+                        else if (type !== 'battle_updated') noteSetupMsg(obj); // after the recorder, which keeps the talismans the export reads
                     }
                 }
             } catch (e) {

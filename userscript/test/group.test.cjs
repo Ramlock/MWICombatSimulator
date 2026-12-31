@@ -49,13 +49,14 @@ test('slots follow the battle order, self is built like the character export wit
     assert.deepEqual(r.slots[1].missing, []);
 });
 
-test('the snapshot (ownExport): own slot also has inventory and learned abilities as the character export writes them, no coin; others have none', () => {
+test('the snapshot (ownExport): own slot also has inventory and learned abilities and the Coin held, as the character export writes them; others have none', () => {
     const r = buildGroupExport(ctx({ ownExport: true }));
-    const own = r.group['2'], full = buildExport(self, client, { coin: false });
+    const own = r.group['2'], full = buildExport(self, client);
     assert.deepEqual(own, full);
     assert.deepEqual(own.inventory, [{ itemHrid: '/items/junk', enhancementLevel: 0, count: 5 }]);
     assert.deepEqual(own.learnedAbilities, [{ abilityHrid: '/abilities/x', level: 5, experience: 9 }]);
-    assert.ok(!('coin' in own));
+    assert.equal(own.coin, 77);
+    assert.ok(!('coin' in buildGroupExport(ctx({ ownExport: true, toggles: { coin: false } })).group['2']), 'the Liquid Coin switch off');
     for (const k of ['1', '3']) for (const f of ['inventory', 'learnedAbilities', 'coin']) assert.ok(!(f in r.group[k]), k + ' has no ' + f);
     assert.deepEqual(r.slots[1].have, buildGroupExport(ctx()).slots[1].have, 'have and missing do not change');
     assert.deepEqual(r.slots[1].missing, []);
