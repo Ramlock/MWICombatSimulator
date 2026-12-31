@@ -517,7 +517,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
             text = r.checking ? (r.checkWho ? fill(t, 'progress.checkingWinnerOf', { n: num(r.checkWho.index), of: num(r.checkWho.of), runs: checkRuns }) : fill(t, 'progress.checkingWinnerTip', { runs: checkRuns })) : '';
             cls = r.checking ? 'running' : 'done';
         }
-        else if (r.state === 'skipped') { text = esc(t(r.kind === 'confirmation' ? 'progress.skippedNoStep' : 'progress.skippedNoPick')); cls = 'skipped'; }
+        else if (r.state === 'skipped') { text = esc(t(r.kind === 'confirmation' ? 'progress.skippedNoStep' : isLoadoutPart(r) ? 'progress.skippedPast' : 'progress.skippedNoPick')); cls = 'skipped'; }
         else if (r.state === 'halted') cls = 'halted';
         else {
             if (!rounded && r.etaSeconds !== null && r.etaSeconds !== undefined) text = esc(t('progress.timeLeft', { time: duration(r.etaSeconds) }));
@@ -544,7 +544,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         const failed = !r.checking && Array.isArray(r.failed) && r.failed.length ? r.failed : [];
         const lastFail = failed[failed.length - 1];
         const bits = r.checking ? [`<span class="whatif-part-what">${whatHtml(r.checkWhat)}</span>`, `<span class="whatif-part-runs">${checkRuns}</span>`]
-            : [...partBits(r, t), ...(over && charts?.noChart?.includes(partStage(r)) ? [`<span class="whatif-part-runs" data-no-chart>${esc(t('chart.noRounds', { stage: label }))}</span>`] : []), ...(r.kept && r.state !== 'waiting' ? [`<span class="whatif-part-kept">${plural(t, 'progress.keptRuns', r.kept.total, { kept: num(r.kept.kept), total: num(r.kept.total) })}</span>`] : []),
+            : [...partBits(r, t), ...(over && r.candidates === 0 ? [`<span class="whatif-part-runs" data-nothing>${esc(t('progress.nothingToTry'))}</span>`] : []), ...(over && charts?.blank?.includes(partStage(r)) ? [`<span class="whatif-part-runs" data-blank-chart>${esc(t('chart.noFiguresEnded'))}</span>`] : []), ...(over && (charts?.noChart?.includes(partStage(r)) || (isLoadoutPart(r) && r.skipped && r.round === 1)) ? [`<span class="whatif-part-runs" data-no-chart>${esc(t('chart.noRounds', { stage: label }))}</span>`] : []), ...(r.kept && r.state !== 'waiting' ? [`<span class="whatif-part-kept">${plural(t, 'progress.keptRuns', r.kept.total, { kept: num(r.kept.kept), total: num(r.kept.total) })}</span>`] : []),
                 ...(lastFail ? [`<span class="whatif-part-what" data-left-out="${failed.length}" data-ending="${esc(lastFail.ending ?? '')}">${esc(t(lastFail.ending === 'unsure' ? (over ? 'progress.unsureEnded' : 'progress.unsureGoesOn') : over ? 'progress.leftOutEnded' : 'progress.leftOutGoesOn'))} ${whatHtml(lastFail)}</span>`] : []),
                 // The changes that winner had put out and that came back into the race (progress.stageBack), while the race goes on.
                 ...(lastFail && !over && Number(r.back) > 0 ? [`<span class="whatif-part-runs whatif-part-back">${plural(t, 'progress.backInRace', r.back, { n: num(r.back) })}</span>`] : []),

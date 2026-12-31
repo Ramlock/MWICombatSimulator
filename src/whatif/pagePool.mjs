@@ -13,6 +13,8 @@
 //   opts  { size (default hardwareConcurrency), makeWorker (default: the real worker; a test passes a fake) }
 export function createPagePool(init, { size = (globalThis.navigator && navigator.hardwareConcurrency) || 4, makeWorker = () => new Worker(new URL('./searchWorker.mjs', import.meta.url)) } = {}) {
     const idle = [], all = new Set(), waiting = [];
+    // Ends a worker for good. One ended while its script still loads reports that as an error of its own: it is taken here, or the page would show it as a fault of the page.
+    const close = (w) => { w.onmessage = null; w.onerror = (e) => e?.preventDefault?.(); w.terminate(); };
     let killed = false, nextId = 1;
     function start() {
         const w = makeWorker();
@@ -25,10 +27,10 @@ export function createPagePool(init, { size = (globalThis.navigator && navigator
         w.onmessage = (e) => {
             if (e.data.id !== id) return;
             w.onmessage = w.onerror = null;
-            if (e.data.error !== undefined) { all.delete(w); w.terminate(); job.reject(new Error(e.data.error)); } else { idle.push(w); job.resolve(e.data.result); }
+            if (e.data.error !== undefined) { all.delete(w); close(w); job.reject(new Error(e.data.error)); } else { idle.push(w); job.resolve(e.data.result); }
             next();
         };
-        w.onerror = (e) => { w.onmessage = w.onerror = null; all.delete(w); w.terminate(); if (killed) job.resolve(null); else job.reject(new Error('worker error: ' + (e && e.message))); next(); };
+        w.onerror = (e) => { all.delete(w); close(w); if (killed) job.resolve(null); else job.reject(new Error('worker error: ' + (e && e.message))); next(); };
         job.worker = w;
         w.postMessage({ ...job.msg, id });
     }
@@ -44,7 +46,7 @@ export function createPagePool(init, { size = (globalThis.navigator && navigator
     function end(jobs) {
         for (const job of jobs) {
             const w = job.worker;
-            if (w) { w.onmessage = w.onerror = null; all.delete(w); w.terminate(); }
+            if (w) { all.delete(w); close(w); }
             const i = waiting.indexOf(job);
             if (i >= 0) waiting.splice(i, 1);
             if (job.call) job.reject(Object.assign(new Error('the search was stopped'), { name: 'stopped' })); else job.resolve(null);
@@ -66,7 +68,7 @@ export function createPagePool(init, { size = (globalThis.navigator && navigator
         kill() {
             killed = true;
             end([...running]);
-            for (const w of all) { w.onmessage = w.onerror = null; w.terminate(); }
+            for (const w of all) { close(w); }
             all.clear(); idle.length = 0;
         },
         size: () => all.size,
