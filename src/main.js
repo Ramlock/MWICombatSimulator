@@ -4138,7 +4138,7 @@ function initErrorHandling() {
 // runner's or the result's own; the window computes none.
 const WHATIF_DUNGEONS = dungeonsOf(actionDetailMap);
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
-const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, cutId: null, rounds: [], roundsFor: null, away: null, loadedId: null, roundsLoaded: null, charts: null, paidCol: undefined, chartsOpen: new Set(), chartsOpenable: [], noChart: [], hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
+const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, cutId: null, rounds: [], roundsFor: null, away: null, loadedId: null, roundsLoaded: null, charts: null, paidCol: undefined, chartsOpen: new Set(), chartsOpenable: [], noChart: [], blankCharts: [], hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.host: where the watched search runs, 'page' or 'runner'; it stays with that search when a runner connects or goes. whatIf.page: the page's own search (whatIfPage).
 // whatIf.loadedId: the search whose report was put on show from "Earlier searches" (while whatIf.resultLoaded); whatIf.away: the watched search's own view meanwhile (whatIfAway).
 // whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
@@ -4181,7 +4181,7 @@ function whatIfDrawChartsNow() {
     const endedByUser = whatIfChartEnded((whatIf.result ?? whatIf.status?.partial)?.endedByUser);
     const shown = whatIfShownCharts(history, { part: live ? whatIfPartOnShow(whatIf.status) : null, open: whatIf.chartsOpen, all: whatIf.resultLoaded || !whatIf.status?.progress?.parts?.length, endedByUser });
     whatIf.charts.update(history, { show: shown.show, running, ended: whatIfEndedStages(history, { running, live, done: whatIf.resultLoaded ? whatIf.resultRunning === false : whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser });
-    if (JSON.stringify([shown.openable, shown.noChart]) !== JSON.stringify([whatIf.chartsOpenable, whatIf.noChart])) { whatIf.chartsOpenable = shown.openable; whatIf.noChart = shown.noChart; whatIfDrawProgress(); } // the rows' Chart buttons and notes
+    if (JSON.stringify([shown.openable, shown.noChart, shown.blank]) !== JSON.stringify([whatIf.chartsOpenable, whatIf.noChart, whatIf.blankCharts])) { whatIf.chartsOpenable = shown.openable; whatIf.noChart = shown.noChart; whatIf.blankCharts = shown.blank; whatIfDrawProgress(); } // the rows' Chart buttons and notes
 }
 
 // The round records of a search the window did not watch run (an earlier search, or one finished before the window looked): fetched once per search id.
@@ -4645,7 +4645,7 @@ function whatIfShowDiff() {
 function whatIfClearResult() {
     whatIf.round = null;
     whatIfDrawRounds(false);
-    whatIf.rounds = []; whatIf.roundsFor = null; whatIf.away = null; whatIf.roundsLoaded = null; whatIf.chartsOpen.clear(); whatIf.chartsOpenable = []; whatIf.noChart = [];
+    whatIf.rounds = []; whatIf.roundsFor = null; whatIf.away = null; whatIf.roundsLoaded = null; whatIf.chartsOpen.clear(); whatIf.chartsOpenable = []; whatIf.noChart = []; whatIf.blankCharts = [];
     whatIfShowResult(null);
     whatIfDrawCharts();
 }
@@ -4655,7 +4655,7 @@ function whatIfClearResult() {
 // pressed button is drawn disabled by every redraw, not only by the click; so is Stopping (whatIf.pending), which draws both disabled.
 function whatIfDrawProgress() {
     if (!whatIf.status) return;
-    whatIfMorphInto(document.getElementById('whatIfProgress'), whatIfRenderProgress(whatIf.status, whatIfT, whatIf.pressed, whatIf.pending === 'stopping', whatIfNames(), { openable: whatIf.chartsOpenable, open: whatIf.chartsOpen, noChart: whatIf.noChart }));
+    whatIfMorphInto(document.getElementById('whatIfProgress'), whatIfRenderProgress(whatIf.status, whatIfT, whatIf.pressed, whatIf.pending === 'stopping', whatIfNames(), { openable: whatIf.chartsOpenable, open: whatIf.chartsOpen, noChart: whatIf.noChart, blank: whatIf.blankCharts }));
     alignNumbers();
 }
 

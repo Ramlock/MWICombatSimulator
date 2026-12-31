@@ -38,6 +38,8 @@ check('the two notes exist in en and differ', !!en.noFiguresEnded && stillToCome
 const row = (id, o = {}) => ({ id, desc: 'Magic ' + id, player: 'Player 1', cost: 0, status: 'waiting', seeds: 0, readingSeeds: 0, tooFew: true, reading: null, low: null, high: null, buyerNet: null, netLow: null, netHigh: null, payback: null, ...o });
 const rec = (stage, key) => ({ round: 1, stage, simHours: 100, coverage: 0.99, candidates: { total: 2, contending: 2, paused: 0, refuted: 0, locked: 0 }, pools: [{ key, size: 2, contending: 2, paused: 0, sortedBy: 'buyerNet', leaders: [row('a'), row('b')] }] });
 const history = buildHistory([rec('foods', 'Player 1:free'), rec('screen', 'free')]);
+// The same with a figure for each change, as a round that is over has.
+const recF = (stage, key) => { const r = rec(stage, key); r.pools[0].leaders = ['a', 'b'].map((id) => row(id, { status: 'contending', seeds: 8, readingSeeds: 8, tooFew: false, reading: 100, low: 50, high: 150, buyerNet: 100, netLow: 50, netHigh: 150 })); return r; };
 const container = new El('div');
 const host = createChartHost(container, { t, format: (v) => String(v), stageLabel: (s) => s, Chart: FakeChart });
 const notes = () => Object.fromEntries(container.childNodes.map((st) => [st.dataset.stage, st.childNodes.filter((c) => c.className === 'whatif-chart').map((b) => b.childNodes.find((x) => /whatif-chart-note/.test(x.className))).map((n) => (n.hidden ? '(hidden)' : n.textContent)).join('|')]));
@@ -106,17 +108,21 @@ check('finished search: every stage reads the ended note', n.screen === noneCame
 }
 // Which charts stand: the running (or last) stage's; an earlier one once its row's button opened it; all for a loaded result.
 {
-    const s = shownCharts(history), names = ['foods', 'screen'], shown = (x) => names.filter(x.show).join();
+    const blank = shownCharts(history), history2 = buildHistory([recF('foods', 'Player 1:free'), recF('screen', 'free')]);
+    check('shownCharts: an ended stage with nothing to draw has no button, and is named', blank.openable.length === 0 && blank.blank.join() === 'foods,screen');
+    const none = shownCharts(buildHistory([recF('foods', 'Player 1:free'), { ...rec('greedy step 1', 'free'), pools: [] }]));
+    check('shownCharts: a last stage with nothing to try leaves the one before it on show', none.show('foods') && !none.show('greedy step 1') && none.blank.length === 0);
+    const s = shownCharts(history2), names = ['foods', 'screen'], shown = (x) => names.filter(x.show).join();
     check('shownCharts: only the last stage by itself, the earlier one can be opened', shown(s) === 'screen' && s.openable.join() === 'foods');
-    check('shownCharts: an opened stage stands beside it, and its button stays', shown(shownCharts(history, { open: new Set(['foods']) })) === 'foods,screen' && shownCharts(history, { open: new Set(['foods']) }).openable.join() === 'foods');
-    const replay = shownCharts(history, { part: { stage: 'foods' } });
+    check('shownCharts: an opened stage stands beside it, and its button stays', shown(shownCharts(history2, { open: new Set(['foods']) })) === 'foods,screen' && shownCharts(history2, { open: new Set(['foods']) }).openable.join() === 'foods');
+    const replay = shownCharts(history2, { part: { stage: 'foods' } });
     check('shownCharts: a resumed search that replays an earlier stage shows that one', shown(replay) === 'foods' && replay.openable.join() === 'screen');
-    check('shownCharts: a loaded result shows every stage, with no buttons', shown(shownCharts(history, { all: true })) === 'foods,screen' && shownCharts(history, { all: true }).openable.length === 0);
-    const grouped = shownCharts(buildHistory([rec('greedy step 1', 'free'), rec('greedy step 1 groups', 'free')]));
+    check('shownCharts: a loaded result shows every stage, with no buttons', shown(shownCharts(history2, { all: true })) === 'foods,screen' && shownCharts(history2, { all: true }).openable.length === 0);
+    const grouped = shownCharts(buildHistory([recF('greedy step 1', 'free'), recF('greedy step 1 groups', 'free')]));
     check('shownCharts: a race over budget groups follows its stage', grouped.show('greedy step 1') && grouped.show('greedy step 1 groups') && grouped.openable.length === 0);
-    const cut = shownCharts(history, { endedByUser: { drinks: 0, foods: 2 } });
+    const cut = shownCharts(history2, { endedByUser: { drinks: 0, foods: 2 } });
     check('shownCharts: a stage the user ended before its first round has no button, and is named as one with no chart', cut.openable.join() === 'foods' && cut.noChart.join() === 'drinks');
-    host.update(history, { running: 'screen', ended: () => false, show: s.show });
+    host.update(history2, { running: 'screen', ended: () => false, show: s.show });
     check('the host draws only the stages it is told to show', container.childNodes.map((x) => x.dataset.stage).join() === 'screen');
 }
 
@@ -126,7 +132,7 @@ check('finished search: every stage reads the ended note', n.screen === noneCame
     const { createParts } = await import(pathToFileURL(path.join(root, 'tools/whatif/progress.mjs')).href);
     const words = JSON.parse(fs.readFileSync(path.join(root, 'locales/en/common.json'), 'utf8')).whatIf;
     const w = (key, o = {}) => { const s = key.split('.').reduce((x, k) => x?.[k], words); return typeof s === 'string' ? s.replace(/\{\{(\w+)\}\}/g, (_, k) => o[k]) : key; };
-    const foods = [{ ...rec('foods', 'Player 1:free'), round: 1 }, { ...rec('foods', 'Player 1:free'), round: 2 }], race = (stage, o = {}) => ({ stage, round: 1, phase: 'search', stageRuns: 5, ...o });
+    const foods = [{ ...recF('foods', 'Player 1:free'), round: 1 }, { ...recF('foods', 'Player 1:free'), round: 2 }], race = (stage, o = {}) => ({ stage, round: 1, phase: 'search', stageRuns: 5, ...o });
     // The search so far as a list of progress messages; what the window then shows of `records`, the last of them also the latest round record.
     const scene = (messages, { records = foods, round = records[records.length - 1], endedByUser = {}, open = new Set(), firstLook = null } = {}) => {
         const tracker = createParts({ stages: [{ k: 1, h: 10 }], maxSteps: 3, kinds: ['foods', 'drinks'], loadouts: 1, loadoutPlayers: ['Ann'] });
@@ -150,7 +156,7 @@ check('finished search: every stage reads the ended note', n.screen === noneCame
     is('the foods\' picks are checked: the foods stay', scene([...foodsDone, { stage: 'confirming picks', checkingStage: 'foods', picksPlanned: 16, picksDone: 2 }]), { charts: 'foods', list: 'foods', line: '', buttons: '' });
     is('the drinks\' picks are checked: the drinks stay, not the foods', scene([...foodsDone, race('drinks'), race('drinks', { stageEnded: 'drinks' }), { stage: 'confirming picks', checkingStage: 'drinks', picksPlanned: 16, picksDone: 2 }], { records: [...foods, rec('drinks', 'Player 1:free')] }), { charts: 'drinks', list: 'drinks', buttons: 'foods' });
     is('a race over budget groups is its stage\'s', scene([...drinksCut, race('screen')], { records: [...foods, rec('screen', 'free'), rec('screen groups', 'free')] }), { charts: 'screen,screen groups', list: 'screen groups', line: '' });
-    is('the final check is no race: no other part\'s charts or list, no line, and every race has its button', scene([...drinksCut, race('screen'), { stage: 'confirmation', runsPlanned: 16, runsDone: 1 }], { records: [...foods, rec('screen', 'free')] }), { charts: '', list: null, line: '', buttons: 'foods,screen' });
+    is('the final check is no race: no other part\'s charts or list, no line, and every race has its button', scene([...drinksCut, race('screen'), { stage: 'confirmation', runsPlanned: 16, runsDone: 1 }], { records: [...foods, recF('screen', 'free')] }), { charts: '', list: null, line: '', buttons: 'foods,screen' });
     check('no part decides once the search does not run, before a part has started, and with no parts', partOnShow({ state: 'stopped', progress: { parts: [{ kind: 'foods', state: 'running' }] } }) === null && partOnShow({ state: 'running', progress: { parts: [{ kind: 'foods', state: 'waiting' }] } }) === null && partOnShow({ state: 'running', progress: {} }) === null && roundOnShow(foods[0], null) === foods[0]);
 }
 
