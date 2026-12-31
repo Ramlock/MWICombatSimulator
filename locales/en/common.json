@@ -415,6 +415,8 @@
             "skippedNoPick": "Not run: no change was picked.",
             "keptRuns": "{{kept}} of {{total}} runs kept from before the stop", "keptRunsOne": "{{kept}} of {{total}} run kept from before the stop", "leftOutGoesOn": "Left out by its check, the search goes on:", "leftOutEnded": "Left out by its check:", "unsureGoesOn": "Too small to tell, the search goes on:", "unsureEnded": "Too small to tell:", "leftOutPlain": "left out by its check", "backInRace": "{{n}} candidates returned to the race", "backInRaceOne": "{{n}} candidate returned to the race", "leftOutTip": "{{change}}: {{ending}}, on fresh runs ({{seeds}} per side). Shared loot gain per user {{gain}}; buyer's gain {{buyer}}.",
             "skippedNoStep": "Not run: no step was accepted.",
+            "nothingToTry": "Nothing to try here.",
+            "skippedPast": "Not run: the search went on without it.",
             "runsOf": "{{done}} / {{total}} runs",
             "runsOfOne": "{{done}} / {{total}} run",
             "upTo": "up to {{n}} runs",

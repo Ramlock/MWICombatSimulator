@@ -414,6 +414,8 @@
             "skippedNoPick": "未运行：没有选出任何更改。",
             "keptRuns": "本轮 {{total}} 次运行中有 {{kept}} 次沿用停止前的结果", "keptRunsOne": "本轮 {{total}} 次运行中有 {{kept}} 次沿用停止前的结果", "leftOutGoesOn": "核对未通过，已剔除，搜索继续：", "leftOutEnded": "核对未通过，已剔除：", "unsureGoesOn": "太小，无法判断，搜索继续：", "unsureEnded": "太小，无法判断：", "leftOutPlain": "核对未通过，已剔除", "backInRace": "{{n}} 个候选重新参与竞争", "backInRaceOne": "{{n}} 个候选重新参与竞争", "leftOutTip": "{{change}}：{{ending}}，基于新的运行（每侧 {{seeds}} 次）。每位用户的共享战利品收益 {{gain}}；买家收益 {{buyer}}。",
             "skippedNoStep": "未运行：没有接受任何步骤。",
+            "nothingToTry": "这里没有可尝试的改动。",
+            "skippedPast": "未运行：搜索已跳过它。",
             "runsOf": "{{done}} / {{total}} 次运行",
             "runsOfOne": "{{done}} / {{total}} 次运行",
             "upTo": "最多 {{n}} 次运行",

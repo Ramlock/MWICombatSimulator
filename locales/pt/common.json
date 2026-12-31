@@ -413,6 +413,8 @@
             "skippedNoPick": "Não executada: nenhuma mudança foi escolhida.",
             "keptRuns": "{{kept}} de {{total}} execuções mantidas de antes da parada", "keptRunsOne": "{{kept}} de {{total}} execução mantida de antes da parada", "leftOutGoesOn": "Deixada de fora pela conferência, a busca continua:", "leftOutEnded": "Deixada de fora pela conferência:", "unsureGoesOn": "Pequena demais para saber, a busca continua:", "unsureEnded": "Pequena demais para saber:", "leftOutPlain": "deixada de fora pela conferência", "backInRace": "{{n}} candidatas voltaram à disputa", "backInRaceOne": "{{n}} candidata voltou à disputa", "leftOutTip": "{{change}}: {{ending}}, em execuções novas ({{seeds}} por lado). Ganho do loot compartilhado por usuário {{gain}}; ganho do comprador {{buyer}}.",
             "skippedNoStep": "Não executada: nenhum passo foi aceito.",
+            "nothingToTry": "Nada para testar aqui.",
+            "skippedPast": "Não executada: a busca seguiu sem ela.",
             "runsOf": "{{done}} / {{total}} execuções",
             "runsOfOne": "{{done}} / {{total}} execução",
             "upTo": "até {{n}} execuções",

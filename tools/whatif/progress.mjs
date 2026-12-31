@@ -18,7 +18,7 @@
 // candidates (all of the stage's candidates, the bar's total), back (progress.stageBack: the changes a winner left out by its check brought back into the race) and, while a resumed round runs, kept ({ kept, total }: its runs the record held).
 // The 'base' row (stage 'base') is there only once it runs: a search whose first race picked nothing measures the setup as it is on longer runs.
 // A part: { kind: 'foods'|'drinks'|'screen'|'halving'|'steps'|'step'|'moreSteps'|'base'|'confirmation', index, state: 'waiting'|'running'|
-// 'done'|'skipped' (a finished search: the part never started and will not), runsPlanned, runsDone, runsUpTo (waiting halving), candidatesLeft, etaSeconds, maxSteps ('steps'),
+// 'done'|'skipped' (the part never started and will not: the search is finished, or has gone past it), runsPlanned, runsDone, runsUpTo (waiting halving), candidatesLeft, etaSeconds, maxSteps ('steps'),
 // stepsLeft ('moreSteps'), and on a part of a race stage: round, phase ('search', the one phase of a round), contending, paused, dropped, simHours
 // (the stage's counters: runs and simHours are cumulative over the stage, dropped never falls; contending and paused are the last finished
 // round's and may rise and fall, so the window shows them as numbers). A part with a round has no bar: a race stage has no known total. }. A stop leaves the running part running: the rows stay as they were.
@@ -140,8 +140,9 @@ export function createParts(plan) {
             out.push(conf ? { ...conf } : { kind: 'confirmation', index: 0, state: 'waiting' });
             // A finished search (progress.stage 'done'): a part that never started will not run any more, so it is 'skipped' (the window says so, with no bar), and
             // the 'moreSteps' row (the steps the search could still have taken) goes. A part that ran is as it was.
-            if (progress.stage === 'done') return out.filter((r) => r.kind !== 'moreSteps').map((r) => { if (r.state !== 'waiting') return r; const { runsUpTo, ...rest } = r; return { ...rest, state: 'skipped' }; });
-            return out;
+            // While it runs, the same holds for a part that stands over one that has started: the search has gone past it (a stage with nothing to try, or after one the user ended).
+            const past = progress.stage === 'done' ? out.length : out.findLastIndex((r) => r.state !== 'waiting');
+            return out.filter((r, i) => i > past || r.kind !== 'moreSteps').map((r) => { if (r.state !== 'waiting' || out.indexOf(r) > past) return r; const { runsUpTo, ...rest } = r; return { ...rest, state: 'skipped' }; });
         },
     };
     function waiting(kind, index, poolSize, seeds) {

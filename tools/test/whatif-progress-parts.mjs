@@ -95,7 +95,7 @@ check('no pick: a skipped part keeps no up-to count, and the same search before 
     t5.sync({ stage: 'screen', runsPlanned: 164, runsDone: 164, candidatesLeft: 0 });
     check('no pick: before the last measurement starts there is no row for it', !t5.sync({ stage: 'screen', runsPlanned: 164, runsDone: 164, stageEnded: 'screen' }).some((p) => p.kind === 'base'));
     const on = t5.sync({ stage: 'base', runsPlanned: 64, runsDone: 10, candidatesLeft: 0, etaSeconds: 235 }), off = t5.sync({ stage: 'done', runsPlanned: 64, runsDone: 64 });
-    check('no pick: the last measurement runs as its own row, above the final check', kinds(on).endsWith('steps0:waiting base0:running confirmation:waiting') && on.at(-2).runsDone === 10 && on.at(-2).runsPlanned === 64, kinds(on));
+    check('no pick: the last measurement runs as its own row, above the final check', kinds(on).endsWith('steps0:skipped base0:running confirmation:waiting') && on.at(-2).runsDone === 10 && on.at(-2).runsPlanned === 64, kinds(on));
     check('no pick: it is done when the search ends, and the final check never ran', kinds(off).endsWith('steps0:skipped base0:done confirmation:skipped'), kinds(off));
     const row = partRows(panel.renderParts({ state: 'running', progress: { parts: on } }, t)).find((r) => r.kind === 'base');
     check('window: the row names it, says why in its help mark, and shows its runs, a bar and the time left', row.label === 'Your setup as it is, last measurement' && /^No change was picked\./.test(row.tip) && row.runs === '10 / 64' && row.html.includes('progress-bar') && row.stTip === '0:03:55 left', JSON.stringify([row.label, row.tip, row.runs, row.stTip]));
