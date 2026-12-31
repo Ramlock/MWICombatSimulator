@@ -1,13 +1,13 @@
 // The core's store seam in the page: IndexedDB (database `mwi-whatif`), one search's records under its search id.
 //   runs  the run records, the same record the Node store appends to runs.jsonl, keyed [search, record.key + '#' + record.seed] (the core's own run id);
-//         a record with fewer hours than the one stored under its id is not written (the core keeps the longer run too)
+//         two records of one id are the same run at two lengths: the longer one is kept, with the checkpoints of both (mergeRuns; the core's cache does the same)
 //   aux   the small cache files of the Node store (need.json, probe.json, presses.json, progress.json), keyed [search, name]
 // put / putAll / writeAux resolve once their transaction has committed. load() streams the search's runs in batches (each batch its own transaction,
 // so the reader may await between records). `indexedDB` is passed in so a test can give its own.
 const DB_NAME = 'mwi-whatif', DB_VERSION = 1, BATCH = 500;
 
 const done = (req) => new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
-const committed = (tx) => new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error); });
+const committed = (tx) => new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); }); // a request that fails aborts its transaction, which then holds the error
 
 export function openWhatIfDb(idb = globalThis.indexedDB, name = DB_NAME) {
     const req = idb.open(name, DB_VERSION);
@@ -22,6 +22,13 @@ export function openWhatIfDb(idb = globalThis.indexedDB, name = DB_NAME) {
 // Every key of one search: [search, x] for any string x (an array sorts after every string, so [search, []] bounds them).
 const searchRange = (search, after) => after === undefined ? IDBKeyRange.bound([search], [search, []]) : IDBKeyRange.bound(after, [search, []], true);
 const runId = (r) => r.key + '#' + r.seed;
+// `a` is stored, `b` comes: `a` itself when b adds nothing.
+export function mergeRuns(a, b) {
+    if (!a) return b;
+    const [long, short] = b.hours > a.hours ? [b, a] : [a, b], has = new Set(long.checkpoints?.map((cp) => Math.round(cp.simHours)));
+    const more = (short.checkpoints ?? []).filter((cp) => !has.has(Math.round(cp.simHours)));
+    return more.length ? { ...long, checkpoints: [...long.checkpoints ?? [], ...more].sort((x, y) => x.simHours - y.simHours) } : long;
+}
 
 // Every search with cache files: { <search id>: [its aux names] }.
 export async function listSearches({ indexedDB, dbName } = {}) {
@@ -36,14 +43,14 @@ export async function listSearches({ indexedDB, dbName } = {}) {
 
 export async function createIdbStore(search, { indexedDB, dbName } = {}) {
     const db = await openWhatIfDb(indexedDB, dbName);
-    // Writes the records in one transaction, each only when it has more hours than the stored one.
+    // Writes the records in one transaction, each only when it adds to the stored one.
     async function write(records) {
-        const longest = new Map(); // one record per id, the longest (a runs.jsonl may hold an id twice)
-        for (const r of records) { const p = longest.get(runId(r)); if (!p || p.hours < r.hours) longest.set(runId(r), r); }
+        const byId = new Map(); // one record per id (a runs.jsonl may hold an id twice)
+        for (const r of records) byId.set(runId(r), mergeRuns(byId.get(runId(r)), r));
         const tx = db.transaction('runs', 'readwrite'), os = tx.objectStore('runs'), end = committed(tx);
-        for (const r of longest.values()) {
+        for (const r of byId.values()) {
             const k = [search, runId(r)], get = os.get(k);
-            get.onsuccess = () => { if (!get.result || get.result.hours < r.hours) os.put(r, k); };
+            get.onsuccess = () => { const kept = mergeRuns(get.result, r); if (kept !== get.result) os.put(kept, k); };
         }
         await end;
     }

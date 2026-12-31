@@ -13,8 +13,8 @@
 // which the browser frees when a tab closes). A tab that closes or reloads runs no code of ours, so the report and the rounds are stored while the search
 // goes, every SAVE_MS, and running.json stays true: cut() finds that search again.
 //   start(body)            { id } | { error, id, running } (one running already) | { error, otherTab } (in another tab) | { error }
-//   status(id, since)      { state, progress, request, error?, result?, partial?, partialVersion?, round?, roundVersion?, rounds? } | null
-//   stop(id)               { id, stopping: true } | { id, resumed: true } | { error, state }; on a stopped search, or one that failed, it resumes it: another id
+//   status(id, since)      { state, progress, request, error?, storeFull? (the error is the browser's store having no room), notStored? (its report could not be stored: this page alone has it), result?, partial?, partialVersion?, round?, roundVersion?, rounds? } | null
+//   stop(id, want)         want: 'stop' or 'run', the press (request.mjs pressActs; its state is the answer when there is nothing to do). { id, stopping: true } | { id, resumed: true } | { error, state }; on a stopped search, or one that failed, it resumes it: another id
 //                          when the page's simulation changed since (the request starts afresh, the old search keeps its report)
 //   done(id, mode)         { id, done: mode } | { error, ... }: the stage buttons, 'accept' or 'skip'
 //   results()              [{ id, finished, goal, players, stopped? }] newest first;  result(id): its result, or a stopped one's partial | null
@@ -29,13 +29,16 @@ import { isMarketplace } from '../marketplace.mjs';
 import { currentRules } from '../combatsimulator/dataSet.js';
 import { normalizeRules } from '../combatsimulator/rulesSetting.mjs';
 import { sha1 } from './sha1.mjs';
-import { checkRequest, budgetArgs, flagArgs, searchIdWith, requestShown } from './request.mjs';
+import { checkRequest, budgetArgs, flagArgs, searchIdWith, requestShown, pressActs } from './request.mjs';
 import { createPagePool } from './pagePool.mjs';
 import { createIdbStore, listSearches } from './idbStore.mjs';
 import { exportRuns, importRuns } from './runsJsonl.mjs';
 
 // The price snapshot's name in the run keys and in the tasks' options: the page has no file, so the key names the snapshot by its content.
 const pricesKeyOf = (marketplace) => 'snapshot:' + sha1(JSON.stringify(marketplace)).slice(0, 12);
+
+// A failure as the window reads it: its text, and storeFull when the browser had no room to store more (the window has its own words for that).
+export const errorOf = (e) => ({ error: String(e?.message || e), ...(e?.name === 'QuotaExceededError' ? { storeFull: true } : {}) });
 
 const SAVE_MS = 5000;
 const LOCK = 'mwi-whatif-search';
@@ -95,8 +98,8 @@ export function createPageSearch(opts = {}) {
         const rounds = (await store.readAux('rounds.json')) ?? []; // what the runs before this one stored
         const { settings, data } = pageSettings(body, size);
         const pool = createPagePool({ setups: data.setups, market: data.market, rules: currentRules() }, { size, ...(opts.makeWorker ? { makeWorker: opts.makeWorker } : {}) });
-        const breather = createPageBreather(), stop = { requested: false, done: false, breathe: breather.breathe }, writes = [];
-        const write = (name, value) => { writes.push(store.writeAux(name, value)); };
+        const breather = createPageBreather(), stop = { requested: false, done: false, breathe: breather.breathe }, writes = [], unstored = new Set(); // unstored: the files whose latest write failed
+        const write = (name, value) => { writes.push(store.writeAux(name, value).then(() => { unstored.delete(name); }, () => { unstored.add(name); })); };
         const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null, request: requestShown(body), rounds: [], stop, pool };
         searches.set(id, s);
         running = id;
@@ -129,15 +132,15 @@ export function createPageSearch(opts = {}) {
         // The runner's exit codes, here: done (result written), stopped (Stop, or --max-minutes), error (the core threw; a call the Stop ended counts as stopped).
         s.ended = main(settings, seams).then(
             (outcome) => ({ state: outcome.stopped ? 'stopped' : 'done' }),
-            (err) => (stop.requested ? { state: 'stopped' } : { state: 'error', error: String(err && err.message || err) }),
+            (err) => (stop.requested ? { state: 'stopped' } : { state: 'error', ...errorOf(err) }),
         ).then(async (end) => {
             pool.kill();
             breather.close();
             flush();
             write('running.json', false);
-            await Promise.allSettled(writes);
+            await Promise.all(writes);
             free();
-            Object.assign(s, end);
+            Object.assign(s, end, unstored.has(end.state === 'done' ? 'result.json' : 'partial.json') ? { notStored: true } : {});
             if (running === id) running = null;
         });
     }
@@ -151,10 +154,10 @@ export function createPageSearch(opts = {}) {
         const progress = s?.progress ?? (await store.readAux('progress.json'));
         const newer = (s?.rounds ?? []).filter((x) => x.v > since).map((x) => x.r);
         if (s?.state === 'running') return { state: 'running', progress, ...(s.partial && s.partialVersion > since ? { partial: s.partial, partialVersion: s.partialVersion } : {}), ...(s.round && s.roundVersion > since ? { round: s.round, roundVersion: s.roundVersion } : {}), ...(newer.length ? { rounds: newer } : {}) };
-        const result = s?.result ?? (await store.readAux('result.json'));
-        if (result) return { state: 'done', progress, result };
-        if (s?.state === 'error') return { state: 'error', progress, error: s.error };
-        if (await store.readAux('request.json')) return { state: 'stopped', progress };
+        const result = s?.result ?? (await store.readAux('result.json')), notStored = s?.notStored ? { notStored: true } : {};
+        if (result) return { state: 'done', progress, result, ...notStored };
+        if (s?.state === 'error') return { state: 'error', progress, error: s.error, ...(s.storeFull ? { storeFull: true } : {}) };
+        if (await store.readAux('request.json')) return { state: 'stopped', progress, ...notStored };
         return null;
     }
 
@@ -172,18 +175,19 @@ export function createPageSearch(opts = {}) {
             await store.writeAux('request.json', body);
             await launch(id, body, free);
             return { id };
-        } catch (e) { if (!running) free?.(); return { error: e.message }; } finally { starting = false; }
+        } catch (e) { if (!running) free?.(); return errorOf(e); } finally { starting = false; }
     }
 
-    async function stop(id) {
-        const s = searches.get(id);
-        if ((!s || s.state !== 'running') && ['stopped', 'error'].includes((await status(id))?.state)) {
+    async function stop(id, want = null) {
+        const now = await status(id), s = searches.get(id);
+        if (now && !pressActs(want, now.state)) return { id, ...now };
+        if ((!s || s.state !== 'running') && ['stopped', 'error'].includes(now?.state)) {
             const store = await storeOf(id), r = await start(await store.readAux('request.json'));
             if (r.error) return r;
             if (r.id !== id) await store.writeAux('running.json', false); // the old one is not cut any more (cut() below)
             return { id: r.id, resumed: true };
         }
-        if (!s || s.state !== 'running') return { error: 'not running', state: (await status(id))?.state ?? null };
+        if (!s || s.state !== 'running') return { error: 'not running', state: now?.state ?? null };
         s.stop.requested = true;
         s.pool.kill();
         return { id, stopping: true };

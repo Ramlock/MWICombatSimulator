@@ -42,7 +42,8 @@ export const API = {
     search: '/api/search',
     // since: the version of the live report the window has; the runner sends the report so far only when it has a newer one.
     status: (id, since) => '/api/search/' + encodeURIComponent(id) + (since ? '?since=' + encodeURIComponent(since) : ''),
-    stop: (id) => '/api/search/' + encodeURIComponent(id) + '/stop',
+    // want: what the press is for, 'stop' or 'run' (request.mjs pressActs).
+    stop: (id, want) => '/api/search/' + encodeURIComponent(id) + '/stop?want=' + want,
     done: (id) => '/api/search/' + encodeURIComponent(id) + '/done',
     results: '/api/results',
     result: (id) => '/api/results/' + encodeURIComponent(id),
@@ -362,6 +363,12 @@ export function diffSetups(page, base) {
     return out;
 }
 
+// Under the progress of a search that ended: why it failed (the page's own search says so when the browser has no room for it: storeFull), or that its report could not be stored (notStored).
+function endNote(status, t) {
+    const text = status.state === 'error' ? (status.storeFull ? t('storeFull') : status.error) : status.notStored ? t('notStored') : '';
+    return text ? `<div class="whatif-callout whatif-callout-danger">${esc(text)}</div>` : '';
+}
+
 // Progress line from GET /api/search/<id>: the runner's own fields, shown as they come.
 // `charts`: { openable: [stage names], open: Set } (chartView.mjs shownCharts), the ended stages whose chart is not on screen by itself: their rows get a button that opens and closes it.
 export function renderProgress(status, t, pressed = null, stopping = false, names = null, charts = null) {
@@ -379,7 +386,7 @@ export function renderProgress(status, t, pressed = null, stopping = false, name
         const pct = Math.min(100, Math.max(0, (p.runsDone / p.runsPlanned) * 100));
         html += `<div class="progress whatif-progress mt-1" style="height: 6px;"><div class="progress-bar" style="width: ${pct}%"></div></div>`;
     }
-    if (status.state === 'error' && status.error) html += `<div class="text-danger">${esc(status.error)}</div>`;
+    html += endNote(status, t);
     return html;
 }
 
@@ -539,7 +546,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
     if (p.secondsPerRun !== undefined && p.secondsPerRun !== null) figs.push(fig(t('progress.secondsPerRunCap'), `<span title="${esc(p.secondsPerRun)}">${esc(Number(p.secondsPerRun).toFixed(2))}</span>`));
     if (p.elapsedSeconds !== undefined && p.elapsedSeconds !== null) figs.push(fig(t('progress.elapsed'), esc(duration(p.elapsedSeconds))));
     let html = `<div class="whatif-parts"><div class="whatif-parts-head"><span class="whatif-title">${esc(t('progress.title'))}</span>${figs.join('')}</div><table class="table table-sm whatif-table whatif-parts-table${parts.some(isLoadoutPart) ? ' whatif-parts-loadout' : ''}">${colgroup}<thead><tr>${head}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
-    if (status.state === 'error' && status.error) html += `<div class="whatif-callout whatif-callout-danger">${esc(status.error)}</div>`;
+    html += endNote(status, t);
     return html;
 }
 

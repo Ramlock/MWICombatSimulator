@@ -137,7 +137,7 @@ const roundRec = (n, contending, lo, hi) => ({ round: n, stage: 'main', goal: 'p
         { id: 'b', player: 'Player 1', desc: 'Stamina 1 -> 2', cost: 500000, seeds: 0, readingSeeds: 0, tooFew: true, status: 'waiting', reading: null, low: null, high: null, buyerNet: null, payback: null }] }] });
 const foodsOnly = { goal: 'profit', budgets: { 'Player 1': 1000000 }, setups: [], steps: [], singles: [], notConfirmed: [], apart: [], overBudget: [], dominated: [], options: { zone: '/actions/combat/fly', tier: 0 },
     best: { foods: { 'Player 1': { items: [{ item: '/items/donut', trigger: null }], gain: 120, se: 30, stage: '4x1', fresh: { seeds: 32, seedFrom: 20001, seedTo: 20032, gain: 110, se: 40, gainPerUser: 110, sePerUser: 40, buyerNet: 100, buyerNetSe: 30, accepted: true } } }, drinks: {} } };
-let search = null, received = null, polls = 0, listFirst = false; // listFirst: the list also holds search-1
+let search = null, received = null, polls = 0, listFirst = false, listOther = false; // listFirst: the list also holds search-1; listOther: and search-other
 let pendingRounds = [], savedRounds = [], roundsFetches = 0, inFlightNow = null, progressStage = 'screen', progressEnded = null; // progressEnded: the progress' stageEnded (null: none); the chart's records (see "The chart" below); inFlightNow: progress.inFlight progressStage: the progress' running stage
 const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.map': 'application/json' };
@@ -169,7 +169,7 @@ const server = http.createServer((req, res) => {
         const sendRounds = search.state === 'running' && pendingRounds.length ? { rounds: pendingRounds.splice(0) } : {};
         return send(res, 200, { state: search.state, progress: progress(), ...(search.request ? { request: search.request } : {}), ...sendRounds, ...(search.state === 'done' ? { result } : search.state === 'running' && live && live.version > since ? { partial: live.partial, partialVersion: live.version } : {}), ...(search.state === 'running' && rounds && rounds.version > since ? { round: rounds.round, roundVersion: rounds.version } : {}) });
     }
-    if (url.pathname === '/api/results') return send(res, 200, [...(serveStopped ? [{ id: 'search-stopped', finished: '2026-01-02 09:00', goal: 'profit', players: ['Player 1'], stopped: true }] : []), ...(search?.state === 'done' ? [{ id: search.id, finished: '2026-01-01T12:00:00.000Z', goal: 'profit', players: ['Player 1'] }] : []), ...(listFirst ? [{ id: 'search-1', finished: '2026-01-01T11:00:00.000Z', goal: 'profit', players: ['Player 1'] }] : [])]);
+    if (url.pathname === '/api/results') return send(res, 200, [...(serveStopped ? [{ id: 'search-stopped', finished: '2026-01-02 09:00', goal: 'profit', players: ['Player 1'], stopped: true }] : []), ...(search?.state === 'done' ? [{ id: search.id, finished: '2026-01-01T12:00:00.000Z', goal: 'profit', players: ['Player 1'] }] : []), ...(listOther ? [{ id: 'search-other', finished: '2026-01-01T10:00:00.000Z', goal: 'profit', players: ['Player 1'] }] : []), ...(listFirst ? [{ id: 'search-1', finished: '2026-01-01T11:00:00.000Z', goal: 'profit', players: ['Player 1'] }] : [])]);
     if (/^\/api\/results\/[^/]+\/rounds$/.test(url.pathname)) { roundsFetches++; return send(res, 200, savedRounds); }
     if (url.pathname === '/api/results/search-stopped') return send(res, 200, stoppedReport());
     if (url.pathname === '/api/results/search-other') return send(res, 200, { ...result, request: otherRequest });
@@ -818,7 +818,7 @@ try {
     // While the button reads Stopping, the stage row keeps Accept and Skip in place, disabled; a failed Stop gives them back.
     raceProgress = true;
     await until(`!!document.querySelector('#whatIfProgress [data-whatif-done="skip"]')`);
-    await js(`(() => { const f = window.fetch; window.fetch = (u, o) => { if (String(u).endsWith('/stop')) { window.fetch = f; return new Promise((r) => setTimeout(() => r(new Response(JSON.stringify({ error: 'stop failed (test)' }), { status: 500 })), 1500)); } return f(u, o); }; return true; })()`);
+    await js(`(() => { const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes('/stop')) { window.fetch = f; return new Promise((r) => setTimeout(() => r(new Response(JSON.stringify({ error: 'stop failed (test)' }), { status: 500 })), 1500)); } return f(u, o); }; return true; })()`);
     const stageBtns = `[...document.querySelectorAll('#whatIfProgress [data-whatif-done]')].map((b) => [b.dataset.whatifDone, b.disabled, Math.round(b.getBoundingClientRect().left), b.textContent, getComputedStyle(b).opacity])`;
     const btnsBefore = await js(stageBtns);
     const btnsAtClick = await js(`(document.getElementById('buttonWhatIfSearch').click(), ${stageBtns})`);
@@ -832,7 +832,7 @@ try {
     raceProgress = false;
     await until(`!document.querySelector('#whatIfProgress [data-whatif-done]')`);
     // A failed Stop (the runner answers with an error, once): Stopping at the click, then back to Stop with the message.
-    await js(`(() => { const f = window.fetch; window.fetch = (u, o) => { if (String(u).endsWith('/stop')) { window.fetch = f; return Promise.resolve(new Response(JSON.stringify({ error: 'stop failed (test)' }), { status: 500 })); } return f(u, o); }; return true; })()`);
+    await js(`(() => { const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes('/stop')) { window.fetch = f; return Promise.resolve(new Response(JSON.stringify({ error: 'stop failed (test)' }), { status: 500 })); } return f(u, o); }; return true; })()`);
     const stopFail = await js(`new Promise((res) => { const b = document.getElementById('buttonWhatIfSearch'); b.click(); const pending = { text: b.textContent, disabled: b.disabled, danger: b.classList.contains('btn-outline-danger') }; setTimeout(() => res({ pending, text: b.textContent, disabled: b.disabled, danger: b.classList.contains('btn-outline-danger'), message: document.getElementById('whatIfMessage').textContent }), 300); })`);
     check('a failed Stop: Stopping (disabled, btn-outline-danger) at the click, then back to Stop, enabled, with the runner message', stopFail.pending.text === 'Stopping…' && stopFail.pending.disabled && stopFail.pending.danger && stopFail.text === 'Stop' && !stopFail.disabled && stopFail.danger && stopFail.message === 'stop failed (test)' && search.state === 'running', JSON.stringify(stopFail));
     await js(`(document.getElementById('whatIfMessage').textContent = '', true)`);
@@ -1126,6 +1126,33 @@ try {
     check('the new search runs with no old result in the window', await until(`document.getElementById('whatIfState').textContent === 'Searching' && !!document.getElementById('whatIfProgress').textContent`) && await js(`document.getElementById('whatIfResult').innerHTML === '' && document.getElementById('whatIfDiff').innerHTML === ''`));
     if (shots) { await js(`(() => { document.querySelector('#whatIfModal .modal-body').scrollTop = 0; return true; })()`); await new Promise((r) => setTimeout(r, 300)); }
     await shot('whatIfModal', 'new-search-clears-result.png');
+    // An earlier search opened while this one runs stays on show over its next reports, under a line with the button back to the running one.
+    {
+        const keepLive = live, back = `(() => { const e = document.getElementById('whatIfBack'); return e.offsetParent !== null && e.textContent.replace(/\\s+/g, ' ').trim(); })()`;
+        const foodsOn = `!!document.querySelector('#whatIfResult table[data-best="foods"]')`, magicOn = `document.getElementById('whatIfResult').textContent.includes('Magic 1')`;
+        live = { partial: foodsOnly, version: sinces.at(-1) + 1 };
+        check('the running search shows its report so far, with no button back', await until(foodsOn) && (await js(back)) === false);
+        listOther = true;
+        await js(reopen);
+        await until(`[...document.getElementById('selectWhatIfResult').options].some((o) => o.value === 'search-other')`);
+        await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-other'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
+        check('an earlier search opened while one runs is on show, with the button back over it', await until(`${magicOn} && !(${foodsOn})`) && (await js(back)) === 'This is an earlier search. Return to the current search', String(await js(back)));
+        live = { partial: foodsOnly, version: live.version + 1 };
+        const asked = sinces.length;
+        for (let i = 0; i < 60 && !(sinces.length > asked + 1 && sinces.at(-1) >= live.version); i++) await new Promise((r) => setTimeout(r, 100));
+        check('it stays on show after the running search sent its next report', sinces.at(-1) === live.version && await js(`${magicOn} && !(${foodsOn}) && document.getElementById('whatIfState').textContent === 'Searching'`), String(sinces.slice(-3)));
+        for (const [lng, sh] of [['en', 'earlier-on-show.png'], ['pt', 'earlier-on-show-pt.png'], ['zh', 'earlier-on-show-zh.png']]) {
+            await js(`i18next.changeLanguage('${lng}').then(() => true)`);
+            check(`in ${lng} the line and its button follow the language`, await until(`${back} === i18next.t('common:whatIf.earlierOnShow') + ' ' + i18next.t('common:whatIf.backToSearch')`), String(await js(back)));
+            await js(`(() => { document.getElementById('whatIfBack').scrollIntoView({ block: 'center' }); return true; })()`);
+            await new Promise((r) => setTimeout(r, 300));
+            await shot('whatIfModal', sh);
+        }
+        await js(`i18next.changeLanguage('en').then(() => true)`);
+        await js(`document.getElementById('buttonWhatIfBack').click(), true`);
+        check('the button brings the running search\'s report back, and goes', await until(`${foodsOn} && !(${magicOn})`) && (await js(back)) === false);
+        listOther = false; live = keepLive;
+    }
     holdRunning = false;
     check('the new search finishes and its result shows', await until(`document.getElementById('whatIfState').textContent === 'Done' && document.getElementById('whatIfResult').textContent.includes('Magic 1')`));
     await js(`(() => { document.getElementById('whatIfResult').innerHTML = ''; document.getElementById('selectWhatIfResult').value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);

@@ -43,7 +43,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMarketplace } from '../../../src/marketplace.mjs';
-import { searchIdWith, checkRequest, checkSetups, budgetArgs, flagArgs, requestShown } from '../../../src/whatif/request.mjs';
+import { searchIdWith, checkRequest, checkSetups, budgetArgs, flagArgs, requestShown, pressActs } from '../../../src/whatif/request.mjs';
 import { PAGE_ORIGIN, PAGE_URL, RUNNER_API, RUNNER_PORT } from '../../../src/whatif/runnerLink.mjs';
 import { loadScenario, applyScenarioToRequest } from '../synthetic.mjs';
 import { forkJob } from './fork-job.mjs';
@@ -293,14 +293,15 @@ export function createRunner(opts = {}) {
             }
             if (req.method === 'GET' && (m = /^\/api\/search\/([^/]+)$/.exec(p))) { const s = status(m[1], Number(url.searchParams.get('since')) || 0); return s ? send(res, 200, s) : send(res, 404, { error: 'no such search' }); }
             if (req.method === 'POST' && (m = /^\/api\/search\/([^/]+)\/stop$/.exec(p))) {
-                const s = searches.get(m[1]);
+                const s = searches.get(m[1]), now = status(m[1]);
+                if (now && !pressActs(url.searchParams.get('want'), now.state)) return send(res, 200, { id: m[1], ...now });
                 // Stop on a search that was stopped, or that failed, resumes it from its own request and prices (the window's Resume button); the
                 // same request posted to /api/search again does the same.
-                if (['stopped', 'error'].includes(status(m[1])?.state)) {
+                if (['stopped', 'error'].includes(now?.state)) {
                     const r = start(readJsonOr(path.join(dirOf(m[1]), 'request.json')));
                     return send(res, r.status, r.status === 200 ? { ...r.body, resumed: true } : r.body);
                 }
-                if (!s || s.state !== 'running') return send(res, 409, { error: 'not running', state: status(m[1])?.state ?? null });
+                if (!s || s.state !== 'running') return send(res, 409, { error: 'not running', state: now?.state ?? null });
                 s.handle.stop();
                 return send(res, 200, { id: m[1], stopping: true });
             }
@@ -328,7 +329,7 @@ export function createRunner(opts = {}) {
             }
             if (req.method === 'GET' && (m = /^\/api\/(places|gear)$/.exec(p))) return send(res, 200, jobs[m[1]].list());
             if (req.method === 'GET' && (m = /^\/api\/(places|gear)\/([^/]+)$/.exec(p))) { const s = jobs[m[1]].shown(m[2]); return s ? send(res, 200, s) : send(res, 404, { error: 'no such run' }); }
-            if (req.method === 'POST' && (m = /^\/api\/(places|gear)\/([^/]+)\/stop$/.exec(p))) { const r = jobs[m[1]].stop(m[2]); return send(res, r.status, r.body); }
+            if (req.method === 'POST' && (m = /^\/api\/(places|gear)\/([^/]+)\/stop$/.exec(p))) { const r = jobs[m[1]].stop(m[2], url.searchParams.get('want')); return send(res, r.status, r.body); }
             if (req.method === 'POST' && (m = /^\/api\/places\/([^/]+)\/anyway$/.exec(p))) { const r = places.anyway(m[1], (await readBody(req))?.place); return send(res, r.status, r.body); }
             if (req.method === 'GET' && (m = /^\/api\/results\/([^/]+)\/rounds$/.exec(p))) return savedReport(m[1]) ? send(res, 200, roundsOf(m[1])) : send(res, 404, { error: 'no such result' });
             return send(res, 404, { error: 'no such endpoint' });

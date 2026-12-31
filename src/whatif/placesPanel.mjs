@@ -11,7 +11,7 @@ export const PLACES_API = {
     start: '/api/places',
     list: '/api/places',
     status: (id) => '/api/places/' + encodeURIComponent(id),
-    stop: (id) => '/api/places/' + encodeURIComponent(id) + '/stop',
+    stop: (id, want) => '/api/places/' + encodeURIComponent(id) + '/stop?want=' + want, // want: as API.stop's (panel.mjs)
     anyway: (id) => '/api/places/' + encodeURIComponent(id) + '/anyway',
 };
 export { SURVIVAL_LEVERS, placeKey, placeOf, TIERS, deathsLimitOf };

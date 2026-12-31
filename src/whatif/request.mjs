@@ -62,3 +62,8 @@ export function flagArgs(body) {
     }
     return args;
 }
+
+// The stop route is the window's one button for Stop and Resume. `want` says which of the two was pressed ('stop' or 'run'), since the search may no longer be in
+// the state the window last saw: a press for the state it is already in, or for one it cannot reach, does nothing (its state is the answer). With no want (an
+// older page), it acts on whatever state it finds.
+export const pressActs = (want, state) => !want || want === (state === 'running' ? 'stop' : state === 'stopped' || state === 'error' ? 'run' : null);
