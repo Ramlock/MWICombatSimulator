@@ -24,6 +24,7 @@ const en = locales.en;
 
 let version = null;      // what /api/version answers: an object, a text (not JSON), or null: no runner (the connection is cut, as a closed port fails)
 let asked = [];          // every request to the runner, in order
+let posted = [];         // the bodies of POST /api/places (answered with an error of its own: only the start is of interest here)
 let holdLocales = null;  // a promise: while set, the page's locales/*/common.json wait for it (row 105)
 const SAVED = 'aaaaaaaaaaaa';
 const server = http.createServer(async (req, res) => {
@@ -33,6 +34,11 @@ const server = http.createServer(async (req, res) => {
         asked.push(p);
         if (version === null) return req.socket.destroy();
         if (typeof version === 'string') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(version); }
+        if (p === '/api/places' && req.method === 'POST') {
+            let text = ''; for await (const part of req) text += part;
+            posted.push(JSON.parse(text));
+            res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end('{"error":"the stand-in runs no places"}');
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify(p === '/api/version' ? version : p === '/api/results' ? [{ id: SAVED, finished: '2026-01-02T03:04:05.000Z', goal: 'profit', players: ['Player 1'] }] : p === '/api/places' ? [] : {}));
     }
@@ -59,7 +65,7 @@ async function tab(permission, { before = '', at = '?lng=en' } = {}) {
     const until = async (expression, ms = 20000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(expression)) return true; await sleep(100); } return false; };
     const load = async (query = at) => { asked = []; await page.send('Page.navigate', { url: base + query }); return until(READY, 40000); };
     // Opens the window and, with it, the panes on the runner ("Set up the runner"), which stay open for the page load.
-    const open = async () => { await js(`document.getElementById('buttonWhatIf').click(), true`); const shown = await until(`document.getElementById('whatIfModal').classList.contains('show')`); await js(`(() => { const b = document.getElementById('buttonWhatIfRunnerSetup'); if (b.getAttribute('aria-expanded') !== 'true') b.click(); return true; })()`); return shown; };
+    const open = async (panes = true) => { await js(`document.getElementById('buttonWhatIf').click(), true`); const shown = await until(`document.getElementById('whatIfModal').classList.contains('show')`); if (panes) await js(`(() => { const b = document.getElementById('buttonWhatIfRunnerSetup'); if (b.getAttribute('aria-expanded') !== 'true') b.click(); return true; })()`); return shown; };
     const closeWindow = async () => { await js(`document.querySelector('#whatIfModal .btn-close').click(), true`); return until(`!document.getElementById('whatIfModal').classList.contains('show')`); };
     const view = (v, ms) => until(`document.getElementById('whatIfModal').dataset.runnerView === '${v}'`, ms);
     const viewNow = () => js(`document.getElementById('whatIfModal').dataset.runnerView`);
@@ -118,6 +124,41 @@ try {
         check('Connect, then Block: the undo pane', await t.view('blocked') && asked.length === 0, list(asked));
         await t.close();
     }
+    // ---- The strip in the view 'connect': the runner may be there, so Connect and Search places stand ready with the set-up closed ----
+    const text = (t, sel) => t.js(`document.querySelector(${JSON.stringify(sel)}).textContent.trim()`);
+    const strip = async () => { asked = []; posted = []; const t = await tab('prompt'); await t.load(); await t.open(false); await t.view('connect'); return t; };
+    {
+        version = TEST_VERSION;
+        const t = await strip();
+        check('strip: Connect and what the browser will ask, with the set-up closed', await t.visible('#buttonWhatIfStripConnect') && await t.visible('#whatIfPageStrip [data-i18n$="link.connectNote"]') && !(await t.visible('#whatIfPageStrip [data-i18n$="link.brave"]')) && !(await t.visible('#whatIfGetRunner')));
+        check('strip: Search places can be clicked, and nothing says it needs the runner', !(await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`)) && !(await t.visible('#whatIfPlacesNeed')));
+        await sleep(RUNNER_RETRY_MS + 500);
+        check('strip: nothing is asked before a click', asked.length === 0, list(asked));
+        await t.shot('00-strip.png');
+        await t.click('#buttonWhatIfStripConnect'); await sleep(300); await t.set('granted');
+        check('strip: Connect, then Allow: connected, the strip is gone', await t.view('search') && !(await t.visible('#whatIfPageStrip')) && posted.length === 0, list(asked));
+        await t.close();
+    }
+    {
+        const t = await strip();
+        await t.click('#buttonWhatIfPlaces'); await sleep(300);
+        check('Search places: while the browser asks, nothing is sent and the button is off', asked.length === 0 && posted.length === 0 && await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`), list(asked));
+        await t.set('granted');
+        const t0 = Date.now(); while (!posted.length && Date.now() - t0 < 30000) await sleep(100);
+        check('Search places, then Allow: the same click connects and starts the run', await t.viewNow() === 'search' && asked[0] === '/api/version' && posted.length === 1 && posted[0].places.length > 1 && !!posted[0].request, await text(t, '#whatIfMessage'));
+        await t.close();
+    }
+    for (const [what, answer, permission, view, sel, no] of [['Allow, no runner', null, 'granted', 'waiting', '#buttonWhatIfPlaces', true], ['Block', TEST_VERSION, 'denied', 'blocked', '#buttonWhatIfPlaces', true], ['Allow, no runner', null, 'granted', 'waiting', '#buttonWhatIfStripConnect', false]]) {
+        version = answer;
+        const t = await strip();
+        await t.click(sel); await sleep(300); await t.set(permission);
+        const name = `${sel === '#buttonWhatIfPlaces' ? 'Search places' : 'strip, Connect'}, then ${what}`;
+        check(`${name}: the pane that says so opens by itself, and no run starts`, await t.view(view) && await t.visible(`.whatif-runner-pane[data-on-view="${view}"]`) && posted.length === 0);
+        if (no) check(`${name}: the message line says it too, and the button is off until there is a runner`, await t.until(`document.getElementById('whatIfMessage').textContent.trim() === ${JSON.stringify(en.link[view])}`, 5000) && await t.js(`(() => { const b = document.getElementById('buttonWhatIfPlaces'); return b.disabled && b.textContent === ${JSON.stringify(en.places.start)}; })()`), await text(t, '#whatIfMessage'));
+        if (no && view === 'waiting') { version = TEST_VERSION; check(`${name}: once the runner answers, the line is gone and the button is on`, await t.view('search', RUNNER_RETRY_MS + 3000) && await text(t, '#whatIfMessage') === '' && !(await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`))); }
+        await t.close();
+    }
+
     // ---- The same pane in the other languages (the page's own ?lng=) ----
     for (const l of ['pt', 'zh']) {
         const t = await tab('prompt', { at: '?lng=' + l });
@@ -234,6 +275,7 @@ try {
         const b = await tab('prompt', { before: 'navigator.brave = { isBrave: async () => true };' });
         await b.load(); await b.open(); await b.view('connect');
         await shows(b, 'Brave', CONNECT.map((k) => (k === 'link.connectNote' ? 'link.brave' : k)));
+        check('Brave: the strip has its own note beside Connect', await b.visible('#buttonWhatIfStripConnect') && await b.visible('#whatIfPageStrip [data-i18n$="link.brave"]') && !(await b.visible('#whatIfPageStrip [data-i18n$="link.connectNote"]')));
         await b.shot('10-brave.png');
         await b.close();
     }

@@ -110,7 +110,7 @@ const alike = (a, b) => JSON.stringify([a.result.steps, a.result.searchSteps, a.
     check('the owned item sold down a level is never tried, before or after the swap', !run.result.candidateList.some((c) => /crimson_plate_legs\+3/.test(c.id)) && ![...ids].some((id) => /crimson_plate_legs\+3/.test(id)), [...ids].join(' '));
 }
 {
-    // The body one level up gains about the smallest gain worth showing (0.12 % of 900k = 1,080 a day): it stops at the run limit, alone. It costs 10k, so it pays back in time.
+    // The body one level up gains about the smallest gain worth showing (0.1 % of 900k = 900 a day): it stops at the run limit, alone. It costs 10k, so it pays back in time.
     const ID = 'Alice:body=crimson_plate_body+5', near10k = M({ '/items/crimson_plate_body': { 4: { a: 0, b: 1_000_000 }, 5: { a: 970_000, b: 0 } } }), at = (loot, searchBonus = 0) => one([{ match: up('body', 1), loot, searchBonus }], near10k), opts = { ...flags, slots: 'body', 'max-steps': 2 };
     const state = (r) => r.result.changes.find((c) => c.id === ID)?.state, wasNear = (r) => r.rounds.some((x) => x.stage === 'screen' && x.pools.some((p) => p.leaders.some((l) => l.id === ID && l.status === 'near')));
     const yes = await runSynthetic(at(1300), opts), step = yes.result.steps[0];

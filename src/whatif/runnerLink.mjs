@@ -17,7 +17,7 @@ export const PERMISSION_NAMES = ['loopback-network', 'local-network-access'];
 // The window's views (the panes of index.html, shown by data-runner-view): 'search', 'old' (the search pane, starts refused), and the panes
 // 'checking', 'connect', 'unsupported', 'waiting', 'blocked', 'other', 'newer', 'framed'.
 // What the window does when it opens: { view, probe }. `permission` is 'prompt', 'granted', 'denied', or null when the browser does not know the
-// permission. A probe is sent only where it cannot raise the browser's prompt: 'prompt' waits for a click on Connect. A framed page asks nothing.
+// permission. A probe is sent only where it cannot raise the browser's prompt: 'prompt' waits for a click on Connect (or on Search places, which connects first). A framed page asks nothing.
 export function onOpen({ framed, permission }) {
     if (framed) return { view: 'framed', probe: false };
     if (permission === 'denied') return { view: 'blocked', probe: false };

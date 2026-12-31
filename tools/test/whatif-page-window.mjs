@@ -110,7 +110,7 @@ try {
     // ---- Before Start ----
     check('no runner: the window opens on the search, under a strip', await t.open() && await t.visible('#buttonWhatIfSearch') && await t.visible('#whatIfPageStrip'), await t.js(`document.getElementById('whatIfModal').dataset.runnerView`));
     check('the strip says where the search runs, with the runner\'s download; its panes are closed', (await t.js(`document.getElementById('whatIfPageStrip').textContent`)).includes(en.link.page) && await t.visible('#whatIfPageStrip a[data-runner-get]') && !(await t.visible('#whatIfGetRunner')));
-    check('Start is on; search over places is off, with its reason', await t.label() === en.start && await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`) && await t.visible('#whatIfPlacesNeed') && (await t.js(`document.getElementById('whatIfPlacesNeed').textContent`)) === en.places.needsRunner);
+    check('Start is on, and so is search over places: the runner may be there, and its click connects first', await t.label() === en.start && !(await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`)) && !(await t.visible('#whatIfPlacesNeed')) && await t.visible('#buttonWhatIfStripConnect'));
     check('nothing scrolls sideways', await t.js(`(() => { const b = document.querySelector('#whatIfModal .modal-body'); return b.scrollWidth <= b.clientWidth; })()`));
     // The party's players simulated, the first one searched, on equipment, foods and drinks (the best in slot rule leaves this party's low gear no upgrade, so equipment alone has nothing to try).
     await t.js(`(() => { document.querySelectorAll('#whatIfPlayers .whatif-simulate').forEach((c, i) => { if (c.checked !== (i < ${scenario.players.length})) c.click(); }); return true; })()`);

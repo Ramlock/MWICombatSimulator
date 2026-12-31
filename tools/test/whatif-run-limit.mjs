@@ -13,10 +13,10 @@ let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
 const quiet = async (f) => { const orig = console.log; console.log = () => {}; try { return await f(); } finally { console.log = orig; } };
 
-// Every paid change loses, but Alice's head +1: on the search's runs its gain is her limit itself (0.12 % of her profit), so no number of them tells it from the limit. On the fresh runs of
+// Every paid change loses, but Alice's head +1: on the search's runs its gain is her limit itself (0.1 % of her profit), so no number of them tells it from the limit. On the fresh runs of
 // the one more check it loses like the others, so it stays listed (whatif-one-row-per-slot.mjs has the check that passes).
 const scenario = structuredClone(loadScenario(path.join(root, 'tools/test/synthetic/scenario.json')));
-const M = scenario.model, n = scenario.players.length, limit = 0.0012 * (M.lootPerDay / n - M.supplies.Alice);
+const M = scenario.model, n = scenario.players.length, limit = 0.001 * (M.lootPerDay / n - M.supplies.Alice);
 for (const e of scenario.effects) if (e.match.op === 'enhance') { delete e.searchBonus; e.loot = -60_000; if (e.match.player === 'Alice' && e.match.slot === 'head' && e.match.delta === 1) e.searchBonus = limit * n + 60_000; }
 scenario.request = { ...scenario.request, levers: ['equip'] };
 const headUp = (p) => { const h = scenario.players.find((x) => x.name === p).player.equipment.find((e) => e.itemLocationHrid.endsWith('/head')); return `${p}:head=${h.itemHrid.split('/').pop()}+${h.enhancementLevel + 1}`; }; // the search's id of a player's head one level up
@@ -31,10 +31,10 @@ const e = run.result.changes.find((c) => c.id === ID), last = run.rounds.filter(
 check('it stops after 8 runs and is saved as about at the limit, with the limit it was measured against', e?.state === 'near' && e.why.runs === 8 && Math.abs(e.why.bar / limit - 1) < 0.05 && runsOf(run) === 8, JSON.stringify([e, runsOf(run)]));
 check('it is not picked, not in a left-out list, and the search ends by itself', run.outcome.stopped === false && run.result.steps.length === 0 && !run.result.notConfirmed.some((c) => c.id === ID) && !run.result.overPayback.some((c) => c.id === ID), JSON.stringify([run.result.steps.map((s) => s.id), run.result.notConfirmed.map((c) => c.id)]));
 check('the last round still lists it, with the figure and range of its own 8 runs', row?.status === 'near' && Number.isFinite(row.buyerNet) && row.netLow < limit && row.netHigh >= limit && Math.abs(row.buyerNet - e.buyer.v) < 1e-6, JSON.stringify(row));
-// The limit in the record, for the window's chip and line: 0.12 % and what that is a day for Alice, from the first look on; each other player's is there too, from his own supplies.
-const screens = run.rounds.filter((r) => r.stage === 'screen'), own = (p) => 0.0012 * (M.lootPerDay / n - M.supplies[p]);
-check('every round record carries the limit: its share, and its Coin a day per player with changes of their own', screens.every((r) => r.limit.pct === 0.12 && Object.keys(r.limit.by).length >= 1 && Object.entries(r.limit.by).every(([p, v]) => Math.abs(v / own(p) - 1) < 0.05)) && last.limit.by.Alice > 0, JSON.stringify(last.limit));
-check('the first look carries it too, once the setup as it is has a run', looks.length > 0 && looks.at(-1).limit.pct === 0.12 && Math.abs(looks.at(-1).limit.by.Alice / limit - 1) < 0.1, JSON.stringify(looks.at(-1)?.limit));
+// The limit in the record, for the window's chip and line: 0.1 % and what that is a day for Alice, from the first look on; each other player's is there too, from his own supplies.
+const screens = run.rounds.filter((r) => r.stage === 'screen'), own = (p) => 0.001 * (M.lootPerDay / n - M.supplies[p]);
+check('every round record carries the limit: its share, and its Coin a day per player with changes of their own', screens.every((r) => r.limit.pct === 0.1 && Object.keys(r.limit.by).length >= 1 && Object.entries(r.limit.by).every(([p, v]) => Math.abs(v / own(p) - 1) < 0.05)) && last.limit.by.Alice > 0, JSON.stringify(last.limit));
+check('the first look carries it too, once the setup as it is has a run', looks.length > 0 && looks.at(-1).limit.pct === 0.1 && Math.abs(looks.at(-1).limit.by.Alice / limit - 1) < 0.1, JSON.stringify(looks.at(-1)?.limit));
 check('every record counts it apart, and the counts add up to the stage\'s changes', run.rounds.filter((r) => r.stage === 'screen').every((r) => { const c = r.candidates; return c.contending + c.paused + c.near + c.refuted + c.out === c.total; }) && last.candidates.near >= 1, JSON.stringify(last.candidates));
 
 check('a search that picks nothing shows its last runs (64 or more) as a running row, up to the last one', baseRows.length > 1 && baseRows.every((r) => r.state === 'running') && baseRows.at(-1).runsPlanned >= 64 && baseRows.at(-1).runsDone === baseRows.at(-1).runsPlanned && bare.lastProgress.parts.some((r) => r.kind === 'base' && r.state === 'done'), JSON.stringify([baseRows.length, baseRows.at(-1)]));
