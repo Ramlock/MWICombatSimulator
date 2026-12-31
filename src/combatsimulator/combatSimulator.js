@@ -25,7 +25,6 @@ import Ability from "./ability";
 import { scaleConsumableBuff, scaleAbilityBuff } from "./buffScaling";
 import { fortifyBuffs, overkillStore, uniqueValue, echoProcs, UNIQUE_SETTINGS, FORTIFY_DURATION } from "./talismans";
 import { lockRules } from "./dataSet";
-import { UNVERIFIED_RULES } from "./patchRules";
 
 const PARRY_HEAL = 100; // HP, the game client's figure, not raised by Healing Amplify (the patch notes do not say) (healOnParry)
 
@@ -895,11 +894,8 @@ class CombatSimulator extends EventTarget {
                         const castDuration = castDurationOf(ability, source);
                         let abilityCastEndEvent = new AbilityCastEndEvent(this.simulationTime + castDuration, source, ability);
                         this.eventQueue.addEvent(abilityCastEndEvent);
-                        // A charged ability's cooldown starts with its charge; interruptCharge may give it back.
-                        if (ability.isCharged) {
-                            abilityCastEndEvent.lastUsedBefore = ability.lastUsed;
-                            ability.lastUsed = this.simulationTime;
-                        }
+                        // A charged ability's cooldown starts with its charge.
+                        if (ability.isCharged) ability.lastUsed = this.simulationTime;
                         /*-if (source.isPlayer) {
                             let haste = source.combatDetails.combatStats.abilityHaste;
                             let cooldownDuration = ability.cooldownDuration;
@@ -1282,14 +1278,10 @@ class CombatSimulator extends EventTarget {
         return true;
     }
 
-    // Ends a unit's pending charge: a stun, a silence, its death or clearCasts (the caller clears its cast event). The charged ability's cooldown counts
-    // from the charge's start (addNextAttackEvent); with the unverified setting INTERRUPTED_CHARGE_SPENDS_COOLDOWN off it is ready again.
+    // Ends a unit's pending charge: a stun, a silence, its death or clearCasts (the caller clears its cast event). The charged ability's cooldown is
+    // spent and counts from the charge's start (addNextAttackEvent), as measured in the live game.
     interruptCharge(unit) {
-        if (!unit.isCharged) return;
         unit.isCharged = false;
-        if (UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN) return;
-        const cast = this.eventQueue.getMatching((event) => event.type == AbilityCastEndEvent.type && event.source == unit);
-        if (cast) cast.ability.lastUsed = cast.lastUsedBefore;
     }
 
     // Drops every cast under way: a new fight starts, or the whole party is dead.

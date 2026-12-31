@@ -808,7 +808,6 @@
         "unverifiedTitle": "Regras não conferidas",
         "unverifiedHint": "Nenhuma fonte as confirma; cada uma começa na leitura do simulador original.",
         "toggles": {
-            "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "Atordoar ou silenciar durante uma carga gasta a recarga",
             "SPECIAL_ONCE_AT_BEST_GRADE": "Cada modificador especial de talismã conta uma vez, no melhor grau"
         },
         "notes": {

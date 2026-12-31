@@ -809,7 +809,6 @@
         "unverifiedTitle": "未经验证的规则",
         "unverifiedHint": "没有来源能确定这些规则；每项默认采用原版模拟器的理解。",
         "toggles": {
-            "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "蓄力期间被眩晕或沉默会消耗冷却",
             "SPECIAL_ONCE_AT_BEST_GRADE": "每个特殊护符词条只计一次，取最高等级"
         },
         "notes": {

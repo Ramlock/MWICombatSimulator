@@ -16,13 +16,8 @@ export function setPatchRules(testServer) {
 }
 
 // Rules no source settles, as settings marked unverified on the page, under both sets: each value is upstream's reading (its code at
-// fix-belt 8f50d73), except INTERRUPTED_CHARGE_SPENDS_COOLDOWN, whose value is the reading of the patch notes.
-export const UNVERIFIED_RULES = {
-    // On (the default, the patch notes' reading, "very likely"): a stun or silence during a charge spends the ability's cooldown, counted
-    // from the charge's start. Off: upstream's reading: its cooldown starts when the cast ends (tryUseAbility), and an interrupted charge
-    // never gets there, so it is ready again.
-    INTERRUPTED_CHARGE_SPENDS_COOLDOWN: true,
-};
+// fix-belt 8f50d73). Empty now.
+export const UNVERIFIED_RULES = {};
 
 // The unverified rules the page lists with no toggle: only upstream's reading is modeled (no second reading in any source).
 // Keys of locales/<lng>/common.json rulesSwitch.notes.

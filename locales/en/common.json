@@ -810,7 +810,6 @@
         "unverifiedTitle": "Rules not verified",
         "unverifiedHint": "No source settles these; each starts at upstream's reading.",
         "toggles": {
-            "INTERRUPTED_CHARGE_SPENDS_COOLDOWN": "A stun or silence during a charge spends its cooldown",
             "SPECIAL_ONCE_AT_BEST_GRADE": "Each special talisman modifier counts once, at its best grade"
         },
         "notes": {

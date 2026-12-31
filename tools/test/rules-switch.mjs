@@ -3,7 +3,7 @@
 // maps and talisman table, and rulesDiffer() is false. The mechanism stays ready for the next test patch: with an invented map pair and an
 // invented flag, a swap moves both, both ways, and runs the hooks; a swap to the other set after a simulation is set up throws. The rules:
 // tier stamina, experience and drop rate, the first-cast window of regular and special abilities (and Labyrinth's unverified setting), Smite on
-// hits and thorns, thorns and retaliation, a charge's cast speed, and its cooldown (an unverified setting). The patch's other rules: patch-rules-1207.mjs.
+// hits and thorns, thorns and retaliation, a charge's cast speed, and its cooldown (no setting any more). The patch's other rules: patch-rules-1207.mjs.
 // Generic setup, no private data. Each start case runs in its own node process (the set is chosen once per process).
 // Usage: node tools/test/rules-switch.mjs        Exit code 0 on pass, 1 on fail.
 import { register } from 'node:module';
@@ -161,8 +161,8 @@ const smiteThorns = (smite) => {
 };
 check(smiteThorns(0) > 0 && smiteThorns(0.1) > smiteThorns(0), 'smite: Smite raises thorns against any foe', `${smiteThorns(0.1)} ${smiteThorns(0)}`);
 
-// An interrupted charge's cooldown (unverified setting): engine-deaths.mjs tests both values through the engine.
-check(UNVERIFIED_RULES.INTERRUPTED_CHARGE_SPENDS_COOLDOWN === true, 'charge: an interrupted charge spends its cooldown by default');
+// An interrupted charge spends its cooldown, as measured in the live game: no setting changes it. engine-deaths.mjs tests the rule through the engine.
+check(!('INTERRUPTED_CHARGE_SPENDS_COOLDOWN' in UNVERIFIED_RULES), 'charge: the cooldown of an interrupted charge is no unverified setting');
 
 // Cast speed shortens a charge like a regular cast.
 const { castDurationOf } = await import(src('combatsimulator/combatSimulator.js'));
