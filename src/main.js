@@ -4237,6 +4237,7 @@ function whatIfDrawSearched() {
         const search = row.querySelector('.whatif-search'), simulated = row.querySelector('.whatif-simulate').checked;
         search.dataset.player = names[i];
         search.disabled = !simulated;
+        search.closest('.form-check').title = simulated ? '' : whatIfT('searchTickOff', { player: names[i] });
         search.checked = simulated && !off.has(search.dataset.player);
     }
 }

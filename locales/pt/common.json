@@ -260,6 +260,7 @@
         "simulateTickFor": "Simular {{player}}",
         "searchTick": "Buscar",
         "searchTickFor": "Buscar mudanças para {{player}}",
+        "searchTickOff": "Só um jogador simulado pode ser buscado: ligue Simular para {{player}} primeiro.",
         "simulatedOnly": "só simulado",
         "noAbilities": "Sem a lista de técnicas aprendidas de {{players}}: a busca não vai testar outras técnicas nesse caso. Para incluir, importe a exportação de personagem de cada um, feita no próprio Combat Tracker.",
         "exportLeverOff": "Precisa da exportação do personagem, que vem de uma importação do Tracker.",

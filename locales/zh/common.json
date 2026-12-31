@@ -259,6 +259,7 @@
         "simulateTickFor": "模拟 {{player}}",
         "searchTick": "搜索",
         "searchTickFor": "为 {{player}} 搜索更改",
+        "searchTickOff": "只能搜索参与模拟的玩家：请先为 {{player}} 打开模拟。",
         "simulatedOnly": "仅模拟",
         "noAbilities": "缺少 {{players}} 的已学技能列表：搜索不会为其尝试其他技能。如需包含，请导入其本人从 Combat Tracker 导出的角色数据。",
         "exportLeverOff": "需要角色导出，它来自 Tracker 导入。",

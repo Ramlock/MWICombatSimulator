@@ -260,6 +260,7 @@
         "simulateTickFor": "Simulate {{player}}",
         "searchTick": "Search",
         "searchTickFor": "Search changes for {{player}}",
+        "searchTickOff": "Only a simulated player can be searched: turn on Simulate for {{player}} first.",
         "simulatedOnly": "simulated only",
         "noAbilities": "No learned abilities list for {{players}}: the search will not try other abilities for them. To include them, import each one's own character export from the Combat Tracker.",
         "exportLeverOff": "Needs the character export, which comes from a Tracker import.",
