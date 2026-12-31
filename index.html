@@ -12,7 +12,8 @@
             color: #f0f0f0;
         }
 
-        /* The browser's own parts (scroll bars, number arrows, open lists) follow the switch too. On the root: the page's own scroll bar reads it only there. */
+        /* The browser's own parts (scroll bars, number arrows, open lists) follow the switch too. On the root: the page's own scroll bar reads it only there, and with none set it follows the browser's theme. */
+        :root { color-scheme: light; }
         :root:has(body.dark-mode) { color-scheme: dark; }
 
         /* Bootstrap's own grey for hints (#6c757d) is too dark to read on the dark page. */
