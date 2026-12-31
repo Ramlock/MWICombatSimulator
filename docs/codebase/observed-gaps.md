@@ -44,7 +44,7 @@ Checked against the code of release 1.1.2 (2026-12-31). Facts only, no opinion o
 ## Inputs the engine ignores or does not check
 
 - Prices and price settings: display only.
-- Achievement tiers `beginner`, `adept`, `champion` and the `efficiency`, `action_speed`, `essence_find` guild buffs can be set but change nothing. `rarity_skilling` and `scholar_skilling` do raise rare find and experience in combat: `guildBuff.js` does not look at `isCombat`.
+- Achievement tiers `beginner`, `adept`, `champion` and the levels of the skilling guild shrines can be set but change nothing in a fight (`guildBuff.js` gives buffs only for a shrine with `isCombat`; test: `tools/test/guild-shrines-combat.mjs`).
 - The engine checks no level requirement of equipment and no upper bound of an ability's level.
 
 ## Behaviours worth knowing

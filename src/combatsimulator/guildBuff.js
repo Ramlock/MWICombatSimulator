@@ -11,8 +11,9 @@ class GuildBuff {
             throw new Error("No guild buff found for hrid: " + this.hrid);
         }
 
+        // A skilling shrine (isCombat false) keeps its level and gives a fight nothing.
         this.buffs = [];
-        for (const buffDetail of gameGuildBuff.buffs) {
+        for (const buffDetail of gameGuildBuff.isCombat ? gameGuildBuff.buffs : []) {
             this.buffs.push(new Buff(buffDetail, level));
         }
     }
