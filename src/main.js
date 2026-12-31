@@ -409,11 +409,9 @@ function applyHouseRoomsToState(houseRooms) {
     }
 }
 
+// Every shrine of the list, combat and skilling: a level the setup leaves out is 0.
 function applyGuildBuffsToState(importMap) {
-    let guildBuffs = Object.values(guildBuffDetailMap)
-        .filter((guildBuff) => guildBuff.isCombat === true)
-        .sort((a, b) => a.sortIndex - b.sortIndex);
-    for (const guildBuff of guildBuffs) {
+    for (const guildBuff of Object.values(guildBuffDetailMap)) {
         const field = document.querySelector('[data-guild-buff-hrid="' + guildBuff.hrid + '"]');
         const level = parseInt(importMap?.[guildBuff.hrid]) || 0;
         field.value = level ? level : '';
@@ -1554,13 +1552,12 @@ function showSimulationResult(simResult) {
     revenueModalTable.innerHTML = '<th data-i18n=\"marketplacePanel.item\">Item</th><th data-i18n=\"marketplacePanel.price\">Price</th><th data-i18n=\"common:amount\">Amount</th><th data-i18n=\"common:total\">Total</th>';
     let noRngRevenueModalTable = document.querySelector("#noRngRevenueTable > tbody");
     noRngRevenueModalTable.innerHTML = '<th data-i18n=\"marketplacePanel.item\">Item</th><th data-i18n=\"marketplacePanel.price\">Price</th><th data-i18n=\"common:amount\">Amount</th><th data-i18n=\"common:total\">Total</th>';
-    let playerToDisplay = "player1";
-    if (selectedPlayers.includes(parseInt(currentPlayerTabId))) {
-        playerToDisplay = "player" + currentPlayerTabId;
-    }
-    if (!simResult.dropRateMultiplier[playerToDisplay]) {
+    // The open tab's player when the run had them, else the first one it had. The title names them, as the open tab may be another.
+    const playerToDisplay = [currentPlayerTabId, 1, 2, 3, 4, 5].map((n) => "player" + n).find((p) => simResult.dropRateMultiplier[p]);
+    if (!playerToDisplay) {
         return;
     }
+    document.getElementById("simulationResultPlayer").textContent = ": " + document.getElementById(playerToDisplay + "-tab").textContent.trim();
 
     showKills(simResult, playerToDisplay);
     showDeaths(simResult, playerToDisplay);

@@ -2,6 +2,8 @@
 
 Checked against the code of release 1.1.2 (2026-12-31). `SimResult` (`src/combatsimulator/simResult.js`) is built in the worker, posted back with `postMessage` (structured clone), and all revenue/cost/profit arithmetic runs afterwards on the page (`src/main.js`, with the drop arithmetic in `src/combatsimulator/lootPricing.js`), not in the engine.
 
+The page shows one player's results at a time (`showSimulationResult`): the open tab's player when the run had them, else the first player it had. The title names the player shown. Tests: `tools/test/page-bugs.mjs`, `tools/test/shown-player-page.mjs`.
+
 ## What `SimResult` counts during a run
 
 | Field | Written by | Meaning |
