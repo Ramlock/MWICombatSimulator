@@ -226,7 +226,7 @@ export function searchBody({ slots, players, goal, budgets, levers, zone, tier, 
     return body;
 }
 
-// The character export (the userscript's "Copy character export"): a JSON object with an inventory or a learned-ability list.
+// The character export (the userscript's "Copy character export"): a JSON object with an inventory, a learned-ability list or the liquid Coin.
 // The levers that skip a player with none (the optimizer's skippedNoExport). Ability levels are not among them: without
 // the export they keep their labelled upper-bound cost.
 export const EXPORT_LEVERS = ['owned', 'abilities', 'books'];
@@ -244,12 +244,12 @@ export function exportLeverView({ hasExport, wasDisabled, wasChecked }, t) {
 export function parseExport(text) {
     try {
         const d = JSON.parse(text);
-        if (d && typeof d === 'object' && !Array.isArray(d) && (Array.isArray(d.inventory) || Array.isArray(d.learnedAbilities))) return { ok: true, data: d };
+        if (d && typeof d === 'object' && !Array.isArray(d) && (Array.isArray(d.inventory) || Array.isArray(d.learnedAbilities) || keptCoin(d) !== null)) return { ok: true, data: d };
     } catch (e) { /* not JSON */ }
     return { ok: false };
 }
-// What a player's budget box starts at while nobody typed in it: the liquid Coin of that player's kept character export (its `coin`, written by
-// the tracker; a party export carries none), as a whole number; '' (no limit) with no kept export or no `coin` in it.
+// What a player's budget box starts at while nobody typed in it: the liquid Coin of that player's kept export (its `coin`, written by
+// the tracker in the character export and, from 0.17.3, in "Import party from game"; the copied party text carries none), as a whole number; '' (no limit) with no kept export or no `coin` in it.
 // A kept coin of 0 also gives '' (no limit: 0 means no limit to the search), and noCoinHeld says so under the box.
 const keptCoin = (kept) => { const coin = Number(kept?.coin); return kept && kept.coin !== undefined && kept.coin !== null && kept.coin !== '' && Number.isFinite(coin) && coin >= 0 ? Math.floor(coin) : null; };
 export function budgetDefault(kept) {

@@ -4328,8 +4328,10 @@ function whatIfKeptExport(name) {
 
 // Keeps one player's character export under the player's name (browser storage), then redraws the marks and the ticks that need it.
 // A party import ends here (whatIfKeepImportedExports). `data`: the export object; a valid one replaces the kept one, a bad one is not kept.
+// One with the Coin alone (its lists switched off in the tracker) leaves the kept lists as they are.
 function whatIfKeepExport(name, data) {
-    const parsed = whatIfParseExport(JSON.stringify(data));
+    const listed = ['inventory', 'learnedAbilities', 'talismanInventory'].some((k) => Array.isArray(data?.[k]));
+    const parsed = whatIfParseExport(JSON.stringify(listed ? data : { ...whatIfKeptExport(name), ...data }));
     if (parsed.ok) {
         try { localStorage.setItem(whatIfExportKey(name), JSON.stringify(parsed.data)); } catch (e) { /* storage full or blocked: the mark below says none */ }
     }
