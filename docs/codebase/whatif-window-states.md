@@ -26,7 +26,8 @@ Most faults of the window sat in a state no test visited: a stage skipped before
 | `order` | The rows of Search progress stand in the order they run; none waits over one that has run; no two have one name. |
 | `agree` | The badge, the one button and the rows say the same; one row runs at a time. With a run of places on show it counts once it has held for 2 s: the run and the search in it are asked for one after the other. |
 | `chips` | At rest, the chips over a chart count that chart's changes. |
-| `runsFall` | The runs of a part never fall. |
+| `runsFall` | The runs of a part never fall, in any state: over a resume, a reload and a race that goes on after a failed check. |
+| `touch` | Two figures or chips of one line never touch. |
 | `record` | The rows, the runs, the hours and the number of chosen changes are those of the search's stored record. |
 | `connect` | Connect is on show whenever the browser still has to allow the runner. |
 | `earlier` | Show is off while there is no earlier search. |

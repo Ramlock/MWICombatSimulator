@@ -42,6 +42,7 @@ import { enhanceBar } from './bestinslot.mjs';
 import { defaultPlayer } from '../calibration/default-player.mjs';
 import { isAura, playerFit, misfit, abilityMisfit } from './stylefit.mjs';
 import { createParts } from './progress.mjs';
+import { createStageRuns } from './stageruns.mjs'; // the runs each stage has made, over its races and a resume
 import { lookOptions, shortLook } from './shortlook.mjs'; // the short first look of the coffee stage
 import { MIN_GAIN_PCT } from '../../src/whatif/minGain.mjs';
 import { parseSeals } from '../../src/whatif/seals.mjs';
@@ -195,7 +196,8 @@ export async function main(settings, seams) {
     const cache = new Map(); // key#seed -> { wallSeconds, hours, byHours: {h: metricsCheckpoint} }
     // --cache-from a.jsonl,b.jsonl: earlier runs.jsonl files read as well (never written), so a new search reuses
     // another search's runs of the same setups without copying them.
-    for await (const r of runStore.load()) { put(r); if (r.shared) show(r.key, r.seed); }
+    const stageRuns = createStageRuns();
+    for await (const r of runStore.load()) { put(r); stageRuns.load(r.key + '#' + r.seed, r); if (r.shared) show(r.key, r.seed); }
     // The runs the record held when this process started (a resume's runs kept from before the stop): ensure() counts the ones a batch asks for (progress.runsKept).
     const fromRecord = new Set(cache.keys());
     // A resumed search's elapsed time goes on from where it stopped: the time the search's folder recorded (its last progress.json) plus this process's own.
@@ -233,9 +235,9 @@ export async function main(settings, seams) {
     const allHours = [...new Set([...stages.map((s) => s.h), fin.h, ...(partyOn || fillsOn ? [PARTY_LOOK.hours, RACE_HOURS] : []), ...(partyOn ? PARTY_SCHEDULE.map((x) => x.h) : []), ...(booksOn ? precisions({ firstHours: booksFirstH, fullHours: fin.h }).map((x) => x.h) : [])])].sort((a, b) => a - b);
     let stoppedByTime = false;
     const wallLog = [], wallSum = { h: 0, s: 0 }; // per run actually made in this invocation, and the sums of their sim. hours and wall seconds (every progress message reads them)
-    // Per run the record held at the start (fromRecord) that a batch took instead of making it, counted the first time it is asked for (and again for more hours):
-    // a resumed stage's Runs and Sim. hours count these with the runs it makes, so a replayed row shows what the search had at that point (stageCtx).
-    const takenLog = [], takenHours = new Map(), takenSum = { h: 0 };
+    // The stage a run made now is of (stageruns.mjs): the race's, else the part that is reported; none while a Change is under check (its runs count on the check).
+    let raceStage = null;
+    const stageNow = () => raceStage ?? (checkCtx ? null : progress.stage);
 
     // ---- Progress (delivery design section 3): the stage, candidates left, runs of the current batch, seconds per run
     // measured, and the batch's time left from the measured core-seconds per sim hour. The batch is one stage (the
@@ -248,20 +250,25 @@ export async function main(settings, seams) {
     // the refined change's measurement, the original base the first step's single rows need, a budget-group race; a run is done once (doneIds).
     const sure = { planned: 0, done: 0, counted: new Set(), doneIds: new Set() };
     let partsTracker = null; // stacked parts (progress.mjs), created once the candidates are known
-    const STAGE_FIELDS = ['round', 'phase', 'stageCandidates', 'stageContending', 'stagePaused', 'stageAcceptable', 'stageSeparate', 'stageDropped', 'stageNear', 'stageBack', 'stageRuns', 'stageSimHours', 'roundsAhead', 'runsAhead', 'runsEnded', 'stageEnded', 'stageSkipped']; // the progress fields of a race stage
+    const STAGE_FIELDS = ['round', 'phase', 'stageCandidates', 'stageContending', 'stagePaused', 'stageAcceptable', 'stageSeparate', 'stageDropped', 'stageNear', 'stageBack', 'stageRuns', 'stageSimHours', 'roundsAhead', 'runsAhead', 'runsEnded', 'roundsBefore', 'stageEnded', 'stageSkipped', 'stageToCheck']; // the progress fields of a race stage
     // The end mark of a race stage outlives the race: the pick checks that follow report under the same stage name, and the row must stay done (no
     // stage buttons) through them. It goes when the next race starts, and at the confirmation and the end (they carry no stage field).
-    const STAGE_END = ['stageEnded', 'stageSkipped'];
+    // stageToCheck: whether the ended race left something to check (a check that fails takes it up again); false once that is over, so the row is done for good.
+    const STAGE_END = ['stageEnded', 'stageSkipped', 'stageToCheck'];
     let notConfirmedList = null; // result.notConfirmed once the report exists (read by report())
     let stageCtx = null; // the race stage's own counters (race() sets it, clears it at the stage's end): added to every progress message of the stage
     // The check of a Change (checkOn): while it is set, every progress message is that Change's check (stage 'confirming picks', checkingStage its race stage),
     // whatever runs, so its row reads "Checking the winner" with these runs counted, never "Done", until the pick is taken or left out (checkOff).
     let checkCtx = null;
-    const checkOff = () => { checkCtx = null; };
+    const checkOff = () => { checkCtx = null; if (progress.stageToCheck) progress.stageToCheck = false; };
     function report(patch = {}) {
         if (patch.stage === 'base' || patch.stage === 'confirmation' || patch.stage === 'done') for (const k of STAGE_END) delete progress[k];
         if (patch.stage === 'confirmation' || patch.stage === 'done' || patch.stage === 'stopped') checkOff();
+        // A part that is no race counts its runs over all its batches, from what it had before a stop (ensure).
+        if (patch.stage && patch.stage !== progress.stage && !stageCtx && !checkCtx) progress.runsDone = progress.runsPlanned = stageRuns.of(patch.stage).runs;
         Object.assign(progress, patch, stageCtx ? stageCtx() : {}, checkCtx ?? {});
+        // A first look announces itself before its runs are asked for: what the stage already had (a resume) stays on its row.
+        if (patch.look && !stageCtx && !checkCtx) { progress.runsDone = stageRuns.of(patch.stage).runs; progress.runsPlanned = Math.max(progress.runsPlanned, progress.runsDone); }
         const wall = wallSum.s, hours = wallSum.h;
         const left = progress.runsPlanned - progress.runsDone;
         progress.secondsPerRun = batch.done ? batch.wall / batch.done : wallLog.length ? wall / wallLog.length : null;
@@ -302,6 +309,8 @@ export async function main(settings, seams) {
             flightRuns--; if ((flightKeys.get(t.variant) || 0) <= 1) flightKeys.delete(t.variant); else flightKeys.set(t.variant, flightKeys.get(t.variant) - 1);
             if (res === null) return; // the run was ended (a stop request killed the pool, a stage button dropped the runs in flight, or its change left): not stored
             const rec = { key: res.variant, seed: res.seed, hours: t.h, tag: t.tag, wallSeconds: res.wallSeconds, checkpoints: res.checkpoints }, id = t.variant + '#' + t.seed;
+            const made = stageRuns.land(id, stageNow(), t.h);
+            if (made) rec.made = made;
             save(rec);
             put(rec);
             if (asked.has(id)) show(t.variant, t.seed); else madeAhead.add(id);
@@ -326,7 +335,7 @@ export async function main(settings, seams) {
         for (const r of reqs) {
             await breathe();
             const key = keyOf(r.ops), id = key + '#' + r.seed;
-            if (cache.get(id)?.byHours[r.h]) { if (fromRecord.has(id) && r.h > (takenHours.get(id) || 0)) { const got = r.h - (takenHours.get(id) || 0); takenLog.push({ h: got }); takenSum.h += got; takenHours.set(id, r.h); } continue; }
+            if (cache.get(id)?.byHours[r.h]) { if (fromRecord.has(id)) stageRuns.take(id, stageNow(), r.h); continue; }
             const t = need.get(id);
             if (t) { t.h = Math.max(t.h, r.h); continue; }
             need.set(id, { key, ops: r.ops, seed: r.seed, tag: r.tag, h: r.h });
@@ -342,7 +351,12 @@ export async function main(settings, seams) {
         const ids = new Set(reqs.map((r) => keyOf(r.ops) + '#' + r.seed)), kept = [...ids].filter((id) => fromRecord.has(id) && !need.has(id)).length;
         if (kept > 0) progress.runsKept = { kept, total: ids.size, stage: progress.stage, round: progress.round ?? null };
         if (ahead) aheadLog.ended += queue.setAhead(ahead.plan, ahead.keeps);
-        report({ runsDone: (more ? progress.runsDone : 0) + early, runsPlanned: (more ? progress.runsPlanned : 0) + early + tasks.length });
+        if (!stageCtx && !checkCtx) { // a part that is no race: its batches add up, and what it kept is of the same count
+            const { runs } = stageRuns.of(progress.stage), had = stageRuns.keptOf(progress.stage);
+            if (had > 0) progress.runsKept = { kept: had, total: runs + tasks.length, stage: progress.stage, round: null };
+            else delete progress.runsKept;
+            report({ runsDone: runs, runsPlanned: runs + tasks.length });
+        } else report({ runsDone: (more ? progress.runsDone : 0) + early, runsPlanned: (more ? progress.runsPlanned : 0) + early + tasks.length });
         if (!tasks.length) return true;
         if (stopSignal.requested) { stoppedByTime = true; return false; }
         console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${nOf(tasks.length, 'run')}, ${tasks.reduce((a, t) => a + t.h, 0)} sim h`);
@@ -834,6 +848,7 @@ export async function main(settings, seams) {
     // picks no winner: no lock, no leaders' check (no reading seeds), no bar, and it ends with its best few, `best` in the answer. Returns { locked, leaders }: locked is a Map player -> candidate
     // (byPlayer) or the candidate / null. A leader that fails the pick check on its reading seeds leaves the race (onRefute).
     let roundNo = 0, raceNo = 0, liveCands = null, lastRound = null, lastBase = [];
+    const stageRounds = new Map(); // a race stage -> the rounds its finished races had
     const changeLog = new Map(); // change id -> its latest saved entry (rounds.mjs changeEntry): result.changes, the latest only, never a history
     const endedByUser = {}; // stage -> the rounds the stage finished when the user ended it (result.endedByUser)
     const endedByCap = {}; // stage -> { rounds, left }: the stage ended on --max-rounds with `left` candidates still in the running (no lock, not ended by the user): result.endedByCap
@@ -971,7 +986,7 @@ export async function main(settings, seams) {
             const e = k ? estimateOn(base, c, unitH, vSeeds, baseRan.slice(0, Math.max(k, (c.k || firstK) * baseMult))) : null;
             pool.rows.push(rowShape(base, c, e && raceFigure(c, e), { seeds: k, readingSeeds: 0, few: false, status: k ? 'first' : 'waiting', screen: e ? screenOf(e) : null, built }));
         }
-        return { provisional: true, round, stage, simHours: wallLog.reduce((a, r) => a + r.h, 0), unitHours: unitH, coverage, pauseMult, leadersK, goal, readingMin: readMin, firstLook: { have, total },
+        return { provisional: true, round, ...(stageRounds.get(stage) ? { roundsBefore: stageRounds.get(stage) } : {}), stage, simHours: wallLog.reduce((a, r) => a + r.h, 0), unitHours: unitH, coverage, pauseMult, leadersK, goal, readingMin: readMin, firstLook: { have, total },
             candidates: { total: cands.length, contending: total, paused: 0, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => !c.refuted && c.out && c.out !== 'near').length, near: cands.filter((c) => !c.refuted && c.out === 'near').length, locked: 0 },
             nearRuns, limit: limitOf(barsOn(base, baseRan.slice(0, Math.max(firstK, ...cands.map((c) => c.k || 0)) * baseMult)).bars, cands),
             pools: [...pools].sort(poolSorter(players)).map(([key, p]) => { const order = sortRows(p.rows, key); return { key, size: p.size, contending: p.size, paused: 0, line: null, rangeWidth: null, ...order, leaders: p.rows.slice(0, leadersK) }; }) };
@@ -1021,10 +1036,12 @@ export async function main(settings, seams) {
         stopSignal.done = false; // a press before this stage's first round belongs to no stage that ran: dropped
         for (const k of STAGE_END) delete progress[k]; // the stage before this one has its row done already (its key is not this one)
         if (!asCheck) checkOff(); // a race stage of its own: no Change is under check now (a budget-group race is part of its Change's check: asCheck)
-        // The stage's runs and sim. hours: those it made and those it took from the record (takenLog), so a resumed stage's row is never blank.
-        const stageHours = () => wallSum.h + takenSum.h;
+        // The stage's runs and sim. hours are all it ever made (stageruns.mjs): its earlier races' (a winner that failed its check takes the race up again) and those from
+        // before a stop, so they never fall. Its rounds count on over its races too, as in its chart.
+        raceStage = stage;
+        const before = stageRounds.get(stage) ?? 0;
         Object.assign(aheadLog, { done: 0, ended: 0, furthest: 0 });
-        const sinceStart = roundNo, hours0 = stageHours(), runs0 = wallLog.length + takenLog.length;
+        const sinceStart = roundNo;
         // A race stage has no total known in advance, so its progress part shows no bar: only counters that never go down (the round being run,
         // the runs finished in the stage and the simulated hours spent in it, both cumulative over every batch of every round) and the candidates
         // in contention, paused and dropped (rounds.mjs countsOf, taken live at every message and record: plain numbers, they may fall and rise,
@@ -1033,13 +1050,14 @@ export async function main(settings, seams) {
         const placePrev = new Map(); // pool key -> { candidate id -> its place (1 = first) in the pool's table last round }: the leader rows' `prev`, for the window's chart
         let stageCont = { acceptable: 0 };
         let stageBack = 0; // the changes that came back into this race after a failed pick check (reopen), counted once per return
-        stageCtx = () => { const counts = countsOf(cands); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageNear: counts.near, stageBack, stageRuns: wallLog.length + takenLog.length - runs0, stageSimHours: stageHours() - hours0, roundsAhead: aheadLog.furthest, runsAhead: aheadLog.done, runsEnded: aheadLog.ended }; };
+        stageCtx = () => { const counts = countsOf(cands), ran = stageRuns.of(stage); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageNear: counts.near, stageBack, stageRuns: ran.runs, stageSimHours: ran.hours, roundsBefore: before, roundsAhead: aheadLog.furthest, runsAhead: aheadLog.done, runsEnded: aheadLog.ended }; };
         // The stage's end (the one path): its last figures and its end go to the progress record at once (stageEnded names the stage), so the row stops
         // reading "running" and drops the buttons however long the pick checks take. A stage that stops (return null) is not ended: it stays the part that was running, drawn halted.
         let front = []; // the leaders at the last decision, best first in each pool: their runs are asked for first (roundReqs); none before round 1's decision
         let prevLive = [], prevTakes = new Map(); // the leaders of the last finished round and what its Accept would take (what a press before the next round finishes returns)
         let together = null, groupsOut = null, togetherKey = null; // a set accepted together this round (togetherOf), or its budget groups: the race's end
         const endStage = (leaders, accepted, bySkip = false, best = []) => {
+            progress.stageToCheck = !several && (!!together || !!groupsOut || [...lockedBy.values()].some((c) => !accepted.includes(c)) || (!bySkip && cands.some((c) => c.out === 'near'))); // (one stopped at the run limit may be checked in the place of a pick: nearpick.mjs)
             onEnd?.(); // the report takes the end mark (result.endedByUser) at once, not after the pick checks that follow
             Object.assign(progress, stageCtx(), { stageEnded: stage }, bySkip ? { stageSkipped: true } : {});
             report();
@@ -1073,7 +1091,7 @@ export async function main(settings, seams) {
             const mode = stopSignal.done;
             stopSignal.done = false;
             await took(stageRound, phase, mode);
-            endedByUser[stage] = stageRound - 1;
+            endedByUser[stage] = before + stageRound - 1;
             if (mode === 'skip') endedBySkip[stage] = true;
             const accepted = mode === 'accept' ? prevTakes : new Map();
             for (const [k, c] of accepted) lockedBy.set(k, c);
@@ -1242,7 +1260,7 @@ export async function main(settings, seams) {
             const counts = countsOf(cands);
             const wallH = wallLog.reduce((a, r) => a + r.h, 0);
             // race: which race of the search this is, counted from 1 (a stage races again after a failed check, from round 1); a resumed search counts them alike.
-            const rec = { round: stageRound, stage, race: raceAt, simHours: wallH, simHoursAll: [...cache.values()].reduce((a, r) => a + r.hours, 0), unitHours: H, coverage, pauseMult, leadersK, goal, readingMin: readMin, ...(several ? { several: { keep: several.keep, maxRuns: several.maxRuns } } : {}),
+            const rec = { round: stageRound, ...(before ? { roundsBefore: before } : {}), stage, race: raceAt, simHours: wallH, simHoursAll: [...cache.values()].reduce((a, r) => a + r.hours, 0), unitHours: H, coverage, pauseMult, leadersK, goal, readingMin: readMin, ...(several ? { several: { keep: several.keep, maxRuns: several.maxRuns } } : {}),
                 candidates: { total: cands.length, contending: counts.contending, paused: counts.paused, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => c.out && c.out !== 'near').length, near: counts.near, locked: lockedBy.size, leftOut: { ...leftOutBy } },
                 nearRuns, limit: limitOf(barsNow.bars, cands),
                 // rangeWidth: the width (high minus low, per user per day) of the pool's top leader's range (none while its figure is a rough one); rangeWidthPrev: the same pool's width one round
@@ -1306,10 +1324,10 @@ export async function main(settings, seams) {
             replay(stageRound, 'end');
             const mode = stopSignal.done, byUser = !!mode;
             if (byUser) { stopSignal.done = false; await took(stageRound, 'end', mode); }
-            if (byUser && !settled) endedByUser[stage] = roundNo - sinceStart; // a Skip that lands at the end of a round is still a Skip (the round in flight is the next one)
+            if (byUser && !settled) endedByUser[stage] = before + roundNo - sinceStart; // a Skip that lands at the end of a round is still a Skip (the round in flight is the next one)
             if (byUser && !settled && mode === 'skip') endedBySkip[stage] = true;
             const accepted = mode === 'accept' && !together && !groupsOut ? takes : new Map();
-            if (!settled && !byUser && maxRounds > 0 && roundNo - sinceStart >= maxRounds) endedByCap[stage] = { rounds: roundNo - sinceStart, left: ((n) => n.contending + n.paused)(countsOf(cands)) }; // the round limit ended the stage with no pick
+            if (!settled && !byUser && maxRounds > 0 && roundNo - sinceStart >= maxRounds) endedByCap[stage] = { rounds: before + roundNo - sinceStart, left: ((n) => n.contending + n.paused)(countsOf(cands)) }; // the round limit ended the stage with no pick
             if (settled || byUser || (maxRounds > 0 && roundNo - sinceStart >= maxRounds)) {
                 for (const [k, c] of accepted) lockedBy.set(k, c);
                 return endStage(live, [...accepted.values()], byUser && !settled && mode === 'skip', bestNow); // the race has ended (by its lock, the round limit or a button)
@@ -1323,7 +1341,8 @@ export async function main(settings, seams) {
             // The stage's own fields leave the shared progress object with the stage: the next, non-race stage (the confirmation) or message (a pick check) must not
             // carry the round, phase and counters of the race before it (progress.mjs copies them onto any row whose message has a round). The ended stage's row
             // already holds its last figures (endStage's report); its end mark (STAGE_END) stays, so the pick checks after it do not draw it running again.
-            stageCtx = null;
+            stageCtx = null; raceStage = null;
+            if (lastRound?.race === raceAt) stageRounds.set(stage, before + lastRound.round);
             for (const k of STAGE_FIELDS) if (!STAGE_END.includes(k)) delete progress[k];
         }
     }
@@ -1430,7 +1449,7 @@ export async function main(settings, seams) {
             publish(result);
         }
         const kinds = ['foods', 'drinks'].filter((k) => levers.has(k)); // the ticked ones, foods first
-        partsTracker = createParts({ stages, keep, candidates: null, maxSteps, kinds, loadouts: levers.has('loadout') ? players.length : 0, loadoutPlayers: players, loadoutFinal: finalOn, loadoutParty: partyOn });
+        partsTracker = createParts({ stages, keep, candidates: null, maxSteps, kinds, loadouts: levers.has('loadout') ? players.length : 0, loadoutPlayers: players, loadoutFinal: finalOn, loadoutParty: partyOn, had: (stage) => stageRuns.of(stage) });
         result.best = { foods: {}, drinks: {} };
         result.endedByUser = endedByUser;
         result.endedBySkip = endedBySkip;
@@ -1529,6 +1548,7 @@ export async function main(settings, seams) {
                     race: (cands, stage, several) => race(cands, baseOps, { stage, byPlayer: false, several, onEnd: () => publish(result) }) });
                 if (!got) return stop(result);
                 result.loadout[p] = got;
+                if (!got.best.length) partsTracker.noFinal(i + 1);
                 publish(result);
             }
         }
@@ -1551,6 +1571,7 @@ export async function main(settings, seams) {
             const startOps = onParty, setupsB = applyOps(setups0, startOps), n = setups0.length;
             const q = (cp, p) => lootOf(cp) / n - suppliesOf(cp, p); // the buyer's net of one run (buyer.mjs)
             for (const [pi, p] of players.entries()) {
+                if (!BOOK_LEVERS.some((l) => levers.has(l)) && !result.loadout[p]?.best.length) continue; // no loadout to check and no books asked for: nothing here is read
                 // The runs of a list of states [{ ops, k, h }], each with the start's on the same seeds; null on a stop.
                 const buySeeds = (k) => seedsFor(k, buyOffset);
                 const runStates = async (list, stage, seedsOf = sureSeeds) => {
@@ -1819,7 +1840,7 @@ export async function main(settings, seams) {
                 singlesDone = true;
                 // With a pick, the original base's runs count on that Change's check (checkOn above). With none, they are a part of their own ('base'), so the
                 // window shows the search's last measurement and not a finished search that goes on for minutes.
-                if (!toCheck) report({ stage: 'base', candidatesLeft: 0, runsDone: 0, runsPlanned: 0 });
+                if (!toCheck) report({ stage: 'base', candidatesLeft: 0 });
                 // The original base (no food or drink change), per user, in the goal's unit: the mean over the base seeds of the confirmation's block.
                 // The rows below are measured against the baseline, this figure stays the original base.
                 if (!await ensure(req([], fin.h, fin.k * baseMult, 'base'))) return stop(result);

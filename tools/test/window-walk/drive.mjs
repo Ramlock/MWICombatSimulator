@@ -159,7 +159,6 @@ export async function drive(t, plan, { slow = 60, fast = 0, stopAt = () => false
 
 // Faults that are known and open: said, and no failure of the walk. Take the line out with the fix.
 const KNOWN = [
-    { rule: 'runsFall', where: /./, why: 'a stage counts its runs from 0 again when its race goes on after a check that left its winner out, and when it is replayed after Resume (tools/whatif/core.mjs, stageRuns)' },
 ];
 // The faults a walk found, each said once, and the states it saw.
 export async function report(t, name) {

@@ -502,7 +502,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
     // (checking picks, why a part never ran, the time left) is the state chip's tooltip.
     const cell = (v) => `<td class="num">${Number(v) > 0 ? num(v) : ''}</td>`;
     const rowsHtml = parts.map((row) => {
-        const r = (row.state === 'running' || row.checking) && !live ? { ...row, state: 'halted', checking: false } : row;
+        const r = (row.state === 'running' || row.checking || row.toCheck) && !live ? { ...row, state: 'halted', checking: false } : row;
         const label = rowLabel(r, t);
         // A long stage name is a short label; its sentence (the step limit, when the final check runs) is the label's help mark.
         const labelTip = r.kind === 'steps' ? t('progress.partSteps', { n: r.maxSteps }) : r.kind === 'base' ? t('progress.partBaseTip') : r.kind === 'confirmation' && r.state === 'waiting' ? t('progress.partConfirmationWaiting') : partTip(r, t);
@@ -530,7 +530,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         const pct = (r.state === 'running' || r.state === 'halted') && r.runsPlanned > 0 ? Math.min(100, Math.max(0, Number.isFinite(r.fill) ? r.fill * 100 : (r.runsDone / r.runsPlanned) * 100)) : 0;
         // Runs: a race stage's count; another part's "done / planned", with a thin bar while it runs (a waiting part has none; a waiting
         // re-check whose runs are planned shows them).
-        const runs = rounded ? cell(r.runs) : r.runsPlanned > 0 && (cls === 'done' || cls === 'running' || cls === 'halted' || r.kind === 'picks')
+        const runs = rounded || r.state === 'waiting' ? cell(r.runs) : r.runsPlanned > 0 && (cls === 'done' || cls === 'running' || cls === 'halted' || r.kind === 'picks')
             ? `<td class="num">${num(r.state === 'done' ? r.runsPlanned : r.runsDone)} / ${num(r.runsPlanned)}${cls === 'running' || cls === 'halted' ? `<div class="progress whatif-progress mt-1" style="height: 4px;"><div class="progress-bar" style="width: ${pct}%"></div></div>` : ''}</td>` : '<td></td>';
         const round = rounded && (Number(r.round) > 1 || race) ? `<td class="num">${num(r.round)}</td>` : '<td></td>';
         const left = !rounded && (r.kind === 'halving' || r.kind === 'foods' || r.kind === 'drinks') && r.candidatesLeft != null ? r.candidatesLeft : null;
@@ -605,7 +605,7 @@ export function renderRounds(round, t, names = null) {
     const head = [
         `<span class="whatif-title">${esc(t('rounds.title'))}</span>`,
         // A real round record is a finished round; the first look (provisional) is the round still being run.
-        fig(t('progress.col.round'), `<span data-rounds="round">${num(round.round)}</span>`) + (prov ? chip(esc(t('progress.st.running')), 'whatif-st-running') : ''),
+        fig(t('progress.col.round'), `<span data-rounds="round">${num(round.round + (round.roundsBefore ?? 0))}</span>`) + (prov ? chip(esc(t('progress.st.running')), 'whatif-st-running') : ''),
         fig(t('rounds.simHours'), num(round.simHours)),
         ...(prov ? [`<span data-rounds="firstLook">${chip(esc(plural(t, 'rounds.firstLook', round.firstLook?.total ?? 0, { have: round.firstLook?.have ?? 0, total: round.firstLook?.total ?? 0 })))}</span>`] : [
             fig(t('rounds.contending'), `<span data-rounds="contending">${num(c.contending)}</span>`),

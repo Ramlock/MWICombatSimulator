@@ -141,7 +141,14 @@ export function walkInPage(texts, sampleMs) {
         // The runs of a part never fall, whatever a stop, a resume or a reload does.
         runsFall(say) {
             if (shown(at('whatIfBack')) || !rowEls().length) return;
-            for (const tr of rowEls()) { const r = rowOf(tr), n = Number((text(tr.children[4]).split('/')[0]).replace(/[^\d]/g, '')) || 0, was = runs.get(r.kind + text(tr.children[1])) ?? 0; if (['done', 'ended'].includes(r.phase) && n < was) say(`"${r.kind}" showed ${was} runs and now ${n}`); if (n > was) runs.set(r.kind + text(tr.children[1]), n); }
+            for (const tr of rowEls()) { const r = rowOf(tr), n = Number((text(tr.children[4]).split('/')[0]).replace(/[^\d]/g, '')) || 0, was = runs.get(r.kind + text(tr.children[1])) ?? 0; if (n < was) say(`"${r.kind}" showed ${was} runs and now ${n}`); if (n > was) runs.set(r.kind + text(tr.children[1]), n); }
+        },
+        // Two figures or chips of one line never touch.
+        touch(say) {
+            for (const head of $$('.whatif-parts-head, .whatif-chips', modal()).filter(shown)) {
+                const boxes = $$('.whatif-fig, .whatif-chip', head).filter((e) => shown(e) && !e.parentElement.closest('.whatif-fig, .whatif-chip')).map((e) => ({ e, r: e.getBoundingClientRect() }));
+                boxes.forEach((b, i) => { const a = boxes[i - 1]; if (a && a.r.top < b.r.bottom && b.r.top < a.r.bottom && b.r.left - a.r.right < 3) say(`"${text(a.e)}" and "${text(b.e)}" touch`); });
+            }
         },
         // The page's Error box never opens.
         errorBox(say) { if (at('errorModal')?.classList.contains('show')) say(`the page's Error box is open: ${at('inputError').value.slice(0, 200)}`); },

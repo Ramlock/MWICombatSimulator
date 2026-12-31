@@ -24,7 +24,7 @@
 // round's and may rise and fall, so the window shows them as numbers). A part with a round has no bar: a race stage has no known total. }. A stop leaves the running part running: the rows stay as they were.
 
 export function createParts(plan) {
-    const { stages, keep = [], maxSteps, kinds = [], loadouts = 0, loadoutPlayers = [], loadoutFinal = false, loadoutParty = false } = plan; // loadoutParty: a dungeon (loadoutparty.mjs), whose auras come first and whose second pass and final check are of the whole party
+    const { stages, keep = [], maxSteps, kinds = [], loadouts = 0, loadoutPlayers = [], loadoutFinal = false, loadoutParty = false, had = () => ({ runs: 0, hours: 0 }) } = plan; const noFinals = new Set(); // had(stage): the runs a stage has made (stageruns.mjs), those from before a stop too; // loadoutParty: a dungeon (loadoutparty.mjs), whose auras come first and whose second pass and final check are of the whole party
     // Pool entering each stage: the screen gets every candidate, each halving at most the survivors of the one before. A cut keeps
     // "keep" free AND "keep" paid candidates, so up to twice "keep" enter the next stage. Unknown until setCandidates (the rest of the
     // search is built on the foods and drinks Stages F and D choose).
@@ -58,9 +58,15 @@ export function createParts(plan) {
     };
     // A bar never goes back: the highest part of `full` it has shown.
     const highest = (was, done, all, full) => Math.max(was ?? 0, all > 0 ? Math.min(full, (full * done) / all) : 0);
+    // The search's name of a row's stage (parse's inverse).
+    const stageOf = (kind, index) => (kind === 'step' ? `greedy step ${index}` : kind === 'halving' ? `halving ${index}` : kind.startsWith('loadout-') ? `${kind.replace('-', ' ')} ${index}` : kind);
+    // A row that waits in a resumed search, its stage run before the stop: the runs it had stay on it until the replay is there.
+    const hadBefore = (kind, index) => { const n = had(stageOf(kind, index)); return n.runs > 0 ? { runs: n.runs, simHours: n.hours } : {}; };
     const sameRow = (r, k) => r.kind === k.kind && r.index === k.index;
     return {
         setCandidates(n) { plan.candidates = n; },
+        // The character at place i has no loadout to check at the real levels (its stage was skipped): it has no such row.
+        noFinal(i) { noFinals.add(i); },
         sync(progress) {
             const key = parse(progress.stage), confirming = progress.stage === 'confirming picks';
             // The row the check runs on: the stage the core names (checkingStage; an older record names only a foods or drinks stage, in `checking`).
@@ -89,6 +95,7 @@ export function createParts(plan) {
                 const ended = progress.stageEnded ? parse(progress.stageEnded) : null;
                 row.state = ended && sameRow(row, ended) ? 'done' : 'running';
                 if (row.state === 'done' && progress.stageSkipped) row.skipped = true; // a stage the user ended with Skip: its round was cut, not finished (progress.stageSkipped, core.mjs)
+                const round = progress.round === undefined ? null : progress.round + (progress.roundsBefore ?? 0); // the stage's rounds, counted on over its races
                 row.runsPlanned = progress.runsPlanned ?? 0;
                 row.runsDone = progress.runsDone ?? 0;
                 row.candidatesLeft = progress.candidatesLeft ?? null;
@@ -101,29 +108,29 @@ export function createParts(plan) {
                 // The runs of the round the record kept from before a stop (core.mjs ensure: progress.runsKept names its stage and round): on that row while that round runs.
                 const rk = progress.runsKept;
                 if (rk && parse(rk.stage) && sameRow(row, parse(rk.stage)) && (rk.round ?? null) === (progress.round ?? null)) row.kept = { kept: rk.kept, total: rk.total };
-                else if (row.kept && (progress.round ?? null) !== row.keptRound) delete row.kept;
-                if (row.kept) row.keptRound = progress.round ?? null;
+                else if (row.kept && round !== row.keptRound) delete row.kept;
+                if (row.kept) row.keptRound = round;
                 // The percent bar of a race row (`ruledPct`): its changes ruled out or about at the limit; one that comes back leaves the counts, not the bar.
                 if (progress.round !== undefined) row.ruledPct = highest(row.ruledPct, (progress.stageDropped ?? 0) + (progress.stageNear ?? 0), progress.stageCandidates, 100);
-                if (progress.round !== undefined) Object.assign(row, { round: progress.round, phase: progress.phase, candidates: progress.stageCandidates ?? null, contending: progress.stageContending, paused: progress.stagePaused, dropped: progress.stageDropped, near: progress.stageNear ?? 0, back: progress.stageBack ?? 0, acceptable: progress.stageAcceptable ?? 0, separate: progress.stageSeparate ?? null, runs: progress.stageRuns, simHours: progress.stageSimHours });
+                if (progress.round !== undefined) Object.assign(row, { round, phase: progress.phase, candidates: progress.stageCandidates ?? null, contending: progress.stageContending, paused: progress.stagePaused, dropped: progress.stageDropped, near: progress.stageNear ?? 0, back: progress.stageBack ?? 0, acceptable: progress.stageAcceptable ?? 0, separate: progress.stageSeparate ?? null, runs: progress.stageRuns, simHours: progress.stageSimHours });
             }
-            // The race row the search is still on after its race ended (`toCheck`): its winner's check is not over, and one that fails takes the race up again.
+            // The race row the search is still on after its race ended (`toCheck`): its winner's check is not over, and one that fails takes the race up again. Not when the race left nothing to check (stageToCheck false; an older record does not say).
             const on = chk ?? key;
-            if (on || progress.stage === 'done') for (const r of rows) { if (on && r.state === 'done' && r.round !== undefined && sameRow(r, on)) r.toCheck = true; else delete r.toCheck; }
+            if (on || progress.stage === 'done') for (const r of rows) { if (on && r.state === 'done' && r.round !== undefined && sameRow(r, on) && (chk || progress.stageToCheck !== false)) r.toCheck = true; else delete r.toCheck; }
             // 'stopped', 'probe' and 'start' change no row.
             for (const r of rows) if (r.state === 'done') { r.runsDone = r.runsPlanned; r.etaSeconds = 0; }
             const out = [];
             for (const kind of kinds) {
                 const r = rows.find((x) => x.kind === kind);
-                out.push(r ? { ...r } : { kind, index: 0, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
+                out.push(r ? { ...r } : { kind, index: 0, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null, ...hadBefore(kind, 0) });
             }
             const every = Array.from({ length: loadouts }, (_, i) => i + 1), own = every.flatMap((i) => ['loadout-sets', 'loadout-specials', 'loadout-orders'].map((kind) => [kind, i]));
-            const loadoutRows = loadoutParty && loadouts ? [...(loadouts > 1 ? [['loadout-auras', 1]] : []), ...own, ...every.map((i) => ['loadout-again', i]), ['loadout-party', 1]] : [...own, ...(loadoutFinal ? every.map((i) => ['loadout-final', i]) : [])];
+            const loadoutRows = loadoutParty && loadouts ? [...(loadouts > 1 ? [['loadout-auras', 1]] : []), ...own, ...every.map((i) => ['loadout-again', i]), ['loadout-party', 1]] : [...own, ...(loadoutFinal ? every.filter((i) => !noFinals.has(i)).map((i) => ['loadout-final', i]) : [])];
             for (const [kind, i] of loadoutRows) {
                 const r = rows.find((x) => x.kind === kind && x.index === i);
                 // player: whose it is; goOn, of (progress.loadoutKept, by stage): how many of its loadouts went on to the next, of how many.
                 const kept = progress.loadoutKept?.[`${kind.replace('-', ' ')} ${i}`], who = { ...(loadoutPlayers[i - 1] && kind !== 'loadout-auras' && kind !== 'loadout-party' ? { player: loadoutPlayers[i - 1] } : {}), ...(loadoutParty ? { party: true } : {}), ...(kept ? { goOn: kept.kept, of: kept.of } : {}) };
-                if (r || !['loadout-specials', 'loadout-again'].includes(kind)) out.push(r ? { ...r, ...who } : { ...who, kind, index: i, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null });
+                if (r || !['loadout-specials', 'loadout-again'].includes(kind)) out.push(r ? { ...r, ...who } : { ...who, kind, index: i, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null, ...hadBefore(kind, i) });
             }
             for (let si = 0; si < stages.length; si++) {
                 const kind = si === 0 ? 'screen' : 'halving';
@@ -137,7 +144,7 @@ export function createParts(plan) {
             const k = steps.length ? steps[steps.length - 1].index : 0, more = maxSteps - k - 1;
             if (steps.length && more > 0 && !conf) out.push({ kind: 'moreSteps', index: k, state: 'waiting', stepsLeft: more });
             if (baseRow) out.push({ ...baseRow });
-            out.push(conf ? { ...conf } : { kind: 'confirmation', index: 0, state: 'waiting' });
+            out.push(conf ? { ...conf } : { kind: 'confirmation', index: 0, state: 'waiting', ...hadBefore('confirmation', 0) });
             // A finished search (progress.stage 'done'): a part that never started will not run any more, so it is 'skipped' (the window says so, with no bar), and
             // the 'moreSteps' row (the steps the search could still have taken) goes. A part that ran is as it was.
             // While it runs, the same holds for a part that stands over one that has started: the search has gone past it (a stage with nothing to try, or after one the user ended).
@@ -146,6 +153,6 @@ export function createParts(plan) {
         },
     };
     function waiting(kind, index, poolSize, seeds) {
-        return { kind, index, state: 'waiting', runsPlanned: 0, runsDone: 0, ...(poolSize == null ? {} : { runsUpTo: poolSize * seeds }), candidatesLeft: poolSize ?? null, etaSeconds: null };
+        return { kind, index, state: 'waiting', runsPlanned: 0, runsDone: 0, ...(poolSize == null ? {} : { runsUpTo: poolSize * seeds }), candidatesLeft: poolSize ?? null, etaSeconds: null, ...hadBefore(kind, index) };
     }
 }

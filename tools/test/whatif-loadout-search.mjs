@@ -108,6 +108,6 @@ const { check, end } = createCheck();
     const all = await partsOf('all'), alone = await partsOf('loadout');
     check(all.length > 0 && !all.some((k) => /^loadout/.test(k)) && alone.some((k) => /^loadout/.test(k)), '`all` does not start the loadout search yet', all.join());
     const t = createParts({ stages: [{ k: 2, h: 50 }], maxSteps: 3, loadouts: 1 }), rows = (stage) => t.sync({ stage, round: 1, runsPlanned: 4, runsDone: 1 }).filter((p) => /^loadout/.test(p.kind)).map((p) => `${p.kind}:${p.state}`).join();
-    check(rows('base') === 'loadout-sets:waiting,loadout-orders:waiting' && rows('loadout specials 1') === 'loadout-sets:waiting,loadout-specials:running,loadout-orders:waiting', 'progress: the rows wait from the start; the specials have one only when they run', rows('base'));
+    check(rows('start') === 'loadout-sets:waiting,loadout-orders:waiting' && rows('loadout specials 1') === 'loadout-sets:skipped,loadout-specials:running,loadout-orders:waiting', 'progress: the rows wait from the start; the specials have one only when they run', rows('start'));
 }
 end();
