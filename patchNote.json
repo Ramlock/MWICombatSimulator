@@ -1,4 +1,15 @@
 {
+    "2027-01-03":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: a Connect button on top while the browser still has to allow the runner, and Search places connects by itself",
+            "What-if: the list of combinations stays on show while a search runs, and Best foods and drinks show only clear changes",
+            "What-if: your budget starts at the Coin you hold when you import the party from the game (needs Combat Tracker 0.17.3)",
+            "What-if: the default of Smallest gain worth showing is now 0.1%"
+        ]
+    },
     "2026-12-31":
     {
         "fork": "Ramlock",

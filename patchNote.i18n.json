@@ -755,6 +755,27 @@
             ]
         }
     },
+    "2027-01-03": {
+        "from": "en",
+        "zh": {
+            "title": "2027年1月3日",
+            "notes": [
+                "假设分析：浏览器尚未允许运行器时，顶部显示“连接”按钮；搜索地点会自动连接",
+                "假设分析：搜索进行时组合列表保持显示；最佳食物和饮料只显示明确的改动",
+                "假设分析：从游戏导入队伍时，你的预算以你当前持有的金币为初始值（需要 Combat Tracker 0.17.3）",
+                "假设分析：“值得显示的最小收益”的默认值现为 0.1%"
+            ]
+        },
+        "pt": {
+            "title": "03/01/2027",
+            "notes": [
+                "E se: um botão Conectar no topo enquanto o navegador ainda precisa permitir o executor, e a busca de locais conecta sozinha",
+                "E se: a lista de combinações fica à vista durante a busca, e Melhores comidas e bebidas mostram só mudanças claras",
+                "E se: o seu orçamento começa nas Moedas que você tem quando você importa o grupo do jogo (precisa do Combat Tracker 0.17.3)",
+                "E se: o padrão de Menor ganho que vale mostrar agora é 0,1%"
+            ]
+        }
+    },
     "2026-12-31": {
         "from": "en",
         "zh": {

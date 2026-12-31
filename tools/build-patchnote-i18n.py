@@ -8,6 +8,12 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
+    "2027-01-03": [
+        "假设分析：浏览器尚未允许运行器时，顶部显示“连接”按钮；搜索地点会自动连接",
+        "假设分析：搜索进行时组合列表保持显示；最佳食物和饮料只显示明确的改动",
+        "假设分析：从游戏导入队伍时，你的预算以你当前持有的金币为初始值（需要 Combat Tracker 0.17.3）",
+        "假设分析：“值得显示的最小收益”的默认值现为 0.1%",
+    ],
     "2026-12-31": [
         "假设分析：搜索现在直接在本页面中运行，无需安装任何东西。只有在后台以低优先级搜索，以及按地点搜索时，才需要运行器",
         "假设分析：区域列表现已包含地下城。可按利润、经验、每小时完成次数或代币价值搜索，难度以该地下城开放的为准，并可选择代币按商店最佳兑换计或计为 0",
@@ -362,6 +368,12 @@ EN = [
 ]
 
 PT = [
+    [
+        "E se: um botão Conectar no topo enquanto o navegador ainda precisa permitir o executor, e a busca de locais conecta sozinha",
+        "E se: a lista de combinações fica à vista durante a busca, e Melhores comidas e bebidas mostram só mudanças claras",
+        "E se: o seu orçamento começa nas Moedas que você tem quando você importa o grupo do jogo (precisa do Combat Tracker 0.17.3)",
+        "E se: o padrão de Menor ganho que vale mostrar agora é 0,1%",
+    ],
     [
         "E se: a busca agora roda nesta página, sem instalar nada. O executor só é necessário para buscar em segundo plano com baixa prioridade e para a Busca por locais",
         "E se: as masmorras agora estão na lista de zonas. Busque por lucro, EXP, masmorras concluídas por hora ou valor das fichas, nos níveis que a masmorra tem, e escolha se as fichas contam na melhor troca da loja ou como 0",
