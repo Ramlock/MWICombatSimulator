@@ -132,7 +132,7 @@ try {
     });
     await test('the worn gear follows the game, for the line and for the exported gear', async () => {
         const r = await run(`T.send({ type: 'items_updated', endCharacterItems: [T.item('two_hand', 'reed_staff', 0), T.item('inventory', 'reed_staff'), T.item('inventory', 'river_staff', 0), T.item('two_hand', 'river_staff')] });
-            await T.hover('river_staff'); const now = { river: await T.settled(), reed: await T.hover('reed_staff') }; T.fight('river_staff'); return { ...now, next: await T.hover('reed_staff'), snap: T.store.mwicsGroupSnapshot, errors: T.errors, store: T.store }`);
+            await T.hover('river_staff'); const now = { river: await T.settled(), reed: await T.hover('reed_staff') }; T.fight('river_staff'); return { ...now, next: await T.hover('reed_staff'), snap: (await T.wait(700), T.store.mwicsGroupSnapshot), errors: T.errors, store: T.store }`);
         assert.equal(r.river.text[0], 'Share of my damage: 39.1\u202f% (2\u202f158/s)', 'of the damage the new staff will do'); assert.match(r.reed.text[0], /^In place of River Staff: -9\.0/); assert.match(r.next.text[0], /^In place of River Staff: -9\.0/); // 100.5 / 110.5
         assert.deepEqual(JSON.parse(r.snap).group[1].player.equipment.map((i) => i.itemHrid), ['/items/river_staff'], 'the exported gear'); assert.deepEqual(r.errors, []); store = r.store;
     });
