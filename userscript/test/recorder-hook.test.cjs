@@ -499,9 +499,9 @@ await test('cross-tab link: the game tab leaves the party in storage; the simula
     game.send({ type: 'init_character_data', character: { id: 1, name: 'Zed' }, characterSkills: [], characterItems: [{ itemLocationHrid: '/item_locations/inventory', itemHrid: '/items/synthetic_one', enhancementLevel: 2, count: 3 }, { itemLocationHrid: '/item_locations/inventory', itemHrid: '/items/coin', count: 99 }], characterAbilities: [{ abilityHrid: '/abilities/synthetic_one', level: 2, experience: 5 }] });
     const snap = JSON.parse(store.mwicsGroupSnapshot);
     assert.deepEqual(Object.keys(snap.group), ['1']);
-    assert.deepEqual(snap.group['1'].inventory, [{ itemHrid: '/items/synthetic_one', enhancementLevel: 2, count: 3 }], 'the snapshot carries the own inventory (no Coin)');
+    assert.deepEqual(snap.group['1'].inventory, [{ itemHrid: '/items/synthetic_one', enhancementLevel: 2, count: 3 }], 'the snapshot carries the own inventory (Coin is not an item of it)');
     assert.deepEqual(snap.group['1'].learnedAbilities, [{ abilityHrid: '/abilities/synthetic_one', level: 2, experience: 5 }]);
-    assert.ok(!('coin' in snap.group['1']));
+    assert.equal(snap.group['1'].coin, 99, 'and the Coin held, for the What-if budget');
     assert.equal(game.reqs.length, 0);
 
     const mkSim = (s) => {

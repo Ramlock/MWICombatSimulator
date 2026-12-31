@@ -8,7 +8,9 @@ const SLOT_COUNT = 5;
 // The own character's export fields a party import may carry in its slot (the userscript's character export writes the same ones).
 // They are for the What-if window's kept export, never for the sim slot. talismanInventory (every talisman owned, userscript 0.13.0) is kept
 // with the export and read by nothing yet; the simulator's equipped talismans field stays in the slot.
-export const OWN_EXPORT_FIELDS = ['inventory', 'learnedAbilities', 'talismanInventory'];
+// coin (the liquid Coin held, a number, userscript 0.17.3) is what that player's budget box starts at.
+export const OWN_EXPORT_FIELDS = ['inventory', 'learnedAbilities', 'talismanInventory', 'coin'];
+const holdsField = (k, v) => (k === 'coin' ? typeof v === 'number' && Number.isFinite(v) && v >= 0 : Array.isArray(v));
 
 // Takes OWN_EXPORT_FIELDS out of one slot (an object, or the JSON text of one). Returns the slot without them (the very same value
 // when it carried none) and the export they make up (the slot's name beside them, as a character export has it), or null.
@@ -16,12 +18,11 @@ function takeOwnExport(slot) {
     let obj = slot;
     if (typeof slot === 'string') { try { obj = JSON.parse(slot); } catch (e) { return { slot, exported: null }; } }
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { slot, exported: null };
-    const found = OWN_EXPORT_FIELDS.filter((k) => Array.isArray(obj[k]));
-    if (!found.length) return { slot, exported: null };
-    const exported = {};
-    if (obj.name) exported.name = obj.name;
+    if (!OWN_EXPORT_FIELDS.some((k) => k in obj)) return { slot, exported: null };
+    const found = OWN_EXPORT_FIELDS.filter((k) => holdsField(k, obj[k]));
+    const exported = found.length ? { ...(obj.name ? { name: obj.name } : {}) } : null;
     const rest = {};
-    for (const k of Object.keys(obj)) { if (OWN_EXPORT_FIELDS.includes(k)) { if (Array.isArray(obj[k])) exported[k] = obj[k]; } else rest[k] = obj[k]; }
+    for (const k of Object.keys(obj)) { if (OWN_EXPORT_FIELDS.includes(k)) { if (found.includes(k)) exported[k] = obj[k]; } else rest[k] = obj[k]; }
     return { slot: typeof slot === 'string' ? JSON.stringify(rest) : rest, exported };
 }
 

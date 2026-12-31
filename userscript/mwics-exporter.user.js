@@ -275,15 +275,15 @@
     // ctx: { characterObj (init_character_data), clientObj, toggles, members (trimBattle result), partyInfo (groupRoster's party), profiles (trimProfile results),
     // ownExport, fightStart }. fightStart (ms, fightStartOf of the last battle start): a member's profile seen before it is old.
     // ownExport (the snapshot for the simulator page only, never the clipboard copy): the user's own slot also carries
-    // the inventory, the talisman inventory and the learned abilities, as the character export writes them (the page keeps them for the What-if searches
-    // and never puts them in a sim slot). Coin is never in it, and no other member has either.
+    // the inventory, the talisman inventory, the learned abilities and the liquid Coin, as the character export writes them (the page keeps them for the What-if searches
+    // and never puts them in a sim slot). The clipboard copy has none of them, Coin above all: players paste it to each other. No other member has any.
     // Returns { group, slots: [{ slot, name, self, have[], missing[], seen?, old? }] }, or null when no slot has any data. A member slot
     // whose profile was opened carries seen (the profile's time, ms) and, in the export, profileSeen (the same time, ISO; the simulator's import
     // keeps it as an inert key of that slot). old lists why that profile is out of date: 'beforeFight' (seen before fightStart) and
     // 'abilities' (its abilities differ from the battle start's); absent when it is not.
     function buildGroupExport(ctx) {
         const base = { ...defaultToggles(), ...(ctx.toggles || {}) };
-        const on = { ...base, learnedAbilities: ctx.ownExport ? !!base.learnedAbilities : false, inventory: ctx.ownExport ? !!base.inventory : false, talismanInventory: ctx.ownExport ? !!base.talismanInventory : false, coin: false };
+        const on = { ...base, learnedAbilities: ctx.ownExport ? !!base.learnedAbilities : false, inventory: ctx.ownExport ? !!base.inventory : false, talismanInventory: ctx.ownExport ? !!base.talismanInventory : false, coin: ctx.ownExport ? !!base.coin : false };
         const co = ctx.characterObj || null, client = ctx.clientObj || null;
         const selfId = co?.character?.id ?? null;
         const profiles = ctx.profiles || [];
@@ -2928,11 +2928,14 @@
         settling = 0;
         writeSnapshot();
     }
-    // The worn gear and the inventory follow the game's own change lists. A change of a worn slot is published.
+    // The worn gear and the inventory follow the game's own change lists. A change of a worn slot is published, and one of the Coin held,
+    // which an import takes as it is then.
     function noteItems(obj) {
         const list = obj && obj.endCharacterItems;
         if (!latest || !Array.isArray(list) || !list.length) return;
+        const coin = () => (latest.characterObj.characterItems || []).find((i) => i && i.itemLocationHrid === INVENTORY && i.itemHrid === COIN)?.count || 0, had = coin();
         latest.characterObj.characterItems = applyItemUpdates(latest.characterObj.characterItems, list);
+        if (coin() !== had) publishSoon();
         if (list.some((i) => i && COMBAT_SLOTS.includes(i.itemLocationHrid))) { publishSoon(); tellSetup(fightAt !== null); }
     }
     // So do the skill levels; a new level of a combat skill is published.

@@ -134,6 +134,24 @@ async function recorded(b) {
 const HELPER = () => ({ mwicsHelperToken: 'invented', mwicsRecorderToggles: JSON.stringify({ recorder: true, sendToHelper: true }) });
 const fight = (b, id, start) => { b.send(NB(id, start)); b.pass(5000); b.send(KILL(id)); b.pass(1000); };
 
+await test('the Coin held is in the import as it is now, never in the copied party text nor in a recorded window', async () => {
+    const b = boot(HELPER()), coin = (count) => item('inventory', 'coin', count), init = INIT(); init.characterItems.push(coin(1000));
+    b.send(init); assert.equal(b.me().coin, 1000);
+    b.pass(60000); b.send({ type: 'items_updated', endCharacterItems: [coin(2500)] }); b.pass(600);
+    assert.equal(b.me().coin, 2500, 'a change of Coin alone');
+    b.writes.length = 0; b.send({ type: 'items_updated', endCharacterItems: [coin(2500), item('inventory', 'milk', 3)] }); b.pass(600);
+    assert.equal(b.writes.length, 0, 'other items with the same Coin write nothing');
+    b.send({ type: 'action_completed', endCharacterAction: ZONE, endCharacterItems: [coin(0)] }); b.pass(600);
+    assert.equal(b.me().coin, 0);
+    b.send({ type: 'items_updated', endCharacterItems: [coin(4321)] }); b.pass(600); fight(b, 1); b.send(NB(2)); b.pass(600);
+    b.commands['Copy group export (party, for Group Combat import)']();
+    assert.ok(!/"coin"|4321/.test(b.clip[0]), 'the copied text');
+    const { windows } = await recorded(b);
+    assert.ok(windows.length > 0 && windows.every((w) => w.group && !/"coin"|4321/.test(JSON.stringify(w.group))), 'the recorded window');
+    b.store.mwicsExporterToggles = JSON.stringify({ coin: false }); b.send(INIT());
+    assert.ok(!('coin' in b.me()), 'Liquid Coin switched off');
+});
+
 await test('a trigger changed between two runs: each window keeps the setup it was fought with, a profile opened in between too', async () => {
     const b = boot(HELPER()); b.send(INIT());
     fight(b, 1); b.send(NB(2)); b.pass(3000);

@@ -7,6 +7,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 ### 0.17.3 (2026-12-31)
 
 - "Import party from game" has your setup as it is in the game now: triggers, abilities, food, drinks, talismans, house rooms, achievements and guild buffs. Before, a change of one of these was in the import only after the game page was loaded again.
+- "Import party from game" also has the Coin you hold at that moment, so your budget in the What-if window starts at it. "Copy group export" never has it, as before; "Liquid Coin" in Settings turns it off.
 - A change that the game sends in several parts, as when a loadout is put on, is in the import whole, about half a second after its last part.
 - Recorder: a change of your setup opens a new window, so each recorded window names the setup its fights were fought with. A fight during which the setup changed (a house room built, say) carries `mixed` in the file. A profile opened after combat was stopped no longer puts your new setup on the window before.
 
