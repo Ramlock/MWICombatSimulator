@@ -409,11 +409,9 @@ function applyHouseRoomsToState(houseRooms) {
     }
 }
 
+// Every shrine of the list, combat and skilling: a level the setup leaves out is 0.
 function applyGuildBuffsToState(importMap) {
-    let guildBuffs = Object.values(guildBuffDetailMap)
-        .filter((guildBuff) => guildBuff.isCombat === true)
-        .sort((a, b) => a.sortIndex - b.sortIndex);
-    for (const guildBuff of guildBuffs) {
+    for (const guildBuff of Object.values(guildBuffDetailMap)) {
         const field = document.querySelector('[data-guild-buff-hrid="' + guildBuff.hrid + '"]');
         const level = parseInt(importMap?.[guildBuff.hrid]) || 0;
         field.value = level ? level : '';

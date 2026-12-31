@@ -318,5 +318,17 @@ for (const [what, tab, ran, who] of [['the open tab is player 1, not ticked, and
 }
 await check('shown player: the title has the place for the name', () => html.includes('id="simulationResultPlayer"'));
 
+// ---- Guild shrine levels of the setup loaded: every field of the list, the skilling ones too ----
+const shrineMap = data('guildBuffDetailMap'), shrines = Object.keys(shrineMap);
+const loadShrines = (...setups) => {
+    const p = page(['applyGuildBuffsToState'], { guildBuffDetailMap: shrineMap, player: { guildBuffs: {} } });
+    for (const s of setups) p.ctx.applyGuildBuffsToState(s);
+    return { state: { ...p.ctx.player.guildBuffs }, fields: Object.fromEntries(shrines.map((h) => [h, p.el(`[data-guild-buff-hrid="${h}"]`).value])) };
+};
+const everyShrine = Object.fromEntries(shrines.map((h, i) => [h, i + 1]));
+await check('shrines: the data has combat and skilling ones', () => [true, false].every((c) => shrines.some((h) => shrineMap[h].isCombat === c)));
+await check('shrines: a setup with a level of every shrine fills every field and the state', () => { const r = loadShrines(everyShrine); return [shrines.every((h) => r.state[h] === everyShrine[h] && r.fields[h] === everyShrine[h]), r]; });
+await check('shrines: a setup with no level, loaded after it, leaves none in the fields or the state', () => { const r = loadShrines(everyShrine, {}); return [shrines.every((h) => r.state[h] === 0 && r.fields[h] === ''), r]; });
+
 console.log(fails ? `FAIL ${fails}` : 'PASS');
 process.exit(fails ? 1 : 0);
