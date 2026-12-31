@@ -141,6 +141,7 @@ export function walkInPage(texts, sampleMs) {
         // The runs of a part never fall, whatever a stop, a resume or a reload does.
         runsFall(say) {
             if (shown(at('whatIfBack')) || !rowEls().length) return;
+            if (shown(at('whatIfPlacesRun')) && rowEls().some((tr) => rowOf(tr).phase === 'waiting' && runs.has(rowOf(tr).kind + text(tr.children[1])))) runs.clear(); // a run of places goes from search to search: these rows are another one's
             for (const tr of rowEls()) { const r = rowOf(tr), n = Number((text(tr.children[4]).split('/')[0]).replace(/[^\d]/g, '')) || 0, was = runs.get(r.kind + text(tr.children[1])) ?? 0; if (n < was) say(`"${r.kind}" showed ${was} runs and now ${n}`); if (n > was) runs.set(r.kind + text(tr.children[1]), n); }
         },
         // Two figures or chips of one line never touch.
