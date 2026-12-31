@@ -72,6 +72,18 @@ What the recorded fights show: no fight differs from the recorder and every bar 
 - **Late messages lower the fit.** When the page gets its messages minutes late, or with a delay that moves by seconds, it is not certain which buffs were on: in the worst long recording 88.6 % of the crits fit, 95.5 % in its fights with a steady delay and 83.8 % in those where it moved by more than 2 s.
 - **One November recording fits 93 %** with no cause found; its messages came late too, but its fights with a steady delay miss as often.
 
+## The guild's combat Trial in the panel (userscript, next version)
+
+A Trial runs beside the normal fights, and the panel counts both at once. **Nothing here is checked against real Trial messages yet:** the shapes come from the game's client (copy of 2026-12-04), the tests use a made-up Trial.
+
+- **One way of counting.** `createTrial` holds a second `createRecorder` and a second `createDamageModel`, and hands them `new_guild_battle` and `guild_battle_updated` as `new_battle` and `battle_updated`. This recorder keeps no fight and saves nothing.
+- **Neither touches the other.** The hook gives the Trial's messages to `readTrial` only, with its own error handling: an error there costs the Trial's battle and never raises the notice that the recording has stopped. The recording, loot, item lines, saved session and late-message clock never see a Trial. One thing is shared, as before: any message on the socket counts as a living connection (`noteMessage`).
+- **Tiers.** An update of another tier than the current one is dropped, as the client does. A tier is one fight of the model, also when its battle is sent again; the whole Trial is its session. A lower tier, or 12 h with no message (`TRIAL.NEW_MS`, a chosen value), starts another Trial. `end_guild_battle` stops the clock until the next battle start. A page loaded during a Trial counts from the load on.
+- **What shows.** Once a Trial was seen, the head has a switch Combat | Trial, on Combat until it is clicked, and the Trial's spans are "This tier" and "Whole Trial". Its figures stay until the next Trial or a reload; "Clear recorded combat data" leaves them.
+- **Many players.** With more than five, your own row has the first colour and the four with the most damage have the others (`leadColors`; who stays among them keeps the colour); everyone else is grey, in the bars and as thin lines. The list shows the first ten (`PANEL.MANY`), your own row and the one picked, with "Show all" for the rest. Your own row stays in sight while the list scrolls.
+- **Left out: what buffs gave** (Credited, "gave", "Who helped whom", "Where it comes from"). Several members bring the same debuff or Curse, and acts that arrive in one message name no target, so whose debuff an enemy has is not known. Also left out: the "read late" mark, as the length of an act in a Trial is not known.
+- **Tests.** `userscript/test/trial.test.cjs` (the same normal messages with and without a Trial between them give the same recording, stored keys, sent rows and session) and the Trial tests of `userscript/test/damage-panel-page.test.mjs` (`--only Trial` runs them alone).
+
 ## The line on an item's tooltip (userscript, since 0.17.0)
 
 One line at the end of the game's item tooltip. On an item that is not worn: what it would do to the player's damage in place of what is in its slot, as a percentage and a second. On a worn one: its share of the damage. The zone is named, with "this fight", or "last fight" when none is under way, and on an item that is not worn "while alive"; before the first fight of a page it stands against the last zone saved for that character (`createItemModel`, `load` and `save`). Nothing is shown on tools, materials and other items with no combat slot.

@@ -4,6 +4,12 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### next
+
+- New: the damage panel also counts the guild's combat Trial, beside your normal fights. Once a Trial has started, the panel's title has a switch "Combat" and "Trial"; the Trial has "This tier" and "Whole Trial". The normal fights go on being counted and recorded as before. The Trial's figures stay until the next Trial or until the page is loaded again.
+- With more than five players, the five colours go to you and the four with the most damage. The list shows the first ten and you; "Show all" opens the rest.
+- What buffs gave is not shown for a Trial, as the game does not say whose debuff is on an enemy.
+
 ### 0.17.3 (2026-12-31)
 
 - "Import party from game" has your setup as it is in the game now: triggers, abilities, food, drinks, talismans, house rooms, achievements and guild buffs. Before, a change of one of these was in the import only after the game page was loaded again.
