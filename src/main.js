@@ -5466,14 +5466,17 @@ function initWhatIf() {
     });
     document.getElementById('whatIfDiff').addEventListener('click', fold);
     // Every part of the window is drawn again in the new language: the state badge and the Start / Stop button, the progress table, the rounds, the result, the charts.
-    i18next.on('languageChanged', () => {
+    const draw = () => {
+        if (!i18next.isInitialized) return; // the page's first language, before its texts are loaded: drawn once they are
         whatIfDrawVersion(); whatIfDrawMessage(); whatIfTips(); whatIfRenderChoices(false); whatIfRenderSetup(); whatIfCheckPlayers(); whatIfDrawList(); whatIfDrawSearchButton(); whatIfDrawProgress();
         whatIfShowSetup(); // not only through whatIfShowResult: a search with no report yet has none to draw
         whatIfDrawRounds(whatIf.state === 'running' && !whatIf.resultLoaded);
         if (whatIf.result) whatIfShowResult(whatIf.result, whatIf.resultRunning, whatIf.resultLoaded);
         whatIfDrawCharts();
         whatIfDrawPlacesSetup(); whatIfDrawPlacesRun();
-    });
+    };
+    i18next.on('languageChanged', draw);
+    i18next.on('initialized', draw);
 }
 // #endregion
 
@@ -6659,6 +6662,7 @@ isoNumbersToggle.addEventListener('change', () => {
 });
 
 function updateContent() {
+    if (!i18next.isInitialized) return; // before the texts are loaded a tooltip would read "undefined": drawn once they are
     document.querySelectorAll('[data-i18n]').forEach(function (element) {
         const key = element.getAttribute('data-i18n');
         if (key) {
@@ -6687,6 +6691,9 @@ function updateContent() {
         }
     });
 }
+// js/i18n.js draws the page's texts itself, without the tooltips.
+i18next.on('initialized', updateContent);
+i18next.on('languageChanged', updateContent);
 
 initEquipmentSection();
 initHouseRoomsModal();
