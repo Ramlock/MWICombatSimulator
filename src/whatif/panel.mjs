@@ -369,7 +369,8 @@ function endNote(status, t) {
 }
 
 // Progress line from GET /api/search/<id>: the runner's own fields, shown as they come.
-// `charts`: { openable: [stage names], open: Set } (chartView.mjs shownCharts), the ended stages whose chart is not on screen by itself: their rows get a button that opens and closes it.
+// `charts`: { openable: [stage names], open: Set, noChart: [stage names] } (chartView.mjs shownCharts): openable, the ended stages whose chart is not on screen by itself (their rows get a
+// button that opens and closes it); noChart, the ones ended before their first round finished (their rows say so).
 export function renderProgress(status, t, pressed = null, stopping = false, names = null, charts = null) {
     if (!status) return '';
     const p = status.progress || {};
@@ -397,7 +398,21 @@ const plural = (t, key, n, params) => t(Number(n) === 1 ? key + 'One' : key, par
 // A part's key (the buttons' data-whatif-part, and the pressed button main.js keeps): the same part keeps the same key across polls.
 export const partKey = (r) => r.kind + ':' + (r.index ?? 0);
 // The stage name a race part's round records go by (tools/whatif/core.mjs), or null for a part that is no race.
-const partStage = (r) => (r.kind === 'step' ? `greedy step ${r.index}` : ['foods', 'drinks', 'screen'].includes(r.kind) ? r.kind : null);
+const partStage = (r) => (r.kind === 'step' ? `greedy step ${r.index}` : ['foods', 'drinks', 'screen'].includes(r.kind) ? r.kind : isLoadoutPart(r) ? `${r.kind.replace('-', ' ')} ${r.index}` : null);
+// A race over budget groups ('<stage> groups') belongs to its stage.
+export const ownStage = (stage) => String(stage).replace(/ groups$/, '');
+// The part of a running search that the charts, the list and the chips are of (the one place that decides it): the one whose picks are checked, else the one that runs, else (between two
+// parts) the last one started. { row, stage (null: a part that is no race) }, or null where no part decides: the search does not run, no part has started, or the progress has no parts.
+export function partOnShow(status) {
+    const parts = status?.state === 'running' && Array.isArray(status.progress?.parts) ? status.progress.parts : [];
+    const started = parts.filter((r) => r.state !== 'waiting' && r.state !== 'skipped');
+    const row = started.find((r) => r.checking) ?? started.find((r) => r.state === 'running') ?? started[started.length - 1];
+    return row ? { row, stage: partStage(row) } : null;
+}
+// The round record the list and the chips draw: `round`, or null when it is another part's than the one on show.
+export const roundOnShow = (round, part) => (round && part && ownStage(round.stage) !== part.stage ? null : round);
+// The line in the list's place while the part on show runs and has no record yet; '' for any other.
+export const renderNoRound = (part, t) => (part && part.stage !== null && part.row.state === 'running' ? `<div class="small whatif-dim" data-no-round="${esc(part.stage)}"><b>${esc(rowLabel(part.row, t))}</b> · ${esc(t('chart.noFigures'))}</div>` : '');
 function chartButton(r, charts, t) {
     const stage = partStage(r);
     if (stage === null || !charts?.openable?.includes(stage)) return '';
@@ -424,6 +439,19 @@ export function stageLabel(stage, t, players = null) {
     // A set that did not fit the budgets races its budget groups as a race of its own ('screen groups', 'greedy step N groups').
     if (groups) return t('chart.groupsStage', { stage: stageLabel(groups[1], t) });
     return s === 'foods' ? t('progress.partFoods') : s === 'drinks' ? t('progress.partDrinks') : s === 'screen' ? t('progress.partScreen') : step ? stepLabel(t, step[1]) : s;
+}
+// A progress row's name.
+function rowLabel(r, t) {
+    return isLoadoutPart(r) ? partLabel(r, t)
+        : r.kind === 'foods' ? t('progress.partFoods')
+        : r.kind === 'drinks' ? t('progress.partDrinks')
+        : r.kind === 'screen' ? t('progress.partScreen')
+        : r.kind === 'halving' ? t('progress.partHalving', { n: r.index })
+        : r.kind === 'steps' ? t('progress.partStepsShort')
+        : r.kind === 'step' ? stepLabel(t, r.index)
+        : r.kind === 'moreSteps' ? t('progress.partMoreSteps', { n: r.stepsLeft })
+        : r.kind === 'base' ? t('progress.partBase')
+        : t('progress.partConfirmation');
 }
 // The two buttons of the race stage that runs now (main.js posts API.done with the mode): "Accept current winner" (only while some pool without a
 // lock has a leader whose figure is shown with a gain above 0: row.acceptable) and "Skip <stage>". Both end the stage at once (its runs in flight
@@ -475,16 +503,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
     const cell = (v) => `<td class="num">${Number(v) > 0 ? num(v) : ''}</td>`;
     const rowsHtml = parts.map((row) => {
         const r = (row.state === 'running' || row.checking) && !live ? { ...row, state: 'halted', checking: false } : row;
-        const label = isLoadoutPart(r) ? partLabel(r, t)
-            : r.kind === 'foods' ? t('progress.partFoods')
-            : r.kind === 'drinks' ? t('progress.partDrinks')
-            : r.kind === 'screen' ? t('progress.partScreen')
-            : r.kind === 'halving' ? t('progress.partHalving', { n: r.index })
-            : r.kind === 'steps' ? t('progress.partStepsShort')
-            : r.kind === 'step' ? stepLabel(t, r.index)
-            : r.kind === 'moreSteps' ? t('progress.partMoreSteps', { n: r.stepsLeft })
-            : r.kind === 'base' ? t('progress.partBase')
-            : t('progress.partConfirmation');
+        const label = rowLabel(r, t);
         // A long stage name is a short label; its sentence (the step limit, when the final check runs) is the label's help mark.
         const labelTip = r.kind === 'steps' ? t('progress.partSteps', { n: r.maxSteps }) : r.kind === 'base' ? t('progress.partBaseTip') : r.kind === 'confirmation' && r.state === 'waiting' ? t('progress.partConfirmationWaiting') : partTip(r, t);
         const rounded = r.round !== undefined && r.round !== null && r.state !== 'waiting';
@@ -525,7 +544,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         const failed = !r.checking && Array.isArray(r.failed) && r.failed.length ? r.failed : [];
         const lastFail = failed[failed.length - 1];
         const bits = r.checking ? [`<span class="whatif-part-what">${whatHtml(r.checkWhat)}</span>`, `<span class="whatif-part-runs">${checkRuns}</span>`]
-            : [...partBits(r, t), ...(r.kept && r.state !== 'waiting' ? [`<span class="whatif-part-kept">${plural(t, 'progress.keptRuns', r.kept.total, { kept: num(r.kept.kept), total: num(r.kept.total) })}</span>`] : []),
+            : [...partBits(r, t), ...(over && charts?.noChart?.includes(partStage(r)) ? [`<span class="whatif-part-runs" data-no-chart>${esc(t('chart.noRounds', { stage: label }))}</span>`] : []), ...(r.kept && r.state !== 'waiting' ? [`<span class="whatif-part-kept">${plural(t, 'progress.keptRuns', r.kept.total, { kept: num(r.kept.kept), total: num(r.kept.total) })}</span>`] : []),
                 ...(lastFail ? [`<span class="whatif-part-what" data-left-out="${failed.length}" data-ending="${esc(lastFail.ending ?? '')}">${esc(t(lastFail.ending === 'unsure' ? (over ? 'progress.unsureEnded' : 'progress.unsureGoesOn') : over ? 'progress.leftOutEnded' : 'progress.leftOutGoesOn'))} ${whatHtml(lastFail)}</span>`] : []),
                 // The changes that winner had put out and that came back into the race (progress.stageBack), while the race goes on.
                 ...(lastFail && !over && Number(r.back) > 0 ? [`<span class="whatif-part-runs whatif-part-back">${plural(t, 'progress.backInRace', r.back, { n: num(r.back) })}</span>`] : []),

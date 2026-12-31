@@ -13,6 +13,7 @@ ZH = {
         "假设分析：搜索进行时组合列表保持显示；最佳食物和饮料只显示明确的改动",
         "假设分析：从游戏导入队伍时，你的预算以你当前持有的金币为初始值（需要 Combat Tracker 0.17.3）",
         "假设分析：“值得显示的最小收益”的默认值现为 0.1%",
+        "假设分析：图表和列表现在只显示正在运行的阶段；已结束阶段的图表可从其所在行打开",
     ],
     "2026-12-31": [
         "假设分析：搜索现在直接在本页面中运行，无需安装任何东西。只有在后台以低优先级搜索，以及按地点搜索时，才需要运行器",
@@ -373,6 +374,7 @@ PT = [
         "E se: a lista de combinações fica à vista durante a busca, e Melhores comidas e bebidas mostram só mudanças claras",
         "E se: o seu orçamento começa nas Moedas que você tem quando você importa o grupo do jogo (precisa do Combat Tracker 0.17.3)",
         "E se: o padrão de Menor ganho que vale mostrar agora é 0,1%",
+        "E se: os gráficos e a lista agora são os da etapa em andamento; o gráfico de uma etapa encerrada abre pela linha dela",
     ],
     [
         "E se: a busca agora roda nesta página, sem instalar nada. O executor só é necessário para buscar em segundo plano com baixa prioridade e para a Busca por locais",

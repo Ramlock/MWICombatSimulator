@@ -109,13 +109,49 @@ check('finished search: every stage reads the ended note', n.screen === noneCame
     const s = shownCharts(history), names = ['foods', 'screen'], shown = (x) => names.filter(x.show).join();
     check('shownCharts: only the last stage by itself, the earlier one can be opened', shown(s) === 'screen' && s.openable.join() === 'foods');
     check('shownCharts: an opened stage stands beside it, and its button stays', shown(shownCharts(history, { open: new Set(['foods']) })) === 'foods,screen' && shownCharts(history, { open: new Set(['foods']) }).openable.join() === 'foods');
-    check('shownCharts: a resumed search that replays an earlier stage shows that one; a running part with no chart (confirming picks) leaves the last', shown(shownCharts(history, { running: 'foods' })) === 'foods' && shownCharts(history, { running: 'foods' }).openable.join() === 'screen' && shown(shownCharts(history, { running: 'confirming picks' })) === 'screen');
+    const replay = shownCharts(history, { part: { stage: 'foods' } });
+    check('shownCharts: a resumed search that replays an earlier stage shows that one', shown(replay) === 'foods' && replay.openable.join() === 'screen');
     check('shownCharts: a loaded result shows every stage, with no buttons', shown(shownCharts(history, { all: true })) === 'foods,screen' && shownCharts(history, { all: true }).openable.length === 0);
     const grouped = shownCharts(buildHistory([rec('greedy step 1', 'free'), rec('greedy step 1 groups', 'free')]));
     check('shownCharts: a race over budget groups follows its stage', grouped.show('greedy step 1') && grouped.show('greedy step 1 groups') && grouped.openable.length === 0);
-    check('shownCharts: a stage the user ended before its first round has a button too', shownCharts(history, { endedByUser: { drinks: 0, foods: 2 } }).openable.join() === 'foods,drinks');
+    const cut = shownCharts(history, { endedByUser: { drinks: 0, foods: 2 } });
+    check('shownCharts: a stage the user ended before its first round has no button, and is named as one with no chart', cut.openable.join() === 'foods' && cut.noChart.join() === 'drinks');
     host.update(history, { running: 'screen', ended: () => false, show: s.show });
     check('the host draws only the stages it is told to show', container.childNodes.map((x) => x.dataset.stage).join() === 'screen');
+}
+
+// The part on show while a search runs: charts, list and chips all follow panel.mjs partOnShow, on the rows the search's own tracker makes (tools/whatif/progress.mjs).
+{
+    const { partOnShow, roundOnShow, renderNoRound, renderProgress } = await import(pathToFileURL(path.join(root, 'src/whatif/panel.mjs')).href);
+    const { createParts } = await import(pathToFileURL(path.join(root, 'tools/whatif/progress.mjs')).href);
+    const words = JSON.parse(fs.readFileSync(path.join(root, 'locales/en/common.json'), 'utf8')).whatIf;
+    const w = (key, o = {}) => { const s = key.split('.').reduce((x, k) => x?.[k], words); return typeof s === 'string' ? s.replace(/\{\{(\w+)\}\}/g, (_, k) => o[k]) : key; };
+    const foods = [{ ...rec('foods', 'Player 1:free'), round: 1 }, { ...rec('foods', 'Player 1:free'), round: 2 }], race = (stage, o = {}) => ({ stage, round: 1, phase: 'search', stageRuns: 5, ...o });
+    // The search so far as a list of progress messages; what the window then shows of `records`, the last of them also the latest round record.
+    const scene = (messages, { records = foods, round = records[records.length - 1], endedByUser = {}, open = new Set(), firstLook = null } = {}) => {
+        const tracker = createParts({ stages: [{ k: 1, h: 10 }], maxSteps: 3, kinds: ['foods', 'drinks'], loadouts: 1, loadoutPlayers: ['Ann'] });
+        let parts; for (const m of messages) parts = tracker.sync(m);
+        const status = { state: 'running', progress: { ...messages[messages.length - 1], parts } }, part = partOnShow(status), h = buildHistory(records.filter((r) => !/^loadout/.test(r.stage)), { firstLook });
+        const s = shownCharts(h, { part, open, endedByUser }), html = renderProgress(status, w, null, false, null, { openable: s.openable, open, noChart: s.noChart });
+        return { part: part?.stage, charts: h.stages.map((x) => x.stage).filter(s.show).join(), list: roundOnShow(round, part)?.stage ?? null, line: roundOnShow(round, part) ? '' : renderNoRound(part, w).replace(/<[^>]+>/g, ''),
+            buttons: [...html.matchAll(/data-whatif-chart="([^"]*)"/g)].map((m) => m[1]).join(), notes: [...html.matchAll(/data-no-chart>([^<]*)</g)].map((m) => m[1]).join() };
+    };
+    const is = (name, got, want) => check(name, Object.entries(want).every(([k, v]) => got[k] === v), JSON.stringify(got));
+    const foodsDone = [race('foods'), race('foods', { stageEnded: 'foods' })], drinksCut = [...foodsDone, race('drinks'), race('drinks', { stageEnded: 'drinks', stageSkipped: true })];
+    is('foods run: their chart and their list', scene([race('foods')]), { charts: 'foods', list: 'foods', line: '', buttons: '' });
+    is('foods ended, drinks run with no record: no chart, no list of the foods, one line that no run is in, and the foods have their button', scene([...foodsDone, race('drinks')], { endedByUser: { foods: 2 } }), { charts: '', list: null, line: 'Best drinks · Waiting for the first run.', buttons: 'foods' });
+    const look = { ...rec('drinks', 'Player 1:free'), provisional: true };
+    is('foods ended, drinks in their first look: the drinks alone', scene([...foodsDone, race('drinks')], { round: look, firstLook: look }), { charts: 'drinks', list: 'drinks', line: '', buttons: 'foods' });
+    is('the foods\' chart opened from its button stands while the drinks run', scene([...foodsDone, race('drinks')], { open: new Set(['foods']) }), { charts: 'foods', list: null, buttons: 'foods' });
+    is('drinks ended before their first round, the next part not started: nothing of the foods, no line, no button for the drinks, their row says why', scene(drinksCut, { endedByUser: { drinks: 0 } }), { part: 'drinks', charts: '', list: null, line: '', buttons: 'foods', notes: 'Best drinks: ended before its first round finished, so there is no chart.' });
+    is('a message of no part of its own (the loadouts\' inputs) changes nothing', scene([...drinksCut, { stage: 'loadout inputs' }], { endedByUser: { drinks: 0 } }), { part: 'drinks', charts: '', list: null, line: '', buttons: 'foods' });
+    is('foods and drinks ended, a loadout part runs with no record: the line, under its own name', scene([...drinksCut, race('loadout sets 1')], { endedByUser: { drinks: 0 } }), { part: 'loadout sets 1', charts: '', list: null, line: 'Ann: every loadout, same level · Waiting for the first run.', buttons: 'foods' });
+    is('the same with a record: its list, and no chart', scene([...drinksCut, race('loadout sets 1')], { records: [...foods, rec('loadout sets 1', 'all')], endedByUser: { drinks: 0 } }), { charts: '', list: 'loadout sets 1', line: '', buttons: 'foods' });
+    is('the foods\' picks are checked: the foods stay', scene([...foodsDone, { stage: 'confirming picks', checkingStage: 'foods', picksPlanned: 16, picksDone: 2 }]), { charts: 'foods', list: 'foods', line: '', buttons: '' });
+    is('the drinks\' picks are checked: the drinks stay, not the foods', scene([...foodsDone, race('drinks'), race('drinks', { stageEnded: 'drinks' }), { stage: 'confirming picks', checkingStage: 'drinks', picksPlanned: 16, picksDone: 2 }], { records: [...foods, rec('drinks', 'Player 1:free')] }), { charts: 'drinks', list: 'drinks', buttons: 'foods' });
+    is('a race over budget groups is its stage\'s', scene([...drinksCut, race('screen')], { records: [...foods, rec('screen', 'free'), rec('screen groups', 'free')] }), { charts: 'screen,screen groups', list: 'screen groups', line: '' });
+    is('the final check is no race: no other part\'s charts or list, no line, and every race has its button', scene([...drinksCut, race('screen'), { stage: 'confirmation', runsPlanned: 16, runsDone: 1 }], { records: [...foods, rec('screen', 'free')] }), { charts: '', list: null, line: '', buttons: 'foods,screen' });
+    check('no part decides once the search does not run, before a part has started, and with no parts', partOnShow({ state: 'stopped', progress: { parts: [{ kind: 'foods', state: 'running' }] } }) === null && partOnShow({ state: 'running', progress: { parts: [{ kind: 'foods', state: 'waiting' }] } }) === null && partOnShow({ state: 'running', progress: {} }) === null && roundOnShow(foods[0], null) === foods[0]);
 }
 
 console.log(failed ? `${failed} FAILED` : 'all passed');
