@@ -79,7 +79,7 @@ try {
         await page.send('Page.navigate', { url: base });
         await until(`document.getElementById('buttonWhatIf')?.style.display === ''`);
         await js(`document.getElementById('buttonWhatIf').click(), true`);
-        return until(`document.querySelectorAll('#whatIfPlayers .whatif-search').length === 5 && document.getElementById('whatIfModal').classList.contains('show')`);
+        return until(`document.querySelectorAll('#whatIfPlayers .whatif-search').length === 5 && document.getElementById('whatIfModal').classList.contains('show') && document.getElementById('whatIfModal').dataset.runnerView === 'search'`); // what stands above Start is hidden until the window has its runner
     };
 
     await page.send('Page.navigate', { url: base });
@@ -94,7 +94,7 @@ try {
     check('the two toggles are switches', await js(`[...document.querySelectorAll('#whatIfPlayers input')].length === 10 && [...document.querySelectorAll('#whatIfPlayers input')].every((i) => i.getAttribute('role') === 'switch' && i.parentElement.classList.contains('form-switch'))`));
     check('each toggle says whose it is (aria-label)', await js(`document.getElementById('whatIfPlayer_2').getAttribute('aria-label') === 'Simulate Bram' && document.getElementById('whatIfSearch_2').getAttribute('aria-label') === 'Search changes for Bram'`));
     check('the notice names everyone with no learned-ability list: no export (Cora, Dorian, Elva), and an export with items only (Bram)', (await notice()) === 'Bram, Cora, Dorian, Elva', await notice());
-    check('the notice is right above the Start row, in a warning colour', await js(`(() => { const n = document.getElementById('whatIfNoAbilities'), s = document.getElementById('whatIfStartRow'); return n.nextElementSibling === s && n.getBoundingClientRect().bottom <= s.getBoundingClientRect().top + 0.5 && getComputedStyle(n).color === 'rgb(240, 192, 96)'; })()`));
+    check('the notice is right above the Start row, in a warning colour', await js(`(() => { const n = document.getElementById('whatIfNoAbilities'), s = document.getElementById('whatIfStartRow'); let next = n.nextElementSibling; while (next?.hidden) next = next.nextElementSibling; return next === s && n.getBoundingClientRect().bottom <= s.getBoundingClientRect().top + 0.5 && getComputedStyle(n).color === 'rgb(240, 192, 96)'; })()`));
     check('the mark of an export with items only says so', (await js(`document.querySelector('#whatIfBudgets [data-export-status="Bram"]').textContent`)) === 'items: Tracker import; abilities: none');
     for (const l of ['en', 'pt', 'zh']) {
         await lang(l);
