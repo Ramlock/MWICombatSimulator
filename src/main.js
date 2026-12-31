@@ -5078,7 +5078,7 @@ function whatIfDrawPlacesRun() {
     if (!box) return;
     // The fold over the other places is drawn closed: one the user opened stays open over a redraw of the same run; another run starts closed.
     const rec = whatIfPlacesOnShow(), id = rec?.id ?? '', open = box.dataset.run === id && document.getElementById('whatIfPlacesRest')?.hidden === false;
-    whatIfMorphInto(box, whatIfRenderPlacesRun(rec, whatIfT, whatIfZoneName, !!whatIf.pl.pending));
+    whatIfMorphInto(box, whatIfRenderPlacesRun(rec, whatIfT, whatIfZoneName, !!whatIf.pl.pending, (hrid) => i18next.t('abilityNames.' + hrid)));
     box.dataset.run = id;
     const rest = document.getElementById('whatIfPlacesRest');
     if (rest) rest.hidden = !open;

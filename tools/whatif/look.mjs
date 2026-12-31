@@ -7,8 +7,10 @@
 //
 // Usage: node tools/whatif/look.mjs --out <dir> --spec <look.json> [--rules live|test] [--synthetic <scenario.json>]
 //   spec  { goal, players (how many), seeds: [..], hours, comdrop, comexp, moopass, seals, cowbells, cacheFrom: [runs.jsonl ..],
-//           items: [{ key, zone, tier, setupsDir, prices, ops }] }
-// Writes <out>/look.json { figures: { <key>: figure }, runsMade, runsReused, seconds } and <out>/progress.json; with an IPC channel it sends
+//           items: [{ key, zone, tier, setupsDir, prices, ops }],
+//           charging? { reach, players, learned: { <player>: [..] } }: where a monster charges, the place is also looked at with chargelook.mjs's variants }
+// Writes <out>/look.json { figures: { <key>: figure }, runsMade, runsReused, seconds, charge? } and <out>/progress.json; charge: { <key>: [{ player, ability, from,
+// level, figure }] }, only the places that had variants. With an IPC channel it sends
 // { type: 'progress', progress } and reads 'stop' (no new runs, the runs in flight dropped; exit code 3, the same command resumes).
 import os from 'node:os';
 import path from 'node:path';
@@ -42,8 +44,18 @@ const pricesKey = (f) => path.relative(ROOT, path.resolve(f)).split(path.sep).jo
 const version = arg('synthetic', null) ? null : simVersion(); // in the run keys, as the search's (optimize.mjs)
 const parties = new Map(); // setupsDir -> setups
 const partyOf = (dir) => { if (!parties.has(dir)) parties.set(dir, readParty(dir)); return parties.get(dir); };
+const variants = []; // the extra looks: { of (the place's key), v (chargelook.mjs), item }
+if (spec.charging) {
+    const [{ zoneMonsters }, { zoneCharges }, { chargeVariants }, { applyOps }, { gameMap }] = await Promise.all(['./engine.mjs', './triggers.mjs', './chargelook.mjs', '../../src/whatif/applyOps.mjs', './gameData.mjs'].map((f) => import(f)));
+    for (const it of spec.items) {
+        const monsters = zoneMonsters(it.zone, it.tier);
+        if (!zoneCharges(monsters)) continue;
+        const setups = applyOps(partyOf(it.setupsDir), it.ops ?? []);
+        for (const v of chargeVariants({ setups, monsters, items: gameMap('itemDetailMap'), reach: spec.charging.reach, players: spec.charging.players, learnedOf: (p) => spec.charging.learned[p] })) variants.push({ of: it.key, v, item: { ...it, ops: [...(it.ops ?? []), ...v.ops] } });
+    }
+}
 const want = []; // { item, seed, key, task }
-for (const it of spec.items) {
+for (const it of [...spec.items, ...variants.map((x) => x.item)]) {
     const options = runOptions({ comdrop: spec.comdrop ?? 20, comexp: spec.comexp ?? 20, moopass: spec.moopass, seals: spec.seals, tier: it.tier, zone: it.zone, cowbells: spec.cowbells }, it.prices);
     const key = runKey(sha1, partyOf(it.setupsDir), it.ops ?? [], keyOptionsOf(options, pricesKey(it.prices), RULES, version));
     for (const seed of spec.seeds) want.push({ item: it, seed, key, task: { variant: key, ops: it.ops ?? [], seed, options, setupsDir: it.setupsDir, tag: 'look', h: spec.hours, checkpoints: [spec.hours] } });
@@ -72,6 +84,8 @@ const lane = async () => {
 await Promise.all(Array.from({ length: Math.max(1, Math.min(os.availableParallelism(), todo.length)) }, lane)); // every core: never a core limit
 pool.kill();
 if (stopped || want.some((w) => !have(w))) process.exit(3);
-const figures = Object.fromEntries(spec.items.map((it) => [it.key, figureOf(want.filter((w) => w.item === it).map(have), spec.goal, spec.players)]));
-writeWhole(path.join(OUT, 'look.json'), JSON.stringify({ figures, runsMade: todo.length, runsReused: reused, seconds: (Date.now() - t0) / 1000 }));
+const figureAt = (it) => figureOf(want.filter((w) => w.item === it).map(have), spec.goal, spec.players);
+const figures = Object.fromEntries(spec.items.map((it) => [it.key, figureAt(it)])), charge = {};
+for (const { of, v: { player, ability, from, level }, item } of variants) (charge[of] ??= []).push({ player, ability, from, level, figure: figureAt(item) });
+writeWhole(path.join(OUT, 'look.json'), JSON.stringify({ figures, runsMade: todo.length, runsReused: reused, seconds: (Date.now() - t0) / 1000, ...(variants.length ? { charge } : {}) }));
 if (process.connected) process.disconnect();

@@ -14,11 +14,16 @@ export const placeOf = (key) => { const i = key.lastIndexOf('#'); return { zone:
 // search at or over its threshold, dies when still at or over it after.
 // Only the SEARCHED_PLACES best other places by the second look are searched, besides the home place; a record made before
 // that rule (version 1 or 2) goes on by its own: every place that can still win.
-export const RECORD_VERSION = 3;
+// A place where a monster charges is also looked at with the charge stopped (tools/whatif/chargelook.mjs), and stands by its best look; a record made before
+// that rule (version 1 to 3) goes on by its own: one look a place.
+export const RECORD_VERSION = 4;
 export const SEARCHED_PLACES = 5;
-const DEATHS_RULE_VERSION = 2, BEST_RULE_VERSION = 3; // the first record version of each rule
+const DEATHS_RULE_VERSION = 2, BEST_RULE_VERSION = 3, CHARGE_RULE_VERSION = 4; // the first record version of each rule
 export const hasDeathsRule = (rec) => rec.version >= DEATHS_RULE_VERSION;
 export const hasBestRule = (rec) => rec.version >= BEST_RULE_VERSION;
+export const hasChargeRule = (rec) => rec.version >= CHARGE_RULE_VERSION;
+// The look a place stands by: its second look, or the best of its looks with a charge stopped when that is better (row.charge.best, its index in row.charge.looks).
+export const standingLook = (row) => row.charge?.looks[row.charge.best]?.figure ?? row.second;
 const isOldRule = (rec) => !hasDeathsRule(rec);
 export const deathsMeasurable = (fig) => Number.isFinite(fig?.deathsLo) && fig.deathsLo > 0;
 // A request's deaths limit: null (none) when empty, the number when positive, NaN (refused) otherwise.

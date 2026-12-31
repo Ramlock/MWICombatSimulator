@@ -34,7 +34,7 @@ export const forkLook = (args, outDir) => forkJob(LOOK, args, outDir);
 //           busy(own) -> null, or the 409 body naming what runs now (a search, or a job of another kind than `own`) }
 // plan: { kind ('places', 'gear': the folder, the record's file name and the answer's field that names a running job), what (the job in words, for errors),
 //         refuse(body) -> null | why the body is refused (400), newRecord(id, body) -> record, nextStep(record) -> step, foldStep(record, step, outcome) -> record,
-//         listed(record) -> its own fields in the list }
+//         listed(record) -> its own fields in the list, lookSpec?(step, request) -> its own fields of a look's spec }; foldStep gets a look's whole answer as a 4th value
 //   A step: { kind: 'look', name, places, ops } | { kind: 'search', place, levers, ops } | { kind: 'close', role, place, searchId, ops? } | { kind: 'mark', place } | { kind: 'done' };
 //   `place` is a key of record.rows, whose zone and tier (null: the request's own) are where the step runs. A close measures `ops` on the search's own
 //   party (left out: that search's confirmed changes).
@@ -84,9 +84,9 @@ export function createChainJob(runner, plan, opts) {
             if (step.kind === 'done' || step.kind === 'mark') { rec = plan.foldStep(rec, step, null); if (step.kind === 'done') { rec.state = 'done'; rec.step = null; save(id, rec); return; } continue; }
             if (step.kind === 'look') {
                 const items = step.places.map((k) => ({ key: k, zone: rec.rows[k].zone, tier: rec.rows[k].tier, setupsDir, prices, ops: step.ops }));
-                const look = await runLook(id, L, step.name, { ...base, seeds: seedsFrom(rec.look.from, rec.look.seeds), hours: rec.look.hours, items, cacheFrom: [] });
+                const look = await runLook(id, L, step.name, { ...base, seeds: seedsFrom(rec.look.from, rec.look.seeds), hours: rec.look.hours, items, cacheFrom: [], ...plan.lookSpec?.(step, req) });
                 if (!look) { L.stop = true; continue; } // stopped: the loop records it
-                rec = plan.foldStep(rec, step, look.figures); rec.looks = { ...(rec.looks ?? {}), [step.name]: { runsMade: look.runsMade, runsReused: look.runsReused, seconds: look.seconds } };
+                rec = plan.foldStep(rec, step, look.figures, look); rec.looks = { ...(rec.looks ?? {}), [step.name]: { runsMade: look.runsMade, runsReused: look.runsReused, seconds: look.seconds } };
             } else if (step.kind === 'search') {
                 const row = rec.rows[step.place];
                 const r = runner.startSearch(searchBody(req, { ...step, placeAt: { zone: row.zone, tier: row.tier } }));
