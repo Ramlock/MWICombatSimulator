@@ -2188,6 +2188,11 @@
                     </div>
                     <div id="whatIfProgress"></div>
                     <div id="whatIfMessage" class="whatif-warn"></div>
+                    <!-- Over an earlier search opened while another one runs (whatIfDrawBack in src/main.js) -->
+                    <div id="whatIfBack" class="whatif-callout" role="status" hidden>
+                        <span class="me-2" data-i18n="common:whatIf.earlierOnShow">This is an earlier search.</span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="buttonWhatIfBack" data-i18n="common:whatIf.backToSearch">Return to the current search</button>
+                    </div>
                     <div id="whatIfDiff"></div>
                     <div id="whatIfResult"></div>
                     <div id="whatIfChips"></div>

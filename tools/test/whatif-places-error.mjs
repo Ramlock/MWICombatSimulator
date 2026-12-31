@@ -42,6 +42,8 @@ try {
         await until(call, at, 'error');
         await r.close();
         ({ r, call } = await open()); // the state is in the file: a runner started again resumes it too
+        const before = started.length, stop = await call(at + '/stop?want=stop', {});
+        check(stop.status === 200 && !stop.json.resumed && stop.json.state === 'error' && started.length === before, `${kind}: a Stop press on it starts nothing`, JSON.stringify(stop));
         const later = await call(at + '/stop', {});
         check(later.status === 200 && later.json.resumed && (await call(at)).json.state === 'running', `${kind}: and so after the runner was started again`, JSON.stringify(later));
         if (kind === 'places') {
@@ -72,6 +74,14 @@ try {
     check(again.status === 200 && again.json.resumed && again.json.id === id && started.length === n + 1 && started.at(-1).dir === dir && s.state === 'running' && !('error' in s), 'search: Resume on it goes on in the same folder, with the same runner, and the error is gone', JSON.stringify([again, started.length - n, s.state, s.error]));
     check(started.length === n + 1 && kept() && JSON.stringify(started[n].args) === JSON.stringify(started[n - 1].args), 'search: with the runs it has and the prices it was started with');
     if (s.state === 'running') { await call(at + '/stop', {}); await until(call, at, 'stopped'); }
+    // Stop pressed on a page that still shows the search running, after the runner was started again: its state is the answer.
+    await r.close();
+    ({ r, call } = await open());
+    const had = started.length, press = await call(at + '/stop?want=stop', {});
+    check(press.status === 200 && press.json.state === 'stopped' && !press.json.resumed && started.length === had && (await call(at)).json.state === 'stopped', 'search: a Stop press after the runner was started again starts nothing', JSON.stringify(press).slice(0, 200));
+    const go = await call(at + '/stop?want=run', {}), on = await call(at + '/stop?want=run', {});
+    check(go.json.resumed === true && started.length === had + 1 && on.status === 200 && on.json.state === 'running' && (await call(at)).json.state === 'running', 'search: a Resume press goes on with it, and a second one does not stop it', JSON.stringify([go, on]).slice(0, 300));
+    await call(at + '/stop?want=stop', {}); await until(call, at, 'stopped');
     const other = await call('/api/search', asked(1700009999));
     check(other.status === 200 && other.json.id !== id && kept(), 'search: a Start with the market of now is another search, the failed one keeps its runs', JSON.stringify(other));
     started.at(-1).onExit(1, 'Error: boom');

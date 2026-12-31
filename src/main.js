@@ -4138,8 +4138,9 @@ function initErrorHandling() {
 // runner's or the result's own; the window computes none.
 const WHATIF_DUNGEONS = dungeonsOf(actionDetailMap);
 const whatIfT = (key, params) => i18next.t('common:whatIf.' + key, params);
-const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, cutId: null, rounds: [], roundsFor: null, roundsKept: null, roundsLoaded: null, charts: null, paidCol: undefined, chartsOpen: new Set(), chartsOpenable: [], hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
+const whatIf = { searchId: null, host: 'page', page: null, listTurn: 0, runnerOpen: false, state: null, watch: null, result: null, resultRunning: false, resultLoaded: false, earlier: [], partialVersion: 0, pressed: null, status: null, pending: null, sentKey: null, cutId: null, rounds: [], roundsFor: null, away: null, loadedId: null, roundsLoaded: null, charts: null, paidCol: undefined, chartsOpen: new Set(), chartsOpenable: [], hotCand: null, picks: null, searchOff: null, budgets: {}, view: null, version: null, open: false, turn: 0, retry: null, asking: null, permission: null };
 // whatIf.host: where the watched search runs, 'page' or 'runner'; it stays with that search when a runner connects or goes. whatIf.page: the page's own search (whatIfPage).
+// whatIf.loadedId: the search whose report was put on show from "Earlier searches" (while whatIf.resultLoaded); whatIf.away: the watched search's own view meanwhile (whatIfAway).
 // whatIf.picks: the window's player ticks (openTicks in panel.mjs), kept for the page load so a close and reopen forgets none. whatIf.budgets: the
 // text typed in each player's budget box (by player name), kept the same way, also across an untick and a tick again; a box nobody typed in shows
 // whatIfBudgetDefault (that player's kept liquid Coin, else empty). whatIf.searchOff: the names whose Search toggle is off (whatIfSearchOff).
@@ -4159,7 +4160,7 @@ function whatIfDrawCharts() {
 function whatIfDrawChartsNow() {
     const box = document.getElementById('whatIfCharts');
     if (!box) return;
-    const live = whatIf.state === 'running' && whatIf.status?.state === 'running';
+    const live = whatIf.state === 'running' && whatIf.status?.state === 'running' && !whatIf.resultLoaded; // an earlier search's chart is of no running one
     const first = live && whatIf.round?.provisional === true ? whatIf.round : null;
     if (!whatIf.rounds.length && !first && !whatIf.result?.endedByUser) { whatIf.charts?.clear(); return; }
     if (!whatIf.charts) {
@@ -4179,7 +4180,7 @@ function whatIfDrawChartsNow() {
     const history = whatIfBuildHistory(whatIfChartRounds(whatIf.rounds), { firstLook: first && whatIfChartRounds([first]).length ? first : null, paidCol: whatIf.paidCol });
     const endedByUser = whatIfChartEnded((whatIf.result ?? whatIf.status?.partial)?.endedByUser);
     const shown = whatIfShownCharts(history, { running, open: whatIf.chartsOpen, all: whatIf.resultLoaded || !whatIf.status?.progress?.parts?.length, endedByUser });
-    whatIf.charts.update(history, { show: shown.show, running, ended: whatIfEndedStages(history, { running, live, done: whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser });
+    whatIf.charts.update(history, { show: shown.show, running, ended: whatIfEndedStages(history, { running, live, done: whatIf.resultLoaded ? whatIf.resultRunning === false : whatIf.state === 'done' }), flying: progress?.inFlight?.ids ?? [], endedByUser });
     if (shown.openable.join('|') !== whatIf.chartsOpenable.join('|')) { whatIf.chartsOpenable = shown.openable; whatIfDrawProgress(); } // the rows' Chart buttons
 }
 
@@ -4383,7 +4384,7 @@ const whatIfTimedOut = (err) => err?.name === 'TimeoutError';
 const whatIfSaid = (key, params) => ({ key, params });
 // What a request to `host` that threw, and a refusal, say.
 const whatIfGone = (host) => whatIfSaid(host === 'page' ? 'pageFailed' : 'runnerGone');
-const whatIfRefusal = (body) => (body.otherTab ? whatIfSaid('otherTab') : body.error || whatIfSaid('runnerError'));
+const whatIfRefusal = (body) => (body.otherTab ? whatIfSaid('otherTab') : body.storeFull ? whatIfSaid('storeFull') : body.error || whatIfSaid('runnerError'));
 function whatIfMessage(message) { whatIf.message = message || ''; whatIfDrawMessage(); }
 function whatIfDrawMessage() {
     const m = whatIf.message;
@@ -4477,7 +4478,8 @@ function whatIfShowLevers() {
     for (const input of document.querySelectorAll('#whatIfLevers input')) input.closest('.form-check').hidden = !whatIfLeverShown(input.value, whatIfAt());
     whatIfDrawNoAbilities();
 }
-function whatIfTicked() { return [...document.querySelectorAll('#whatIfLevers .form-check:not([hidden]) input:checked')].map((i) => i.value); }
+// The ticked kinds of change a search at `at` (whatIfAt's shape) looks at: the boxes that show there.
+function whatIfTicked(at = whatIfAt()) { return [...document.querySelectorAll('#whatIfLevers input:checked')].map((i) => i.value).filter((id) => whatIfLeverShown(id, at)); }
 
 // The guild's level of each combat shrine (the search's --shrine-cap, one per shrine): one field per shrine, named by the game's shrine name in the
 // shown language, empty = the game's maximum; typed values survive a redraw. A field the user has not typed into is filled from the ticked players'
@@ -4568,6 +4570,7 @@ function whatIfShowResult(result, running = false, loaded = false) {
         if (body) body.hidden = false;
     }
     whatIfSyncToggles(box);
+    whatIfDrawBack();
     // The search rounds sit under the result but open and close with its "See details" toggle (data-whatif-more lists both ids); with no toggle
     // (no result yet) they show.
     const details = document.getElementById('whatIfDetails');
@@ -4633,7 +4636,7 @@ function whatIfShowDiff() {
 function whatIfClearResult() {
     whatIf.round = null;
     whatIfDrawRounds(false);
-    whatIf.rounds = []; whatIf.roundsFor = null; whatIf.roundsKept = null; whatIf.roundsLoaded = null; whatIf.chartsOpen.clear(); whatIf.chartsOpenable = [];
+    whatIf.rounds = []; whatIf.roundsFor = null; whatIf.away = null; whatIf.roundsLoaded = null; whatIf.chartsOpen.clear(); whatIf.chartsOpenable = [];
     whatIfShowResult(null);
     whatIfDrawCharts();
 }
@@ -4671,6 +4674,26 @@ function whatIfSetState(key, text = 'stateChip.' + key) {
     chip.textContent = whatIfT(text);
 }
 
+// While a report from "Earlier searches" is on show, the watched search's own view is kept here and not drawn: its last round, its chart's rounds and its
+// report ({ id, live, round, rounds, result, resultRunning }, the fields whatIf has for what is on show). null while the watched search itself is on show.
+// live: it has run since the report was opened, so the window offers the way back to it (whatIfDrawBack).
+function whatIfAway() {
+    if (!whatIf.resultLoaded || !whatIf.searchId || whatIf.loadedId === whatIf.searchId) return null;
+    if (whatIf.away?.id !== whatIf.searchId) whatIf.away = { id: whatIf.searchId, live: false, round: null, rounds: [], result: null, resultRunning: false };
+    return whatIf.away;
+}
+// The line over the report with the button back to the watched search.
+function whatIfDrawBack() { document.getElementById('whatIfBack').hidden = !(whatIf.resultLoaded && whatIf.away?.live && whatIf.away.id === whatIf.searchId); }
+function whatIfBackToSearch() {
+    const own = whatIf.away;
+    if (!own) return;
+    Object.assign(whatIf, { away: null, round: own.round, rounds: own.rounds, roundsFor: own.id, roundsLoaded: null });
+    whatIfDrawRounds(whatIf.state === 'running');
+    whatIfShowResult(own.result, own.resultRunning);
+    whatIfDrawCharts();
+    if (whatIf.state !== 'running' && !own.rounds.length) whatIfLoadRounds(own.id, whatIf.host);
+}
+
 function whatIfShowStatus(status) {
     whatIf.state = status.state;
     whatIf.status = status;
@@ -4679,21 +4702,28 @@ function whatIfShowStatus(status) {
     whatIfDrawSearchButton();
     // The search rounds: the runner sends the latest round record only when newer than `since` (one counter with the live report); the
     // last one stays on show when the search stops or is done (the result carries it too).
-    if (status.round) { whatIf.round = status.round; whatIf.partialVersion = Math.max(whatIf.partialVersion, status.roundVersion || 0); }
-    else if (status.state === 'done' && status.result?.round) whatIf.round = status.result.round;
-    whatIfDrawRounds(status.state === 'running');
-    if (whatIf.hotCand) whatIfMarkHot(whatIf.hotCand);
+    // `view`: where its rounds and report go, what is on show or, while an earlier search is, whatIf.away (nothing of it is drawn then).
+    const away = whatIfAway(), view = away ?? whatIf;
+    const show = (result, running = false) => { if (away) Object.assign(away, { result, resultRunning: running }); else whatIfShowResult(result, running); };
+    if (away && status.state === 'running') away.live = true;
+    if (status.round) { view.round = status.round; whatIf.partialVersion = Math.max(whatIf.partialVersion, status.roundVersion || 0); }
+    else if (status.state === 'done' && status.result?.round) view.round = status.result.round;
+    if (!away) {
+        whatIfDrawRounds(status.state === 'running');
+        if (whatIf.hotCand) whatIfMarkHot(whatIf.hotCand);
+    }
     // The chart's history: every finished round after `since` comes with the status (the runner's `rounds`); a search that is no longer running and brought none (the window
     // opened on it, or the runner restarted) is read from its file. A resumed search keeps what it had: its replayed rounds come again and buildHistory keeps each stage's last run.
-    if (whatIf.roundsFor !== whatIf.searchId) { whatIf.rounds = whatIf.roundsKept?.id === whatIf.searchId ? whatIf.roundsKept.rounds : []; whatIf.roundsFor = whatIf.searchId; whatIf.roundsLoaded = null; }
-    if (Array.isArray(status.rounds)) whatIf.rounds.push(...status.rounds);
-    if (status.state !== 'running' && !whatIf.rounds.length) whatIfLoadRounds(whatIf.searchId, whatIf.host);
-    if (status.state === 'done' && status.result) whatIfShowResult(status.result);
-    else if (status.state === 'running' && status.partial) { whatIf.partialVersion = Math.max(whatIf.partialVersion, status.partialVersion || 0); whatIfShowResult(status.partial, true); }
-    else if (whatIfHalted(status.state) && whatIf.resultRunning === true) whatIfShowResult(whatIf.result, 'stopped'); // what it got to stays, marked
-    else if (status.state === 'running' && whatIf.resultRunning === 'stopped' && !whatIf.resultLoaded) whatIfShowResult(whatIf.result, true); // resumed, no new report yet: the old report loses its stopped mark
-    else if (status.state === 'running' && whatIf.resultRunning === true && whatIf.result && whatIfSoFarKey(whatIfSoFarOf(whatIf.result, true)) !== whatIf.soFarKey) whatIfShowResult(whatIf.result, true); // the "so far" rows follow a new round or stage
-    whatIfDrawCharts(); // after the result: the chart notes a stage the user ended before its first round (result.endedByUser)
+    if (!away && whatIf.roundsFor !== whatIf.searchId) { whatIf.rounds = []; whatIf.roundsFor = whatIf.searchId; whatIf.roundsLoaded = null; }
+    if (Array.isArray(status.rounds)) view.rounds.push(...status.rounds);
+    if (!away && status.state !== 'running' && !whatIf.rounds.length) whatIfLoadRounds(whatIf.searchId, whatIf.host);
+    if (status.state === 'done' && status.result) show(status.result);
+    else if (status.state === 'running' && status.partial) { whatIf.partialVersion = Math.max(whatIf.partialVersion, status.partialVersion || 0); show(status.partial, true); }
+    else if (whatIfHalted(status.state) && view.resultRunning === true) show(view.result, 'stopped'); // what it got to stays, marked
+    else if (status.state === 'running' && view.resultRunning === 'stopped' && (away || !whatIf.resultLoaded)) show(view.result, true); // resumed, no new report yet: the old report loses its stopped mark
+    else if (!away && status.state === 'running' && whatIf.resultRunning === true && whatIf.result && whatIfSoFarKey(whatIfSoFarOf(whatIf.result, true)) !== whatIf.soFarKey) whatIfShowResult(whatIf.result, true); // the "so far" rows follow a new round or stage
+    if (away) whatIfDrawBack();
+    else whatIfDrawCharts(); // after the result: the chart notes a stage the user ended before its first round (result.endedByUser)
     if (status.state !== 'running') whatIfStopWatching();
     if (status.state !== 'running') whatIfLoadList(); // a stopped search is listed too, and one that failed after an earlier stop
     whatIfShowSetup();
@@ -4745,7 +4775,7 @@ function whatIfWatch(id, host) {
     whatIfStopWatching();
     if (id !== whatIf.searchId || host !== whatIf.host) {
         whatIf.partialVersion = 0; // the report so far is asked for again (the runner sends it only when newer than this)
-        whatIf.round = null;
+        if (!whatIf.resultLoaded) whatIf.round = null; // an earlier search's stays with its report
     }
     whatIf.searchId = id; whatIf.host = host;
     whatIf.pressed = null; whatIf.status = null;
@@ -4802,8 +4832,8 @@ async function whatIfStart() {
 }
 
 // The window's settings for a start: { params } (searchBody's input, without the prices), or { message } when a start must refuse them.
-// mark: the budget fields are marked valid or not (a start does; the button's draw only reads).
-function whatIfReadSettings(mark) {
+// mark: the budget fields are marked valid or not (a start does; the button's draw only reads). at: where the search runs (whatIfTicked).
+function whatIfReadSettings(mark, at = whatIfAt()) {
     const slots = whatIfSearchSlots(true);
     if (!slots.length) return { message: whatIfSaid('noPlayers') };
     const searched = whatIfSearchedSlots();
@@ -4829,7 +4859,7 @@ function whatIfReadSettings(mark) {
         if (v !== '' && !(Number.isInteger(Number(v)) && Number(v) >= 0)) return { message: whatIfSaid('badShrineCap', { shrine: i18next.t('guildShrineNames./guild_shrines/' + input.dataset.shrine) }) };
         shrineCap[input.dataset.shrine] = v;
     }
-    const levers = whatIfTicked();
+    const levers = whatIfTicked(at);
     if (!levers.length) return { message: whatIfSaid('noLevers') };
     const exports = {};
     for (const slot of searched) { const kept = whatIfKeptExport(slot.name); if (kept) exports[slot.name] = kept; }
@@ -4875,8 +4905,9 @@ async function whatIfStopOrResume() {
     whatIf.pending = resuming ? 'starting' : 'stopping'; whatIfDrawSearchButton(); whatIfDrawProgress(); // until the runner's state shows (whatIfShowStatus); Stopping disables the stage buttons
     const failed = (message) => { whatIf.pending = null; whatIfDrawSearchButton(); whatIfDrawProgress(); whatIfMessage(message); };
     try {
-        const { ok, body } = await whatIfRequest(whatIf.host, WHATIF_API.stop(whatIf.searchId), { method: 'POST' });
+        const { ok, body } = await whatIfRequest(whatIf.host, WHATIF_API.stop(whatIf.searchId, resuming ? 'run' : 'stop'), { method: 'POST' });
         if (!ok) { failed(whatIfRefusal(body)); return; }
+        // Its state in place of an answer to the press: it was there already (a runner started again since the last poll reads its search as stopped).
         if (body.state) { whatIfShowStatus(body); if (body.state === 'running') whatIfWatch(whatIf.searchId, whatIf.host); return; }
         // The runner answers at once ({ stopping } or { resumed }); the change itself shows at the poll that sees it.
         // A resume is a new optimizer process: its report is asked for again from version 0 (the runner may have been restarted since the stop).
@@ -4943,10 +4974,13 @@ async function whatIfLoadResult(entry = whatIf.earlier[document.getElementById('
         // stopped mark and its last search round under it; a finished one as before, with its last round. The id's entry says which.
         if (ok) {
             whatIfMessage('');
+            // The watched search's view is kept (whatIfAway): its host sends each round and report once.
+            if (!whatIf.resultLoaded && whatIf.searchId && whatIf.roundsFor === whatIf.searchId) whatIf.away = { id: whatIf.searchId, live: whatIf.state === 'running', round: whatIf.round, rounds: whatIf.rounds, result: whatIf.result, resultRunning: whatIf.resultRunning };
+            if (id === whatIf.searchId) whatIf.away = null;
+            whatIf.loadedId = id;
             whatIf.round = body.round ?? null;
             whatIfDrawRounds(false);
             whatIfShowResult(body, stopped ? 'stopped' : false, true);
-            if (whatIf.roundsFor === whatIf.searchId && id !== whatIf.searchId) whatIf.roundsKept = { id: whatIf.searchId, rounds: whatIf.rounds }; // the watched search's: its host sends each round once
             whatIf.rounds = []; whatIf.roundsFor = id; whatIf.roundsLoaded = null; whatIfDrawCharts(); whatIfLoadRounds(id, host); // its chart, from its stored rounds
         }
         else whatIfMessage(whatIfRefusal(body));
@@ -5017,8 +5051,9 @@ function whatIfDrawPlacesRun() {
     alignNumbers();
 }
 // The window's settings for a run of places: its places are planets, so a goal only a dungeon has is refused, and the token setting is not sent.
+// Every place of a run is a planet, whatever place the window shows: the kinds of change are a planet's.
 function whatIfPlacesSettings(mark) {
-    const read = whatIfReadSettings(mark);
+    const read = whatIfReadSettings(mark, { ...whatIfAt(), planet: true, dungeon: false });
     if (!read.params) return read;
     return isDungeonGoal(read.params.goal) ? { message: whatIfSaid('places.dungeonGoal') } : { params: { ...read.params, tokens: undefined } };
 }
@@ -5078,10 +5113,11 @@ async function whatIfPlacesStart() {
 async function whatIfPlacesStopOrResume() {
     const p = whatIf.pl;
     if (!p.id || p.pending) return;
-    p.pending = whatIfHalted(p.status?.state) ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
+    const resuming = whatIfHalted(p.status?.state);
+    p.pending = resuming ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
     const failed = (message) => { p.pending = null; whatIfDrawPlacesButton(); whatIfDrawPlacesRun(); whatIfMessage(message); };
     try {
-        const { ok, body } = await whatIfRequest('runner', PLACES_API.stop(p.id), { method: 'POST' });
+        const { ok, body } = await whatIfRequest('runner', PLACES_API.stop(p.id, resuming ? 'run' : 'stop'), { method: 'POST' });
         if (!ok) { failed(whatIfPlacesRefusal(body)); return; }
         whatIfPlacesFollow(body.id ?? p.id); // a run from before a change of the simulation resumes as a new one
     } catch (err) { failed(whatIfSaid('runnerGone')); }
@@ -5332,6 +5368,7 @@ function initWhatIf() {
     // A setting changed in the window: the button reads Resume or Start on a stopped or failed search (whatIfDrawSearchButton).
     for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIfHalted(whatIf.state)) whatIfDrawSearchButton(); });
     document.getElementById('buttonWhatIfLoad').addEventListener('click', () => whatIfLoadResult());
+    document.getElementById('buttonWhatIfBack').addEventListener('click', whatIfBackToSearch);
     whatIfInitPlaces(fold);
     // "Accept current winner" / "Skip <stage>" (the buttons on the race stage that runs now): the runner ends that stage at once, its runs in flight ended (Accept with its pick taken as it is; Skip with nothing taken).
     document.getElementById('whatIfProgress').addEventListener('click', async (event) => {

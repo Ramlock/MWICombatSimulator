@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { applyOps } from '../../../src/whatif/applyOps.mjs';
+import { pressActs } from '../../../src/whatif/request.mjs';
 import { searchOutcome, seedsFrom } from '../places.mjs';
 import { readJsonOr, writeWhole } from '../files.mjs';
 import { forkJob } from './fork-job.mjs';
@@ -157,11 +158,11 @@ export function createChainJob(runner, plan, opts) {
 
     // Stop on a running run: the step running now is stopped (its look or search keeps its runs) and the run is stopped. Stop on a stopped one, or on one that
     // failed, resumes it from its record (the step that failed runs again);
-    // one of another version of the simulation starts afresh from its request, and the answer names the new run's id.
-    function stop(id) {
-        const L = live.get(id);
+    // one of another version of the simulation starts afresh from its request, and the answer names the new run's id. `want`: request.mjs pressActs.
+    function stop(id, want = null) {
+        const L = live.get(id), st = status(id);
+        if (st && !pressActs(want, st.state)) return { status: 200, body: { id, state: st.state } };
         if (L) { L.stop = true; L.child?.stop(); if (L.searchId) runner.stopSearch(L.searchId); return { status: 200, body: { id, stopping: true } }; }
-        const st = status(id);
         if (st?.state !== 'stopped' && st?.state !== 'error') return { status: 409, body: { error: 'not running', state: st?.state ?? null } };
         const r = start(readJsonOr(path.join(dirOf(id), 'request.json')));
         return r.status === 200 ? { status: 200, body: { ...r.body, resumed: true } } : r;

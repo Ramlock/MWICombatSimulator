@@ -664,7 +664,7 @@ const result = {
     check('running: the head says Stage 1 / 3, the race row reads Searching at round 4 and has its button', txt(live).startsWith('Search progressStage 1 / 3') && live.includes('data-whatif-done') && partRows(live)[0].st === 'Searching' && bodyRows(live)[0][3] === '4', txt(live));
     check('stopped, no parts yet: the plain line says Stopped', !/Running/.test(txt(panel.renderProgress({ state: 'stopped', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0 } }, t))));
     const mainJs = read('src/main.js');
-    check('stopped: a resumed search with no report yet drops the old stopped mark, never on a report put on show from Earlier searches (main.js)', /status\.state === 'running' && whatIf\.resultRunning === 'stopped' && !whatIf\.resultLoaded\) whatIfShowResult\(whatIf\.result, true\)/.test(mainJs));
+    check('stopped: a resumed search with no report yet drops the old stopped mark, never on a report put on show from Earlier searches (main.js)', /status\.state === 'running' && view\.resultRunning === 'stopped' && \(away \|\| !whatIf\.resultLoaded\)\) show\(view\.result, true\)/.test(mainJs));
     for (const l of ['pt', 'zh']) check(`stopped: ${l} has the stopped round label`, typeof locales[l].rounds.roundStopped === 'string' && typeof locales.en.rounds.roundStopped === 'string');
     // Item 28: the pool's title is the header of its own table, in place of the Change column's header.
     const titled = panel.renderRounds(rec([pool({ key: 'Zed:free', size: 351, contending: 100, paused: 251 }), pool({ key: 'Zed:paid' })]), t);

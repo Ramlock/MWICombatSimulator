@@ -203,11 +203,13 @@ export async function main(settings, seams) {
     function put(r) {
         const id = r.key + '#' + r.seed;
         const prev = cache.get(id);
-        if (prev && prev.hours >= r.hours) return;
         if (dungeon && r.checkpoints.some((cp) => cp.dungeon?.wave === undefined)) return; // a dungeon run stored before its waves were counted, or before runs were valued (its profit then counted the monsters' loot)
         const byHours = {};
         for (const cp of r.checkpoints) byHours[Math.round(cp.simHours)] = asRead(cp);
-        cache.set(id, { wallSeconds: r.wallSeconds, hours: r.hours, byHours });
+        // Two records of one id are the same run at two lengths: the longer one counts, with the checkpoints of both. A record an earlier version made at
+        // other stage hours is longer than a run asked for now, and may lack its checkpoint.
+        const { wallSeconds, hours } = prev && prev.hours >= r.hours ? prev : r;
+        cache.set(id, { wallSeconds, hours, byHours: { ...byHours, ...prev?.byHours } });
     }
     function show(key, seed) {
         if (!seedIndex.has(key)) seedIndex.set(key, new Set());
