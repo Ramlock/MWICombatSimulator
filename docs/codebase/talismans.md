@@ -4,9 +4,10 @@ One module, one setup step, two call sites. A later swap for another implementat
 
 ## The field
 
-A player DTO (and a what-if setup) may carry `talismans: { power, lines: [{ modifier, grade }] }`:
+A player DTO (and a what-if setup) may carry `talismans: { power, lines: [{ modifier, grade, slot }] }`:
 
-- `power`: the belt's Talisman Power as a fraction (0.2 = +20 %); absent = 0.
+- `power`: the belt's Talisman Power as a fraction (0.2 = +20 %); absent = the equipped belt's own, else 0.
+- `slot` (optional): the slot, 1 to 3, of the line's talisman; a line in a slot the belt lacks does not count (`countedLines`).
 - `modifier`: an id of `TALISMAN_MODIFIERS` (the game's `/talisman_modifiers/<id>` without the prefix); `grade`: 1 to 6. An unknown id or a grade outside 1..6 throws.
 - Absent field (or `null`): the player is left exactly as before. An empty `lines` gives no stat either.
 
@@ -25,11 +26,11 @@ The names shown: a modifier the game's bundle in `js/i18n.js` has (`TALISMAN_NAM
 - **The 2026-12-23 talisman patch** (values from upstream's test builds of 2026-11-21 and 2026-11-23, third-party: the game's public client holds no grade values, they come from the server at login): Auto Attack Damage 1.5 % to 6 %, Cast Speed 1 % to 4 %, Elemental Amplify 2 % to 8 %, Overkill 10 % to 40 %, Consistency new at 3 % to 12 %. The final build (`febf252` on) also has Armor and Elemental Resistance at +3 to +12 (were +2 to +8) and Smite at 2 % to 8 % (was 3 % to 12 %). Threat Reduction is gone: the test client's `main.a03e75d5.chunk.js` (2026-12-01) lists no `/talisman_modifiers/threat_reduction` and no longer has `talismansPanel.reducedThreat`; a line of it now throws like any unknown id.
 - `SKILLING_MODIFIER_IDS`: the 40 ids upstream's table marks `/talisman_types/skilling` (the five skilling specials Abundance, Prosperity, Invigoration, Conservation, Epiphany, the per-skill efficiency, experience and speed lines, and the lines for every skill). They change nothing in combat; they are listed so that a setup or export holding a skilling talisman's line runs, its line giving no effect, while an id in neither list still throws with its name.
 - `scaleByPower`: grade value x (1 + power), the one line with the formula; checked against the game's own combat stats at two talisman powers.
-- `talismanEffects(talismans)` -> `[{ modifier, stat, value }]`; `talismanStats(talismans)` -> `{ stat: summed value }`.
+- `talismanEffects(talismans, belt)` -> `[{ modifier, stat, value }]`; `talismanStats(talismans, belt)` -> `{ stat: summed value }`.
 
 ## The one setup step
 
-`applyTalismans(simPlayer, talismans)` in `src/simSetup.js` sets `Player.talismanStats` from `talismanStats`. `Player.updateCombatDetails` adds each to the equipment sum of that stat (the unique ids `smite`, `shatter`, `fortify`, `overkill`, `echo` are no gear stat, so it leaves them alone and the engine reads them from `talismanStats`); `damageTaken` is kept as `CombatUnit.gearDamageTaken` and added to the buffs' damage taken in `CombatUnit.updateCombatDetails`.
+`applyTalismans(simPlayer, talismans)` in `src/simSetup.js` sets `Player.talismanStats` from `talismanStats`. `Player.updateCombatDetails` adds each to the equipment sum of that stat (the unique ids `smite`, `shatter`, `fortify`, `overkill`, `echo`, `consistency` are no gear stat, so it leaves them alone and the engine reads them from `talismanStats`); `damageTaken` is kept as `CombatUnit.gearDamageTaken` and added to the buffs' damage taken in `CombatUnit.updateCombatDetails`.
 
 Call sites (nothing else computes a talisman stat):
 
@@ -98,6 +99,7 @@ Readings with no setting: the chance is scaled by Talisman Power (verified at G1
 | `OVERKILL_REFLECT_KILLS` | false | a kill by the player's thorns or retaliation is not a blow |
 | `OVERKILL_EXCESS_AFTER_MITIGATION` | true | the excess is the damage after armor or resistance; off = the raw roll |
 | `OVERKILL_PARRY_IS_DIRECT` | true | a parry's counterattack is a direct attack |
+| `SPECIAL_ONCE_AT_BEST_GRADE` | true | each unique modifier counts once across all talismans, at its best grade, and a talisman carrying one modifier twice counts it once (upstream's reading, not checked); off = every line counts |
 
 Readings with no setting: Fortify's share is of the base armor and resistances (the engine's ratio buffs all are); "direct attack" is every `processAttack` call (auto attacks, ability damage, parries), never a damage-over-time tick, thorns or retaliation; "the first target" is the first target the attack lands on; a Fortify stack is gained only while the unit is alive.
 
@@ -121,4 +123,4 @@ Of 503 crits whose store was known from a crit kill, 96.0 % +- 2.2 carry exactly
 
 ## Tests
 
-`tools/test/talismans.mjs`: the table, the effects, the scaling, the player's sums, the absent field changing nothing, and a what-if run with and without the field; for the unique modifiers, direct `processAttack` calls with `Math.random` fixed (Smite in full from 10,000 max HP and in proportion below, Shatter on a crit and not on a plain hit, Overkill's store, spend and settings), Fortify's stacks and run-out through `applyFortify`, every setting's default, and a page run and a what-if run that the four change. Echo: the scaled chance (a roll just under and just over it), one roll per cast on an area ability (one random call more than without Echo; all targets repeated or none), nothing after a cast that killed every target, the repeat's half size, own hit and crit, Life Drain's drain on it, nothing on an auto attack (a byte-equal run), a heal ability at half and Bloom not repeated, no mana and no cooldown, each setting both ways, a page run and a what-if run that Echo changes, and a run without Echo byte-equal with Echo's step taken out and pinned to its hash before Echo was built. The patch: the four new values, Threat Reduction gone, Consistency in the table, the skilling ids known with no effect (a grade still checked), Consistency's raised lowest roll on an auto attack, the top roll unchanged, and `CONSISTENCY_ON_ABILITIES` both ways on an ability hit.
+`tools/test/talismans.mjs`: the table, the effects, the scaling, the player's sums, the absent field changing nothing, and a what-if run with and without the field; for the unique modifiers, direct `processAttack` calls with `Math.random` fixed (Smite in full from 10,000 max HP and in proportion below, Shatter on a crit and not on a plain hit, Overkill's store, spend and settings), Fortify's stacks and run-out through `applyFortify`, every setting's default, and a page run and a what-if run that the four change. Echo: the scaled chance (a roll just under and just over it), one roll per cast on an area ability (one random call more than without Echo; all targets repeated or none), nothing after a cast that killed every target, the repeat's half size, own hit and crit, Life Drain's drain on it, nothing on an auto attack (a byte-equal run), a heal ability at half and Bloom not repeated, no mana and no cooldown, each setting both ways, a page run and a what-if run that Echo changes, and a run without Echo byte-equal with Echo's step taken out and pinned to its hash before Echo was built. The patch: the four new values, Threat Reduction gone, Consistency in the table, the skilling ids known with no effect (a grade still checked), Consistency's raised lowest roll on an auto attack, the top roll unchanged, and an ability hit left as it is.

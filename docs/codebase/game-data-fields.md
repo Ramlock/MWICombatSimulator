@@ -30,9 +30,9 @@ All paths are in `init_character_data`. "Toolasha" and "MWITools" mean each scri
 | Achievements | `characterAchievements[]`: `achievementHrid`, `isCompleted` | `{achievementHrid: "/achievements/...", isCompleted: true}` | Toolasha (completed only), MWITools (all, with the flag), setup JSON (`achievements`) | `achievements_updated` (`achievements[]`, the changed ones); `achievement_buffs_updated` has the buffs only |
 | Guild buffs | `characterGuildBuffMap[buffHrid].level` (purchased), capped by `guildBuildingLevelMap[shrineHrid]` (unlocked); shrine-to-buff mapping from `init_client_data.guildBuffDetailMap` | `{force: 3, tempo: 2, ...}` after mapping | Toolasha only (`guildCombatBuffLevels`); not MWITools; the Combat Tracker (0.14.0 on) also exports the guild's level per shrine, `guildShrineLevels: {force, tempo, spirit, rarity, scholar}` from `guildBuildingLevelMap`, your own character only (a teammate's profile does not show it) | `guild_buffs_updated` (`characterGuildBuffMap`, whole), `guild_updated` (`guildBuildingLevelMap`, whole) |
 | Skill levels | `characterSkills[]`: `skillHrid`, `level`, `experience` | `{skillHrid: "/skills/attack", level: 100, experience: ...}` | Toolasha, MWITools, setup JSON (`player.*Level`, the seven combat skills only) | `skills_updated`, `action_completed` (`endCharacterSkills`) |
-| Learned abilities with level and XP | `characterAbilities[]`: `abilityHrid`, `level`, `experience` | `{abilityHrid: "/abilities/...", level: 50, experience: ...}` | none (both exports keep only the equipped ones) | `abilities_updated`, `action_completed` (`endCharacterAbilities`) |
-| Inventory | `characterItems[]` where `itemLocationHrid` is `/item_locations/inventory`: `itemHrid`, `enhancementLevel`, `count`, `hash` | `{itemHrid: "/items/...", itemLocationHrid: "/item_locations/inventory", enhancementLevel: 0, count: 12}` | none | `items_updated`, `action_completed` (`endCharacterItems`) |
-| Liquid Coin | the inventory entry with `itemHrid` `/items/coin`: `count` (Toolasha's `getCoinBalance`, `toolasha-market.js:11748-11751`) | `{itemHrid: "/items/coin", count: ...}` | none | as inventory |
+| Learned abilities with level and XP | `characterAbilities[]`: `abilityHrid`, `level`, `experience` | `{abilityHrid: "/abilities/...", level: 50, experience: ...}` | our export only (`learnedAbilities`) | `abilities_updated`, `action_completed` (`endCharacterAbilities`) |
+| Inventory | `characterItems[]` where `itemLocationHrid` is `/item_locations/inventory`: `itemHrid`, `enhancementLevel`, `count`, `hash` | `{itemHrid: "/items/...", itemLocationHrid: "/item_locations/inventory", enhancementLevel: 0, count: 12}` | our export only (`inventory`) | `items_updated`, `action_completed` (`endCharacterItems`) |
+| Liquid Coin | the inventory entry with `itemHrid` `/items/coin`: `count` (Toolasha's `getCoinBalance`, `toolasha-market.js:11748-11751`) | `{itemHrid: "/items/coin", count: ...}` | our export only (`coin`) | as inventory |
 
 ## What the Combat Tracker keeps live (since 0.17.3)
 
@@ -43,7 +43,7 @@ Every field `buildExport` reads follows the messages of the last column (`applyS
 
 ## Data kinds with no field
 
-None: all ten kinds have a field in `init_character_data`. Two are not in any export today: learned abilities with their XP, and inventory with liquid Coin.
+None: all ten kinds have a field in `init_character_data`. Learned abilities with their XP, and inventory with liquid Coin, are in our own export only ("The export").
 
 ## Why not read the page's HTML
 
@@ -66,12 +66,12 @@ Getting the rest from the HTML would mean opening panels, which is pressing butt
 
 `userscript/mwics-exporter.user.js` builds one JSON from `init_character_data`, copied to the clipboard from the userscript manager's menu ("Copy export"); "Settings" holds one toggle per data kind, all on by default, kept across reloads. A kind switched off is left out of the JSON (unknown, never empty).
 
-- **Setup keys**, the same as the sim's setup JSON, read by today's import (`doSoloImport`, `src/main.js:4223`): `player` (the seven `*Level` keys from skill levels, `equipment` from gear), `food`, `drinks`, `abilities`, `triggerMap` (ability triggers with equipped abilities, consumable triggers with food and drinks), `houseRooms`, `achievements` (every achievement, `true` or `false`), `guildCombatBuffLevels`, `guildShrineLevels` (the guild's level per shrine; kept with the slot, read only by the What-if window), and `name` (the character's name, always).
+- **Setup keys**, the same as the sim's setup JSON, read by today's import (`doSoloImport`, `src/main.js`): `player` (the seven `*Level` keys from skill levels, `equipment` from gear), `food`, `drinks`, `abilities`, `triggerMap` (ability triggers with equipped abilities, consumable triggers with food and drinks), `houseRooms`, `achievements` (every achievement, `true` or `false`), `guildCombatBuffLevels`, `guildShrineLevels` (the guild's level per shrine; kept with the slot, read only by the What-if window), and `name` (the character's name, always).
 - **New keys**, not read by today's import:
   - `learnedAbilities`: `[{abilityHrid, level, experience}]`, every learned ability, from `characterAbilities`.
   - `inventory`: `[{itemHrid, enhancementLevel, count}]`, every inventory entry except Coin.
   - `talismanInventory` (userscript 0.13.0): every talisman owned, equipped or not, from `characterTalismans`; its shape is in `toolasha-loot-tracker.md`, "The talisman inventory in the character export".
   - `coin`: a number, the inventory's `/items/coin` `count`.
-- The data is as of the page's last load: the script reads only `init_character_data`, so a change made since (an item bought, gear swapped) shows after a reload.
+- The data is live since 0.17.3: a change made since the page's load is in it ("What the Combat Tracker keeps live").
 - The sim's solo import (`doSoloImport`) leaves a kind missing from the JSON as the sim already holds it, so an export with some kinds switched off still imports (batch 3; the party import, `updateNextPlayer`, is not changed yet).
 - Test: `node userscript/test/exporter.test.cjs` (made-up fixture).
