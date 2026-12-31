@@ -536,8 +536,8 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         const left = !rounded && (r.kind === 'halving' || r.kind === 'foods' || r.kind === 'drinks') && r.candidatesLeft != null ? r.candidatesLeft : null;
         // A row that is done has no candidate in the running nor set aside: its race is over (a done row whose winner its check left out says so in Details).
         const over = r.state === 'done';
-        // Progress of a race row: its candidates no longer measured (ruled out, or about at the limit) over all its candidates (a count of candidates, not of time); a done row is 100 %.
-        const ruled = rounded && (over || Number(r.candidates) > 0) ? (over ? 100 : Math.min(100, Math.max(0, (100 * ((Number(r.dropped) || 0) + (Number(r.near) || 0))) / Number(r.candidates)))) : null;
+        // Progress of a race row: its candidates no longer measured (ruled out, or about at the limit) over all its candidates (a count of candidates, not of time), the highest it has been (ruledPct, progress.mjs); a done row is 100 % once its winner's check is over (toCheck: a check that fails takes the race up again).
+        const ruled = rounded && (over || Number(r.candidates) > 0) ? (over && !r.toCheck ? 100 : Number.isFinite(r.ruledPct) ? r.ruledPct : Math.min(100, Math.max(0, (100 * ((Number(r.dropped) || 0) + (Number(r.near) || 0))) / Number(r.candidates)))) : null;
         const pctCell = ruled === null ? '<td></td>' : `<td class="whatif-part-pct"><div class="whatif-pct-in"><div class="progress whatif-progress" style="height: 6px;"><div class="progress-bar" style="width: ${ruled}%"></div></div><span class="num">${Math.floor(ruled)}%</span></div></td>`;
         // Details: the winner under check and its runs; otherwise the runs of this round kept from before a stop, and the last winner a check left out (every
         // one, with the check's two figures, in its help mark). A change's name is cut when it is too long, its whole text the cell's tooltip; the counts go to a next line and are never cut. Nothing widens the column.
@@ -724,6 +724,15 @@ const swap = (text, tables, names) => text.replace(SLUG, (id) => {
     for (const table of tables) { const name = names.get(table, id); if (name !== null) return name; }
     return typeof names.words?.[id] === 'string' ? names.words[id] : id;
 });
+// The slot's word before the item worn there ("ring ring_of_rare_find +0 -> ...") is left out where the item's own name says it, in the shown language: a word of the
+// name that starts with it ("Neck", "Necklace Of Wisdom"; never "ring" inside another word). Chinese names have no spaces, so there it is anywhere in the name.
+const WORN = /(?<![A-Za-z0-9_])([a-z][a-z0-9_]*) ([a-z][a-z0-9_]*)(?= \+\d)/g;
+const slotOnce = (text, names) => text.replace(WORN, (both, slot, item) => {
+    const word = names.get('equipmentTypeNames', slot)?.toLowerCase(), name = names.get('itemNames', item)?.toLowerCase();
+    if (!word || !name) return both;
+    for (let at = name.indexOf(word); at >= 0; at = name.indexOf(word, at + 1)) if (!/\p{Script=Latin}/u.test(name[at - 1] ?? '')) return item;
+    return both;
+});
 const FILL_EN = { kept: 'trigger kept', copied: 'trigger copied from {x}' };
 const FILL_NOTE = /(\(trigger kept\)|\(trigger copied from [^)]*\))/;
 function fillShown(kind, parts, names) {
@@ -765,7 +774,7 @@ export function localizeDesc(desc, names, players = [], dropPlayer = null) {
         const change = rest.slice(at + ' trigger: '.length);
         return head + swap(rest.slice(0, at), ITEMS_ETC, names) + ' ' + trigWords(names).trigger + ': ' + (changeShown(change, names) ?? swap(change, TRIGGER_TERMS, names));
     }
-    return head + swap(rest, ITEMS_ETC, names);
+    return head + swap(slotOnce(rest, names), ITEMS_ETC, names);
 }
 
 // The split of a player's confirmed gain: his share of the party's loot gain plus the food and drink he saved (or spent more on).
@@ -1234,17 +1243,17 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // The accepted rows are two lists, free changes first (ranked by the buyer's gain), then those that cost something (by payback): the core
         // sorted them with one comparator, the window only splits them by cost.
         const accepted = rows.filter(([s]) => s.accepted), isFree = ([s]) => !(s.cost > 0);
-        const group = (key, list) => (list.length ? `<tr class="whatif-group" data-group="${key}"><td colspan="8" class="small text-secondary">${esc(t('rounds.pool.' + key))}</td></tr>` + list.map(([s, i]) => row(s, i)).join('') : '');
+        const group = (key, list) => (list.length ? `<tr class="whatif-group" data-group="${key}"><td colspan="8" class="small text-secondary">${esc(t(key === 'notAccepted' ? 'result.notAccepted' : 'rounds.pool.' + key))}</td></tr>` + list.map(([s, i]) => row(s, i)).join('') : '');
         // The accepted rows are the list; the grey rows stay behind the toggle, in the same table (so the columns line up when it opens), or, when nothing is
         // accepted, in a table of their own (hidden whole, header included), so that no header stands over an empty list.
-        const weakBody = '<tbody class="whatif-more" id="whatIfMoreSingles" hidden>' + weak.map(([s, i]) => row(s, i)).join('') + '</tbody>';
+        const weakBody = '<tbody class="whatif-more" id="whatIfMoreSingles" hidden>' + group('notAccepted', weak) + '</tbody>';
         const eachTable = (inner, attrs = '') => `<table class="table table-sm whatif-table whatif-each"${attrs}>${eachHead}${inner}</table>`;
         // The whole table (its accepted rows, its grey rows and their own toggle) sits closed behind one toggle under the heading, as the closed lists below do;
         // the toggle shows the count of rows in it (result.eachShow / eachHide).
         const eachCount = rows.length;
         D.push(foldLine('whatIfEachChange', esc(t('result.singles')), singlesNote, t('result.dominatedShow'), t('result.dominatedHide'), eachCount) + '<div class="whatif-more" id="whatIfEachChange" hidden>');
         D.push(listTable(t, accepted.length, () => eachTable('<tbody>' + group('free', accepted.filter(isFree)) + group('paid', accepted.filter((r) => !isFree(r))) + '</tbody>' + (weak.length ? weakBody : ''))));
-        if (!accepted.length && weak.length) D.push(`<table class="table table-sm whatif-table whatif-each" id="whatIfMoreSingles" hidden>${eachHead}<tbody class="whatif-more">${weak.map(([s, i]) => row(s, i)).join('')}</tbody></table>`);
+        if (!accepted.length && weak.length) D.push(`<table class="table table-sm whatif-table whatif-each" id="whatIfMoreSingles" hidden>${eachHead}<tbody class="whatif-more">${group('notAccepted', weak)}</tbody></table>`);
         if (weak.length) D.push(`<button type="button" class="btn btn-link btn-sm p-0 mb-2" data-whatif-more="whatIfMoreSingles" data-show="${esc(t('result.showMore', { n: weak.length }))}" data-hide="${esc(t('result.showLess', { n: weak.length }))}">${esc(t('result.showMore', { n: weak.length }))}</button>`);
         D.push('</div>');
     }

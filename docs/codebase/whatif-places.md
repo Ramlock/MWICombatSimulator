@@ -52,6 +52,6 @@ One folder per run: `<results>/places/<id>/`. The id is a hash of the request, s
 
 **The place key** (`placeKey`, `placeOf`), the fixed values (`TIERS`, `SURVIVAL_LEVERS`, `RECORD_VERSION`, `SEARCHED_PLACES`) and the deaths rule (`deathsMeasurable`, `deathsLimitOf`, `runDeathsLimit`, `survivalDue`, `overDeathsLimit`) live in `src/whatif/placeKey.mjs`, which `places.mjs` re-exports, so the window and the runner share one definition. A Search anyway refused because the run is going answers 409 `{ error, busy: true }`.
 
-**The window side:** `docs/codebase/whatif-window.md`, "Search over places".
+**The window side:** `docs/codebase/whatif-window.md`, "Runs of places".
 
 **Synthetic:** the runner's `--synthetic` makes both the searches and the looks answer from the scenario. A scenario's optional `places` (`{ '<zone>#<tier>': { model fields } }`, `tools/whatif/synthetic.mjs`) gives each place its own figures.

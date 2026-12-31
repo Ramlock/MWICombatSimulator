@@ -56,6 +56,8 @@ export function createParts(plan) {
         if (stage === 'confirmation' || stage === 'base') return { kind: stage, index: 0 };
         return null;
     };
+    // A bar never goes back: the highest part of `full` it has shown.
+    const highest = (was, done, all, full) => Math.max(was ?? 0, all > 0 ? Math.min(full, (full * done) / all) : 0);
     const sameRow = (r, k) => r.kind === k.kind && r.index === k.index;
     return {
         setCandidates(n) { plan.candidates = n; },
@@ -93,7 +95,7 @@ export function createParts(plan) {
                 row.etaSeconds = progress.etaSeconds ?? null;
                 // The bar of a part never goes back: a part that runs several batches (each batch restarts its own counts) or whose planned runs grow
                 // keeps the highest fraction it has shown (`fill`, 0 to 1); the panel draws the bar from it.
-                row.fill = Math.max(row.fill ?? 0, row.runsPlanned > 0 ? Math.min(1, row.runsDone / row.runsPlanned) : 0);
+                row.fill = highest(row.fill, row.runsDone, row.runsPlanned, 1);
                 // The round being run, its phase ('search') and the stage's own totals (see race() in core.mjs): carried only
                 // when the stage reports a round, so a part of an older run keeps its shape.
                 // The runs of the round the record kept from before a stop (core.mjs ensure: progress.runsKept names its stage and round): on that row while that round runs.
@@ -101,8 +103,13 @@ export function createParts(plan) {
                 if (rk && parse(rk.stage) && sameRow(row, parse(rk.stage)) && (rk.round ?? null) === (progress.round ?? null)) row.kept = { kept: rk.kept, total: rk.total };
                 else if (row.kept && (progress.round ?? null) !== row.keptRound) delete row.kept;
                 if (row.kept) row.keptRound = progress.round ?? null;
+                // The percent bar of a race row (`ruledPct`): its changes ruled out or about at the limit; one that comes back leaves the counts, not the bar.
+                if (progress.round !== undefined) row.ruledPct = highest(row.ruledPct, (progress.stageDropped ?? 0) + (progress.stageNear ?? 0), progress.stageCandidates, 100);
                 if (progress.round !== undefined) Object.assign(row, { round: progress.round, phase: progress.phase, candidates: progress.stageCandidates ?? null, contending: progress.stageContending, paused: progress.stagePaused, dropped: progress.stageDropped, near: progress.stageNear ?? 0, back: progress.stageBack ?? 0, acceptable: progress.stageAcceptable ?? 0, separate: progress.stageSeparate ?? null, runs: progress.stageRuns, simHours: progress.stageSimHours });
             }
+            // The race row the search is still on after its race ended (`toCheck`): its winner's check is not over, and one that fails takes the race up again.
+            const on = chk ?? key;
+            if (on || progress.stage === 'done') for (const r of rows) { if (on && r.state === 'done' && r.round !== undefined && sameRow(r, on)) r.toCheck = true; else delete r.toCheck; }
             // 'stopped', 'probe' and 'start' change no row.
             for (const r of rows) if (r.state === 'done') { r.runsDone = r.runsPlanned; r.etaSeconds = 0; }
             const out = [];

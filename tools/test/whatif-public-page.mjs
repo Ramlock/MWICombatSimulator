@@ -84,7 +84,7 @@ try {
         check('the page loads at its public address, in a secure context', await t.load() && (await t.js('location.href')).startsWith(PAGE_URL) && await t.js('isSecureContext'), await t.js('location.href'));
         check('before any permission: Chrome says it would ask', await t.permission() === 'prompt', await t.permission());
         check('before any permission: the window opens on the Connect pane, the runner was sent nothing', await t.openWindow() && await t.view('connect') && asked.length === 0, JSON.stringify(asked));
-        check('before any permission: Connect is on the strip and Search places can be clicked, with the set-up closed', await t.js(`document.getElementById('buttonWhatIfStripConnect').getClientRects().length > 0 && !document.getElementById('buttonWhatIfPlaces').disabled && document.getElementById('whatIfRunnerPanes').hidden`));
+        check('before any permission: Connect is on the strip and Places can be ticked, with the set-up closed', await t.js(`document.getElementById('buttonWhatIfStripConnect').getClientRects().length > 0 && !document.getElementById('whatIfLever_places').disabled && document.getElementById('whatIfRunnerPanes').hidden`));
         const direct = await t.js(`fetch(${JSON.stringify(runnerBase.replace(/\/$/, '') + '/api/version')}, { targetAddressSpace: 'loopback' }).then(() => 'answered', (e) => e.name)`);
         check('before any permission: Chrome itself holds the page back from the runner', direct === 'TypeError' && asked.length === 0, direct + ' ' + JSON.stringify(asked));
         await t.allow('denied');

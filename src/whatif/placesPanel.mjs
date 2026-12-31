@@ -1,4 +1,4 @@
-// The What-if window's places block, DOM-free so it is tested in Node: a run of places (tools/whatif/places.mjs, driven by the runner's places job)
+// The What-if window's runs of places, DOM-free so it is tested in Node: a run of places (tools/whatif/places.mjs, driven by the runner's places job)
 // is started from the window's own request, shown live and reopened later. The window computes no figure: every number is a field of the record
 // (`GET /api/places/<id>`), drawn by panel.mjs's helpers. Code doc: docs/codebase/whatif-window.md, "Places".
 import { chip, help, fig, esc, num, pmHtml, foldLine, halfOf, whenText, cowbellsChip } from './panel.mjs';
@@ -14,7 +14,7 @@ export const PLACES_API = {
     stop: (id, want) => '/api/places/' + encodeURIComponent(id) + '/stop?want=' + want, // want: as API.stop's (panel.mjs)
     anyway: (id) => '/api/places/' + encodeURIComponent(id) + '/anyway',
 };
-export { SURVIVAL_LEVERS, placeKey, placeOf, TIERS, deathsLimitOf };
+export { SURVIVAL_LEVERS, SEARCHED_PLACES, placeKey, placeOf, TIERS, deathsLimitOf };
 
 // Every place of the picker: each planet the window's zone list offers (`planets`: [{ zone, name }], the options the Planets only test marks),
 // at every tier. Ticked by default: all of them.
@@ -56,7 +56,7 @@ export function renderSurvival(ticked, t, deathsLimit = '') {
 
 // A search, or a run of places, that can go on from what it has stored: one that was stopped, or one that failed.
 export const halted = (state) => state === 'stopped' || state === 'error';
-// The one Places button: what a click does now ('start' / 'stop' / 'resume'; null while a click is pending). On a halted run it reads Resume
+// The window's one button while it is about a run of places: what a click does now ('start' / 'stop' / 'resume'; null while a click is pending). On a halted run it reads Resume
 // while the window's places body is the one that run was started with (sentKey), or the run was reopened (no sentKey: it goes on from its own
 // saved request); Start once a setting differs.
 export function placesAction(state, pending, sentKey, keyNow) {
@@ -148,7 +148,7 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
         + chip(`<span class="whatif-chip-k">${esc(t('places.deathsLimit'))}</span> ${limit === null ? esc(t('places.deathsLimitNone')) : num(limit)}`, 'whatif-places-limit', esc(t('places.deathsLimitTip')))
         + (Number.isFinite(rec.allowance) ? chip(`<span class="whatif-chip-k">${esc(t('places.allowance'))}</span> ${num(rec.allowance)}`, '', esc(t('places.allowanceTip'))) : '')
         + (rec.cowbells === true ? cowbellsChip(t) : '')
-        + `<span class="whatif-chip whatif-places-state" data-state="${esc(rec.state)}">${esc(t('stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[rec.state] || 'idle')))}</span></div>`;
+        + `<span class="whatif-chip whatif-places-state" data-state="${esc(rec.state)}">${esc(t(rec.state === 'away' ? 'places.away' : 'stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[rec.state] || 'idle')))}</span></div>`; // away: the runner stopped answering (main.js whatIfPlacesOnShow)
     const parts = placesProgress(rec).map((p) => `<span class="whatif-places-part whatif-places-${p.mark}" data-part="${p.key}"><span class="whatif-part-mark">${MARK[p.mark]}</span> ${esc(t('places.part.' + p.key))} ${p.key === 'homeSearch' ? '' : num(p.done) + '/' + num(p.total)}</span>`).join('<span class="whatif-dim"> · </span>');
     const runs = live && Number.isFinite(live.runsPlanned) ? fig(t('places.runs'), num(live.runsDone) + ' / ' + num(live.runsPlanned)) : '';
     const progress = `<div class="whatif-places-progress" id="whatIfPlacesProgress"><span class="fw-bold">${esc(t('places.progress'))}</span> ${parts} ${runs}</div>`;
@@ -173,8 +173,8 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
     return head + progress + error + `<table class="whatif-table whatif-places-table"><thead><tr>${th}</tr></thead><tbody>${shown.map(rowHtml).join('')}</tbody>${restFold}</table>`;
 }
 
-// One entry of the "Earlier runs of places" list: when, the goal, the home place, its state.
-export const placesEntry = (r, t, zoneName) => [whenText(r.updated), t('goal.' + (r.goal === 'exp' ? 'exp' : 'profit')), r.home ? placeName(r.home, zoneName) : '', t('stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[r.state] || 'idle'))].filter(Boolean).join(' · ');
+// A run of places in the "Earlier searches" list: when, that it is one, the goal, the home place, its state.
+export const placesEntry = (r, t, zoneName) => [whenText(r.updated), t('places.runTitle'), t('goal.' + (r.goal === 'exp' ? 'exp' : 'profit')), r.home ? placeName(r.home, zoneName) : '', t('stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[r.state] || 'idle'))].filter(Boolean).join(' · ');
 
 // What an Apply on a place sets: the place's whole change from the party as it stood (home, survival, its own: the record's `ops`), and the
 // window's and the page's Zone and Tier. null for a place not searched.
@@ -183,6 +183,3 @@ export function placeApply(rec, key) {
     if (!row || row.status !== 'searched') return null;
     return { ops: row.ops ?? [], setups: rec.setups ?? null, zone: row.zone, tier: row.tier };
 }
-
-// The block's fold line (the picker and the survival ticks behind Show / Hide).
-export const placesFold = (t) => foldLine('whatIfPlacesSetup', esc(t('places.title')), esc(t('places.titleTip', { n: SEARCHED_PLACES })), t('places.show'), t('places.hide'));

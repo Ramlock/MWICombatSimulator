@@ -178,8 +178,11 @@ try {
     }
     await language('en');
     await set('selectWhatIfGoal', 'runs');
-    await click('buttonWhatIfPlaces');
+    await click('whatIfLever_places');
+    check('with Places ticked a dungeon\'s goal is refused before Start is pressed', await js(`(() => { const e = document.getElementById('whatIfPlacesGoal'); return e.getClientRects().length > 0 && e.textContent === ${JSON.stringify(texts.en.places.dungeonGoal)}; })()`));
+    await click('buttonWhatIfSearch');
     check('a run of places refuses a dungeon\'s goal and says which goal to pick', await until(`document.getElementById('whatIfMessage').textContent === ${JSON.stringify(texts.en.places.dungeonGoal)}`, 5000), await text('#whatIfMessage'));
+    await click('whatIfLever_places');
     await set('selectWhatIfGoal', 'profit');
 
     // ---- The search ----
@@ -225,7 +228,7 @@ try {
     // ---- A tier the party fails: the ability loadout of the party, ranked by the waves until the party passes ----
     await language('en');
     await set('selectWhatIfTokens', 'shop');
-    const boxes = () => js(`[...document.querySelectorAll('#whatIfLevers .form-check')].filter((r) => !r.hidden).map((r) => r.querySelector('input').value)`);
+    const boxes = () => js(`[...document.querySelectorAll('#whatIfLevers .form-check')].filter((r) => !r.hidden).map((r) => r.querySelector('input').value).filter((v) => v !== 'places')`);
     for (const goal of ['profit', 'exp', 'runs', 'tokens']) {
         await set('selectWhatIfGoal', goal);
         const b = await boxes();

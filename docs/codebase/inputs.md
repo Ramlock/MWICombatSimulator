@@ -41,6 +41,7 @@ Player DTO fields the engine reads: `staminaLevel`, `intelligenceLevel`, `attack
 ## Behaviours worth knowing
 
 - After an import a green line beside the buttons names the players it wrote, for 6 s (`src/importNote.mjs`: `importedNames` leaves out a blank slot, such as the empty tabs of a whole group's export; `#importNote` is out of the flow, so no button moves). Tests: `tools/test/import-note.mjs`, `import-popup-page.mjs`.
+- The browser's own parts (scroll bars, number arrows, open lists) follow Dark Mode: `index.html` sets `color-scheme: dark` on the root while the body has `dark-mode`, else `light` (with none, the page's own scroll bar follows the browser's theme) (test `tools/test/dark-scheme-page.mjs`).
 - Switches (`.form-switch`) that are off are dark in Dark Mode by one style rule in `index.html`; greyed out keeps Bootstrap's half opacity. Plain checkboxes are not switches and keep Bootstrap's look.
 - `selectPlayers`: `startSimulation` calls `updateNextPlayer(j)`, `updateState()`, `updateUI()` for every selected player in turn (`src/main.js:3149-3153`) so the shared module-level `player` is refilled from each tab, then `structuredClone`d.
 - Food/drink arrays on the DTO hold `Consumable` objects whose `triggers` came from `triggerMap`; because `Consumable.createFromDTO` rebuilds them from `dto.triggers` (src/combatsimulator/consumable.js:46-51), plain-object clones work.

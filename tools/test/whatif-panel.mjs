@@ -188,9 +188,14 @@ const result = {
     check('result: no running spend per player, no Spent columns', !html.includes('Spent') && !html.includes('data-num="600000"'));
     check('result: Apply on each step, "Apply 1 to n" from step 2', html.includes('data-whatif-apply="steps:1"') && html.includes('Apply 1 to 3') && html.includes('data-whatif-apply="steps:3"'));
     check('result: a single the rule does not accept is grey', /<tr class="whatif-weak"><td>Alpha<\/td><td class="chg"><span class="whatif-from">Food 2<\/span><span class="whatif-arrow">→<\/span><span class="whatif-to">cake<\/span>/.test(html));
-    check('result: grey singles sit collapsed in a hidden body behind one toggle with their count', /<tbody class="whatif-more" id="whatIfMoreSingles" hidden><tr class="whatif-weak"><td>Alpha<\/td><td class="chg"><span class="whatif-from">Food 2<\/span>/.test(html) &&
+    check('result: grey singles sit collapsed in a hidden body behind one toggle with their count', /<tbody class="whatif-more" id="whatIfMoreSingles" hidden><tr class="whatif-group" data-group="notAccepted">[^]*?<\/tr><tr class="whatif-weak"><td>Alpha<\/td><td class="chg"><span class="whatif-from">Food 2<\/span>/.test(html) &&
         !/<tbody><tr[^]*Food 2[^]*<\/tbody><tbody class="whatif-more"/.test(html) && (html.match(/data-whatif-more="whatIfMoreSingles"/g) || []).length === 1);
     check('result: "Each change alone" starts collapsed: its heading with the count chip N and its note behind a help mark, one Show toggle, the whole table (its grey rows and their toggle too) inside one hidden body', (() => { const i = html.indexOf('whatIfEachChange'), n = result.singles.length; const fold = html.slice(html.indexOf('Each change alone'), html.indexOf('data-whatif-more="whatIfEachChange"')); return html.indexOf('Each change alone') > 0 && html.indexOf('Each change alone') < html.indexOf('data-whatif-more="whatIfEachChange"') && fold.includes(`whatif-chip-n"><span data-num="${n}"`) && fold.includes('data-tip="' + locales.en.result.singlesNote) && html.includes('data-whatif-more="whatIfEachChange" data-show="Show" data-hide="Hide">Show</button>') && /<div class="whatif-more" id="whatIfEachChange" hidden><table/.test(html) && html.indexOf('whatIfMoreSingles') > html.indexOf('<div class="whatif-more" id="whatIfEachChange"') && html.indexOf('</div>', html.indexOf('data-whatif-more="whatIfMoreSingles"')) > 0 && html.indexOf('data-whatif-more="whatIfMoreSingles"') < html.indexOf('</div>', html.indexOf('data-whatif-more="whatIfMoreSingles"')) && i > 0; })());
+    // What the rows are measured against: core.mjs gives singleRows the base with the chosen foods and drinks in it, so the help says that, in each language.
+    check('result: the help of "Each change alone" says the rows are on top of the best foods and drinks', /result\.singles, notShown: result\.singlesNotShown \} = singleRows\(cands, baseOps,/.test(read('tools/whatif/core.mjs')) &&
+        locales.en.result.singlesNote.includes('on top of the best foods and drinks') && locales.pt.result.singlesNote.includes('em cima das melhores comidas e bebidas') && locales.zh.result.singlesNote.includes('在最佳食物和饮料的基础上')
+        && locales.en.result.singlesNote.includes('in a dungeon, the ability loadouts chosen') && locales.pt.result.singlesNote.includes('em uma masmorra, dos loadouts de técnicas escolhidos') && locales.zh.result.singlesNote.includes('在地下城中还包括已选的技能组合'),
+        ['en', 'pt', 'zh'].map((l) => locales[l].result.singlesNote).join(' | '));
     check('result: the cost path cell wraps (its chip in a wrap cell, the price path in the shown language)', /<td class="wrap"><span class="whatif-chip[^"]*"[^>]*>buy<\/span><\/td>/.test(html));
     check('result: unknown costs listed apart', /<table[^>]*id="whatIfApart"[^>]*>[^]*<tr><td>Beta<\/td><td>Some token item<\/td><td><span class="whatif-chip">no seller<\/span><\/td><\/tr>/.test(html));
     check('result: an older confirmation shows the party gain, the saved cost and payback', html.includes('data-num="2900"') && html.includes('data-num="450"') && html.includes('≤ 10 months'));
@@ -461,6 +466,13 @@ const result = {
     const paid = { ...free, id: 'p', desc: 'Ring paid', cost: 500, payback: 50, paybackOwn: 50 };
     const sing = panel.renderResult({ ...result, singles: [free, paid], singlesNotShown: 3 }, t);
     check('singles: the free rows come under a Free changes sub-heading and the paid under Paid changes', sing.indexOf('data-group="free"') > 0 && sing.indexOf('Ring free') > sing.indexOf('data-group="free"') && sing.indexOf('data-group="paid"') > sing.indexOf('Ring free') && sing.indexOf('Ring paid') > sing.indexOf('data-group="paid"'));
+    // The rows not accepted come after the paid ones, under a heading of their own, inside the part their toggle opens; free or paid, they are in one group.
+    const weakOnes = [{ ...free, id: 'wf', desc: 'Ring weak free', accepted: false }, { ...paid, id: 'wp', desc: 'Ring weak paid', accepted: false }];
+    for (const l of ['en', 'pt', 'zh']) for (const [what, singles] of [['after the accepted ones', [free, paid, ...weakOnes]], ['alone', weakOnes]]) {
+        const h = panel.renderResult({ ...result, singles }, (key, p = {}) => String(lookup(locales[l], key)).replace(/\{\{(\w+)\}\}/g, (_, k) => String(p[k]))), from = h.indexOf('id="whatIfMoreSingles"'), at = h.indexOf('data-group="notAccepted"');
+        check(`singles (${l}): the rows not accepted, ${what}, have one heading of their own, hidden with them`, from > 0 && at > from && (h.match(/data-group="notAccepted"/g) || []).length === 1 && h.indexOf('Ring weak free') > at && h.indexOf('Ring weak paid') > at && h.slice(at, h.indexOf('</tr>', at)).replace(/<[^>]+>/g, '').endsWith({ en: 'Changes not accepted', pt: 'Mudanças não aceitas', zh: '未被接受的改动' }[l]), h.slice(at - 80, at + 160));
+    }
+    check('singles: with every row accepted there is no such heading', !sing.includes('data-group="notAccepted"'));
     // With a round table the empty Each change alone says how many were searched and that none has the reading minimum yet; without one, the old lines.
     const yetRes = (extra) => ({ ...result, singles: [], singlesNotShown: 473, round: { round: 1, readingMin: 8 }, ...extra });
     const yetEn = txt(panel.renderResult(yetRes(), t)), yetOne = txt(panel.renderResult(yetRes({ singlesNotShown: 1 }), t)), yetSome = txt(panel.renderResult(yetRes({ singles: [free] }), t));
@@ -732,8 +744,20 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('names: an ability level and a learned book',
         L('en', 'Beta poke 5 -> 6') === 'Beta Poke 5 -> 6' && L('en', 'Beta ability 2 empty -> learn fireball 30') === 'Beta ability 2 empty -> learn Fireball 30', L('en', 'Beta ability 2 empty -> learn fireball 30'));
     check('names: an owned item, a skill and the ability order',
-        L('en', 'Beta ring ring_of_rare_find +3 -> owned ring_of_rare_find +5') === `Beta ${en.equipmentTypeNames['/equipment_types/ring']} ${en.itemNames['/items/ring_of_rare_find']} +3 -> owned ${en.itemNames['/items/ring_of_rare_find']} +5` &&
+        L('en', 'Beta ring ring_of_rare_find +3 -> owned ring_of_rare_find +5') === `Beta ${en.itemNames['/items/ring_of_rare_find']} +3 -> owned ${en.itemNames['/items/ring_of_rare_find']} +5` &&
         L('en', 'Alpha magic 60 -> 61') === 'Alpha Magic 60 -> 61' && L('en', 'Alpha ability order poke, fireball') === 'Alpha ability order Poke, Fireball', L('en', 'Alpha ability order poke, fireball'));
+    // The slot's word only where the item worn does not say it already.
+    for (const [lng, desc, want] of [
+        ['en', 'Alpha ring ring_of_rare_find +0 -> ring_of_critical_strike +0', 'Alpha Ring Of Rare Find +0 -> Ring Of Critical Strike +0'],
+        ['en', 'Alpha earrings earrings_of_gathering +1 -> earrings_of_rare_find +2', 'Alpha Earrings Of Gathering +1 -> Earrings Of Rare Find +2'],
+        ['en', 'Alpha neck necklace_of_wisdom +3 -> necklace_of_speed +3', 'Alpha Necklace Of Wisdom +3 -> Necklace Of Speed +3'],
+        ['en', 'Alpha body crimson_plate_body +3 -> +5', 'Alpha Crimson Plate Body +3 -> +5'],
+        ['en', 'Alpha head cotton_hat +2 -> +5', 'Alpha Head Cotton Hat +2 -> +5'],
+        ['en', 'Alpha ring empty -> ring_of_rare_find +0', 'Alpha Ring empty -> Ring Of Rare Find +0'],
+        ['en', 'Alpha neck necklace_of_wisdom +3 -> +4 + Alpha ring ring_of_rare_find +0 -> +1', 'Alpha Necklace Of Wisdom +3 -> +4 + Alpha Ring Of Rare Find +0 -> +1'],
+        ['pt', 'Alpha ring ring_of_rare_find +0 -> +1', `Alpha ${pt.itemNames['/items/ring_of_rare_find']} +0 -> +1`],
+        ['zh', 'Alpha ring ring_of_rare_find +0 -> +1', `Alpha ${zh.itemNames['/items/ring_of_rare_find']} +0 -> +1`],
+    ]) check(`names (${lng}): the slot word shows once: ${desc}`, panel.localizeDesc(desc, lng === 'zh' ? panel.namesFrom(zh, en) : N[lng], players) === want, panel.localizeDesc(desc, lng === 'zh' ? panel.namesFrom(zh, en) : N[lng], players));
     check('rounds: a leader\'s change reads in the game names, the player kept in front', panel.renderRounds({ round: 1, pools: [{ key: 'free', size: 1, contending: 1, paused: 0, leaders: [{ player: 'Alpha', desc: 'Alpha drink 1 stamina_coffee -> empty', cost: 0, seeds: 4, readingSeeds: 8, status: 'contending', reading: 5, low: 1, high: 9 }] }] }, t, N.en).includes(`<span class="whatif-chip">Alpha</span> <span class="whatif-from">drink 1 ${en.itemNames['/items/stamina_coffee']}</span><span class="whatif-arrow">→</span><span class="whatif-to">empty</span>`));
     // A change of several parts (a shrine row's all five) gets an arrow per part, never a raw "->" after the first one.
     { const html = panel.renderRounds({ round: 1, pools: [{ key: 'free', size: 1, contending: 1, paused: 0, leaders: [{ player: 'Alpha', desc: 'Alpha force 1 -> 2, rarity 1 -> 2, tempo 1 -> 2', cost: 0, seeds: 4, readingSeeds: 8, status: 'contending', reading: 5, low: 1, high: 9 }] }] }, t, N.en);

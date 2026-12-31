@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const imp = (p) => import(pathToFileURL(path.join(root, p)).href);
 const { createParts } = await imp('tools/whatif/progress.mjs');
+const { countsOf } = await imp('tools/whatif/rounds.mjs');
 const panel = await imp('src/whatif/panel.mjs');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const locales = Object.fromEntries(['en', 'pt', 'zh'].map((l) => [l, JSON.parse(read(`locales/${l}/common.json`)).whatIf]));
@@ -224,6 +225,25 @@ check('a single stage plan has the screen only', createParts({ stages: [{ k: 4, 
     const b = bar({ kind: 'screen', index: 0, state: 'running', round: 2, phase: 'search', candidates: 40, contending: 30, paused: 0, dropped: 10, runs: 50, simHours: 100 });
     check('bar: 10 of 40 ruled out is 25 %, drawn as a bar and a figure', b.html.includes('width: 25%') && txt(b.html).includes('25%'), b.html);
     check('bar: the header has a help mark saying it counts changes, not time', panel.renderParts({ state: 'running', progress: { parts: [{ kind: 'screen', index: 0, state: 'running', round: 1 }] } }, t).includes(t('progress.col.progressTip').replace(/'/g, '&#39;')) || panel.renderParts({ state: 'running', progress: { parts: [{ kind: 'screen', index: 0, state: 'running', round: 1 }] } }, t).includes('not time'));
+    // A change that comes back (rounds.mjs reopen, after a failed pick check) is no longer ruled out: the count falls, the bar keeps the highest part it has shown.
+    const pool = Array.from({ length: 10 }, (_, i) => ({ id: 'c' + i, player: 'Player 1', cost: { cost: 0, known: true }, groups: ['g' + i], est: { gain: 10 - i, se: 0.1, net: 10 - i, netSe: 0.1 }, k: 8, monotone: false }));
+    for (const c of pool.slice(1, 7)) { c.out = 'beaten'; c.beatenBy = [pool[0]]; }
+    const tb = createParts(plan), widthOf = (extra = {}) => { const n = countsOf(pool), ps = tb.sync({ stage: 'screen', round: 2, phase: 'search', runsDone: 1, runsPlanned: 10, stageCandidates: pool.length, stageContending: n.contending, stagePaused: n.paused, stageDropped: n.dropped, stageNear: n.near, stageRuns: 1, stageSimHours: 1, ...extra }); const r = partRows(panel.renderParts({ state: 'running', progress: { parts: ps } }, t))[0]; return { width: Number(/width: ([\d.]+)%/.exec(r.pct)[1]), dropped: Number(r.dropped) }; };
+    const first = widthOf();
+    for (const c of pool.slice(1, 5)) { c.out = undefined; c.beatenBy = undefined; } // four of the six come back
+    const back = widthOf();
+    check('bar: it does not go back when ruled-out changes come back; the Ruled out count does', first.width === 60 && first.dropped === 6 && back.dropped === 2 && back.width === 60, JSON.stringify([first, back]));
+    for (const c of pool.slice(1, 9)) c.out = 'beaten';
+    check('bar: it goes on from there once more are ruled out than ever before', widthOf().width === 80);
+    // The race has ended and its winner is under its check: the race can still resume, so the bar holds; 100 % once the check has passed (the next row starts).
+    const td = createParts(plan), step = (extra = {}) => ({ stage: 'screen', round: 2, phase: 'search', runsDone: 1, runsPlanned: 10, stageCandidates: 10, stageContending: 4, stagePaused: 0, stageDropped: 6, stageNear: 0, stageRuns: 1, stageSimHours: 1, ...extra });
+    const widthAt = (p) => { const r = partRows(panel.renderParts({ state: 'running', progress: { parts: td.sync(p) } }, t)).find((x) => x.kind === 'screen'); return Number(/width: ([\d.]+)%/.exec(r.pct)[1]); };
+    const under = { stage: 'confirming picks', checkingStage: 'screen', checkingWhat: { player: 'Player 1', desc: 'Weapon +5 -> +7' }, picksPlanned: 32, picksDone: 10 };
+    const held = [step(), step({ stageEnded: 'screen' }), under, { ...under, picksDone: 32 }, step({ round: 1, stageDropped: 2 }), step({ round: 2, stageDropped: 7 }), step({ round: 2, stageDropped: 7, stageEnded: 'screen' }), under].map(widthAt);
+    check('bar: it holds while its winner is checked, so a failed check does not take it back', held.join() === '60,60,60,60,60,70,70,70', held.join());
+    check('bar: 100 % once the check has passed and the next row runs', widthAt(step({ stage: 'greedy step 1', stageDropped: 0 })) === 100);
+    const te = createParts(plan); te.sync(step({ stageEnded: 'screen' }));
+    check('bar: 100 % when the search is done', partRows(panel.renderParts({ state: 'done', progress: { parts: te.sync({ stage: 'done' }) } }, t)).find((x) => x.kind === 'screen').pct.includes('width: 100%'));
     const w = bar({ kind: 'screen', index: 0, state: 'waiting', runsUpTo: 9 });
     check('bar: a waiting row has none', !w.html.includes('whatif-pct-in'), w.html);
 }

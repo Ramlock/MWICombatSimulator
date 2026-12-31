@@ -315,12 +315,12 @@ try {
     // The window's own zone and tier for the request (a zone and tier other than the page's).
     const windowZone = await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = s.options[4].value; s.dispatchEvent(new Event('change', { bubbles: true })); const t = document.getElementById('selectWhatIfTier'); t.value = '1'; return s.value; })()`);
     // That zone is a single monster, no planet: the three old ability boxes show there and the ability loadout does not. The first planet of the list is then picked for the next check, and the zone put back after it.
-    const shownLevers = () => js(`[...document.querySelectorAll('#whatIfLevers .form-check:not([hidden]) input')].map((i) => i.value).join()`);
+    const shownLevers = () => js(`[...document.querySelectorAll('#whatIfLevers .form-check:not([hidden]) input:not(#whatIfLever_places)')].map((i) => i.value).join()`);
     const pickZone = (v) => js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('selectWhatIfTier').value = '1'; return s.value; })()`);
     const singleShown = await shownLevers();
     check('profit on a single monster: the window shows Abilities, Ability order and New abilities, and not the ability loadout', ['abilities', 'order', 'books'].every((id) => singleShown.split(',').includes(id)) && !singleShown.split(',').includes('loadout'), singleShown);
     await pickZone(await js(`[...document.getElementById('selectWhatIfZone').options].find((o) => o.dataset.planet === '1').value`));
-    check('profit on a planet: the window shows nine levers (foods and drinks apart, the ability loadout in place of abilities, order and books, shrines last), all ticked but the ones that need an export (disabled, unticked, with a reason); no pairs or skills box', await js(`[...document.querySelectorAll('#whatIfLevers .form-check:not([hidden]) input')].map((i) => i.value).join() === 'equip,foods,drinks,owned,loadout,triggers,houses,abilitylevels,shrines' && document.getElementById('whatIfLever_shrines') && [...document.querySelectorAll('#whatIfShrineCaps input[data-shrine]')].every((i) => i.value === '') && document.getElementById('whatIfShrineCapsFrom').hidden && !document.getElementById('whatIfLever_pairs') && !document.getElementById('whatIfLever_skills') && [...document.querySelectorAll('#whatIfLevers input')].filter((i) => !i.checked).map((i) => i.value).sort().join() === 'abilities,books,owned' && ['owned', 'abilities', 'books'].every((id) => document.getElementById('whatIfLever_' + id).disabled && document.getElementById('whatIfLever_' + id).title !== '')`), await js(`JSON.stringify([...document.querySelectorAll('#whatIfLevers input')].map((i) => [i.value, i.closest('.form-check').hidden ? 'hidden' : 'shown', i.checked, i.disabled, i.title !== ''].join(' ')))`));
+    check('profit on a planet: the window shows nine levers (foods and drinks apart, the ability loadout in place of abilities, order and books, shrines last), all ticked but the ones that need an export (disabled, unticked, with a reason); no pairs or skills box', await js(`[...document.querySelectorAll('#whatIfLevers .form-check:not([hidden]) input:not(#whatIfLever_places)')].map((i) => i.value).join() === 'equip,foods,drinks,owned,loadout,triggers,houses,abilitylevels,shrines' && document.getElementById('whatIfLever_shrines') && [...document.querySelectorAll('#whatIfShrineCaps input[data-shrine]')].every((i) => i.value === '') && document.getElementById('whatIfShrineCapsFrom').hidden && !document.getElementById('whatIfLever_pairs') && !document.getElementById('whatIfLever_skills') && [...document.querySelectorAll('#whatIfLevers input:not(#whatIfLever_places)')].filter((i) => !i.checked).map((i) => i.value).sort().join() === 'abilities,books,owned' && ['owned', 'abilities', 'books'].every((id) => document.getElementById('whatIfLever_' + id).disabled && document.getElementById('whatIfLever_' + id).title !== '')`), await js(`JSON.stringify([...document.querySelectorAll('#whatIfLevers input')].map((i) => [i.value, i.closest('.form-check').hidden ? 'hidden' : 'shown', i.checked, i.disabled, i.title !== ''].join(' ')))`));
     await pickZone(windowZone);
     check('back on the single monster, the boxes are the ones it had', (await shownLevers()) === singleShown);
     check('the runner version is shown', await js(`document.getElementById('whatIfVersion').textContent.includes('test-runner')`));
@@ -1035,7 +1035,7 @@ try {
     await js(reopen);
     const entries = `[...document.getElementById('selectWhatIfResult').options].map((o) => [o.value, o.textContent])`;
     check('Earlier searches lists the stopped search, marked as stopped, beside the finished one', await until(`(() => { const e = ${entries}; return e.length === 2 && e[0][0] === 'search-stopped' && e[0][1].endsWith(' · Stopped') && e[1][0] === 'search-1' && !e[1][1].includes('Stopped'); })()`), JSON.stringify(await js(entries)));
-    check('Earlier searches shows the runner\'s ISO time as Earlier runs of places does: the local date and time to the minute', await js(`(() => { const d = new Date('2026-01-01T12:00:00.000Z'), p = (n) => String(n).padStart(2, '0'); const want = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ' · '; const e = ${entries}; return e[1][1].startsWith(want) && !/T\\d\\d:|Z/.test(e[1][1]); })()`), JSON.stringify(await js(entries)));
+    check('Earlier searches shows the runner\'s ISO time as the local date and time to the minute', await js(`(() => { const d = new Date('2026-01-01T12:00:00.000Z'), p = (n) => String(n).padStart(2, '0'); const want = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ' · '; const e = ${entries}; return e[1][1].startsWith(want) && !/T\\d\\d:|Z/.test(e[1][1]); })()`), JSON.stringify(await js(entries)));
     const listShot = async (name) => {
         // The select's own drop-down is drawn by the browser outside the page (no picture has it): for the picture it is shown as an open list (size).
         await js(`(() => { const s = document.getElementById('selectWhatIfResult'); s.size = s.options.length; s.value = 'search-stopped'; document.querySelector('#whatIfModal .modal-body').scrollTop = 0; return true; })()`);
@@ -1281,10 +1281,10 @@ try {
     try { fs.rmSync(prof, { recursive: true, force: true }); } catch {}
 }
 
-// ---- Search over places: its own fake runner (the runner's /api/places interface, docs/codebase/whatif-places.md), its own page ----
+// ---- Runs of places (the tick Places): their own fake runner (the runner's /api/places interface, docs/codebase/whatif-places.md), its own page ----
 // The record is built from the page's own planets (the picker's list), synthetic figures only. With --shots: the block mid-run and done, at 1920 and 1366 wide.
 {
-    let planets = [], rec = null, placesPosted = null, anywayPosted = null, stopsPosted = 0, searchPosted = 0, openFetched = null, holdSearch = false;
+    let planets = [], rec = null, placesPosted = null, anywayPosted = null, stopsPosted = 0, searchPosted = 0, openFetched = null, holdSearch = false, searchBody = null, down = false, others = false;
     const fig = (value, half, d, dHalf = 0) => ({ value, se: half / 2.6, lo: value - half, hi: value + half, n: 16, deathsPerPlayerHour: d, deathsLo: d - dHalf, deathsHi: d + dHalf });
     const k = (i, tier) => planets[i] + '#' + tier;
     const buildRec = (phase) => {
@@ -1305,15 +1305,17 @@ try {
     const body = (req) => new Promise((r) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => r(d ? JSON.parse(d) : null)); });
     const fake = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://x'), p = url.pathname;
+        if (down && p.startsWith('/api/')) return req.socket.destroy(); // the runner was closed
         if (p === '/api/version') return send(res, 200, TEST_VERSION);
-        if (p === '/api/search' && req.method === 'POST') { await body(req); searchPosted++; return send(res, 409, { error: 'a run of places is running', places: 'places-1' }); }
+        if (p === '/api/search' && req.method === 'POST') { searchBody = await body(req); searchPosted++; return send(res, 409, { error: 'a run of places is running', places: 'places-1' }); }
         if (p === '/api/places' && req.method === 'POST') { placesPosted = await body(req); if (holdSearch) return send(res, 409, { error: 'a search is running', running: 'search-x' }); rec = buildRec('running'); return send(res, 200, { id: 'places-1' }); }
-        if (p === '/api/places') return send(res, 200, rec ? [{ id: rec.id, state: rec.state, goal: rec.goal, home: rec.home, updated: rec.updated }] : []);
+        if (p === '/api/places') return send(res, 200, rec ? [{ id: rec.id, state: rec.state, goal: rec.goal, home: rec.home, updated: rec.updated }, ...(others ? [{ id: 'places-2', state: 'done', goal: 'profit', home: k(0, 3), updated: '2026-01-02T08:00:00Z' }] : [])] : []);
+        if (p === '/api/places/places-2') return send(res, 200, { ...buildRec('done'), id: 'places-2' });
         if (p === '/api/places/places-1') return send(res, 200, rec);
         if (p === '/api/places/places-1/stop') { stopsPosted++; if (rec.state === 'running') { setTimeout(() => { rec = { ...rec, state: 'stopped', step: null, live: null }; }, 300); return send(res, 200, { id: 'places-1', stopping: true }); } rec = buildRec('running'); return send(res, 200, { id: 'places-1', resumed: true }); }
         if (p === '/api/places/places-1/anyway') { anywayPosted = await body(req); return rec.state === 'running' ? send(res, 409, { error: 'running: stop it first, or wait for it to end', busy: true }) : send(res, 200, { id: 'places-1' }); }
         if (p.startsWith('/api/search/')) return send(res, 200, { state: 'stopped', progress: {} });
-        if (p === '/api/results') return send(res, 200, []);
+        if (p === '/api/results') return send(res, 200, others ? [{ id: 'search-9', players: ['Player 1'], goal: 'profit', finished: '2026-01-02T09:00:00Z' }] : []);
         if (p.startsWith('/api/results/')) { if (!p.endsWith('/rounds')) openFetched = p.split('/').pop(); return send(res, 200, { ...result, setups: [] }); }
         if (p.startsWith('/api/')) return send(res, 404, { error: 'not found' });
         const file = path.join(dist, p === '/' ? 'index.html' : decodeURIComponent(p));
@@ -1340,13 +1342,37 @@ try {
             fs.writeFileSync(path.join(shots, name), Buffer.from(s.data, 'base64'));
         };
         const msg = () => js(`document.getElementById('whatIfMessage').textContent`);
+        const label = `document.getElementById('buttonWhatIfSearch').textContent`, ticked = `document.getElementById('whatIfLever_places').checked`;
+        const tick = () => js(`document.getElementById('whatIfLever_places').click(), ${ticked}`);
+        const openRun = (id = 'places-1') => js(`(() => { const s = document.getElementById('selectWhatIfResult'); s.value = '${id}'; document.getElementById('buttonWhatIfLoad').click(); return s.value; })()`);
+        const shows = (id) => js(`(() => { const e = document.getElementById('${id}'); return !e.hidden && e.getClientRects().length > 0; })()`);
         await size(1920, 1080);
         await linkRunner(page, `http://127.0.0.1:${fake.address().port}`);
         await page.send('Page.navigate', { url: `http://127.0.0.1:${fake.address().port}/` });
         check('places: the What-if button shows', await until(`document.getElementById('buttonWhatIf')?.style.display === ''`, 20000));
         await js(`(() => { const f = window.fetch; window.fetch = (u, o) => String(u).includes('marketplace.json') ? Promise.resolve(new Response(JSON.stringify({ marketData: {}, timestamp: 1700000000 }), { status: 200 })) : f(u, o); return true; })()`);
         await js(`document.getElementById('buttonWhatIf').click(), true`);
-        check('places: the window opens with the places picker', await until(`document.querySelectorAll('#whatIfPlacesPicker input[data-place]').length > 0`));
+        await until(`document.querySelectorAll('#whatIfPlacesPicker input[data-place]').length > 0`);
+        const setup = async () => [await js(ticked), await shows('whatIfPlacesSetup'), await shows('whatIfPlaceUnused'), await js(`['selectWhatIfZone', 'selectWhatIfTier', 'whatIfPlanetsOnlyToggle'].map((id) => document.getElementById(id).disabled).join()`)].join(' ');
+        check('places: a tick under What to search, off by default: no picker, Zone and Tier in use', await setup() === 'false false false false,false,false', await setup());
+        await shot('places-tick-off.png');
+        await tick();
+        check('places: ticked, the picker and the survival levers show, and Zone and Tier are greyed out with a line that says why', await setup() === 'true true true true,true,true' && await shows('whatIfPlacesPicker') && await shows('whatIfSurvivalLevers'), await setup());
+        await shot('places-tick-on.png');
+        for (const lang of ['pt', 'zh']) { await js(`i18next.changeLanguage('${lang}').then(() => true)`); await shot(`places-tick-on-${lang}.png`); }
+        await js(`i18next.changeLanguage('en').then(() => true)`);
+        // A goal only a dungeon has: the refusal shows before Start is pressed, and Start still refuses.
+        const goal = (v) => js(`(() => { const g = document.getElementById('selectWhatIfGoal'); g.value = '${v}'; g.dispatchEvent(new Event('change', { bubbles: true })); return g.value; })()`);
+        // (the goals only a dungeon has are offered while the Zone field holds one, so Places is ticked over it)
+        const zone = (v) => js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+        const zoneBefore = await js(`document.getElementById('selectWhatIfZone').value`);
+        await tick(); await zone('/actions/combat/chimerical_den'); await goal('runs'); const unsaid = await shows('whatIfPlacesGoal');
+        await tick(); const said = await shows('whatIfPlacesGoal');
+        await shot('places-dungeon-goal.png');
+        await goal('profit');
+        check('places: with a goal only a dungeon has, a line says so before Start, and only while Places is ticked', said && !unsaid && !(await shows('whatIfPlacesGoal')), [said, unsaid].join());
+        await tick(); await zone(zoneBefore);
+        check('places: unticked again, the window is as it was', await setup() === 'false false false false,false,false', await setup());
         planets = await js(`[...document.getElementById('selectWhatIfZone').options].filter((o) => o.dataset.planet === '1').map((o) => o.value)`);
         const nPlaces = await js(`document.querySelectorAll('#whatIfPlacesPicker input[data-place]').length`);
         check('places: the picker is every planet of the window\'s list (the Planets only test) at T0 to T5, all ticked', planets.length >= 11 && nPlaces === planets.length * 6 && await js(`[...document.querySelectorAll('#whatIfPlacesPicker input[data-place]')].every((b) => b.checked)`), `${planets.length} planets, ${nPlaces} ticks`);
@@ -1355,28 +1381,36 @@ try {
         await js(`(() => { const t5 = document.querySelector('#whatIfPlacesPicker input[data-tier-all="5"]'); t5.click(); document.getElementById('whatIfSurvival_foods').click(); return true; })()`);
         check('places: a tier head unticks that tier on every planet, and the count follows', await js(`[...document.querySelectorAll('#whatIfPlacesPicker input[data-place$="#5"]')].every((b) => !b.checked)`) && (await js(`document.querySelector('#whatIfPlacesPicker .whatif-chip-n').textContent`)).startsWith(String(planets.length * 5)));
         // A window search while a run of places holds the runner: 409 { places }, said plainly, and the run is followed.
+        // The window's zone is a planet, so that search has a run of places' kinds of change: the two requests are compared below.
+        await js(`(() => { const s = document.getElementById('selectWhatIfZone'); s.value = ${JSON.stringify(planets[5])}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
         rec = buildRec('running');
         await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
         check('places: a window search during a run of places gets the 409 shown plainly and the run is followed', await until(`document.getElementById('whatIfMessage').textContent.startsWith('A run of places is running') && !!document.querySelector('#whatIfPlacesRun table')`) && searchPosted === 1, await msg());
-        rec = { ...buildRec('running'), state: 'done', step: null, live: null }; // that run ends: the Places button offers a new run
-        await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Search places'`);
+        rec = { ...buildRec('running'), state: 'done', step: null, live: null }; // that run ends: the button offers a new start
+        check('places: while that run goes the button is Stop for it, with Places unticked, and Start once it is over', await js(label) === 'Stop' && !(await js(ticked)) && await until(`${label} === 'Start'`), await js(label));
+        await tick();
         // A run of places posted while a search runs: 409 { running }, said plainly.
         holdSearch = true;
-        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
+        await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
         check('places: a run of places posted while a search runs gets the 409 shown plainly', await until(`document.getElementById('whatIfMessage').textContent.startsWith('A search is running')`), await msg());
         holdSearch = false;
         // The deaths limit ): a field beside the survival levers, empty (no limit) by default; anything but a positive number is refused.
         check('places: with the deaths limit empty (the default), the body sends no limit', placesPosted?.deathsLimit === null, JSON.stringify(placesPosted?.deathsLimit));
         check('places: the deaths limit field sits with the survival levers, empty, reading none', await js(`(() => { const i = document.querySelector('#whatIfSurvivalLevers #whatIfDeathsLimit'); return !!i && i.value === '' && i.placeholder === 'none'; })()`));
-        if (shots) { await js(`document.getElementById('whatIfPlacesSetup').hidden = false, true`); await shot('places-setup-deaths-limit-1920.png', '#whatIfSurvivalLevers'); await js(`document.getElementById('whatIfPlacesSetup').hidden = true, true`); }
+        if (shots) { await js(`document.getElementById('whatIfSetup').hidden = false, true`); await shot('places-setup-deaths-limit-1920.png', '#whatIfSurvivalLevers'); await js(`document.getElementById('whatIfSetup').hidden = true, true`); }
         const setLimit = (v) => js(`(() => { const i = document.getElementById('whatIfDeathsLimit'); i.value = '${v}'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
         placesPosted = null;
         await setLimit('-1');
-        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
+        await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
         check('places: a deaths limit that is not a positive number is said plainly and nothing is posted', await until(`document.getElementById('whatIfMessage').textContent.startsWith('The deaths limit must be')`) && placesPosted === null, await msg());
         await setLimit('0.3');
-        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
-        check('places: Search places posts the window\'s request with the ticked places (T5 left out) and survival levers', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop' && document.querySelector('#whatIfPlacesRun table') !== null`) && placesPosted?.request?.setups?.length === 1 && placesPosted.places.length === planets.length * 5 && placesPosted.places.every((p) => p.tier !== 5) && placesPosted.survivalLevers.join() === 'abilities,order,triggers' && placesPosted.deathsLimit === 0.3 && placesPosted.request.options?.marketplace?.timestamp === 1700000000, JSON.stringify({ n: placesPosted?.places?.length, s: placesPosted?.survivalLevers, d: placesPosted?.deathsLimit }));
+        await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
+        check('places: Start posts the window\'s request with the ticked places (T5 left out) and survival levers', await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Stop' && document.querySelector('#whatIfPlacesRun table') !== null`) && placesPosted?.request?.setups?.length === 1 && placesPosted.places.length === planets.length * 5 && placesPosted.places.every((p) => p.tier !== 5) && placesPosted.survivalLevers.join() === 'abilities,order,triggers' && placesPosted.deathsLimit === 0.3 && placesPosted.request.options?.marketplace?.timestamp === 1700000000, JSON.stringify({ n: placesPosted?.places?.length, s: placesPosted?.survivalLevers, d: placesPosted?.deathsLimit }));
+        // The request is the one the window's own search posts for the same choices; a run of places adds its three fields and nothing else.
+        check('places: the request in it is the search\'s own for the same choices, the smallest gain included', !!searchBody && JSON.stringify(placesPosted.request) === JSON.stringify(searchBody) && placesPosted.request.minGainPct === 0.1 && Object.keys(placesPosted).sort().join() === 'deathsLimit,places,request,survivalLevers', JSON.stringify([Object.keys(placesPosted), { ...placesPosted.request, setups: 0 }, { ...searchBody, setups: 0 }]));
+        await tick();
+        check('places: unticked while the run goes, the button is still that run\'s Stop', await js(label) === 'Stop' && !(await js(ticked)));
+        await tick();
         const table = () => js(`[...document.querySelectorAll('#whatIfPlacesRun tbody tr')].slice(0, 4).map((r) => [...r.cells].slice(0, 6).map((c) => c.textContent.trim()).join(' | '))`);
         const rows = await table();
         check('places: the table follows the record: home first, then the second look\'s order; figures as value ± range; deaths per player-hour', rows.length === 4 && /home, done \| 2,600k ± 100k \| 0(\.0)? \| 1 \| 95M/.test(rows[0]) && /searched \| 3,000k ± 200k \| 0.1 \| 2 \| 120M/.test(rows[1]) && /survival search \| 1,000k ± 100k \| 3.8/.test(rows[2]) && /dropped: best case 1,800k < 2,400k/.test(rows[3]), JSON.stringify(rows));
@@ -1396,10 +1430,10 @@ try {
         check('places: Hide closes them again', fs0.seen === 6 && fs0.word === 'Show', JSON.stringify(fs0));
         await runsTo(12);
         const limitChip = () => js(`document.querySelector('#whatIfPlacesRun .whatif-places-limit')?.textContent ?? ''`);
-        const noPlaceholder = `!document.querySelector('#whatIfPlacesRun .whatif-chip-warn') && !/placeholder value|valor provisório|占位/i.test(document.getElementById('whatIfPlaces').innerHTML)`;
+        const noPlaceholder = `!document.querySelector('#whatIfPlacesRun .whatif-chip-warn') && !/placeholder value|valor provisório|占位/i.test(document.getElementById('whatIfPlacesRun').innerHTML)`;
         check('places: the run\'s chip shows its deaths limit, none by default, in no warning style; no placeholder text anywhere', /Deaths limit\s*none/.test(await limitChip()) && await js(noPlaceholder), await limitChip());
         check('places: the progress line shows the looks, the survival searches and the searches, with the running look\'s runs', /First look\s*\d+\/\d+.*Survival searches\s*0\/1.*Searches\s*1\/\d+.*runs\s*12 \/ 48/.test(await js(`document.getElementById('whatIfPlacesProgress').textContent`)), await js(`document.getElementById('whatIfPlacesProgress').textContent`));
-        check('places: the Places button reads Stop while it runs', (await js(`document.getElementById('buttonWhatIfPlaces').textContent`)) === 'Stop');
+        check('places: the button reads Stop while it runs', (await js(`document.getElementById('buttonWhatIfSearch').textContent`)) === 'Stop');
         const headChip = `document.getElementById('whatIfState').dataset.state + ':' + document.getElementById('whatIfState').textContent`;
         check('places: while the window follows a running run of places, the title bar\'s state chip reads Searching, not the inner search\'s Stopped by you', (await js(headChip)) === 'searching:Searching', await js(headChip));
         await shot('places-midrun-1920.png');
@@ -1408,26 +1442,45 @@ try {
         // Search anyway while it runs: 409 { busy }, said plainly.
         await js(`document.querySelector('#whatIfPlacesRun [data-place-anyway]')?.removeAttribute('disabled'), document.querySelector('#whatIfPlacesRun [data-place-anyway]')?.click(), true`);
         check('places: Search anyway while the run goes gets its 409 shown plainly', await until(`document.getElementById('whatIfMessage').textContent.startsWith('The run is still going')`) && anywayPosted?.place === k(2, 2), await msg());
+        // One list, newest first: both kinds. An earlier run of places opened while one goes: its record, the button still the running one's, and the way back.
+        others = true;
+        await js(`document.querySelector('#whatIfModal .btn-close').click(), true`); await until(`!document.getElementById('whatIfModal').classList.contains('show')`);
+        await js(`document.getElementById('buttonWhatIf').click(), true`);
+        const list = () => js(`[...document.getElementById('selectWhatIfResult').options].map((o) => o.value + (o.textContent.includes('Run of places') ? ' (places)' : '')).join(' ')`);
+        check('places: Earlier searches holds both kinds, newest first, and says which are runs of places', await until(`document.getElementById('selectWhatIfResult').options.length === 3`) && await list() === 'places-1 (places) search-9 places-2 (places)', await list());
+        const run = `document.getElementById('whatIfPlacesRun').dataset.run`;
+        await until(`${label} === 'Stop'`); await openRun('places-2');
+        check('places: another run opened while one goes is on show, the button still Stop, with the way back', await until(`${run} === 'places-2'`) && await js(label) === 'Stop' && await shows('whatIfBack'), await js(run));
+        await js(`document.getElementById('buttonWhatIfBack').click(), true`);
+        check('places: the way back shows the running one', await until(`${run} === 'places-1'`) && !(await shows('whatIfBack')), await js(run));
+        others = false;
+        // The runner is closed while the run goes: what it had stays, the window says so, and the run is followed again once it answers.
+        down = true;
+        check('places: the runner goes away: the window says so, the table stays, its chip says the runner is not connected', await until(`document.getElementById('whatIfMessage').textContent.startsWith('The runner does not answer. The run of places keeps')`) && await js(`document.querySelector('#whatIfPlacesRun .whatif-places-state').textContent === 'runner not connected' && !!document.querySelector('#whatIfPlacesRun table')`), await msg());
+        check('places: the tick is off and greyed out, needing the runner, and Start is there for a search in the page', await until(`document.getElementById('whatIfLever_places').disabled && !${ticked} && document.getElementById('whatIfLever_places').closest('.form-check').dataset.off === 'needs the runner' && ${label} === 'Start'`) && !(await shows('whatIfPlacesSetup')), await js(label));
+        await shot('places-no-runner.png');
+        down = false;
+        check('places: the runner is back: the tick comes back as it was, the run goes on and the message is gone', await until(`${ticked} && !document.getElementById('whatIfLever_places').disabled && ${label} === 'Stop' && document.querySelector('#whatIfPlacesRun .whatif-places-state').dataset.state === 'running' && document.getElementById('whatIfMessage').textContent === ''`, 15000), await msg());
         // Stop, then Resume.
-        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
-        check('places: Stop reads Stopping at once, then Resume once the run reads stopped', (await js(`document.getElementById('buttonWhatIfPlaces').textContent`)) === 'Stopping…' && await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Resume'`) && stopsPosted === 1);
+        await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
+        check('places: Stop reads Stopping at once, then Resume once the run reads stopped', (await js(`document.getElementById('buttonWhatIfSearch').textContent`)) === 'Stopping…' && await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Resume'`) && stopsPosted === 1);
         check('places: the run stopped by the user: the title bar\'s state chip reads Stopped by you', (await js(headChip)).startsWith('stopped:'), await js(headChip));
-        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
-        check('places: Resume continues the same run (the stop endpoint again, no new run posted) and reads Stop', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 2);
+        await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
+        check('places: Resume continues the same run (the stop endpoint again, no new run posted) and reads Stop', await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Stop'`) && stopsPosted === 2);
         // A run that failed: its error shows, and the button resumes it as a stopped one.
         rec = { ...buildRec('running'), state: 'error', error: 'look first exited 1: boom', step: null, live: null };
-        check('places: a run that failed shows its error and reads Resume', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Resume'`) && await js(`document.getElementById('whatIfPlacesRun').textContent.includes('look first exited 1: boom')`), await js(`document.getElementById('buttonWhatIfPlaces').textContent`));
+        check('places: a run that failed shows its error and reads Resume', await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Resume'`) && await js(`document.getElementById('whatIfPlacesRun').textContent.includes('look first exited 1: boom')`), await js(`document.getElementById('buttonWhatIfSearch').textContent`));
         placesPosted = null;
-        await js(`document.getElementById('buttonWhatIfPlaces').click(), true`);
-        check('places: Resume on it goes on with the same run, no new one posted', await until(`document.getElementById('buttonWhatIfPlaces').textContent === 'Stop'`) && stopsPosted === 3 && placesPosted === null, String(stopsPosted));
+        await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
+        check('places: Resume on it goes on with the same run, no new one posted', await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Stop'`) && stopsPosted === 3 && placesPosted === null, String(stopsPosted));
         // Done: Apply sets the changes and the window's and page's Zone and Tier; Open shows the place's search; Search anyway goes through.
         rec = buildRec('done');
-        check('places: the done run reads Done and offers Search places again', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done' && document.getElementById('buttonWhatIfPlaces').textContent === 'Search places'`));
+        check('places: the done run reads Done and offers Start again', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done' && document.getElementById('buttonWhatIfSearch').textContent === 'Start'`));
         check('places: the title bar\'s state chip reads Done with the done run', (await js(headChip)) === 'done:Done', await js(headChip));
         check('places: a run with a deaths limit set shows it; a place still over it after its survival search reads dies, its deaths in red', /Deaths limit\s*0.5/.test(await limitChip()) && await js(`document.querySelector('#whatIfPlacesRun [data-place-row="${k(1, 5)}"]').cells[3].classList.contains('whatif-loss') && !document.querySelector('#whatIfPlacesRun [data-place-row="${k(0, 4)}"]').cells[3].classList.contains('whatif-loss')`), await limitChip());
         const outside = `document.querySelector('#whatIfPlacesRun [data-place-row="${k(3, 0)}"]')`;
         check('places: a place outside the 5 best shows that reason, its look\'s figure and Search anyway', await js(`(() => { const r = ${outside}; return r.cells[1].textContent.trim() === 'not among the 5 best' && r.cells[2].textContent.trim() === '900k ± 100k' && !!r.querySelector('[data-place-anyway]:not([disabled])'); })()`), await js(`${outside}.textContent`));
-        check('places: the block\'s help says only the 5 best are searched', await js(`document.getElementById('whatIfPlaces').innerHTML.includes('only the 5 best')`));
+        check('places: the tick\'s help says only the 5 best are searched', await js(`document.getElementById('whatIfLever_places').closest('.form-check').querySelector('.whatif-help').dataset.tip.includes('only the 5 best')`));
         await shot('places-done-1920.png');
         if (shots) { // the picture of a finished run: 5 searched places beside home, the rest outside them; made-up figures
             const done = buildRec('done');
@@ -1438,7 +1491,7 @@ try {
                 else row.second = fig(1.5e6 - i * 2e4, 1e5, 0);
             });
             rec = done;
-            await js(`document.getElementById('buttonWhatIfPlacesLoad').click(), true`);
+            await openRun();
             await until(`document.querySelectorAll('#whatIfPlacesRun [data-place-open]').length === 6`);
             await shot('places-top5.png', '#whatIfPlacesRun');
             await js(`(() => { const st = document.createElement('style'); st.id = 'shotRows'; st.textContent = '#whatIfPlacesRest tr:nth-child(n+9) { display: none }'; document.head.append(st); return true; })()`); // the first 8 of the rest
@@ -1447,7 +1500,7 @@ try {
             await pressFold();
             await js(`document.getElementById('shotRows').remove(), true`);
             rec = buildRec('done');
-            await js(`document.getElementById('buttonWhatIfPlacesLoad').click(), true`);
+            await openRun();
             await until(`document.querySelectorAll('#whatIfPlacesRun [data-place-open]').length === 2`);
         }
         await shot('places-run-chip-limit-1920.png', '#whatIfPlacesRun .whatif-h');
@@ -1461,20 +1514,20 @@ try {
         anywayPosted = null;
         await js(`document.querySelector('#whatIfPlacesRun [data-place-anyway="${k(1, 5)}"]').click(), true`);
         check('places: Search anyway on a place that dies posts it and says so', await until(`document.getElementById('whatIfMessage').textContent.includes('will get the full search')`) && anywayPosted?.place === k(1, 5), await msg());
-        check('places: the earlier runs list holds the run', (await js(`document.getElementById('selectWhatIfPlacesRun').options.length`)) === 1);
+        check('places: Earlier searches holds the run', await until(`[...document.getElementById('selectWhatIfResult').options].map((o) => o.value).join() === 'places-1'`));
         // A record written before the deaths rule (version 1: threshold 0.5 and its old flag), reopened: it shows the limit it ran by, no placeholder text.
         const oldRec = { ...buildRec('running'), state: 'stopped', step: null, live: null, version: 1, threshold: 0.5, ['threshold' + 'Placeholder']: true };
         delete oldRec.deathsLimit; rec = oldRec;
-        await js(`document.getElementById('buttonWhatIfPlacesLoad').click(), true`);
+        await openRun();
         check('places: an old record reopens with the limit it ran by (0.5) and no placeholder text', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'stopped'`) && /Deaths limit\s*0.5/.test(await limitChip()) && await js(noPlaceholder), await limitChip());
         rec = buildRec('done');
-        await js(`document.getElementById('buttonWhatIfPlacesLoad').click(), true`);
+        await openRun();
         await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done'`);
         check('places: the block is dark (the table on the window\'s dark background)', await js(`getComputedStyle(document.querySelector('#whatIfModal .modal-content')).backgroundColor !== 'rgb(255, 255, 255)' && document.body.classList.contains('dark-mode')`));
         // Strings in pt and zh: the block draws again in the new language.
-        for (const [lang, word] of [['pt', 'Buscar locais'], ['zh', '搜索地点']]) {
+        for (const [lang, name, start] of [['pt', 'Locais', 'Iniciar'], ['zh', '地点', '开始']]) {
             await js(`i18next.changeLanguage('${lang}'), true`);
-            check(`places: the block follows the language (${lang})`, await until(`document.getElementById('buttonWhatIfPlaces').textContent === '${word}' && !document.getElementById('whatIfPlaces').textContent.includes('places.')`));
+            check(`places: the tick and the run follow the language (${lang})`, await until(`document.getElementById('whatIfLever_places').closest('.form-check').textContent.includes('${name}') && ${label} === '${start}' && !/places\\./.test(document.getElementById('whatIfPlacesRun').textContent + document.getElementById('whatIfPlacesSetup').textContent)`), await js(label));
         }
         page.close();
     } finally { await chrome3.close(); fake.close(); try { fs.rmSync(prof3, { recursive: true, force: true }); } catch {} }

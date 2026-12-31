@@ -54,10 +54,10 @@ import { leverShown as whatIfLeverShown, noList as whatIfNoLoadoutList, chartRou
 import { dungeonsOf, goalWord as whatIfGoalWord, isDungeonGoal } from "./whatif/dungeonPanel.mjs";
 import { fillZones as whatIfFillZones, nameZoneGroups as whatIfNameZoneGroups, fitPlaceFields as whatIfFitPlaceFields, pageZone as whatIfPageZone, pickedMaxTier as whatIfPickedMaxTier, setPagePlace as whatIfSetPagePlace, tokensPicked as whatIfTokensPicked } from "./whatif/placeFields.mjs";
 import { POLL_MS as WHATIF_POLL_MS, FAST_POLL_MS as WHATIF_FAST_POLL_MS, searchBody as whatIfSearchBody, whenText as whatIfWhenText, paybackText as whatIfPaybackText } from "./whatif/panel.mjs";
-import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, halted as whatIfHalted, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, placesFold as whatIfPlacesFold, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
+import { PLACES_API, SURVIVAL_LEVERS as WHATIF_SURVIVAL_LEVERS, SEARCHED_PLACES as WHATIF_SEARCHED_PLACES, allPlaces as whatIfAllPlaces, placesBody as whatIfPlacesBody, placesKey as whatIfPlacesKey, renderPicker as whatIfRenderPicker, renderSurvival as whatIfRenderSurvival, placesAction as whatIfPlacesAction, halted as whatIfHalted, renderPlacesRun as whatIfRenderPlacesRun, placesEntry as whatIfPlacesEntry, placeApply as whatIfPlaceApply, deathsLimitOf as whatIfDeathsLimitOf } from "./whatif/placesPanel.mjs";
 import { createChartHost as whatIfCreateCharts, endedStages as whatIfEndedStages, shownCharts as whatIfShownCharts } from "./whatif/chartView.mjs";
 import { RUNNER_DOWNLOAD_URL, RUNNER_ZIP_URL } from "./whatif/runnerDownload.mjs";
-import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress } from "./whatif/runnerLink.mjs";
+import { PAGE_URL, RUNNER_URL, RUNNER_TIMEOUT_MS, RUNNER_RETRY_MS, PERMISSION_NAMES as RUNNER_PERMISSION_NAMES, onOpen as runnerOnOpen, afterProbe as runnerAfterProbe, engineDiffers as runnerEngineDiffers, engineOf as runnerEngineOf, siteSettingsAddress as runnerSiteSettingsAddress, placesUsable as runnerPlacesUsable } from "./whatif/runnerLink.mjs";
 import { talismanViewHtml } from "./talismanView.mjs";
 import { abilityExpRows, abilityExpHtml } from "./abilityExp.mjs";
 import { damageRows } from "./damageRows.mjs";
@@ -4253,8 +4253,10 @@ function whatIfDrawNoAbilities() {
     whatIfShowNotice();
 }
 function whatIfShowNotice() {
-    const box = document.getElementById('whatIfNoAbilities');
-    box.hidden = !box.childNodes.length || whatIf.state === 'running' || !!whatIf.pending;
+    const box = document.getElementById('whatIfNoAbilities'), busy = whatIf.state === 'running' || !!whatIf.pending || whatIfPlacesBusy();
+    box.hidden = !box.childNodes.length || busy;
+    // A goal only a dungeon has, with Places ticked: Start would refuse it, and this says so before it is pressed.
+    document.getElementById('whatIfPlacesGoal').hidden = busy || !whatIfPlacesOn() || !isDungeonGoal(document.getElementById('selectWhatIfGoal').value);
 }
 
 // The name each player tab is shown under in the window and in the search: the character name the slot's import carried
@@ -4385,7 +4387,7 @@ const whatIfTimedOut = (err) => err?.name === 'TimeoutError';
 // kept so that a language change words it again (whatIfDrawMessage).
 const whatIfSaid = (key, params) => ({ key, params });
 // What a request to `host` that threw, and a refusal, say.
-const whatIfGone = (host) => whatIfSaid(host === 'page' ? 'pageFailed' : 'runnerGone');
+const whatIfGone = (host) => whatIfSaid(host === 'page' ? 'pageFailed' : whatIf.pl.following && whatIf.pl.status?.state === 'running' ? 'places.gone' : 'runnerGone');
 const whatIfRefusal = (body) => (body.otherTab ? whatIfSaid('otherTab') : body.storeFull ? whatIfSaid('storeFull') : body.error || whatIfSaid('runnerError'));
 function whatIfMessage(message) { whatIf.message = message || ''; whatIfDrawMessage(); }
 function whatIfDrawMessage() {
@@ -4444,7 +4446,8 @@ function whatIfRenderSetup() {
     const prevDisabled = new Set(WHATIF_EXPORT_LEVERS.filter((id) => { const old = document.getElementById('whatIfLever_' + id); return !old || old.disabled; }));
     const checked = levers.childElementCount ? new Set([...levers.querySelectorAll('input:checked')].map((i) => i.value)) : new Set(WHATIF_LEVERS.filter((l) => l.def).map((l) => l.id));
     levers.replaceChildren();
-    for (const lever of WHATIF_LEVERS) {
+    // Places is a tick like the others, but no kind of change: it says where to search (whatIfDrawPlacesTick draws its state).
+    for (const lever of [...WHATIF_LEVERS, { id: 'places' }]) {
         const row = document.createElement('div');
         row.className = 'form-check';
         const input = document.createElement('input');
@@ -4463,25 +4466,26 @@ function whatIfRenderSetup() {
         const helpMark = document.createElement('span');
         helpMark.className = 'whatif-help';
         helpMark.tabIndex = 0;
-        helpMark.dataset.tip = whatIfT('lever.' + lever.id + '.desc');
+        helpMark.dataset.tip = whatIfT('lever.' + lever.id + '.desc', { n: WHATIF_SEARCHED_PLACES });
         helpMark.textContent = '?';
-        row.dataset.off = whatIfT('needsExport');
+        row.dataset.off = whatIfT(lever.id === 'places' ? 'places.needsRunnerBadge' : 'needsExport');
         row.append(input, label, helpMark);
         levers.append(row);
     }
     whatIfApplyExportLevers(prevDisabled);
-    whatIfShowLevers();
+    whatIfDrawPlacesTick(); // and the boxes that show (whatIfShowLevers)
     whatIfDrawShrineCaps();
 }
 // The boxes follow the goal and the zone (loadoutPanel.mjs leverShown). A hidden box keeps its tick for when it shows again, and is not searched.
-function whatIfAt() { return { goal: document.getElementById('selectWhatIfGoal').value, planet: document.getElementById('selectWhatIfZone').selectedOptions[0]?.dataset.planet === '1', dungeon: whatIfPickedMaxTier() !== null }; }
+// With Places ticked the search is on planets, whatever zone the window's field holds.
+function whatIfAt() { return whatIfPlacesOn() ? { goal: document.getElementById('selectWhatIfGoal').value, planet: true, dungeon: false } : { goal: document.getElementById('selectWhatIfGoal').value, planet: document.getElementById('selectWhatIfZone').selectedOptions[0]?.dataset.planet === '1', dungeon: whatIfPickedMaxTier() !== null }; }
 function whatIfShowLevers() {
     whatIfFitPlaceFields(); // the tiers, goals and token setting the picked place has
-    for (const input of document.querySelectorAll('#whatIfLevers input')) input.closest('.form-check').hidden = !whatIfLeverShown(input.value, whatIfAt());
+    for (const input of document.querySelectorAll('#whatIfLevers input:not(#whatIfLever_places)')) input.closest('.form-check').hidden = !whatIfLeverShown(input.value, whatIfAt());
     whatIfDrawNoAbilities();
 }
 // The ticked kinds of change a search at `at` (whatIfAt's shape) looks at: the boxes that show there.
-function whatIfTicked(at = whatIfAt()) { return [...document.querySelectorAll('#whatIfLevers input:checked')].map((i) => i.value).filter((id) => whatIfLeverShown(id, at)); }
+function whatIfTicked(at = whatIfAt()) { return [...document.querySelectorAll('#whatIfLevers input:checked:not(#whatIfLever_places)')].map((i) => i.value).filter((id) => whatIfLeverShown(id, at)); }
 
 // The guild's level of each combat shrine (the search's --shrine-cap, one per shrine): one field per shrine, named by the game's shrine name in the
 // shown language, empty = the game's maximum; typed values survive a redraw. A field the user has not typed into is filled from the ticked players'
@@ -4585,7 +4589,7 @@ function whatIfShowResult(result, running = false, loaded = false) {
 // The setup and the result are separate areas: once a search runs or a result shows, the setup folds into one bar of chips (goal, zone and tier,
 // each player's budget, the payback limit, the ticked kinds of change), whose button opens it again.
 function whatIfShowSetup() {
-    const shown = !!(whatIf.result || whatIf.status);
+    const run = whatIfPlacesOnShow(), shown = !!(whatIf.result || whatIf.status || run);
     document.getElementById('whatIfSetup').hidden = shown && !whatIf.setupOpen;
     const bar = document.getElementById('whatIfSummary');
     bar.hidden = !shown;
@@ -4596,6 +4600,8 @@ function whatIfShowSetup() {
     // watched search, the report's `request` for one put on show from "Earlier searches"; tools/whatif/runner/server.mjs requestShown), whoever started
     // it. The page form only when no search or report is on show, or the runner sent none (an older runner or report). One settings shape for both.
     const req = whatIf.resultLoaded ? whatIf.result?.request : whatIf.status?.request;
+    // A run of places with no search of its own on show yet: what its record says (its goal and how many places).
+    if (!req && run && !whatIf.result && !whatIf.status) { document.getElementById('whatIfSummaryChips').replaceChildren(chip(whatIfT('goalLabel'), whatIfT('goal.' + whatIfGoalWord(run.goal))), chip(whatIfT('lever.places.name'), formatNumber(run.places.length))); return; }
     const budgetInputs = [...document.querySelectorAll('#whatIfBudgets input[data-player]')];
     const s = req ?? { goal: document.getElementById('selectWhatIfGoal').value, zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value,
         budgets: Object.fromEntries(budgetInputs.map((i) => [i.dataset.player, whatIfBudgetValue(i)])), players: budgetInputs.map((i) => i.dataset.player),
@@ -4668,7 +4674,7 @@ const WHATIF_STATE_CHIP = { running: 'searching', stopped: 'stopped', done: 'don
 function whatIfDrawState() {
     const pl = whatIf.pl;
     if (whatIf.state === 'running') whatIf.cutId = null;
-    const key = whatIf.pending || (pl?.following ? pl.pending || WHATIF_STATE_CHIP[pl.status?.state] : WHATIF_STATE_CHIP[whatIf.state]) || 'idle';
+    const key = whatIf.pending || pl.pending || (pl.following ? WHATIF_STATE_CHIP[whatIfPlacesState()] : WHATIF_STATE_CHIP[whatIf.state]) || 'idle';
     whatIfSetState(key, key === 'stopped' && !pl?.following && whatIf.cutId !== null && whatIf.cutId === whatIf.searchId ? 'state.stopped' : undefined);
 }
 function whatIfSetState(key, text = 'stateChip.' + key) {
@@ -4686,8 +4692,9 @@ function whatIfAway() {
     return whatIf.away;
 }
 // The line over the report with the button back to the watched search.
-function whatIfDrawBack() { document.getElementById('whatIfBack').hidden = !(whatIf.resultLoaded && whatIf.away?.live && whatIf.away.id === whatIf.searchId); }
+function whatIfDrawBack() { document.getElementById('whatIfBack').hidden = !whatIf.pl.shown && !(whatIf.resultLoaded && whatIf.away?.live && whatIf.away.id === whatIf.searchId); }
 function whatIfBackToSearch() {
+    if (whatIf.pl.shown) { whatIf.pl.shown = null; whatIfDrawPlacesRun(); } // the run of places that goes
     const own = whatIf.away;
     if (!own) return;
     Object.assign(whatIf, { away: null, round: own.round, rounds: own.rounds, roundsFor: own.id, roundsLoaded: null });
@@ -4732,8 +4739,11 @@ function whatIfShowStatus(status) {
     whatIfShowSetup();
 }
 
+// Which kind of run the one button is about, 'search' or 'places': the one that runs, or whose click is still to show, whatever the tick says now; with none, the kind
+// the tick says. A run of places first: its own searches run in whatIf.state too.
+const whatIfKind = () => (whatIfPlacesBusy() ? 'places' : whatIf.state === 'running' || whatIf.pending ? 'search' : whatIfPlacesOn() ? 'places' : 'search');
 // The one Start / Stop button (#buttonWhatIfSearch): this function is the one place that decides its label, its look and what a click does,
-// from the window's search state, and returns that action ('start' / 'stop' / 'resume', null while a click is pending). Start (btn-primary)
+// from the state of the run it is about (whatIfKind), and returns { kind, action } ('start' / 'stop' / 'resume', null while a click is pending; a run of places: placesAction). Start (btn-primary)
 // when no search runs; Starting, disabled, from the click until the runner reports the search; Stop (btn-outline-danger) while it runs;
 // Stopping, disabled, from the click until it reads stopped. On a stopped or failed search it reads Resume while the window's settings are still the
 // ones that search was started with (whatIf.sentKey, settingsKey in panel.mjs: the request without its prices), and a click continues it with
@@ -4741,8 +4751,9 @@ function whatIfShowStatus(status) {
 // search reads Start. whatIf.pending is the click not yet shown ('starting' / 'stopping'); a failed start or stop clears it, so the button is
 // back to what it was. It also redraws the title bar's state chip (whatIfDrawState) from the same state, so the two never disagree.
 function whatIfDrawSearchButton() {
-    const button = document.getElementById('buttonWhatIfSearch'), pending = whatIf.pending, state = whatIf.state;
-    const action = pending ? null : state === 'running' ? 'stop' : whatIfHalted(state) && (whatIf.host === 'page' || whatIf.view === 'search') && whatIf.sentKey !== null && whatIf.sentKey === (whatIfSettingsKeyNow() ?? '') ? 'resume' : 'start';
+    const button = document.getElementById('buttonWhatIfSearch'), kind = whatIfKind(), p = whatIf.pl, pending = kind === 'places' ? p.pending : whatIf.pending, state = whatIf.state, plState = whatIfPlacesState();
+    const action = kind === 'places' ? whatIfPlacesAction(plState, pending, p.sentKey, whatIfHalted(plState) && p.sentKey ? whatIfPlacesKeyNow() : null)
+        : pending ? null : state === 'running' ? 'stop' : whatIfHalted(state) && (whatIf.host === 'page' || whatIf.view === 'search') && whatIf.sentKey !== null && whatIf.sentKey === (whatIfSettingsKeyNow() ?? '') ? 'resume' : 'start';
     const look = pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     button.textContent = whatIfT(pending || action);
     button.disabled = !!pending;
@@ -4750,7 +4761,7 @@ function whatIfDrawSearchButton() {
     button.classList.toggle('btn-outline-danger', look === 'stop');
     whatIfShowNotice();
     whatIfDrawState();
-    return action;
+    return { kind, action };
 }
 
 // The window's settings as a start would send them, without the prices (null when a start would refuse them).
@@ -4761,9 +4772,9 @@ function whatIfSettingsKeyNow() {
 
 // A click on the one button does what it reads (whatIfDrawSearchButton decides it).
 function whatIfSearchButton() {
-    const action = whatIfDrawSearchButton();
-    if (action === 'stop' || action === 'resume') whatIfStopOrResume();
-    else if (action === 'start') whatIfStart();
+    const { kind, action } = whatIfDrawSearchButton(), places = kind === 'places';
+    if (action === 'stop' || action === 'resume') (places ? whatIfPlacesStopOrResume : whatIfStopOrResume)();
+    else if (action === 'start') (places ? whatIfPlacesStart : whatIfStart)();
 }
 
 function whatIfStopWatching() {
@@ -4888,6 +4899,7 @@ async function whatIfPostSearch() {
     const read = whatIfReadSettings(true);
     if (read.message) { whatIfMessage(read.message); return; }
     whatIfClearResult();
+    whatIfPlacesLeave();
     const body = await whatIfPricedRequest(read.params);
     if (!body) return;
     const host = whatIf.view === 'search' ? 'runner' : 'page'; // the runner when one is connected; one too old for this page starts nothing
@@ -4895,7 +4907,7 @@ async function whatIfPostSearch() {
         const { ok, body: answer } = await whatIfRequest(host, WHATIF_API.search, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         // whatIf.sentKey: the settings this search was started with, so a stop of it offers Resume while they stay the same.
         if (ok) { whatIf.sentKey = whatIfSettingsKey(read.params); whatIfWatch(answer.id, host); }
-        else if (answer.places) { whatIfMessage(whatIfSaid('places.placesRunning')); whatIfPlacesFollow(answer.places); } // a run of places holds the runner: the window follows it
+        else if (answer.places) { whatIfMessage(whatIfSaid('places.placesRunning')); whatIfPlacesFollow(answer.places, false); } // a run of places holds the runner: the window follows it
         else if (answer.id) { whatIf.sentKey = null; whatIfMessage(whatIfSaid('alreadyRunning')); whatIfWatch(answer.id, host); }
         else whatIfMessage(whatIfRefusal(answer));
     } catch (err) { whatIfMessage(whatIfGone(host)); }
@@ -4921,26 +4933,29 @@ async function whatIfStopOrResume() {
     } catch (err) { failed(whatIfGone(whatIf.host)); }
 }
 
-// "Earlier searches": this page's searches and, while a runner is connected, its own (finished and stopped, one list, newest first; each entry with its host),
-// kept in whatIf.earlier so a language change redraws it. A host that does not answer keeps the entries it had (the Start button reports it).
+// "Earlier searches": this page's searches and, while a runner is connected, its searches and its runs of places (finished and stopped, one list, newest first; each entry with
+// its host and its kind, 'search' or 'places'), kept in whatIf.earlier so a language change redraws it. A host that does not answer keeps the entries it had (the Start button
+// reports it). A run of places that runs is followed, unless the window follows one already or a search runs in this page.
 async function whatIfLoadList() {
     const turn = ++whatIf.listTurn;
-    const read = async (host) => {
-        try { const { ok, body } = await whatIfRequest(host, WHATIF_API.results); if (ok && Array.isArray(body)) return body.map((r) => ({ ...r, host })); }
+    const read = async (host, kind = 'search') => {
+        try { const { ok, body } = await whatIfRequest(host, kind === 'places' ? PLACES_API.list : WHATIF_API.results); if (ok && Array.isArray(body)) return body.map((r) => ({ ...r, host, kind, finished: kind === 'places' ? r.updated : r.finished })); }
         catch (err) { /* kept below */ }
-        return whatIf.earlier.filter((r) => r.host === host);
+        return whatIf.earlier.filter((r) => r.host === host && r.kind === kind);
     };
-    const lists = await Promise.all([read('page'), whatIfConnected() ? read('runner') : []]);
+    const lists = await Promise.all([read('page'), ...(whatIfConnected() ? [read('runner'), read('runner', 'places')] : [])]);
     if (turn !== whatIf.listTurn) return; // a newer read is on its way
     whatIf.earlier = lists.flat().sort((a, b) => (a.finished < b.finished ? 1 : -1));
     whatIfDrawList();
+    const running = whatIf.earlier.find((r) => r.kind === 'places' && r.state === 'running');
+    if (running && whatIfConnected() && !whatIf.pl.watch && !whatIfPageRuns()) whatIfPlacesFollow(running.id);
 }
 
 // A search that ran in this page when the page was closed or reloaded, put on show when the window opens with none of its own: its report so far, marked
 // stopped, and the button on Resume until a setting is changed. Resume goes on with the search's own stored request (its setups and prices), not the page's.
 async function whatIfShowCut() {
     try {
-        const free = () => !whatIf.searchId && !whatIf.pending, id = free() && await (await whatIfPage()).cut();
+        const free = () => !whatIf.searchId && !whatIf.pending && !whatIf.pl.id && !whatIf.pl.pending, id = free() && await (await whatIfPage()).cut();
         if (!id) return;
         const { ok, body } = await whatIfRequest('page', WHATIF_API.result(id));
         if (!free()) return;
@@ -4952,7 +4967,7 @@ async function whatIfShowCut() {
         whatIfMessage(whatIfSaid('cut'));
     } catch (err) { /* the page's search cannot be loaded; the Start button reports it */ }
 }
-// One entry per search: when (whenText, panel.mjs: local, to the minute, as Earlier runs of places), who, the goal, and "Stopped" (whatIf.state.stopped) for a search that was stopped before it finished.
+// One entry per run of places (placesEntry, placesPanel.mjs) or search: when (whenText, panel.mjs: local, to the minute), who, the goal, and "Stopped" (whatIf.state.stopped) for a search that was stopped before it finished.
 function whatIfDrawList() {
     const select = document.getElementById('selectWhatIfResult');
     const keep = whatIf.earlierShown?.[select.selectedIndex];
@@ -4960,16 +4975,17 @@ function whatIfDrawList() {
     select.replaceChildren(...whatIf.earlier.map((r) => {
         const option = document.createElement('option');
         option.value = r.id;
-        option.textContent = [whatIfWhenText(r.finished), (r.players || []).join(', '), whatIfT('goal.' + whatIfGoalWord(r.goal)), r.stopped ? whatIfT('state.stopped') : ''].filter(Boolean).join(' · ');
+        option.textContent = r.kind === 'places' ? whatIfPlacesEntry(r, whatIfT, whatIfZoneName) : [whatIfWhenText(r.finished), (r.players || []).join(', '), whatIfT('goal.' + whatIfGoalWord(r.goal)), r.stopped ? whatIfT('state.stopped') : ''].filter(Boolean).join(' · ');
         return option;
     }));
-    const at = keep ? whatIf.earlier.findIndex((r) => r.id === keep.id && r.host === keep.host) : -1;
+    const at = keep ? whatIf.earlier.findIndex((r) => r.id === keep.id && r.host === keep.host && r.kind === keep.kind) : -1;
     if (at >= 0) select.selectedIndex = at;
 }
 
-// Show a saved search: the one picked in "Earlier searches", or `entry` ({ id, host, stopped }: a place's [Open] in the places table).
+// Show a saved search or run of places: the one picked in "Earlier searches", or `entry` ({ id, host, stopped }: a place's [Open] in the places table).
 async function whatIfLoadResult(entry = whatIf.earlier[document.getElementById('selectWhatIfResult').selectedIndex]) {
     if (!entry) return;
+    if (entry.kind === 'places') { whatIfPlacesOpen(entry.id); return; }
     const { id, host, stopped } = entry;
     try {
         const { ok, body } = await whatIfRequest(host, WHATIF_API.result(id));
@@ -4977,6 +4993,7 @@ async function whatIfLoadResult(entry = whatIf.earlier[document.getElementById('
         // stopped mark and its last search round under it; a finished one as before, with its last round. The id's entry says which.
         if (ok) {
             whatIfMessage('');
+            if (entry.kind && !whatIfPlacesBusy()) whatIfPlacesLeave(); // picked in the list, so not a search of the run of places on show
             // The watched search's view is kept (whatIfAway): its host sends each round and report once.
             if (!whatIf.resultLoaded && whatIf.searchId && whatIf.roundsFor === whatIf.searchId) whatIf.away = { id: whatIf.searchId, live: whatIf.state === 'running', round: whatIf.round, rounds: whatIf.rounds, result: whatIf.result, resultRunning: whatIf.resultRunning };
             if (id === whatIf.searchId) whatIf.away = null;
@@ -5009,13 +5026,14 @@ function whatIfApply(key) {
 }
 
 // #region What-if places
-// Search over places (src/whatif/placesPanel.mjs; the runner's run of places, docs/codebase/whatif-places.md). whatIf.pl: picked (the ticked place keys;
+// A run of places (src/whatif/placesPanel.mjs; the runner's side: docs/codebase/whatif-places.md): the kind of run that Start, Stop and Resume are about while "Places" is ticked under
+// What to search. whatIf.pl: on (the tick as the user left it; it counts only while the runner can be there, whatIfPlacesOn), picked (the ticked place keys;
 // null = every place, the default, until a tick changes), survival (the ticked survival levers), deathsLimit (the deaths limit field's text; empty,
-// the default, is no limit), id and status (the run on show and its last
-// GET /api/places/<id>), watch (its poll loop, one request at a time), pending ('starting' / 'stopping': the click not yet shown), sentKey (the
-// body key of the run this window started, for Resume against Start), list ("Earlier runs of places"), following (the title bar's state chip follows
-// this run, whatIfDrawState).
-whatIf.pl = { picked: null, survival: [...WHATIF_SURVIVAL_LEVERS], deathsLimit: '', id: null, status: null, watch: null, pending: null, sentKey: null, list: [], following: false };
+// the default, is no limit), id and status (the run followed and its last GET /api/places/<id>), watch (its poll loop, one request at a time), pending
+// ('starting' / 'stopping': the click not yet shown), sentKey (the body key of the run this window started, for Resume against Start), following (the title
+// bar's state chip follows this run, whatIfDrawState), away (the runner stopped answering while the run went: what it had stays on show), tick (its first
+// answer ticks Places unless it is done, so that Stop and Resume are about it), shown (the record of another run, opened while the one followed goes on).
+whatIf.pl = { on: false, picked: null, survival: [...WHATIF_SURVIVAL_LEVERS], deathsLimit: '', id: null, status: null, watch: null, pending: null, sentKey: null, following: false, away: false, tick: false, shown: null };
 const whatIfZoneName = (hrid) => i18next.t('actionNames.' + hrid);
 // The picker's planets: the window's zone options the Planets only test marks (data-planet), in the list's order.
 function whatIfPlanets() { return [...document.getElementById('selectWhatIfZone').options].filter((o) => o.dataset.planet === '1').map((o) => ({ zone: o.value, name: whatIfZoneName(o.value) })); }
@@ -5023,13 +5041,30 @@ function whatIfPicked() { const all = whatIfAllPlaces(whatIfPlanets()); return w
 // The deaths limit a Start sends: null (none) when the field is empty, the number when positive, NaN when the field holds anything else.
 const whatIfPlacesLimit = () => whatIfDeathsLimitOf({ deathsLimit: whatIf.pl.deathsLimit.trim() });
 
+// Whether the setup is that of a run of places: the tick is on and the runner is, or may be, there (placesUsable, runnerLink.mjs).
+const whatIfPlacesOn = () => whatIf.pl.on && runnerPlacesUsable(whatIf.view);
+// The state of the run followed, null when none is or when the runner is away with it.
+const whatIfPlacesState = () => (whatIf.pl.away ? null : whatIf.pl.status?.state ?? null);
+const whatIfPlacesBusy = () => !!whatIf.pl.pending || whatIfPlacesState() === 'running';
+// The record the block draws and its buttons act on.
+const whatIfPlacesOnShow = () => whatIf.pl.shown ?? (whatIf.pl.away && whatIf.pl.status ? { ...whatIf.pl.status, state: 'away' } : whatIf.pl.status);
+
+// The tick "Places" under What to search and what follows it: its picker and survival levers, and the Zone, Tier and token fields, which a run of places does not use.
+// Off and greyed out with its reason while no runner can be there; it comes back as the user left it.
+function whatIfDrawPlacesTick() {
+    const box = document.getElementById('whatIfLever_places');
+    if (!box) return; // the window has not been opened yet
+    const on = whatIfPlacesOn();
+    box.disabled = !runnerPlacesUsable(whatIf.view);
+    box.checked = on;
+    document.getElementById('whatIfPlacesSetup').hidden = document.getElementById('whatIfPlaceUnused').hidden = !on;
+    for (const id of ['selectWhatIfZone', 'selectWhatIfTier', 'whatIfPlanetsOnlyToggle', 'selectWhatIfTokens']) document.getElementById(id).disabled = on;
+    whatIfShowLevers();
+}
 function whatIfDrawPlacesSetup() {
-    const setup = document.getElementById('whatIfPlacesSetup');
-    document.getElementById('whatIfPlacesFold').innerHTML = whatIfPlacesFold(whatIfT);
     document.getElementById('whatIfPlacesPicker').innerHTML = whatIfRenderPicker(whatIfPlanets(), whatIfPicked(), whatIfT);
     document.getElementById('whatIfSurvivalLevers').innerHTML = whatIfRenderSurvival(whatIf.pl.survival, whatIfT, whatIf.pl.deathsLimit);
-    if (setup) whatIfSyncToggles(document.getElementById('whatIfPlaces'));
-    whatIfDrawPlacesButton();
+    whatIfDrawSearchButton();
 }
 // A tick in the picker: one place, a tier column (its head) or a planet's row (its name).
 function whatIfPickerChange(event) {
@@ -5045,12 +5080,14 @@ function whatIfDrawPlacesRun() {
     const box = document.getElementById('whatIfPlacesRun');
     if (!box) return;
     // The fold over the other places is drawn closed: one the user opened stays open over a redraw of the same run; another run starts closed.
-    const id = whatIf.pl.status?.id ?? '', open = box.dataset.run === id && document.getElementById('whatIfPlacesRest')?.hidden === false;
-    whatIfMorphInto(box, whatIfRenderPlacesRun(whatIf.pl.status, whatIfT, whatIfZoneName, !!whatIf.pl.pending));
+    const rec = whatIfPlacesOnShow(), id = rec?.id ?? '', open = box.dataset.run === id && document.getElementById('whatIfPlacesRest')?.hidden === false;
+    whatIfMorphInto(box, whatIfRenderPlacesRun(rec, whatIfT, whatIfZoneName, !!whatIf.pl.pending));
     box.dataset.run = id;
     const rest = document.getElementById('whatIfPlacesRest');
     if (rest) rest.hidden = !open;
     whatIfSyncToggles(box);
+    whatIfDrawBack();
+    whatIfShowSetup();
     alignNumbers();
 }
 // The window's settings for a run of places: its places are planets, so a goal only a dungeon has is refused, and the token setting is not sent.
@@ -5065,25 +5102,6 @@ function whatIfPlacesKeyNow() {
     const read = whatIfPlacesSettings(false);
     return read.params ? whatIfPlacesKey(whatIfPlacesBody(whatIfSearchBody({ ...read.params, marketplace: null }), whatIfPicked(), whatIfPlanets(), whatIf.pl.survival, whatIfPlacesLimit())) : null;
 }
-// The one Places button (#buttonWhatIfPlaces): Search places, Starting, Stop, Stopping, Resume (placesAction decides); returns what a click does.
-function whatIfDrawPlacesButton() {
-    const b = document.getElementById('buttonWhatIfPlaces'), p = whatIf.pl, state = p.status?.state ?? null;
-    const action = whatIfPlacesAction(state, p.pending, p.sentKey, whatIfHalted(state) && p.sentKey ? whatIfPlacesKeyNow() : null);
-    const look = p.pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
-    b.textContent = p.pending ? whatIfT(p.pending) : whatIfT(action === 'start' ? 'places.start' : action);
-    // A run of places is the runner's alone. In the view 'connect' the runner may be there and the page may not ask before a click: Start is that click.
-    b.disabled = !!p.pending || (whatIf.view !== 'search' && action !== 'stop' && !(whatIf.view === 'connect' && action === 'start'));
-    document.getElementById('whatIfPlacesNeed').hidden = whatIf.view === 'search' || whatIf.view === 'connect';
-    b.classList.toggle('btn-primary', look === 'start');
-    b.classList.toggle('btn-outline-danger', look === 'stop');
-    whatIfDrawState();
-    return action;
-}
-function whatIfPlacesButton() {
-    const action = whatIfDrawPlacesButton();
-    if (action === 'start') whatIfPlacesStart();
-    else if (action) whatIfPlacesStopOrResume();
-}
 // A refusal of the runner, worded by its fields: a run of places holds the runner (409 places), a search does (409 running), a run that must be
 // stopped first (409 busy), else the runner's own text.
 const whatIfPlacesRefusal = (body) => (body?.running ? whatIfSaid('places.searchRunning') : body?.places ? whatIfSaid('places.placesRunning') : body?.busy ? whatIfSaid('places.anywayBusy') : body?.error || whatIfSaid('runnerError'));
@@ -5091,8 +5109,7 @@ const whatIfPlacesRefusal = (body) => (body?.running ? whatIfSaid('places.search
 // Start: the window's own search request (its settings and fresh prices, as a search's Start) with the ticked places and survival levers.
 async function whatIfPlacesStart() {
     const p = whatIf.pl;
-    if (whatIfPageRuns()) { whatIfMessage(whatIfSaid('places.searchRunning')); return; }
-    p.pending = 'starting'; whatIfDrawPlacesButton();
+    p.pending = 'starting'; whatIfDrawSearchButton();
     try {
         whatIfMessage('');
         const read = whatIfPlacesSettings(true);
@@ -5106,14 +5123,27 @@ async function whatIfPlacesStart() {
         if (!request) return;
         const body = whatIfPlacesBody(request, picked, planets, p.survival, limit);
         const { ok, body: answer } = await whatIfRequest('runner', PLACES_API.start, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        if (ok) { p.sentKey = whatIfPlacesKey(body); p.status = null; whatIfPlacesFollow(answer.id); } // the same id again (a resumed or finished run): its old record is not drawn as the new one
+        if (ok) { p.sentKey = whatIfPlacesKey(body); p.status = null; whatIfClearSearch(); whatIfPlacesFollow(answer.id); } // the same id again (a resumed or finished run): its old record is not drawn as the new one
         else {
             whatIfMessage(whatIfPlacesRefusal(answer));
             if (answer.places) { p.sentKey = null; whatIfPlacesFollow(answer.places); } // the run that holds the runner is followed
             else if (answer.running) { p.following = false; whatIfDrawState(); if (answer.running !== whatIf.searchId) whatIfWatch(answer.running, 'runner'); } // and so is the search
         }
     } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
-    finally { if (p.pending === 'starting' && !p.watch) { p.pending = null; whatIfDrawPlacesButton(); } }
+    finally { if (p.pending === 'starting' && !p.watch) { p.pending = null; whatIfDrawSearchButton(); } }
+}
+// A run of places started: the window's last search leaves the window, as it does when another search starts (it stays under "Earlier searches"), and the run's own searches show.
+function whatIfClearSearch() {
+    whatIfStopWatching();
+    Object.assign(whatIf, { searchId: null, state: null, status: null, sentKey: null });
+    document.getElementById('whatIfProgress').replaceChildren();
+    whatIfClearResult();
+}
+// The run of places on show leaves the window (a search of the window's own takes its place); the run itself stays under "Earlier searches".
+function whatIfPlacesLeave() {
+    whatIfPlacesStopWatching();
+    Object.assign(whatIf.pl, { id: null, status: null, sentKey: null, following: false, away: false, shown: null });
+    whatIfDrawPlacesRun();
 }
 // A Start in the view 'connect': connects as a click on Connect does (it may raise the browser's prompt). Whether the runner is there for the run; when
 // it is not, the message line says why, in the words of the view the window turned to (nothing when the prompt was only dismissed).
@@ -5127,9 +5157,10 @@ async function whatIfPlacesStopOrResume() {
     const p = whatIf.pl;
     if (!p.id || p.pending) return;
     const resuming = whatIfHalted(p.status?.state);
-    p.pending = resuming ? 'starting' : 'stopping'; whatIfDrawPlacesButton(); whatIfDrawPlacesRun();
-    const failed = (message) => { p.pending = null; whatIfDrawPlacesButton(); whatIfDrawPlacesRun(); whatIfMessage(message); };
+    p.pending = resuming ? 'starting' : 'stopping'; whatIfDrawSearchButton(); whatIfDrawPlacesRun();
+    const failed = (message) => { p.pending = null; whatIfDrawSearchButton(); whatIfDrawPlacesRun(); if (message) whatIfMessage(message); };
     try {
+        if (whatIf.view === 'connect' && !(await whatIfConnectFirst())) { failed(); return; }
         const { ok, body } = await whatIfRequest('runner', PLACES_API.stop(p.id, resuming ? 'run' : 'stop'), { method: 'POST' });
         if (!ok) { failed(whatIfPlacesRefusal(body)); return; }
         whatIfPlacesFollow(body.id ?? p.id); // a run from before a change of the simulation resumes as a new one
@@ -5138,11 +5169,11 @@ async function whatIfPlacesStopOrResume() {
 
 function whatIfPlacesStopWatching() { if (whatIf.pl.watch) clearTimeout(whatIf.pl.watch.timer); whatIf.pl.watch = null; }
 // Follows a run of places: polls its record now and again (POLL_MS, FAST_POLL_MS while a press is still to show) while it runs, one request at a time.
-function whatIfPlacesFollow(id) {
+// tick: its first answer ticks Places, unless the run is done (the window follows a run nobody asked it for with false: a search was refused because of it).
+function whatIfPlacesFollow(id, tick = true) {
     whatIfPlacesStopWatching();
     if (id !== whatIf.pl.id) whatIf.pl.status = null;
-    whatIf.pl.id = id;
-    whatIf.pl.following = true;
+    Object.assign(whatIf.pl, { id, tick, following: true, away: false, shown: null });
     whatIf.pl.watch = { timer: null };
     whatIfPlacesPoll(whatIf.pl.watch);
 }
@@ -5150,40 +5181,55 @@ async function whatIfPlacesPoll(w) {
     try {
         const { ok, body } = await whatIfRequest('runner', PLACES_API.status(whatIf.pl.id));
         if (w !== whatIf.pl.watch) return;
-        if (!ok || !body || typeof body !== 'object') { whatIfMessage(body?.error || whatIfSaid('runnerError')); whatIfPlacesStopWatching(); return; }
+        if (!ok || !body || typeof body !== 'object') { whatIfPlacesLost(body?.error || whatIfSaid('runnerError')); return; }
         whatIfPlacesShow(body);
-    } catch (err) { if (w === whatIf.pl.watch && !whatIfTimedOut(err)) { whatIfMessage(whatIfSaid('runnerGone')); whatIfPlacesStopWatching(); } }
+    } catch (err) {
+        if (w === whatIf.pl.watch && !whatIfTimedOut(err)) {
+            whatIfPlacesLost(whatIfGone('runner'));
+            if (whatIf.open) { clearTimeout(whatIf.retry); whatIf.retry = setTimeout(whatIfCheckRunner, RUNNER_RETRY_MS); } // whether it is really gone; once it answers the run is followed again
+        }
+    }
     if (w !== whatIf.pl.watch) return;
-    if (whatIf.pl.status && whatIf.pl.status.state !== 'running') { whatIfPlacesStopWatching(); whatIfLoadPlacesList(); return; }
+    if (whatIf.pl.status && whatIf.pl.status.state !== 'running') { whatIfPlacesStopWatching(); whatIfLoadList(); return; }
     w.timer = setTimeout(() => whatIfPlacesPoll(w), whatIf.pl.pending ? WHATIF_FAST_POLL_MS : WHATIF_POLL_MS);
+}
+// The runner does not answer for the run any more: what it had stays on show, and Start is free for a search in this page.
+function whatIfPlacesLost(message) {
+    whatIfPlacesStopWatching();
+    Object.assign(whatIf.pl, { away: true, pending: null });
+    whatIfMessage(message);
+    whatIfDrawPlacesRun();
+    whatIfDrawSearchButton();
 }
 function whatIfPlacesShow(status) {
     const p = whatIf.pl;
     p.status = status;
+    if (p.tick && status.state !== 'done' && !p.on) { p.on = true; whatIfDrawPlacesTick(); }
+    p.tick = false;
     if (p.pending === 'starting' || status.state !== 'running') p.pending = null;
     // While a search step runs, the window's own progress and report follow that search (poll /api/search/<live.searchId>), unless a report
     // was put on show by hand (Earlier searches, a place's Open).
     const sid = status.live?.searchId;
     if (status.state === 'running' && sid && sid !== whatIf.searchId && !whatIf.resultLoaded && !whatIfPageRuns()) { whatIf.sentKey = null; whatIfWatch(sid, 'runner'); }
-    // Its entry in "Earlier runs of places" follows the record (state, home), so the list never shows an older state of the run on show.
-    const entry = p.list.find((r) => r.id === p.id);
-    if (entry && (entry.state !== status.state || entry.home !== status.home)) { entry.state = status.state; entry.home = status.home; whatIfDrawPlacesList(); }
+    // Its entry in "Earlier searches" follows the record (state, home), so the list never shows an older state of the run on show.
+    const entry = whatIf.earlier.find((r) => r.kind === 'places' && r.id === p.id);
+    if (entry && (entry.state !== status.state || entry.home !== status.home)) { entry.state = status.state; entry.home = status.home; whatIfDrawList(); }
     whatIfDrawPlacesRun();
-    whatIfDrawPlacesButton();
+    whatIfDrawSearchButton();
 }
 
 // [Open]: the place's own search, shown as Earlier searches shows one.
 function whatIfPlaceOpen(key) {
-    const id = whatIf.pl.status?.rows?.[key]?.search?.id;
+    const id = whatIfPlacesOnShow()?.rows?.[key]?.search?.id;
     if (!id) return;
-    const at = whatIf.earlier.findIndex((r) => r.id === id && r.host === 'runner');
+    const at = whatIf.earlier.findIndex((r) => r.kind === 'search' && r.id === id && r.host === 'runner');
     if (at >= 0) document.getElementById('selectWhatIfResult').selectedIndex = at;
     whatIfLoadResult({ id, host: 'runner', stopped: whatIf.earlier[at]?.stopped });
 }
 // [Apply]: the place's whole change (home, survival, its own) into the page's slots, and the window's and the page's Zone and Tier set to the place
 // (the page's own change event, as a change in the window does).
 function whatIfPlaceApplyClick(key) {
-    const a = whatIfPlaceApply(whatIf.pl.status, key);
+    const a = whatIfPlaceApply(whatIfPlacesOnShow(), key);
     if (!a || !whatIfApplyOps(a.ops, a.setups)) return;
     document.getElementById('selectWhatIfZone').value = a.zone;
     document.getElementById('selectWhatIfTier').value = String(a.tier);
@@ -5195,38 +5241,37 @@ function whatIfPlaceApplyClick(key) {
 }
 // [Search anyway]: the runner puts the place back, forced; a finished, stopped or failed run goes on for it, a running one refuses (409 busy).
 async function whatIfPlaceAnyway(key) {
-    const p = whatIf.pl;
-    if (!p.id) return;
+    const id = whatIfPlacesOnShow()?.id;
+    if (!id) return;
     if (whatIf.view !== 'search') { whatIfMessage(whatIfSaid('places.needsRunner')); return; }
     try {
-        const { ok, body } = await whatIfRequest('runner', PLACES_API.anyway(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ place: key }) });
+        const { ok, body } = await whatIfRequest('runner', PLACES_API.anyway(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ place: key }) });
         if (!ok) { whatIfMessage(whatIfPlacesRefusal(body)); return; }
         const where = key.slice(0, key.lastIndexOf('#'));
         whatIfMessage(whatIfSaid('places.anywayQueued', { place: whatIfZoneName(where) + ' T' + key.slice(key.lastIndexOf('#') + 1) }));
-        whatIfPlacesFollow(p.id);
+        whatIfPlacesFollow(id);
     } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
 }
 
-// "Earlier runs of places": the runner's list, newest first; a run still running when the window opens is followed.
-async function whatIfLoadPlacesList() {
+// Show on a run of places under "Earlier searches". While another one runs, only its record is shown, with the way back (whatIfDrawBack); the running one is still followed.
+async function whatIfPlacesOpen(id) {
+    const p = whatIf.pl;
+    if (whatIfPlacesState() !== 'running' || id === p.id) {
+        if (whatIf.state !== 'running') whatIfClearResult();
+        if (id !== p.id) p.sentKey = null;
+        whatIfPlacesFollow(id);
+        return;
+    }
     try {
-        const { ok, body } = await whatIfRequest('runner', PLACES_API.list);
-        if (!ok || !Array.isArray(body)) return;
-        whatIf.pl.list = body;
-        whatIfDrawPlacesList();
-        const running = body.find((r) => r.state === 'running');
-        if (running && !whatIf.pl.watch && !whatIfPageRuns()) whatIfPlacesFollow(running.id);
-    } catch (err) { /* the runner is gone; the buttons report it */ }
-}
-function whatIfDrawPlacesList() {
-    const select = document.getElementById('selectWhatIfPlacesRun');
-    const keep = whatIf.pl.id ?? select.value;
-    select.replaceChildren(...whatIf.pl.list.map((r) => new Option(whatIfPlacesEntry(r, whatIfT, whatIfZoneName), r.id)));
-    if (whatIf.pl.list.some((r) => r.id === keep)) select.value = keep;
+        const { ok, body } = await whatIfRequest('runner', PLACES_API.status(id));
+        if (!ok) { whatIfMessage(body?.error || whatIfSaid('runnerError')); return; }
+        p.shown = body;
+        whatIfMessage('');
+        whatIfDrawPlacesRun();
+    } catch (err) { whatIfMessage(whatIfGone('runner')); }
 }
 function whatIfInitPlaces(fold) {
-    const box = document.getElementById('whatIfPlaces');
-    box.addEventListener('click', (event) => {
+    document.getElementById('whatIfPlacesRun').addEventListener('click', (event) => {
         const b = event.target.closest('[data-place-open],[data-place-apply],[data-place-anyway]');
         if (b && !b.disabled) {
             if (b.dataset.placeOpen) whatIfPlaceOpen(b.dataset.placeOpen);
@@ -5236,19 +5281,15 @@ function whatIfInitPlaces(fold) {
         fold(event);
     });
     document.getElementById('whatIfPlacesPicker').addEventListener('change', whatIfPickerChange);
-    document.getElementById('whatIfSurvivalLevers').addEventListener('change', () => { whatIf.pl.survival = [...document.querySelectorAll('#whatIfSurvivalLevers input[type=checkbox]:checked')].map((i) => i.value); whatIfDrawPlacesButton(); });
-    document.getElementById('whatIfSurvivalLevers').addEventListener('input', (event) => { if (event.target.id === 'whatIfDeathsLimit') { whatIf.pl.deathsLimit = event.target.value; whatIfDrawPlacesButton(); } });
-    document.getElementById('buttonWhatIfPlaces').addEventListener('click', whatIfPlacesButton);
-    document.getElementById('buttonWhatIfPlacesLoad').addEventListener('click', () => { const id = document.getElementById('selectWhatIfPlacesRun').value; if (id) { whatIf.pl.sentKey = null; whatIfPlacesFollow(id); } });
-    // A setting changed in the window: the Places button reads Resume or Start on a stopped run it started.
-    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIfHalted(whatIf.pl.status?.state)) whatIfDrawPlacesButton(); });
+    document.getElementById('whatIfSurvivalLevers').addEventListener('change', () => { whatIf.pl.survival = [...document.querySelectorAll('#whatIfSurvivalLevers input[type=checkbox]:checked')].map((i) => i.value); whatIfDrawSearchButton(); });
+    document.getElementById('whatIfSurvivalLevers').addEventListener('input', (event) => { if (event.target.id === 'whatIfDeathsLimit') { whatIf.pl.deathsLimit = event.target.value; whatIfDrawSearchButton(); } });
 }
 // #endregion
 
 // How the window finds the runner (docs/codebase/whatif-window.md, "Reaching the runner"). whatIf.view: the view on show (runnerLink.mjs lists them);
 // index.html's data-on-view panes and its CSS follow the modal's data-runner-view. With no runner connected the search runs in this page, and a strip on top says
 // what the runner adds, with its download, a button that opens the view's pane (whatIf.runnerOpen) and, in the view 'connect', Connect itself. Nothing is asked before the
-// window opens, and nothing that could raise the browser's prompt before a click on Connect, or on Search places in that view (whatIfConnectFirst).
+// window opens, and nothing that could raise the browser's prompt before a click on Connect, or on Start with Places ticked in that view (whatIfConnectFirst).
 const WHATIF_SEARCH_VIEWS = ['search', 'old'];
 const whatIfConnected = () => WHATIF_SEARCH_VIEWS.includes(whatIf.view);
 const whatIfPageRuns = () => whatIf.host === 'page' && whatIf.state === 'running';
@@ -5262,8 +5303,8 @@ function whatIfSetView(view) {
     whatIfDrawRunnerPanes();
     if (whatIf.host === 'runner' && whatIf.state === 'running' && !whatIf.watch && !whatIfConnected()) whatIf.state = null; // the runner went with its search: Start is this page's
     document.getElementById('whatIfEngineNote').hidden = view !== 'search' || !runnerEngineDiffers(whatIf.version, runnerEngineOf([...document.scripts].map((s) => s.src)));
+    whatIfDrawPlacesTick();
     whatIfDrawSearchButton();
-    whatIfDrawPlacesButton();
     if (!shown && !hidden(view)) whatIfDrawCharts(); // a chart is as wide as its box, which had no width until now
 }
 
@@ -5326,8 +5367,9 @@ async function whatIfCheckRunner(connect = false) {
     if (connect && view !== 'connect' && !WHATIF_SEARCH_VIEWS.includes(view)) whatIf.runnerOpen = true; // a click that did not connect opens the pane that says why
     whatIfSetView(view);
     if (whatIfConnected()) {
-        if (whatIf.message?.key === 'runnerGone' || whatIf.message?.key?.startsWith('link.')) whatIfMessage('');
-        whatIfLoadList(); whatIfLoadPlacesList();
+        if (['runnerGone', 'places.gone'].includes(whatIf.message?.key) || whatIf.message?.key?.startsWith('link.')) whatIfMessage('');
+        if (whatIf.pl.away && whatIf.pl.status?.state === 'running' && !whatIfPageRuns()) whatIfPlacesFollow(whatIf.pl.id, false); // the run it was away with: it runs on, or stopped with the runner
+        whatIfLoadList();
         if (whatIf.host === 'runner' && whatIf.state === 'running' && !whatIf.watch) whatIfWatch(whatIf.searchId, 'runner'); // it was away for a moment: its search runs on, or stopped with it
     } else if (view === 'waiting') whatIf.retry = setTimeout(whatIfCheckRunner, RUNNER_RETRY_MS);
 }
@@ -5376,11 +5418,12 @@ function initWhatIf() {
         whatIfRenderSetup(); whatIfCheckPlayers(); });
     document.getElementById('buttonWhatIfSearch').addEventListener('click', whatIfSearchButton);
     document.getElementById('whatIfLevers').addEventListener('change', () => { whatIfShowShrineCaps(); whatIfDrawNoAbilities(); });
+    document.getElementById('whatIfLevers').addEventListener('change', (event) => { if (event.target.id !== 'whatIfLever_places') return; whatIf.pl.on = event.target.checked; whatIfDrawPlacesTick(); whatIfDrawSearchButton(); });
     // Zone and tier go both ways: a change in the window sets the page's place at once, with the page's own change events (its Combat Stats and
     // the rest follow); the window takes the page's at each open (whatIfRenderChoices).
     for (const id of ['selectWhatIfGoal', 'selectWhatIfZone', 'selectWhatIfTier']) document.getElementById(id).addEventListener('change', () => { whatIfShowLevers(); if (id !== 'selectWhatIfGoal') whatIfSetPagePlace(); });
     // A setting changed in the window: the button reads Resume or Start on a stopped or failed search (whatIfDrawSearchButton).
-    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIfHalted(whatIf.state)) whatIfDrawSearchButton(); });
+    for (const type of ['input', 'change']) document.getElementById('whatIfModal').addEventListener(type, () => { if (whatIfHalted(whatIf.state) || whatIfHalted(whatIfPlacesState())) whatIfDrawSearchButton(); });
     document.getElementById('buttonWhatIfLoad').addEventListener('click', () => whatIfLoadResult());
     document.getElementById('buttonWhatIfBack').addEventListener('click', whatIfBackToSearch);
     whatIfInitPlaces(fold);
@@ -5402,7 +5445,7 @@ function initWhatIf() {
         try { const { ok, body } = await whatIfRequest(whatIf.host, WHATIF_API.done(whatIf.searchId), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: pressed.mode }) }); if (!ok) failed(whatIfRefusal(body)); else whatIfPollSoon(); }
         catch (err) { failed(whatIfGone(whatIf.host)); }
     });
-    // A fold toggle (data-whatif-more) in the result, the setup warning or the places block opens or closes its bodies.
+    // A fold toggle (data-whatif-more) in the result, the setup warning or the run of places opens or closes its bodies.
     function fold(event) {
         const more = event.target.closest('[data-whatif-more]');
         if (!more) return;
@@ -5425,7 +5468,7 @@ function initWhatIf() {
         whatIfDrawRounds(whatIf.state === 'running' && !whatIf.resultLoaded);
         if (whatIf.result) whatIfShowResult(whatIf.result, whatIf.resultRunning, whatIf.resultLoaded);
         whatIfDrawCharts();
-        whatIfDrawPlacesSetup(); whatIfDrawPlacesList(); whatIfDrawPlacesRun();
+        whatIfDrawPlacesSetup(); whatIfDrawPlacesRun();
     });
 }
 // #endregion
