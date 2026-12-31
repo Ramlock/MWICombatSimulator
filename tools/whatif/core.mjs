@@ -978,7 +978,7 @@ export async function main(settings, seams) {
     }
     // Two shares of each player's own profit per day under the unchanged setup. `bars`: the limit that rules a change out, the smallest gain worth
     // showing (minGainPct, the window's field). `ties`: TIE_FRACTION, how close two changes must be to count as tied (rounds.mjs tieOf); it does not follow
-    // the field, since at 0.12 % far fewer pairs would tie and a race would go on with changes nobody can tell apart. Each is the mean over the base's seeds the round already has (cached runs, none of its own). His own profit is what the buyer's
+    // the field, since at its default far fewer pairs would tie and a race would go on with changes nobody can tell apart. Each is the mean over the base's seeds the round already has (cached runs, none of its own). His own profit is what the buyer's
     // gain is measured in: the party's loot per user minus his own supplies; on another goal the party figure, as rankedOf() reads it. A player
     // whose figure is zero or negative has no bar above 0 (eliminate() applies no cut to him).
     const TIE_FRACTION = 0.01;

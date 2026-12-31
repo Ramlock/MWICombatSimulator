@@ -33,7 +33,7 @@ check('verdict: no floor and a floor of 0 or below read alike', verdict(fl(readi
 check('verdict: another goal decides on the party gain', verdict({ accepted: false, gain: 150, se: 100, buyerNet: 9999, buyerNetSe: 1 }, 16, { z, goal: 'exp' }) === 'more' && verdict({ accepted: true, gain: 250, se: 100 }, 16, { z, goal: 'exp' }) === 'pass' && verdict({ accepted: false, gain: 150, se: 100, floor: 400, buyerNet: -1e9, buyerNetSe: 1 }, 16, { z, goal: 'exp' }) === 'small');
 check('verdict: z moves the range (z 4)', verdict({ ...reading(-3), accepted: false }, 16, { z: 4, goal }) === 'more' && verdict({ ...reading(-4.1), accepted: false }, 16, { z: 4, goal }) === 'loss' && verdict(fl({ ...reading(1), accepted: false }, 550), 16, { z: 4, goal }) === 'small' && verdict(fl({ ...reading(1), accepted: false }, 450), 16, { z: 4, goal }) === 'more');
 check('rangeOf: the buyer\'s range and floor per day on the profit goal, per user on another', (() => { const a = rangeOf(fl(reading(1), 300), { z, goal, n: 3 }), b = rangeOf({ gain: 300, se: 30, floor: 90 }, { z, goal: 'exp', n: 3 }); return a.low === -100 && a.high === 300 && a.floor === 300 && b.low === 80 && b.high === 120 && b.floor === 30; })());
-check('the default smallest gain is a share in %, and the left-out endings are three', MIN_GAIN_PCT === 0.12 && LEFT_OUT_ENDINGS.join() === 'loss,small,unsure');
+check('the default smallest gain is a share in %, and the left-out endings are three', MIN_GAIN_PCT === 0.1 && LEFT_OUT_ENDINGS.join() === 'loss,small,unsure');
 
 // Scripted measures: the reading by seeds per arm. calls records the seeds asked.
 const script = (byK) => { const calls = []; return { calls, measure: async (k) => { calls.push(k); return byK[k] ?? byK.default; } }; };

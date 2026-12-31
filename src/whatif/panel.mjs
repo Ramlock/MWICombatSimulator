@@ -3,7 +3,6 @@
 // progress, and shows the optimizer's result.json as it is. It computes no figure: every number shown is a field of the
 // result or of the progress (the UI is output only); the only thing it works out itself is which page slot an op names
 // and where the page's setup differs from the one the search ran on.
-import { MIN_GAIN_PCT } from './minGain.mjs';
 import { EN as TRIG_EN, readChange, readList, changeWords, listWords, termOf } from './trigger-words.mjs';
 import { whyLeftOut } from './leftOutWhy.mjs'; // why a change of another style or element was left out
 import { applyOps, applyMeasured } from './applyOps.mjs';
@@ -217,9 +216,9 @@ export function searchBody({ slots, players, goal, budgets, levers, zone, tier, 
     if (Object.keys(sent).length) body.export = sent;
     // The payback limit in days (0 = no limit): the runner passes it to the search as --max-payback.
     if (maxPayback !== undefined && maxPayback !== null && maxPayback !== '') body.maxPayback = Number(maxPayback);
-    // The smallest gain worth showing, in % of the buyer's own profit per day (src/whatif/minGain.mjs): sent as --min-gain-pct only when it is not the
-    // default, so a runner from before the setting still takes a search left at the default.
-    if (Number.isFinite(minGainPct) && minGainPct !== MIN_GAIN_PCT) body.minGainPct = minGainPct;
+    // The smallest gain worth showing, in % of the buyer's own profit per day (src/whatif/minGain.mjs): sent as --min-gain-pct, the default too:
+    // an older runner has another default of its own.
+    if (Number.isFinite(minGainPct)) body.minGainPct = minGainPct;
     // The guild's shrine levels, only with Shrines ticked (--shrine-cap): { <shrine slug>: level } for the filled fields (a shrine left empty =
     // the game's maximum, sent as nothing); a plain number (the older single field) stays one level for every shrine.
     const caps = shrineCapBody(shrineCap);
