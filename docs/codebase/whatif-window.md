@@ -19,10 +19,12 @@ The page is public (`https://ramlock.github.io/MWICombatSimulator/dist/`) and th
 
 The views below say what the runner's side of the window shows; the search itself is there in every one but `checking`, the first look.
 
+In the view `connect` the page cannot know whether the runner is there, so Connect stands on the strip itself (`#buttonWhatIfStripConnect`) and Search places can be clicked. A click that ends with no runner opens the pane of the view it led to, and one on Search places also says so in the message line.
+
 A browser lets a public page reach this PC only with the user's permission (Chrome's `loopback-network`, asked for by that name and then by its older alias `local-network-access`). So:
 
 - The page asks nothing before the window opens. The What-if button always shows.
-- **Nothing raises the browser's prompt but a click on Connect.** The request behind that click has no time limit while the prompt is open (a limit would cancel it under the user's hand); the 3 s start when the prompt is answered.
+- **Nothing raises the browser's prompt but a click on Connect, or on Search places in the view `connect`, which connects first (`whatIfConnectFirst`) and starts the run once the runner answers.** The request behind that click has no time limit while the prompt is open (a limit would cancel it under the user's hand); the 3 s start when the prompt is answered.
 - A closed port, a blocked permission and a runner that refuses the page all fail alike, so the permission, read again after the request, decides what to show.
 
 What the window does when it opens (`onOpen`):
@@ -30,7 +32,7 @@ What the window does when it opens (`onOpen`):
 | Permission | Request sent | Shows |
 |---|---|---|
 | framed in another site | no | `framed`: open the page directly, with its address |
-| `prompt` (never answered) | no | `connect`: why, the download, the steps, Connect |
+| `prompt` (never answered) | no | `connect`: on the strip, Connect with what the browser will ask; behind "Set up the runner", why, the download, the steps, Connect |
 | `granted` | yes | the answer's view, with no click |
 | `denied` | no | `blocked`: how to undo it, with the browser's settings address to copy (`siteSettingsAddress`) |
 | the browser does not know it | yes | the answer's view |

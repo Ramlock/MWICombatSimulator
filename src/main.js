@@ -5068,8 +5068,9 @@ function whatIfDrawPlacesButton() {
     const action = whatIfPlacesAction(state, p.pending, p.sentKey, whatIfHalted(state) && p.sentKey ? whatIfPlacesKeyNow() : null);
     const look = p.pending === 'stopping' || action === 'stop' ? 'stop' : 'start';
     b.textContent = p.pending ? whatIfT(p.pending) : whatIfT(action === 'start' ? 'places.start' : action);
-    b.disabled = !!p.pending || (whatIf.view !== 'search' && action !== 'stop'); // a run of places is the runner's alone
-    document.getElementById('whatIfPlacesNeed').hidden = whatIf.view === 'search';
+    // A run of places is the runner's alone. In the view 'connect' the runner may be there and the page may not ask before a click: Start is that click.
+    b.disabled = !!p.pending || (whatIf.view !== 'search' && action !== 'stop' && !(whatIf.view === 'connect' && action === 'start'));
+    document.getElementById('whatIfPlacesNeed').hidden = whatIf.view === 'search' || whatIf.view === 'connect';
     b.classList.toggle('btn-primary', look === 'start');
     b.classList.toggle('btn-outline-danger', look === 'stop');
     whatIfDrawState();
@@ -5097,6 +5098,7 @@ async function whatIfPlacesStart() {
         if (!picked.length) { whatIfMessage(whatIfSaid('places.noPlaces')); return; }
         const limit = whatIfPlacesLimit();
         if (Number.isNaN(limit)) { whatIfMessage(whatIfSaid('places.deathsLimitBad')); return; }
+        if (whatIf.view === 'connect' && !(await whatIfConnectFirst())) return;
         const request = await whatIfPricedRequest(read.params);
         if (!request) return;
         const body = whatIfPlacesBody(request, picked, planets, p.survival, limit);
@@ -5109,6 +5111,14 @@ async function whatIfPlacesStart() {
         }
     } catch (err) { whatIfMessage(whatIfSaid('runnerGone')); }
     finally { if (p.pending === 'starting' && !p.watch) { p.pending = null; whatIfDrawPlacesButton(); } }
+}
+// A Start in the view 'connect': connects as a click on Connect does (it may raise the browser's prompt). Whether the runner is there for the run; when
+// it is not, the message line says why, in the words of the view the window turned to (nothing when the prompt was only dismissed).
+async function whatIfConnectFirst() {
+    await whatIfCheckRunner(true);
+    if (whatIf.view === 'search') return whatIf.open; // a window closed meanwhile starts nothing
+    if (['waiting', 'blocked', 'other', 'old', 'newer', 'unsupported'].includes(whatIf.view)) whatIfMessage(whatIfSaid('link.' + whatIf.view));
+    return false;
 }
 async function whatIfPlacesStopOrResume() {
     const p = whatIf.pl;
@@ -5234,8 +5244,8 @@ function whatIfInitPlaces(fold) {
 
 // How the window finds the runner (docs/codebase/whatif-window.md, "Reaching the runner"). whatIf.view: the view on show (runnerLink.mjs lists them);
 // index.html's data-on-view panes and its CSS follow the modal's data-runner-view. With no runner connected the search runs in this page, and a strip on top says
-// what the runner adds, with its download and a button that opens the view's pane (whatIf.runnerOpen). Nothing is asked before the window opens, and nothing that could
-// raise the browser's prompt before a click on Connect.
+// what the runner adds, with its download, a button that opens the view's pane (whatIf.runnerOpen) and, in the view 'connect', Connect itself. Nothing is asked before the
+// window opens, and nothing that could raise the browser's prompt before a click on Connect, or on Search places in that view (whatIfConnectFirst).
 const WHATIF_SEARCH_VIEWS = ['search', 'old'];
 const whatIfConnected = () => WHATIF_SEARCH_VIEWS.includes(whatIf.view);
 const whatIfPageRuns = () => whatIf.host === 'page' && whatIf.state === 'running';
@@ -5310,9 +5320,10 @@ async function whatIfCheckRunner(connect = false) {
     if (!current()) return;
     const view = runnerAfterProbe({ permission: after, answer });
     whatIf.version = WHATIF_SEARCH_VIEWS.includes(view) ? answer : null;
+    if (connect && view !== 'connect' && !WHATIF_SEARCH_VIEWS.includes(view)) whatIf.runnerOpen = true; // a click that did not connect opens the pane that says why
     whatIfSetView(view);
     if (whatIfConnected()) {
-        if (whatIf.message?.key === 'runnerGone') whatIfMessage('');
+        if (whatIf.message?.key === 'runnerGone' || whatIf.message?.key?.startsWith('link.')) whatIfMessage('');
         whatIfLoadList(); whatIfLoadPlacesList();
         if (whatIf.host === 'runner' && whatIf.state === 'running' && !whatIf.watch) whatIfWatch(whatIf.searchId, 'runner'); // it was away for a moment: its search runs on, or stopped with it
     } else if (view === 'waiting') whatIf.retry = setTimeout(whatIfCheckRunner, RUNNER_RETRY_MS);
