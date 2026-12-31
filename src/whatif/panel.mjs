@@ -1235,17 +1235,17 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // The accepted rows are two lists, free changes first (ranked by the buyer's gain), then those that cost something (by payback): the core
         // sorted them with one comparator, the window only splits them by cost.
         const accepted = rows.filter(([s]) => s.accepted), isFree = ([s]) => !(s.cost > 0);
-        const group = (key, list) => (list.length ? `<tr class="whatif-group" data-group="${key}"><td colspan="8" class="small text-secondary">${esc(t('rounds.pool.' + key))}</td></tr>` + list.map(([s, i]) => row(s, i)).join('') : '');
+        const group = (key, list) => (list.length ? `<tr class="whatif-group" data-group="${key}"><td colspan="8" class="small text-secondary">${esc(t(key === 'notAccepted' ? 'result.notAccepted' : 'rounds.pool.' + key))}</td></tr>` + list.map(([s, i]) => row(s, i)).join('') : '');
         // The accepted rows are the list; the grey rows stay behind the toggle, in the same table (so the columns line up when it opens), or, when nothing is
         // accepted, in a table of their own (hidden whole, header included), so that no header stands over an empty list.
-        const weakBody = '<tbody class="whatif-more" id="whatIfMoreSingles" hidden>' + weak.map(([s, i]) => row(s, i)).join('') + '</tbody>';
+        const weakBody = '<tbody class="whatif-more" id="whatIfMoreSingles" hidden>' + group('notAccepted', weak) + '</tbody>';
         const eachTable = (inner, attrs = '') => `<table class="table table-sm whatif-table whatif-each"${attrs}>${eachHead}${inner}</table>`;
         // The whole table (its accepted rows, its grey rows and their own toggle) sits closed behind one toggle under the heading, as the closed lists below do;
         // the toggle shows the count of rows in it (result.eachShow / eachHide).
         const eachCount = rows.length;
         D.push(foldLine('whatIfEachChange', esc(t('result.singles')), singlesNote, t('result.dominatedShow'), t('result.dominatedHide'), eachCount) + '<div class="whatif-more" id="whatIfEachChange" hidden>');
         D.push(listTable(t, accepted.length, () => eachTable('<tbody>' + group('free', accepted.filter(isFree)) + group('paid', accepted.filter((r) => !isFree(r))) + '</tbody>' + (weak.length ? weakBody : ''))));
-        if (!accepted.length && weak.length) D.push(`<table class="table table-sm whatif-table whatif-each" id="whatIfMoreSingles" hidden>${eachHead}<tbody class="whatif-more">${weak.map(([s, i]) => row(s, i)).join('')}</tbody></table>`);
+        if (!accepted.length && weak.length) D.push(`<table class="table table-sm whatif-table whatif-each" id="whatIfMoreSingles" hidden>${eachHead}<tbody class="whatif-more">${group('notAccepted', weak)}</tbody></table>`);
         if (weak.length) D.push(`<button type="button" class="btn btn-link btn-sm p-0 mb-2" data-whatif-more="whatIfMoreSingles" data-show="${esc(t('result.showMore', { n: weak.length }))}" data-hide="${esc(t('result.showLess', { n: weak.length }))}">${esc(t('result.showMore', { n: weak.length }))}</button>`);
         D.push('</div>');
     }
