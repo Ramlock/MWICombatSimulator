@@ -1129,26 +1129,27 @@ try {
     // An earlier search opened while this one runs stays on show over its next reports, under a line with the button back to the running one.
     {
         const keepLive = live, back = `(() => { const e = document.getElementById('whatIfBack'); return e.offsetParent !== null && e.textContent.replace(/\\s+/g, ' ').trim(); })()`;
-        const foodsOn = `!!document.querySelector('#whatIfResult table[data-best="foods"]')`, magicOn = `document.getElementById('whatIfResult').textContent.includes('Magic 1')`;
+        const foodsOn = `!!document.querySelector('#whatIfResult table[data-best="foods"]')`, magicOn = `document.getElementById('whatIfResult').textContent.includes('Magic 1')`; // only the earlier search's report has Magic 1; both have the foods
+        const pick = (lng) => js(`([...document.querySelectorAll('.language-switcher button')].find((b) => b.textContent === '${{ en: 'English', pt: 'Português', zh: '中文' }[lng]}').click(), true)`); // the page's own language buttons, which also redraw its fixed texts
         live = { partial: foodsOnly, version: sinces.at(-1) + 1 };
         check('the running search shows its report so far, with no button back', await until(foodsOn) && (await js(back)) === false);
         listOther = true;
         await js(reopen);
         await until(`[...document.getElementById('selectWhatIfResult').options].some((o) => o.value === 'search-other')`);
         await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-other'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
-        check('an earlier search opened while one runs is on show, with the button back over it', await until(`${magicOn} && !(${foodsOn})`) && (await js(back)) === 'This is an earlier search. Return to the current search', String(await js(back)));
+        check('an earlier search opened while one runs is on show, with the button back over it', await until(magicOn) && (await js(back)) === 'This is an earlier search. Return to the current search', String(await js(back)));
         live = { partial: foodsOnly, version: live.version + 1 };
         const asked = sinces.length;
         for (let i = 0; i < 60 && !(sinces.length > asked + 1 && sinces.at(-1) >= live.version); i++) await new Promise((r) => setTimeout(r, 100));
-        check('it stays on show after the running search sent its next report', sinces.at(-1) === live.version && await js(`${magicOn} && !(${foodsOn}) && document.getElementById('whatIfState').textContent === 'Searching'`), String(sinces.slice(-3)));
+        check('it stays on show after the running search sent its next report', sinces.at(-1) === live.version && await js(`${magicOn} && document.getElementById('whatIfState').textContent === 'Searching'`), String(sinces.slice(-3)));
         for (const [lng, sh] of [['en', 'earlier-on-show.png'], ['pt', 'earlier-on-show-pt.png'], ['zh', 'earlier-on-show-zh.png']]) {
-            await js(`i18next.changeLanguage('${lng}').then(() => true)`);
-            check(`in ${lng} the line and its button follow the language`, await until(`${back} === i18next.t('common:whatIf.earlierOnShow') + ' ' + i18next.t('common:whatIf.backToSearch')`), String(await js(back)));
+            await pick(lng);
+            check(`in ${lng} the line and its button follow the language`, await until(`i18next.language === '${lng}' && ${back} === i18next.t('common:whatIf.earlierOnShow') + ' ' + i18next.t('common:whatIf.backToSearch')`), String(await js(back)));
             await js(`(() => { document.getElementById('whatIfBack').scrollIntoView({ block: 'center' }); return true; })()`);
             await new Promise((r) => setTimeout(r, 300));
             await shot('whatIfModal', sh);
         }
-        await js(`i18next.changeLanguage('en').then(() => true)`);
+        await pick('en');
         await js(`document.getElementById('buttonWhatIfBack').click(), true`);
         check('the button brings the running search\'s report back, and goes', await until(`${foodsOn} && !(${magicOn})`) && (await js(back)) === false);
         listOther = false; live = keepLive;
