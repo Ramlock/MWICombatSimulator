@@ -107,6 +107,9 @@ export function createParts(plan) {
                 if (progress.round !== undefined) row.ruledPct = highest(row.ruledPct, (progress.stageDropped ?? 0) + (progress.stageNear ?? 0), progress.stageCandidates, 100);
                 if (progress.round !== undefined) Object.assign(row, { round: progress.round, phase: progress.phase, candidates: progress.stageCandidates ?? null, contending: progress.stageContending, paused: progress.stagePaused, dropped: progress.stageDropped, near: progress.stageNear ?? 0, back: progress.stageBack ?? 0, acceptable: progress.stageAcceptable ?? 0, separate: progress.stageSeparate ?? null, runs: progress.stageRuns, simHours: progress.stageSimHours });
             }
+            // The race row the search is still on after its race ended (`toCheck`): its winner's check is not over, and one that fails takes the race up again.
+            const on = chk ?? key;
+            if (on || progress.stage === 'done') for (const r of rows) { if (on && r.state === 'done' && r.round !== undefined && sameRow(r, on)) r.toCheck = true; else delete r.toCheck; }
             // 'stopped', 'probe' and 'start' change no row.
             for (const r of rows) if (r.state === 'done') { r.runsDone = r.runsPlanned; r.etaSeconds = 0; }
             const out = [];

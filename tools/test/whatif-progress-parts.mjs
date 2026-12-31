@@ -235,6 +235,15 @@ check('a single stage plan has the screen only', createParts({ stages: [{ k: 4, 
     check('bar: it does not go back when ruled-out changes come back; the Ruled out count does', first.width === 60 && first.dropped === 6 && back.dropped === 2 && back.width === 60, JSON.stringify([first, back]));
     for (const c of pool.slice(1, 9)) c.out = 'beaten';
     check('bar: it goes on from there once more are ruled out than ever before', widthOf().width === 80);
+    // The race has ended and its winner is under its check: the race can still resume, so the bar holds; 100 % once the check has passed (the next row starts).
+    const td = createParts(plan), step = (extra = {}) => ({ stage: 'screen', round: 2, phase: 'search', runsDone: 1, runsPlanned: 10, stageCandidates: 10, stageContending: 4, stagePaused: 0, stageDropped: 6, stageNear: 0, stageRuns: 1, stageSimHours: 1, ...extra });
+    const widthAt = (p) => { const r = partRows(panel.renderParts({ state: 'running', progress: { parts: td.sync(p) } }, t)).find((x) => x.kind === 'screen'); return Number(/width: ([\d.]+)%/.exec(r.pct)[1]); };
+    const under = { stage: 'confirming picks', checkingStage: 'screen', checkingWhat: { player: 'Player 1', desc: 'Weapon +5 -> +7' }, picksPlanned: 32, picksDone: 10 };
+    const held = [step(), step({ stageEnded: 'screen' }), under, { ...under, picksDone: 32 }, step({ round: 1, stageDropped: 2 }), step({ round: 2, stageDropped: 7 }), step({ round: 2, stageDropped: 7, stageEnded: 'screen' }), under].map(widthAt);
+    check('bar: it holds while its winner is checked, so a failed check does not take it back', held.join() === '60,60,60,60,60,70,70,70', held.join());
+    check('bar: 100 % once the check has passed and the next row runs', widthAt(step({ stage: 'greedy step 1', stageDropped: 0 })) === 100);
+    const te = createParts(plan); te.sync(step({ stageEnded: 'screen' }));
+    check('bar: 100 % when the search is done', partRows(panel.renderParts({ state: 'done', progress: { parts: te.sync({ stage: 'done' }) } }, t)).find((x) => x.kind === 'screen').pct.includes('width: 100%'));
     const w = bar({ kind: 'screen', index: 0, state: 'waiting', runsUpTo: 9 });
     check('bar: a waiting row has none', !w.html.includes('whatif-pct-in'), w.html);
 }
