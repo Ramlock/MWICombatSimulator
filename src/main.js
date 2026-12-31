@@ -5225,7 +5225,7 @@ function whatIfPlacesShow(status) {
     // While a search step runs, the window's own progress and report follow that search (poll /api/search/<live.searchId>), unless a report
     // was put on show by hand (Earlier searches, a place's Open).
     const sid = status.live?.searchId;
-    if (status.state === 'running' && sid && sid !== whatIf.searchId && !whatIf.resultLoaded && !whatIfPageRuns()) { whatIf.sentKey = null; whatIfWatch(sid, 'runner'); }
+    if (status.state === 'running' && sid && sid !== whatIf.searchId && !whatIf.resultLoaded && !whatIfPageRuns()) { whatIf.sentKey = null; whatIfClearResult(); whatIfWatch(sid, 'runner'); } // the place before it leaves the screen: its report is not this search's
     // Its entry in "Earlier searches" follows the record (state, home), so the list never shows an older state of the run on show.
     const entry = whatIf.earlier.find((r) => r.kind === 'places' && r.id === p.id);
     if (entry && (entry.state !== status.state || entry.home !== status.home)) { entry.state = status.state; entry.home = status.home; whatIfDrawList(); }
