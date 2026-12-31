@@ -706,6 +706,15 @@ const swap = (text, tables, names) => text.replace(SLUG, (id) => {
     for (const table of tables) { const name = names.get(table, id); if (name !== null) return name; }
     return typeof names.words?.[id] === 'string' ? names.words[id] : id;
 });
+// The slot's word before the item worn there ("ring ring_of_rare_find +0 -> ...") is left out where the item's own name says it, in the shown language: a word of the
+// name that starts with it ("Neck", "Necklace Of Wisdom"; never "ring" inside another word). Chinese names have no spaces, so there it is anywhere in the name.
+const WORN = /(?<![A-Za-z0-9_])([a-z][a-z0-9_]*) ([a-z][a-z0-9_]*)(?= \+\d)/g;
+const slotOnce = (text, names) => text.replace(WORN, (both, slot, item) => {
+    const word = names.get('equipmentTypeNames', slot)?.toLowerCase(), name = names.get('itemNames', item)?.toLowerCase();
+    if (!word || !name) return both;
+    for (let at = name.indexOf(word); at >= 0; at = name.indexOf(word, at + 1)) if (!/\p{Script=Latin}/u.test(name[at - 1] ?? '')) return item;
+    return both;
+});
 const FILL_EN = { kept: 'trigger kept', copied: 'trigger copied from {x}' };
 const FILL_NOTE = /(\(trigger kept\)|\(trigger copied from [^)]*\))/;
 function fillShown(kind, parts, names) {
@@ -747,7 +756,7 @@ export function localizeDesc(desc, names, players = [], dropPlayer = null) {
         const change = rest.slice(at + ' trigger: '.length);
         return head + swap(rest.slice(0, at), ITEMS_ETC, names) + ' ' + trigWords(names).trigger + ': ' + (changeShown(change, names) ?? swap(change, TRIGGER_TERMS, names));
     }
-    return head + swap(rest, ITEMS_ETC, names);
+    return head + swap(slotOnce(rest, names), ITEMS_ETC, names);
 }
 
 // The split of a player's confirmed gain: his share of the party's loot gain plus the food and drink he saved (or spent more on).

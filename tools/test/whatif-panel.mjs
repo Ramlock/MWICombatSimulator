@@ -732,7 +732,7 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('names: an ability level and a learned book',
         L('en', 'Beta poke 5 -> 6') === 'Beta Poke 5 -> 6' && L('en', 'Beta ability 2 empty -> learn fireball 30') === 'Beta ability 2 empty -> learn Fireball 30', L('en', 'Beta ability 2 empty -> learn fireball 30'));
     check('names: an owned item, a skill and the ability order',
-        L('en', 'Beta ring ring_of_rare_find +3 -> owned ring_of_rare_find +5') === `Beta ${en.equipmentTypeNames['/equipment_types/ring']} ${en.itemNames['/items/ring_of_rare_find']} +3 -> owned ${en.itemNames['/items/ring_of_rare_find']} +5` &&
+        L('en', 'Beta ring ring_of_rare_find +3 -> owned ring_of_rare_find +5') === `Beta ${en.itemNames['/items/ring_of_rare_find']} +3 -> owned ${en.itemNames['/items/ring_of_rare_find']} +5` &&
         L('en', 'Alpha magic 60 -> 61') === 'Alpha Magic 60 -> 61' && L('en', 'Alpha ability order poke, fireball') === 'Alpha ability order Poke, Fireball', L('en', 'Alpha ability order poke, fireball'));
     check('rounds: a leader\'s change reads in the game names, the player kept in front', panel.renderRounds({ round: 1, pools: [{ key: 'free', size: 1, contending: 1, paused: 0, leaders: [{ player: 'Alpha', desc: 'Alpha drink 1 stamina_coffee -> empty', cost: 0, seeds: 4, readingSeeds: 8, status: 'contending', reading: 5, low: 1, high: 9 }] }] }, t, N.en).includes(`<span class="whatif-chip">Alpha</span> <span class="whatif-from">drink 1 ${en.itemNames['/items/stamina_coffee']}</span><span class="whatif-arrow">→</span><span class="whatif-to">empty</span>`));
     // A change of several parts (a shrine row's all five) gets an arrow per part, never a raw "->" after the first one.
@@ -741,6 +741,18 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('names: a drink swap, "empty" stays', L('en', 'Alpha drink 1 stamina_coffee -> empty') === `Alpha drink 1 ${en.itemNames['/items/stamina_coffee']} -> empty`, L('en', 'Alpha drink 1 stamina_coffee -> empty'));
     check('names: a house room is written as its English name and shown in the page\'s language',
         L('en', 'Alpha Dairy Barn 3 -> 4') === 'Alpha Dairy Barn 3 -> 4' && L('pt', 'Alpha Dairy Barn 3 -> 4') === `Alpha ${pt.houseRoomNames['/house_rooms/dairy_barn']} 3 -> 4` && pt.houseRoomNames['/house_rooms/dairy_barn'] !== 'Dairy Barn');
+    // The slot's word only where the item worn does not say it already.
+    for (const [lng, desc, want] of [
+        ['en', 'Alpha ring ring_of_rare_find +0 -> ring_of_critical_strike +0', 'Alpha Ring Of Rare Find +0 -> Ring Of Critical Strike +0'],
+        ['en', 'Alpha earrings earrings_of_gathering +1 -> earrings_of_rare_find +2', 'Alpha Earrings Of Gathering +1 -> Earrings Of Rare Find +2'],
+        ['en', 'Alpha neck necklace_of_wisdom +3 -> necklace_of_speed +3', 'Alpha Necklace Of Wisdom +3 -> Necklace Of Speed +3'],
+        ['en', 'Alpha body crimson_plate_body +3 -> +5', 'Alpha Crimson Plate Body +3 -> +5'],
+        ['en', 'Alpha head cotton_hat +2 -> +5', 'Alpha Head Cotton Hat +2 -> +5'],
+        ['en', 'Alpha ring empty -> ring_of_rare_find +0', 'Alpha Ring empty -> Ring Of Rare Find +0'],
+        ['en', 'Alpha neck necklace_of_wisdom +3 -> +4 + Alpha ring ring_of_rare_find +0 -> +1', 'Alpha Necklace Of Wisdom +3 -> +4 + Alpha Ring Of Rare Find +0 -> +1'],
+        ['pt', 'Alpha ring ring_of_rare_find +0 -> +1', `Alpha ${pt.itemNames['/items/ring_of_rare_find']} +0 -> +1`],
+        ['zh', 'Alpha ring ring_of_rare_find +0 -> +1', `Alpha ${zh.itemNames['/items/ring_of_rare_find']} +0 -> +1`],
+    ]) check(`names (${lng}): the slot word shows once: ${desc}`, panel.localizeDesc(desc, lng === 'zh' ? panel.namesFrom(zh, en) : N[lng], players) === want, panel.localizeDesc(desc, lng === 'zh' ? panel.namesFrom(zh, en) : N[lng], players));
     const trig = 'Alpha poke trigger: self puncture >= 1 AND targeted_enemy current_hp <= 50';
     check('names: a trigger desc reads its owner as an item or ability and its terms as dependency and condition (a condition id can also be an ability id)',
         L('en', trig) === `Alpha Poke trigger: ${en.combatTriggerDependencyNames['/combat_trigger_dependencies/self']} ${en.combatTriggerConditionNames['/combat_trigger_conditions/puncture']} >= 1 AND ${en.combatTriggerDependencyNames['/combat_trigger_dependencies/targeted_enemy']} ${en.combatTriggerConditionNames['/combat_trigger_conditions/current_hp']} <= 50` &&
