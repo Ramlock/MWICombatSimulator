@@ -475,6 +475,17 @@ export async function main(settings, seams) {
         return got;
     }
 
+    // The check of a change that stopped at the run limit (nearpick.mjs), the one path for a step's and for a player's foods or coffees: `got` is its pick check, which must also
+    // still reach the smallest gain worth showing. One that passes is no longer about at the limit (`c`, the change of the race); one that does not stays listed as it was.
+    function nearChecked(c, got, label) {
+        got.passed &&= reachesLimit(got.fresh, { z, goal });
+        console.log(`${label}: ${(got.cand ?? c).desc}, the best of the changes about at the limit, ${got.passed ? 'passes' : 'does not pass'} its check on fresh seeds`);
+        if (!got.passed) return got;
+        c.out = undefined;
+        changeLog.set(c.id, { ...changeEntry(c, { goal, n: setups0.length, coverage, leaders: new Set([c]) }), ...(goal !== ownGoal ? { rankedBy: goal } : {}) });
+        return got;
+    }
+
     // The reading of a set accepted together (sure.mjs checkSet): base + every `variant` member's ops against base + every `against` member's ops, on
     // k confirm seeds per arm, the same runs and freshRead as a pick check (the store key is the applied setup, so members of different slots in any
     // order are one arm). Its accept rule is per buyer (each player who buys a member of variant not in against): freshRead's own acceptBoth for him,
@@ -1443,7 +1454,7 @@ export async function main(settings, seams) {
                 const onRound = (rec, live) => { result.best[kind] = inParty({ ...result.best[kind], ...liveBest(kind, baseOps, rec, live) }); publish(result); };
                 // Each player's locked filling (his leader whose reading seeds passed the pick check) is confirmed on fresh seeds, in party order,
                 // each alone against the stage's start (not the earlier players' confirmed fillings); the runs are the reading seeds, already
-                // in the cache. None locked leaves him unchanged (confirmFillings in sure.mjs). A filling that fails its check reopens its player's race
+                // in the cache. None locked, and none at the run limit that passes that check, leaves him unchanged (confirmFillings in sure.mjs). A filling that fails its check reopens its player's race
                 // (race reopenFor: what only it had put out comes back) on the same start, with only the players whose filling failed, until each one's
                 // pick passes or none is left; a player with a confirmed filling is not reopened. baseOps then holds every confirmed filling, in party order.
                 const start = baseOps, chosen = {}, freshOf = {}, asIs = new Set(), reopenFor = [];
@@ -1453,14 +1464,20 @@ export async function main(settings, seams) {
                 for (;;) {
                     const res = await race(open, start, { stage: kind, byPlayer: true, onRefute: refute, onRound, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), withLook: kind === 'drinks', ...(dungeon ? { hours: RACE_HOURS } : {}) });
                     if (!res) return stop(result);
-                    const fpool = [...res.locked.values()];
+                    // A player whose race ended with nothing standing, only fillings stopped at the run limit: the best of them is checked in the place of a pick (nearpick.mjs), once. A Skip leaves him as he is.
+                    const atLimit = new Set(res.skipped ? [] : players.filter((p) => !res.locked.has(p)).map((p) => nearPickOf(open.filter((c) => c.player === p), rankFirst)).filter(Boolean));
+                    const fpool = [...res.locked.values(), ...atLimit];
                     // A pick the user accepted with "Accept current winner" is taken as it is: no check, not counted among the checks.
                     for (const c of res.accepted) asIs.add(c);
                     const checkers = players.filter((p) => fpool.some((c) => c.player === p && !asIs.has(c))); // the players with a pick to check, in party order (confirmFillings checks them in this order)
                     // The first block of every player's check is planned before the first one starts, so the row's total is the whole first-block total from the start (the stage's
                     // start arm is shared); only an extension (a pick between z/2 and z errors) adds runs, and that is not known before the readings.
                     for (const p of checkers) planSure(sureReqs(start, fpool.find((c) => c.player === p), SURE_BLOCK, fin.h));
-                    const got = await confirmFillings(players, fpool, start, (ops, c) => confirmPick(ops, c, fin, kind, { index: checkers.indexOf(c.player) + 1, of: checkers.length }), ({ cand, fresh, ending }) => {
+                    const got = await confirmFillings(players, fpool, start, async (ops, c) => {
+                        const r = await confirmPick(ops, c, fin, kind, { index: checkers.indexOf(c.player) + 1, of: checkers.length });
+                        return r && atLimit.has(c) ? nearChecked(c, r, kind) : r;
+                    }, ({ cand, fresh, ending }) => {
+                        if (atLimit.has(cand)) return; // it stays listed as about at the limit: no left-out list, and its race is not raced again
                         result.notConfirmed.push({ ...row(cand), step: null, kind: flag, fresh, ...checkOf(fresh, ending) });
                         console.log(`${kind}: ${cand.desc} not confirmed on fresh seeds (${fresh.seeds} per arm), left out`);
                         reopenFor.push(cand);
@@ -1884,11 +1901,7 @@ export async function main(settings, seams) {
             if (nearPick) {
                 const got = await checkPickAt(nearPick);
                 if (got === null) return stop(result);
-                got.passed &&= reachesLimit(got.fresh, { z, goal });
-                console.log(`${label}: ${got.cand.desc}, the best of the changes about at the limit, ${got.passed ? 'passes' : 'does not pass'} its check on fresh seeds`);
-                if (!got.passed) break; // it stays listed as about at the limit, and the search ends as it did
-                nearPick.out = undefined;
-                changeLog.set(nearPick.id, { ...changeEntry(nearPick, { goal, n: setups0.length, coverage, leaders: new Set([nearPick]) }), ...(goal !== ownGoal ? { rankedBy: goal } : {}) });
+                if (!nearChecked(nearPick, got, label).passed) break; // it stays listed as about at the limit, and the search ends as it did
                 await takeStep([got.cand], got.fresh, false, null, nearPick);
                 continue;
             }
