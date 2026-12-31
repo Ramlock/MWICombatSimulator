@@ -103,6 +103,8 @@
         #whatIfModal:is(:not([data-runner-view]), [data-runner-view="checking"]) :is(.modal-body > :not(.whatif-runner-pane), #whatIfState, #whatIfVersion) { display: none; }
         #whatIfPageStrip { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-bottom: .75rem; }
         #whatIfPageStrip[hidden] { display: none; }
+        .whatif-strip-connect { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; flex-basis: 100%; }
+        .whatif-strip-connect[hidden] { display: none; }
         #buttonWhatIfRunnerSetup::after { content: " \25BE"; }
         #buttonWhatIfRunnerSetup[aria-expanded="true"]::after { content: " \25B4"; }
         #whatIfRunnerPanes { border: 1px solid #555; border-radius: .375rem; padding: .75rem; margin-bottom: .75rem; }
@@ -2077,6 +2079,12 @@
                         <span data-i18n="common:whatIf.link.page">The search runs in this page: keep this tab open. The runner, a small program for your PC, runs it in the background at low priority instead.</span>
                         <a data-runner-get class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener" data-i18n="common:whatIf.link.getRunner">Download the runner</a>
                         <button type="button" class="btn btn-outline-light btn-sm" id="buttonWhatIfRunnerSetup" aria-expanded="false" aria-controls="whatIfRunnerPanes" data-i18n="common:whatIf.link.setUp">Set up the runner</button>
+                        <!-- The runner may be there already, and the page may not ask before a click: Connect stands here, not only among the set-up steps -->
+                        <div class="whatif-strip-connect" data-on-view="connect" hidden>
+                            <button type="button" class="btn btn-primary btn-sm" id="buttonWhatIfStripConnect" data-runner-connect data-i18n="common:whatIf.link.connect">Connect</button>
+                            <span data-on-view="connect" data-on-brave="no" data-i18n="common:whatIf.link.connectNote">Your browser will ask to let this page "Access other apps and services on this device". That is the runner. Choose Allow.</span>
+                            <span data-on-view="connect" data-on-brave="yes" data-i18n="common:whatIf.link.brave">Brave does not ask by itself: open brave://settings/content/localhostAccess in a new tab, allow https://ramlock.github.io there, then reload this page.</span>
+                        </div>
                     </div>
                     <div id="whatIfRunnerPanes" hidden>
                     <div id="whatIfGetRunner" class="whatif-runner-pane" data-on-view="connect unsupported" hidden>

@@ -221,7 +221,8 @@ check('search: the paying change of the player with a profit at zero or below (C
 const foods = res.best.foods, drinks = res.best.drinks;
 check('search: foods and drinks decided first, per player: Alice and Bob have a winner, Cara (every filling loses for her) is unchanged', !foods.Alice.unchanged && !foods.Bob.unchanged && foods.Cara.unchanged && !drinks.Alice.unchanged && !drinks.Bob.unchanged && drinks.Cara.unchanged);
 check('search: both stages ended by their own lock, nobody pressed a button', !res.endedByUser.foods && !res.endedByUser.drinks);
-check('search: the pick check names the player among those checked (player 1 of 2, player 2 of 2) on the foods and drinks rows', [...run.seen.checkingWho].includes('foods 1 of 2') && [...run.seen.checkingWho].includes('foods 2 of 2') && [...run.seen.checkingWho].includes('drinks 2 of 2'), JSON.stringify([...run.seen.checkingWho]));
+// Alice and Bob have a pick; Cara has none, and the best of her fillings about at the limit is checked in its place (and refused): three players.
+check('search: the pick check names the player among those checked (player 1 of 3 to player 3 of 3) on the foods and drinks rows', [...run.seen.checkingWho].sort().join('|') === ['foods', 'drinks'].flatMap((k) => [1, 2, 3].map((i) => `${k} ${i} of 3`)).sort().join('|'), JSON.stringify([...run.seen.checkingWho]));
 check('search: the projection ("about N more rounds to separate") had a number while two or three changes stood', [...run.seen.separate].some((x) => Number.isFinite(x) && x >= 1), JSON.stringify([...run.seen.separate]));
 const { createCountingPool } = await imp('tools/whatif/node-shell.mjs');
 let coldCounter = null;
@@ -299,7 +300,9 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
     const dEntries = Object.entries(accept.result.best.drinks).filter(([, e]) => !e.unchanged), asIsD = dEntries.filter(([, e]) => e.acceptedAsIs), checkedD = dEntries.filter(([, e]) => !e.acceptedAsIs);
     check('button: an accepted drinks pick is marked acceptedAsIs and has no fresh reading; one the search locked has a fresh reading and no mark', asIsD.length > 0 && asIsD.every(([, e]) => !('fresh' in e)) && checkedD.every(([, e]) => e.fresh && !('acceptedAsIs' in e)), JSON.stringify(dEntries.map(([p, e]) => [p, e.acceptedAsIs, !!e.fresh])));
     const checkingD = [...accept.seen.checkingWho].filter((s) => s.startsWith('drinks'));
-    check('button: no pick check runs for an accepted pick (the drinks check names only the players the search locked)', checkedD.length ? checkingD.every((s) => s.endsWith(`of ${checkedD.length}`)) : checkingD.length === 0 && !accept.seen.checking.has('drinks'), [...accept.seen.checkingWho].join('|'));
+    // Cara has no pick to accept: the best of her fillings about at the limit is checked, as on a stage nobody ended.
+    const notAccepted = n - asIsD.length;
+    check('button: no pick check runs for an accepted pick (the drinks check names only the players with none)', notAccepted > 0 ? checkingD.length === notAccepted && checkingD.every((s) => s.endsWith(`of ${notAccepted}`)) : checkingD.length === 0 && !accept.seen.checking.has('drinks'), [...accept.seen.checkingWho].join('|'));
     check('button: an accepted pick is never in the not-confirmed list', asIsD.every(([p]) => !accept.result.notConfirmed.some((x) => x.player === p && x.kind === 'drink')));
     // Accept is offered only for a leader whose figure is shown: after round 1 every leader has 2 reading seeds (under 4), so nothing is taken.
     const early = await runSynthetic(scenario, { 'max-steps': 0 }, { onRound: press('foods', 1, 'accept') });

@@ -450,12 +450,16 @@ const result = {
     const r8 = bodyRows(bestOf(panel.renderResult(res(so({})), t, undefined, null, true), 'foods'))[0];
     check('best so far: figure and range in place of the error, buyer figure and range, no few-seeds note at 8 seeds', r8[2] === '12 ± 3' && r8[3] === '40 ± 10' && !r8[0].includes('fresh runs'), JSON.stringify(r8));
     const unc = (o) => so({ unchanged: true, unclear: true, items: [{ item: '/items/cake', trigger: null, slot: 0, same: true }], candidate: [{ item: '/items/donut', trigger: null }], ...o });
-    const r2h = bestOf(panel.renderResult(res(unc({ readingSeeds: 2 })), t, undefined, null, true), 'foods'), r2 = bodyRows(r2h)[0];
-    check('best so far: a leader without a clear gain shows the current food greyed, a dash, the status "no clear change yet" and the candidate with its figures as the tooltip', r2[1] === 'cake' && r2h.includes('<span class="whatif-dim">cake</span>') && r2[2] === '—' && r2[0].includes('no clear change yet') && r2h.includes('title="Best candidate so far: donut (Shared loot gain per user 12 ± 3; Buyer&#39;s gain 40 ± 10; fresh runs: 2)"'.replace('&#39;', "'")) && !r2h.includes('>donut<'), JSON.stringify(r2) + r2h);
+    // No row for a leader without a clear gain: the group is its title line, "no clear change yet" and "so far", with no table; beside a player with a row, that row alone.
+    const bestLine = (h, kind = 'foods') => (h.match(new RegExp(`<div[^>]*data-best="${kind}" data-best-none>([^]*?)</div>`)) || [])[1] || '';
+    const waitsOnly = (h) => !bestOf(h, 'foods') && ['<span>Best foods</span>', '>no clear change yet</span>', '>so far</span>'].every((x) => bestLine(h).includes(x)) && !bestLine(h).includes('>no change<') && !h.includes('donut') && !h.includes('Alpha');
+    const onlyBest = (e) => panel.renderResult({ goal: 'profit', rounds: { readingMin: 8 }, best: { foods: { Alpha: e }, drinks: {} } }, t, undefined, null, true);
+    check('best so far: a leader without a clear gain has no row: the title line with "no clear change yet" and "so far", no table', waitsOnly(onlyBest(unc({ readingSeeds: 2 }))), onlyBest(unc({ readingSeeds: 2 })));
+    const beside = bodyRows(bestOf(panel.renderResult({ ...result, rounds: { readingMin: 8 }, best: { foods: { Alpha: unc({}), Beta: so({}) }, drinks: {} } }, t, undefined, null, true), 'foods'));
+    check('best so far: beside a player with a row, the one without a clear change still has none', beside.length === 1 && beside[0][0] === 'Beta' && beside[0][2] === '12 ± 3', JSON.stringify(beside));
     const rc = bodyRows(bestOf(panel.renderResult(res(so({})), t, undefined, null, true), 'foods'))[0];
     check('best so far: a leader with a clear gain (not flagged) shows its items, its figures and no status', rc[1] === 'donut' && rc[2] === '12 ± 3' && !rc[0].includes('no clear change'), JSON.stringify(rc));
-    const r1 = bodyRows(bestOf(panel.renderResult(res(unc({ readingSeeds: 1, low: null, high: null, netLow: null, netHigh: null })), t, undefined, null, true), 'foods'))[0];
-    check('best so far: one fresh run is no clear gain either (current food, status)', r1[1] === 'cake' && r1[0].includes('no clear change yet'), JSON.stringify(r1));
+    check('best so far: one fresh run is no clear gain either (no row)', waitsOnly(onlyBest(unc({ readingSeeds: 1, low: null, high: null, netLow: null, netHigh: null }))));
     check('best so far: the group heading is marked so far', panel.renderResult(res(so({})), t, undefined, null, true).includes('· ' + locales.en.result.soFar));
     // Singles: shown rows are split free / paid; a count line for the ones left out; the legend of a running search.
     const free = { id: 'f', player: 'Alpha', desc: 'Ring free', gain: 20, se: 4, gainPerUser: 10, sePerUser: 2, buyerNet: 10, buyerNetSe: 2, cost: 0, payback: null, costPath: 'market', accepted: true, ops: [] };
@@ -559,8 +563,8 @@ const result = {
     // Best so far: a buyer's gain whose range reaches 0
     const uncE = (o) => ({ items: [{ item: '/items/cake', trigger: null, slot: 0, same: true }], soFar: true, unchanged: true, unclear: true, candidate: [{ item: '/items/donut', trigger: null }], readingSeeds: 8, gainPerUser: 12, low: 9, high: 15, buyerNet: 40, netLow: 30, netHigh: 50, ...o });
     const resU = (e) => ({ ...result, rounds: { readingMin: 8 }, best: { foods: { Alpha: e }, drinks: {} } });
-    const bz = bodyRows(bestOf(panel.renderResult(resU(uncE({ readingSeeds: 8, buyerNet: 4, netLow: -30, netHigh: 38 })), t, undefined, null, true), 'foods'))[0];
-    check('best so far: a buyer\'s gain whose range reaches 0 shows the current food and the status no clear change yet, not the candidate', bz[1] === 'cake' && bz[0].includes('no clear change yet') && !bz.join('').includes('donut'), JSON.stringify(bz));
+    const bz = panel.renderResult(resU(uncE({ readingSeeds: 8, buyerNet: 4, netLow: -30, netHigh: 38 })), t, undefined, null, true);
+    check('best so far: a buyer\'s gain whose range reaches 0 has no row, and the title line says no clear change yet', !bestOf(bz, 'foods') && /data-best="foods" data-best-none>[^]*?no clear change yet/.test(bz) && !bz.includes('donut'), bz);
     // Each change alone / Best (final): the digits follow the error
     const fin = bodyRows(bestOf(panel.renderResult({ ...result, best: { foods: { Alpha: { items: [{ item: '/items/donut', trigger: null }], gainPerUser: 123456, sePerUser: 20000, buyerNet: 98765, buyerNetSe: 1234 } }, drinks: {} } }, t), 'foods'))[0];
     check('best (final): the figure is cut to the precision of its error and the margin is written in the unit of the figure, rounded up (123456 ± 20000 -> 123k ± 20k; 98765 ± 1234 -> 99k ± 2k; the test shows the figure as its exact number)', fin[2] === '123000 ± 20k' && fin[3] === '98800 ± 2k', JSON.stringify(fin));
@@ -652,13 +656,13 @@ const result = {
     }
     check('picks part: gone (each row carries its own check): no partPicks or picksNoneConfirmed string in any language', ['en', 'pt', 'zh'].every((l) => !('partPicks' in locales[l].progress) && !('picksNoneConfirmed' in locales[l].progress)));
     const stKeys = ['contending', 'paused', 'confirmed', 'few', 'first', 'tooFew', 'zero', 'loses'];
-    for (const l of ['en', 'pt', 'zh']) check(`status words: ${l} has every status word and its tooltip, one or two words for the six a user sees`, stKeys.every((k) => typeof locales[l].rounds.status[k] === 'string' && typeof locales[l].rounds.status[k + 'Tip'] === 'string') && typeof locales[l].rounds.status.bestTip === 'string' && (l !== 'en' || stKeys.every((k) => locales.en.rounds.status[k].split(' ').length <= 4)));
+    for (const l of ['en', 'pt', 'zh']) check(`status words: ${l} has every status word and its tooltip, one or two words for the six a user sees`, stKeys.every((k) => typeof locales[l].rounds.status[k] === 'string' && typeof locales[l].rounds.status[k + 'Tip'] === 'string') && (l !== 'en' || stKeys.every((k) => locales.en.rounds.status[k].split(' ').length <= 4)));
     check('status words: the five of the list, en', JSON.stringify(['confirmed', 'zero', 'loses', 'contending', 'paused'].map((k) => locales.en.rounds.status[k])) === JSON.stringify(['clear gain', 'no clear change yet', 'party loses loot', 'still measuring', 'set aside']));
     const ordHtml =panel.renderRounds(rec([pool({ key: 'Zed:free' }), pool({ key: 'Zed:paid' }), pool({ key: 'Amy:free' })]), t);
     const poolHeads = [...ordHtml.matchAll(/<th class="whatif-pool-title"[^>]*><b>([^<]*)<\/b> <span class="whatif-chip">([^<]*)<\/span>/g)].map((x) => x[2] + ' ' + x[1]);
     check('party order: the pool tables are drawn in the order the core gave them (Zed, Zed, Amy), not sorted by name', poolHeads.join("|") === "Zed Free changes|Zed Paid changes|Amy Free changes", poolHeads.join("|"));
     const loBest = panel.renderResult(resU(uncE({ readingSeeds: 8, loses: true, gainPerUser: -640000, low: -930000, high: -350000, buyerNet: 5, netLow: -270000, netHigh: 270000 })), t, undefined, null, true);
-    check('loses: Best so far says "party loses loot" under the player, with the long wording as its tooltip, in place of "no clear change yet"', bodyRows(bestOf(loBest, 'foods'))[0][0].includes('party loses loot') && !bodyRows(bestOf(loBest, 'foods'))[0][0].includes('no clear change') && loBest.includes('title="the shared loot per user falls'));
+    check('loses: Best so far has no row for a leader that costs the party loot either', !bestOf(loBest, 'foods') && /data-best="foods" data-best-none>/.test(loBest) && !loBest.includes('party loses loot'));
     check('loses: pt and zh have the status and its tooltip', ['pt', 'zh'].every((l) => typeof locales[l].rounds.status.loses === 'string' && typeof locales[l].rounds.status.losesTip === 'string'));
     // Item 27: a search that is stopped, done or failed has no Running line, whatever its last progress record says.
     const raceRow = { kind: 'foods', state: 'running', round: 4, phase: 'search', contending: 3, paused: 1, dropped: 0, runs: 12, simHours: 60, runsPlanned: 0, runsDone: 0 };
@@ -1090,6 +1094,10 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const lines = [...html.matchAll(/<div class="whatif-fold-line">([^]*?)<\/div>/g)].map((m) => m[1]);
     check('details: every detail list is one line, heading, count chip, note (a help mark) and its toggle in it', ['whatIfEachChange', 'whatIfOverBudget', 'whatIfApart', 'whatIfDominated'].every((id) => lines.some((l) => l.includes(`data-whatif-more="${id}"`) && l.includes('fw-bold') && l.includes('whatif-chip-n') && l.includes('whatif-help'))));
     check('details: the toggle handler opens every listed body (main.js)', read('src/main.js').includes(".dataset.whatifMore.split(' ')") && read('src/main.js').includes(`[data-whatif-more~="whatIfRounds"]`));
+    // While the search runs the rounds are always on show, so the toggle does not list them; stopped, it does again.
+    const toggles = (r, running) => [...panel.renderResult(r, t, undefined, null, running).matchAll(/data-whatif-more="(whatIfDetails[^"]*)"/g)].map((m) => m[1]).join('|');
+    check('details: while the search runs the toggle opens the details alone, and the rounds with them once it is stopped or done', toggles(full, true) === 'whatIfDetails' && toggles(full, 'stopped') === 'whatIfDetails whatIfRounds' && toggles(full, false) === 'whatIfDetails whatIfRounds');
+    check('details: a running search with no details has no toggle, a stopped one has (for the rounds)', toggles({ goal: 'profit' }, true) === '' && toggles({ goal: 'profit' }, 'stopped') === 'whatIfDetails whatIfRounds');
 }
 // ---- Best foods and drinks block (result.best), the baseline line and the cost-0 wording ----
 {
@@ -1320,10 +1328,10 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     check('endings: a round record from before the endings draws no count', !panel.renderRounds({ ...rec, candidates: { ...rec.candidates, leftOut: undefined } }, t).includes('data-rounds="out-'));
     // The setting: one field, its unit and default in src/whatif/minGain.mjs; the request carries it only when it is not the default.
     const mg = await imp('src/whatif/minGain.mjs'), sure = await imp('tools/whatif/sure.mjs');
-    check('setting: the default is a share in % (0.12), the one the search uses (sure.mjs re-exports it)', mg.MIN_GAIN_PCT === 0.12 && sure.MIN_GAIN_PCT === mg.MIN_GAIN_PCT);
-    check('setting: the field reads a share (empty = the default, a decimal comma, 0), and refuses a negative or a word', mg.parseMinGain('') === 0.12 && mg.parseMinGain(' 0,5 ') === 0.5 && mg.parseMinGain('0') === 0 && mg.parseMinGain('-1') === null && mg.parseMinGain('abc') === null);
+    check('setting: the default is a share in % (0.1), the one the search uses (sure.mjs re-exports it)', mg.MIN_GAIN_PCT === 0.1 && sure.MIN_GAIN_PCT === mg.MIN_GAIN_PCT);
+    check('setting: the field reads a share (empty = the default, a decimal comma, 0), and refuses a negative or a word', mg.parseMinGain('') === 0.1 && mg.parseMinGain(' 0,5 ') === 0.5 && mg.parseMinGain('0') === 0 && mg.parseMinGain('-1') === null && mg.parseMinGain('abc') === null);
     const sb = (minGainPct) => panel.searchBody({ slots, goal: 'profit', budgets: {}, levers: ['equip'], zone: '/actions/combat/x', tier: '4', minGainPct });
-    check('setting: the request carries minGainPct only when it is not the default (an older runner still takes a default search)', sb(0.5).minGainPct === 0.5 && sb(0).minGainPct === 0 && !('minGainPct' in sb(0.12)) && !('minGainPct' in sb(undefined)));
+    check('setting: the request carries minGainPct, the default too (an older runner has another default)', sb(0.5).minGainPct === 0.5 && sb(0).minGainPct === 0 && sb(mg.MIN_GAIN_PCT).minGainPct === 0.1);
     const html = read('index.html'), main = read('src/main.js'), server = read('tools/whatif/runner/server.mjs') + read('src/whatif/request.mjs'); // the runner reads the request with request.mjs (its PASS list)
     check('setting: the window has the field with its label and help mark, main.js fills the default from minGain.mjs and refuses a bad value, the runner passes --min-gain-pct', /<input id="inputWhatIfMinGain" type="text" inputmode="decimal" value=""/.test(html) && html.includes('data-i18n="common:whatIf.minGainPct"') && html.includes('data-whatif-tip="minGainPctTip"') && /g\.value = String\(WHATIF_MIN_GAIN_PCT\)/.test(main) && /parseMinGain\(document\.getElementById\('inputWhatIfMinGain'\)\.value\)/.test(main) && main.includes("whatIfSaid('badMinGain')") && /'max-payback', 'min-gain-pct',/.test(server));
 }

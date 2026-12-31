@@ -9,7 +9,7 @@ import { search, createCheck } from './synthetic/loadout-scenario.mjs';
 
 const { check, end } = createCheck();
 const source = loadScenario(fileURLToPath(new URL('./synthetic/scenario.json', import.meta.url)));
-// Every other food and coffee loses, so the one set with a gain of its own is the only one that can be near Alice's limit (0.12 % of her 850k a day, about 1,000 a day). `loot`: what
+// Every other food and coffee loses, so the one set with a gain of its own is the only one that can be near Alice's limit (0.1 % of her 850k a day, about 850 a day). `loot`: what
 // that food (or coffee) adds to the party's loot a day, of which a third is hers; `luck`: what it seems to add besides on the search's own runs, never on fresh ones.
 const DEN = { zone: '/actions/combat/chimerical_den', tier: 0 };
 function scenario({ op, item, loot, luck = 0, dungeon = false }) {
