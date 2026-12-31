@@ -12,6 +12,13 @@ const plan = {
         const places = body.places ?? placeList(gameMapFor('actionDetailMap', rules === 'test' ? 'test' : 'live'));
         return newRecord({ id, goal: req.goal ?? 'profit', players: req.setups.length, places, levers: req.levers ?? ['equip'], survivalLevers: body.survivalLevers ?? SURVIVAL_LEVERS, deathsLimit: deathsLimitOf(body), confirm });
     },
+    // The second look's extra looks (chargelook.mjs): what they can change, the searched characters, and the abilities each one's export says it has learned.
+    lookSpec(step, req) {
+        if (!step.charging) return {};
+        const names = req.setups.map((s) => s.name), players = Array.isArray(req.players) ? req.players : names, ex = req.export;
+        const exportOf = (p) => (ex && typeof ex[p] === 'object' ? ex[p] : ex?.name === p ? ex : null);
+        return { charging: { reach: step.charging, players, learned: Object.fromEntries(players.map((p) => [p, exportOf(p)?.learnedAbilities ?? []])) } };
+    },
     listed: (rec) => ({ home: rec.home }),
 };
 

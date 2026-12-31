@@ -96,6 +96,7 @@ const roundStep = (m) => (m >= 10000 ? 500 : m >= 1000 ? 50 : m >= 100 ? 10 : 1)
 // casting it as before depends on the zone and tier: the searches measure it. zoneCharges: whether any monster of a zone (engine.mjs zoneMonsters)
 // charges; with none, neither search has one candidate more.
 const CHARGING_TERM = { dependencyHrid: P + 'dependencies/targeted_enemy', conditionHrid: P + 'conditions/charging_status', comparatorHrid: P + 'comparators/is_active', value: 0 };
+export const chargingTriggers = () => [{ ...CHARGING_TERM }]; // "the enemy is charging", alone
 export const zoneCharges = (monsters) => !!monsters?.some((m) => m.charges);
 // The Triggers search's candidates for it: beside the ability's present trigger, and alone. A present trigger that always passes (the target has health) adds
 // nothing to it, so that one is tried alone only.
@@ -104,7 +105,7 @@ function chargingCands(o, cur) {
     const other = cur.filter((t) => t.conditionHrid !== CHARGING_TERM.conditionHrid), says = other.some((t) => !(t.dependencyHrid === CHARGING_TERM.dependencyHrid && t.conditionHrid === P + 'conditions/current_hp' && t.comparatorHrid === GE && t.value <= 1));
     return [
         ...(says && !cur.some((t) => t.conditionHrid === CHARGING_TERM.conditionHrid && t.comparatorHrid === CHARGING_TERM.comparatorHrid) ? [{ id: 'addcharging', change: { kind: 'add', term: termOf(CHARGING_TERM) }, triggers: [...other, { ...CHARGING_TERM }] }] : []),
-        { id: 'charging', change: { kind: 'list', terms: [termOf(CHARGING_TERM)] }, triggers: [{ ...CHARGING_TERM }] },
+        { id: 'charging', change: { kind: 'list', terms: [termOf(CHARGING_TERM)] }, triggers: chargingTriggers() },
     ];
 }
 
@@ -215,7 +216,7 @@ export function meanEnemyHp(monsters) {
 // inputs: { enemyHp: meanEnemyHp(...), measured: { <ability>: measureAbility's answer }, partySize, charging: zoneCharges(...), dungeon: whether the place is one }. An ability whose value cannot be worked out (it never
 // landed a hit, or never healed, in its run) takes the game's own trigger, id 'game'.
 export function loadoutTriggers(hrid, inputs) {
-    return [...usualTriggers(hrid, inputs), ...(inputs.charging && endsCharge(hrid) ? [{ id: CHARGING, triggers: [{ ...CHARGING_TERM }] }] : [])];
+    return [...usualTriggers(hrid, inputs), ...(inputs.charging && endsCharge(hrid) ? [{ id: CHARGING, triggers: chargingTriggers() }] : [])];
 }
 function usualTriggers(hrid, { enemyHp, measured = {}, partySize = 1, dungeon = false }) {
     const game = [{ id: 'game', triggers: structuredClone(abilityDetailMap[hrid].defaultCombatTriggers || []) }];

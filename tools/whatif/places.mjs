@@ -8,7 +8,8 @@
 //                   result is applied (its confirmation's changes, `homeOps`), then a closing look measures it (its total).
 //   3. second look  every other place, with the home result applied, the same size as the first look. The cut and the survival rule read it.
 //                   Only the SEARCHED_PLACES (5) best of them by this look are searched: the rest are dropped here, with their own reason. The
-//                   set is fixed: a place dropped later inside it is not replaced.
+//                   set is fixed: a place dropped later inside it is not replaced. A place where a monster charges is looked at a few times more, each time
+//                   with an ability that stops the charge (chargelook.mjs), and stands by the best of its looks: its loadout is the search's to find.
 //   4. per place    in descending order of the second-look figure:
 //                   - a place with measurable deaths (the look's 99 % range of deaths per player-hour excludes 0) gets a survival search
 //                     first (abilities, order, triggers and foods, on the home result) and a closing look of it; with a deaths limit set in the
@@ -25,8 +26,8 @@ import { FIGURE_MIN_SEEDS } from '../../src/whatif/figure.mjs';
 import { tMult } from './rounds.mjs';
 
 // The place key, the run's fixed values and the deaths rule live in src/whatif/placeKey.mjs, shared with the window.
-import { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, SEARCHED_PLACES, hasDeathsRule, hasBestRule, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from '../../src/whatif/placeKey.mjs';
-export { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, SEARCHED_PLACES, hasDeathsRule, hasBestRule, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit };
+import { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, SEARCHED_PLACES, hasDeathsRule, hasBestRule, hasChargeRule, standingLook, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from '../../src/whatif/placeKey.mjs';
+export { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, SEARCHED_PLACES, hasDeathsRule, hasBestRule, hasChargeRule, standingLook, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit };
 // The first and second looks: the figure minimum of seeds (src/whatif/figure.mjs) at the search's unit hours.
 export const LOOK = Object.freeze({ seeds: FIGURE_MIN_SEEDS, hours: 50, from: 1 });
 export const COVERAGE = 0.99;
@@ -96,6 +97,15 @@ export function newRecord({ id, goal, players, places, levers, survivalLevers = 
     };
 }
 
+// What the run's searches can change about a charge, so what the extra looks may show: 'loadout' (whole loadouts, each ability that stops a charge with that
+// trigger too: a planet's search buys one for profit only), 'triggers' (the trigger of an ability already held; the search puts in an ability by itself and changes
+// its trigger later, so it does not reach the two together), null (nothing: no extra look).
+export const chargeReach = ({ levers, goal }) => (levers.includes('loadout') && goal === 'profit' ? 'loadout' : levers.includes('triggers') ? 'triggers' : null);
+
+// The looks the cut and the deaths limit judge a place by: its latest one, and beside a survival search's closing look (on the loadout as it is) the one with the
+// charge stopped that it stands by.
+const judgedLooks = (row) => (row.survival?.close ? [row.survival.close, ...(row.charge?.best >= 0 ? [standingLook(row)] : [])] : [standingLook(row)]);
+
 // The changes on top of which a place's next search starts: the home result, then its survival result.
 const baseOps = (record, row) => [...record.homeOps, ...(row.survival?.ops ?? [])];
 
@@ -113,7 +123,7 @@ export function nextStep(record) {
         if (!row.search) return { kind: 'search', role: 'home', place: record.home, levers: record.levers, ops: [] };
         return { kind: 'close', role: 'home', place: record.home, searchId: row.search.id };
     }
-    if (record.phase === 'second') return { kind: 'look', name: 'second', places: record.places.filter((k) => k !== record.home), ops: record.homeOps };
+    if (record.phase === 'second') return { kind: 'look', name: 'second', places: record.places.filter((k) => k !== record.home), ops: record.homeOps, ...(hasChargeRule(record) && chargeReach(record) ? { charging: chargeReach(record) } : {}) };
     if (record.phase === 'places') {
         for (const k of record.order) {
             const row = R[k];
@@ -121,9 +131,9 @@ export function nextStep(record) {
             if (row.search) return { kind: 'close', role: 'search', place: k, searchId: row.search.id };
             if (!row.forced) {
                 if (row.survival && !row.survival.close) return { kind: 'close', role: 'survival', place: k, searchId: row.survival.id };
-                if (!row.survival && survivalDue(record, row.second)) return { kind: 'search', role: 'survival', place: k, levers: record.survivalLevers, ops: record.homeOps };
-                const look = row.survival?.close ?? row.second;
-                if (overDeathsLimit(record, look)) return { kind: 'mark', place: k, status: 'dies', reason: { deathsPerPlayerHour: look.deathsPerPlayerHour, limit: runDeathsLimit(record) } };
+                if (!row.survival && survivalDue(record, standingLook(row))) return { kind: 'search', role: 'survival', place: k, levers: record.survivalLevers, ops: record.homeOps };
+                const looks = judgedLooks(row), alive = looks.filter((l) => !overDeathsLimit(record, l)), look = (alive.length ? alive : looks).reduce((a, b) => (b.hi > a.hi ? b : a));
+                if (!alive.length) return { kind: 'mark', place: k, status: 'dies', reason: { deathsPerPlayerHour: look.deathsPerPlayerHour, limit: runDeathsLimit(record) } };
                 const cut = cutOf(look, bestLo(record), record.allowance);
                 if (cut) return { kind: 'mark', place: k, status: 'dropped', reason: cut };
             }
@@ -145,7 +155,8 @@ export const searchOutcome = (id, result) => ({ id, changes: result?.confirmatio
 const sumOf = (key, outcomes) => (outcomes.some((o) => o && !Number.isFinite(o[key])) ? null : outcomes.reduce((s, o) => s + (o?.[key] ?? 0), 0));
 
 // Folds a step's outcome into a copy of the record. A look's outcome: { <place key>: figure }; a search's: searchOutcome(); a close's: a figure.
-export function foldStep(record0, step, outcome) {
+// charge (the second look's): { <place key>: [{ player, ability, from, level, figure }] }, the looks with a charge stopped (look.mjs).
+export function foldStep(record0, step, outcome, { charge = {} } = {}) {
     const record = structuredClone(record0), R = record.rows;
     if (step.kind === 'look' && step.name === 'first') {
         for (const k of step.places) R[k].first = outcome[k] ?? null;
@@ -153,7 +164,15 @@ export function foldStep(record0, step, outcome) {
         record.phase = record.home ? 'home' : 'done';
     } else if (step.kind === 'look' && step.name === 'second') {
         for (const k of step.places) R[k].second = outcome[k] ?? null;
-        record.order = step.places.filter((k) => R[k].second).sort((a, b) => R[b].second.value - R[a].second.value);
+        const orderBy = (lookOf) => step.places.filter((k) => R[k].second).sort((a, b) => lookOf(R[b]).value - lookOf(R[a]).value);
+        for (const [k, looks] of Object.entries(charge)) {
+            const best = looks.reduce((b, l, i) => (l.figure.value > (b < 0 ? R[k].second : looks[b].figure).value ? i : b), -1);
+            R[k].charge = { best, looks };
+        }
+        record.order = orderBy(standingLook);
+        // lifted: among the best by that look only
+        const plain = new Set(orderBy((row) => row.second).slice(0, SEARCHED_PLACES));
+        for (const k of record.order.slice(0, SEARCHED_PLACES)) if (R[k].charge?.best >= 0 && !plain.has(k)) R[k].charge.lifted = true;
         if (hasBestRule(record)) for (const k of record.order.slice(SEARCHED_PLACES)) { R[k].status = 'dropped'; R[k].reason = { notBest: SEARCHED_PLACES }; }
         record.phase = 'places';
     } else if (step.kind === 'search') {

@@ -1,8 +1,8 @@
 // The What-if window's runs of places, DOM-free so it is tested in Node: a run of places (tools/whatif/places.mjs, driven by the runner's places job)
 // is started from the window's own request, shown live and reopened later. The window computes no figure: every number is a field of the record
 // (`GET /api/places/<id>`), drawn by panel.mjs's helpers. Code doc: docs/codebase/whatif-window.md, "Places".
-import { chip, help, fig, esc, num, pmHtml, foldLine, halfOf, whenText, cowbellsChip } from './panel.mjs';
-import { placeKey, placeOf, TIERS, SURVIVAL_LEVERS, SEARCHED_PLACES, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from './placeKey.mjs';
+import { chip, help, fig, esc, num, pmHtml, fit, marginText, foldLine, halfOf, whenText, cowbellsChip } from './panel.mjs';
+import { placeKey, placeOf, TIERS, SURVIVAL_LEVERS, SEARCHED_PLACES, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit, standingLook } from './placeKey.mjs';
 import { formatNumber } from '../numberFormat.js';
 
 const plain = (v) => (Number.isFinite(v) ? formatNumber(v) : '—'); // a number inside a sentence (escaped later as text)
@@ -73,7 +73,7 @@ export function placesAction(state, pending, sentKey, keyNow) {
 export function placesProgress(rec) {
     const R = rec.rows, keys = rec.places, phase = rec.phase, ph = ['first', 'home', 'second', 'places', 'done'].indexOf(phase);
     const others = keys.filter((k) => k !== rec.home);
-    const dying = (rec.order ?? []).filter((k) => R[k].second && survivalDue(rec, R[k].second) && !R[k].forced && !R[k].reason?.notBest);
+    const dying = (rec.order ?? []).filter((k) => R[k].second && survivalDue(rec, standingLook(R[k])) && !R[k].forced && !R[k].reason?.notBest);
     const survDone = dying.filter((k) => R[k].survival?.close || R[k].status === 'dies' || R[k].status === 'dropped').length;
     const searchedRows = (rec.order ?? []).filter((k) => R[k].status === 'searched').length;
     const standing = (rec.order ?? []).filter((k) => R[k].status !== 'dropped' && R[k].status !== 'dies').length;
@@ -132,13 +132,24 @@ function figureCell(row, t) {
     if (!look) return '<td class="num whatif-dim">—</td>';
     return `<td class="num whatif-dim" title="${esc(t('places.lookOnly'))}">${pmHtml(look.value, halfOf(look.lo, look.hi))}</td>`;
 }
+const lookText = (l) => { const half = halfOf(l.lo, l.hi), shown = fit(l.value, half); return `${plain(shown)} ± ${marginText(shown, half)}`; };
 const deathsLook = (row) => row.total ?? row.survival?.close ?? row.second ?? row.first;
+
+// The line under a place that was also looked at with a charge stopped (row.charge): with whom and which ability, and what came of it: the place is among the best only
+// by that look, stands by it, or it was no better; with the look's figure when it is the one the place stands by. '' for any other place.
+function chargeLine(row, cols, t, abilityName) {
+    const c = row.charge;
+    if (!c?.looks?.length) return '';
+    const who = (l) => t('places.charge.who', { player: l.player, abilityName: abilityName(l.ability) }), n = SEARCHED_PLACES;
+    const text = c.best < 0 ? t('places.charge.noBetter', { who: [...new Set(c.looks.map(who))].join(', ') }) : t('places.charge.' + (c.lifted && !row.reason ? 'lifted' : row.reason?.notBest ? 'stillNot' : 'standsBy'), { who: who(c.looks[c.best]), value: lookText(c.looks[c.best].figure), n });
+    return `<tr class="whatif-place-charge"><td></td><td colspan="${cols - 1}" class="whatif-dim wrap">${esc(text)}${help(esc(t('places.charge.tip')))}</td></tr>`;
+}
 
 // The block for one run of places: its head (home place, goal, the deaths limit, none by default, the allowance), the progress line, the
 // places table with Open / Apply / Search anyway; the places of placesSplit's rest sit in a second body of the same table (so its columns line up),
 // closed behind the fold line above it. `status`: the GET /api/places/<id> answer. `zoneName(hrid)`: the zone's name in the shown
-// language. `busy`: a press not yet shown (the row buttons are disabled meanwhile).
-export function renderPlacesRun(status, t, zoneName, busy = false) {
+// language, `abilityName(hrid)`: an ability's. `busy`: a press not yet shown (the row buttons are disabled meanwhile).
+export function renderPlacesRun(status, t, zoneName, busy = false, abilityName = (hrid) => hrid) {
     if (!status) return '';
     const rec = status, goal = rec.goal === 'exp' ? 'exp' : 'profit';
     const live = rec.live?.progress, limit = runDeathsLimit(rec); // an old record's own threshold, shown as the limit it ran by
@@ -166,7 +177,7 @@ export function renderPlacesRun(status, t, zoneName, busy = false) {
             : row.status === 'dropped' || row.status === 'dies' ? `<button type="button" class="btn btn-outline-warning btn-sm py-0" data-place-anyway="${esc(k)}"${dis} title="${esc(t('places.anywayTip'))}">${esc(t('places.anyway'))}</button>` : '';
         const dl = deathsLook(row), d = dl?.deathsPerPlayerHour;
         return `<tr class="whatif-place whatif-place-${st.cls}" data-place-row="${esc(k)}"><td>${esc(placeName(k, zoneName))}</td><td>${chip(esc(st.text), 'whatif-st-' + st.cls, st.tip ? esc(st.tip) : '')}</td>${figureCell(row, t)}`
-            + `<td class="num${overDeathsLimit(rec, dl) ? ' whatif-loss' : ''}">${num(d)}</td><td class="num">${searched ? num(row.changes) : '—'}</td><td class="num">${searched ? num(row.cost) : '—'}</td><td class="text-nowrap">${buttons}</td></tr>`;
+            + `<td class="num${overDeathsLimit(rec, dl) ? ' whatif-loss' : ''}">${num(d)}</td><td class="num">${searched ? num(row.changes) : '—'}</td><td class="num">${searched ? num(row.cost) : '—'}</td><td class="text-nowrap">${buttons}</td></tr>${chargeLine(row, cols.length, t, abilityName)}`;
     };
     const { shown, rest } = placesSplit(rec);
     const restFold = rest.length ? `<tbody><tr class="whatif-places-fold"><td colspan="${cols.length}">${foldLine('whatIfPlacesRest', esc(t('places.others')), esc(t('places.othersTip', { n: SEARCHED_PLACES })), t('places.show'), t('places.hide'), rest.length)}</td></tr></tbody><tbody id="whatIfPlacesRest" class="whatif-more" hidden>${rest.map(rowHtml).join('')}</tbody>` : '';
