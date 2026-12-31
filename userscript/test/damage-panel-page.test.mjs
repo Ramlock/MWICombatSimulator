@@ -1,6 +1,7 @@
 // Headless Chrome test for the live damage panel of userscript/mwics-exporter.user.js: the script as it ships, on a stand-in for the game page
 // (no network: every request is answered here), fed the game's own message types with made-up names and numbers.
-// Run: node userscript/test/damage-panel-page.test.mjs [--shots <folder>] [--time]
+// Run: node userscript/test/damage-panel-page.test.mjs [--shots <folder>] [--time] [--only <text>]
+//   --only: just the tests whose name holds the text.
 //   --shots: also writes the part's pictures there.  --time: also times the panel's work per hit and per redraw (mean and its 99 % margin).
 // Skipped, with a line saying so, where there is no Chrome.
 import assert from 'node:assert/strict';
@@ -15,7 +16,7 @@ const SRC = fs.readFileSync(path.join(here, '..', 'mwics-exporter.user.js'), 'ut
 const ALL = JSON.parse(fs.readFileSync(path.join(here, '..', '..', 'src', 'combatsimulator', 'data', 'abilityDetailMap.json'), 'utf8'));
 const ABILITIES = Object.fromEntries(['critical_aura', 'fierce_aura', 'mystic_aura', 'guardian_aura', 'speed_aura', 'rain_of_arrows', 'penetrating_shot', 'toxic_pollen', 'entangle'].map((k) => ['/abilities/' + k, ALL['/abilities/' + k]]));
 const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1]; };
-const SHOTS = arg('--shots'), TIME = process.argv.includes('--time');
+const SHOTS = arg('--shots'), TIME = process.argv.includes('--time'), ONLY = arg('--only');
 if (process.platform === 'win32' && !fs.existsSync('C:/Program Files/Google/Chrome/Application/chrome.exe')) { console.log('SKIPPED damage-panel-page: no Chrome here'); process.exit(0); }
 
 const GAME = `<!doctype html><html lang="en"><meta charset="utf-8"><title>stand-in</title><style>
@@ -55,6 +56,12 @@ const HARNESS = `(() => {
   T.show = (n, per) => { for (let f = 0; f < n; f++) { T.fight(); for (let s = 0; s < 15; s++) { T.off += 1000; per.forEach((d, i) => { const own = T.MORE[i], k = f * 15 + s; T.hit(i, (s + i) % 9 === 4 ? 0 : Math.round(d * 1.35 * (1 + 0.16 * Math.sin(k / 60 + i * 2) + 0.07 * Math.sin(k * 1.7 + i))), (s * 3 + i) % 4, (s + i) % 3 ? own[(s + i) % 3 - 1] : ''); }); } T.off += 3000; } };
   // n fights of 18 s in which player i deals per[i] a second
   T.play = (n, per, other = 0) => { for (let f = 0; f < n; f++) { T.fight(); for (let s = 0; s < 15; s++) { T.off += 1000; per.forEach((d, i) => T.hit(i, Math.round(d * 18 / 15))); } if (other) T.hit(-1, other); T.off += 3000; } };
+  // The guild's combat Trial: of n members, the page's own player at place me of them. T.gplay: s seconds in which each acts every 2 s and deals more the lower i * 7 % n is.
+  const CREW = ['Kestrel', 'Juniper', 'Marlow', 'Tomo', 'Sable', 'Quill', 'Brisa', 'Fenn', 'Odalys', 'Corvin', 'Pim', 'Hazel', 'Ragnar', 'Lumen', 'Isolde', 'Wick', 'Thistle', 'Bram', 'Nyx', 'Oriel', 'Perrin', 'Saffron', 'Dace', 'Elowen', 'Gus', 'Hollis', 'Ines', 'Jory', 'Kit', 'Linnea', 'Moss', 'Neve', 'Otto', 'Petra', 'Rook', 'Sorrel', 'Tamsin', 'Ulric', 'Vesper', 'Yarrow'], GB = { hp: [], dmg: [], atk: [], crit: [] };
+  T.guild = (tier, n = 20, me = 5) => { const crew = CREW.slice(1, n); crew.splice(me, 0, CREW[0]); Object.assign(GB, { tier, n, hp: [1e12, 1e12], dmg: [0, 0], crit: [0, 0], atk: crew.map(() => 0) }); T.send({ type: 'new_guild_battle', battleId: 900 + tier, wave: 1, combatStartTime: 'trial', tier, players: crew.map((name) => unit({ character: { id: CREW.indexOf(name) + 1, name } })), monsters: ['stone_warden', 'ash_hound'].map((k) => ({ ...unit({ currentHitpoints: 1e12, maxHitpoints: 1e12 }), hrid: '/monsters/' + k })) }); };
+  T.ghit = (slot, d, m = 0, use = '') => { if (use) T.send({ type: 'guild_battle_updated', tier: GB.tier, pMap: { [slot]: { abilityHrid: '/abilities/' + use, isAutoAtk: false } }, mMap: {} }); GB.hp[m] -= d; if (d && GB.dmg[m] % 4 === 0) GB.crit[m] = GB.dmg[m] + 1; T.send({ type: 'guild_battle_updated', tier: GB.tier, pMap: slot < 0 ? {} : { [slot]: { atkCounter: ++GB.atk[slot], isAutoAtk: true } }, mMap: { [m]: { cHP: GB.hp[m], dmgCounter: ++GB.dmg[m], critCounter: GB.crit[m] } } }); };
+  T.gsecond = (s) => { for (let i = s % 2; i < GB.n; i += 2) T.ghit(i, (s + i) % 9 === 4 ? 0 : Math.round(2 * (9200 / (1 + (i * 7 % GB.n) * 9 / GB.n)) * (1 + 0.2 * Math.sin(s / 9 + i))), (s + i) % 5 ? 0 : 1, ['', 'rain_of_arrows', 'toxic_pollen', 'entangle'][(s + i) % 4]); if (s % 6 === 0) T.ghit(-1, 9000); };
+  T.gplay = (secs) => { for (let s = 1; s <= secs; s++) { T.off += 1000; T.gsecond(s); } };
   T.root = () => document.getElementById('mwics-damage-panel')?.shadowRoot || null;
   T.q = (s) => T.root()?.querySelector(s); T.qa = (s) => [...(T.root()?.querySelectorAll(s) || [])];
   T.lists = () => T.qa('.info > div:not(.view, .src)'); // by ability, by enemy, teammates; not the switch above them, nor "Where it comes from"
@@ -85,7 +92,7 @@ try {
     const clickAt = async (x, y) => { await mouse('mousePressed', x, y); await mouse('mouseReleased', x, y); };
     const click = async (sel) => { const b = await run(`return T.box(${JSON.stringify(sel)})`); await clickAt(b.cx, b.cy); };
     const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const s = await page.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, name), Buffer.from(s.data, 'base64')); };
-    const test = async (name, fn) => { await fn(); n++; console.log('ok - ' + name); };
+    const test = async (name, fn) => { if (ONLY && !name.includes(ONLY)) return; await fn(); n++; console.log('ok - ' + name); };
     const PER = '[9400, 8300, 7600, 4100, 2700]';
     const FOLD = '.fold', FIGHT = '.seg button:nth-child(1)', SESSION = '.seg button:nth-child(2)', NEW = '.ft button', DEALT = '.mode button:nth-child(1)', CREDITED = '.mode button:nth-child(2)';
     let kept = null; // the store after Credited was picked
@@ -358,6 +365,50 @@ try {
         await open(); const r = await run(`T.live = true; T.fight(); await T.wait(600); T.draws.length = 0; const end = performance.now() + 3000; let i = 0; while (performance.now() < end) { for (let k = 0; k < 20; k++) T.hit(i++ % 5, 7); await T.wait(5); } return { i, draws: T.draws.map((d) => d.at) }`);
         assert.ok(r.i > 2000, 'hits: ' + r.i); assert.ok(r.draws.length >= 4 && r.draws.length <= 7, 'redraws in 3 s: ' + r.draws.length);
         r.draws.slice(1).forEach((t, i) => assert.ok(t - r.draws[i] >= 490, 'only ' + (t - r.draws[i]) + ' ms apart'));
+    });
+
+    const COMBAT = '.kind button:nth-child(1)', TRIAL = '.kind button:nth-child(2)', THREE = '[9400, 8300, 7600]', TRIO = "['Kestrel', 'Tomo', 'Brisa']";
+    // A normal fight of three with a Trial's seconds between its own, or without (trial = 0).
+    const beside = (trial) => `const both = (f, secs) => { T.fight(${TRIO}); for (let s = 1; s <= secs; s++) { T.off += 1000; ${THREE}.forEach((d, i) => T.hit(i, Math.round(d * (1 + 0.2 * Math.sin(s + i))), s % 4)); ${trial ? 'T.gsecond(f * 15 + s);' : ''} } }; ${trial ? `T.guild(3, ${trial});` : ''} for (let f = 0; f < 6; f++) { if (${trial ? 'f === 2' : 'false'}) T.guild(4, ${trial}); both(f, 15); T.off += 3000; } both(6, 6); await T.wait(650);`;
+
+    await test('Trial: no switch before one is seen; beside a normal fight its figures are apart, and the normal ones are the same', async () => {
+        const look = `return { rows: T.rows(), span: T.q('.ft span').textContent, sum: T.q('.hd .mu').parentNode.textContent, chart: T.q('.chart').innerHTML, key: T.shown('.key'), kind: T.shown('.kind'), saved: T.store['mwicsDamageSession.1'] }`;
+        await size(1600, 900, 1.5); await open(); await run(beside(0)); const a = await run(look); await click(SESSION); const as = await run(look); assert.equal(a.kind, false);
+        await open(); await run(beside(20)); const b = await run(look); assert.equal(b.kind, true); await shot('combat-beside-trial.png'); assert.deepEqual(await run('return T.cut()'), []); await click(SESSION); const bs = await run(look);
+        for (const [x, y] of [[a, b], [as, bs]]) { delete x.kind; delete y.kind; assert.ok(x.rows.length === 3); assert.deepEqual(y, x); }
+        await click(FIGHT); await click(TRIAL); await run('await T.wait(50)');
+        const t = await run(look); assert.equal(t.rows.length, 12, 'the first ten, your own and "Not attributed"'); assert.ok(t.rows.some((r) => /^\d+\. Kestrel$/.test(r.name))); assert.equal(t.key, false); assert.match(t.sum, /^Trial /);
+        assert.deepEqual(await run('return T.cut()'), []); await shot('trial-20.png');
+        assert.equal(await run(`return T.qa('.seg button.on').filter((e) => e.getClientRects().length).map((e) => e.textContent).join()`), 'This tier,Trial');
+        await click(SESSION); await run('await T.wait(50)'); assert.match(await run(`return T.q('.ft span').textContent`), /, 2 tiers$/); assert.equal(await run(`return T.shown('.ft button')`), false, 'no "New session"'); await shot('trial-20-whole.png');
+        await click('.row.pick:nth-child(3)'); await run('await T.wait(50)'); assert.deepEqual(await run('return T.cut()'), []); assert.equal(await run(`return T.shown('.info') && !T.shown('.view') && T.lists()[2].hidden`), true); await shot('trial-20-details.png');
+        await click(COMBAT); await run('await T.wait(50)'); assert.deepEqual((await run(look)).rows, b.rows, 'back to the normal fight, which kept its own span'); assert.deepEqual(await run('return T.errors'), []);
+    });
+
+    await test('Trial: 40 players, one scroll direction, your own row always seen; all of them on a click', async () => {
+        const me = `(() => { const r = T.q('.row.me').getBoundingClientRect(), b = T.q('.bd').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; })()`;
+        await size(1600, 900, 1.5); await open(); await run(beside(40)); await click(TRIAL); await run('await T.wait(50)');
+        assert.equal(await run('return T.rows().length'), 12); assert.equal(await run(`return T.q('.more').textContent`), 'Show all 40 players'); assert.deepEqual(await run('return T.cut()'), []); await shot('trial-40.png');
+        assert.equal(await run(`return T.qa('.chart .nm').length`), 5, 'names of the coloured lines only'); assert.equal(await run(`return T.qa('.chart polyline').length`), 40);
+        await click('.more'); await run('await T.wait(50)'); assert.equal(await run('return T.rows().length'), 41);
+        for (const at of [0, 300, 99999]) { await run(`T.q('.bd').scrollTop = ${at}; await T.wait(30)`); if (at < 99999) assert.equal(await run('return ' + me), true, 'own row at ' + at); }
+        assert.deepEqual(await run(`const b = T.q('.bd'); return [b.scrollHeight > b.clientHeight, b.scrollWidth > b.clientWidth, T.cut()]`), [true, false, []]);
+        await run(`T.q('.bd').scrollTop = 0`); await shot('trial-40-all.png'); await run(`T.q('.more').scrollIntoView()`); await click('.more'); await run('await T.wait(50)'); assert.equal(await run('return T.rows().length'), 12);
+    });
+
+    await test('Trial: with no normal fight the panel shows the switch, and after the end the figures stay still', async () => {
+        await size(1600, 900, 1.5); await open(); await run(`T.guild(1, 20); T.gplay(20); await T.wait(650)`);
+        assert.equal(await run(`return T.shown('.wait') && T.shown('.kind')`), true, 'Combat shows until the click'); await click(TRIAL); await run(`T.send({ type: 'end_guild_battle' }); await T.wait(650)`);
+        const a = await run(`return [T.rows().map((r) => r.rate), T.q('.ft span').textContent]`); await run('T.off += 60000; T.draws.length = 0; await T.wait(1300)'); assert.equal(await run('return T.draws.length'), 0, 'no redraws'); assert.deepEqual(await run(`T.gplay(5); await T.wait(650); return [T.rows().map((r) => r.rate), T.q('.ft span').textContent]`), a);
+        await click('.fold'); await run('await T.wait(50)'); assert.deepEqual(await run(`return [Math.round(T.box('.hd').h), T.shown('.hd .seg'), T.cut()]`), [40, false, []]);
+    });
+
+    await test('Trial: every text fits in each language, in a narrow window too', async () => {
+        for (const lang of ['en', 'pt', 'zh']) for (const w of [1600, 420, 360]) {
+            await size(w, 900, 1.5); await open({}, lang); await run(beside(20)); assert.deepEqual(await run('return T.cut()'), [], lang + ' ' + w + ' combat'); await click(TRIAL); await click(SESSION); await run('await T.wait(50)');
+            assert.deepEqual(await run('return T.cut()'), [], lang + ' ' + w); assert.equal(await run('return document.documentElement.scrollWidth'), w); if (w !== 360) await shot('trial-' + lang + '-' + w + '.png');
+        }
+        await size(1600, 900);
     });
 
     if (TIME) {

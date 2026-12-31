@@ -1,5 +1,5 @@
 // Node test for the guild's combat Trial in userscript/mwics-exporter.user.js: what is counted of it (createTrial), and that nothing of it reaches the normal
-// fights' recording, sending, damage session or notices. How it looks: trial-page.test.mjs. The messages are made up after the game's client code; no real
+// fights' recording, sending, damage session or notices. How it looks: the "Trial" tests of damage-panel-page.test.mjs. The messages are made up after the game's client code; no real
 // Trial was recorded yet.
 // Run: node userscript/test/trial.test.cjs
 const fs = require('node:fs');
