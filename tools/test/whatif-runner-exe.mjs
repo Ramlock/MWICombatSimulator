@@ -94,7 +94,7 @@ try {
     check(dirs.length === 1 && fs.existsSync(path.join(data, dirs[0], '.done')) && fs.existsSync(path.join(data, dirs[0], 'tools', 'whatif', 'runner', 'server.mjs')), '1: unpacked once into <home>/MWI-WhatIf/runner-<build id>', JSON.stringify(fs.readdirSync(data)));
     const versionTxt = fs.readFileSync(path.join(data, dirs[0], 'VERSION.txt'), 'utf8').trim();
     console.log(`     VERSION.txt: ${versionTxt}; build id ${dirs[0].slice(7)}`);
-    if (opt('commit')) check(versionTxt.endsWith('commit ' + opt('commit')), `1: VERSION.txt names commit ${opt('commit')}`, versionTxt);
+    if (opt('commit')) check(versionTxt.split('; ').includes('commit ' + opt('commit')), `1: VERSION.txt names commit ${opt('commit')}`, versionTxt);
     check(fs.existsSync(path.join(data, dirs[0], `.in-use-${first.child.pid}`)), '1: the start marks its folder as in use');
     check(!fs.existsSync(old) && !fs.existsSync(part) && fs.existsSync(kept), '1: older builds removed, the one a live start marks kept', JSON.stringify(fs.readdirSync(data)));
     check(!fs.readdirSync(os.tmpdir()).some((n) => n.includes(dirs[0])), '1: nothing unpacked into %TEMP%');
@@ -116,8 +116,8 @@ try {
     check(opened().length === 2 && opened()[1].page === PAGE_URL && opened()[1].answered, '2: the public page opened', JSON.stringify(opened()));
     save('one-file-second-start.txt', o2);
 
-    // (3) A runner of another version on the port.
-    const other = http.createServer((q, s) => { s.writeHead(200, { 'Content-Type': 'application/json' }); s.end(JSON.stringify({ runner: '0.0.1', engine: 'feedbeef' })); });
+    // (3) A runner of another version on the port, a newer one: an older one is offered to be stopped, or named as searching (whatif-runner-older.mjs).
+    const other = http.createServer((q, s) => { s.writeHead(200, { 'Content-Type': 'application/json' }); s.end(JSON.stringify({ runner: '0.0.1', engine: 'feedbeef', built: 4102444800 })); });
     const p3 = await freePort(); await new Promise((r) => other.listen(p3, '127.0.0.1', r));
     const s3 = await start([String(p3)]);
     const c3 = await s3.exited, o3 = s3.out();
