@@ -4920,10 +4920,13 @@ async function whatIfPostSearch() {
         // whatIf.sentKey: the settings this search was started with, so a stop of it offers Resume while they stay the same.
         if (ok) { whatIf.sentKey = whatIfSettingsKey(read.params); whatIfWatch(answer.id, host); }
         else if (answer.places) { whatIfMessage(whatIfSaid('places.placesRunning')); whatIfPlacesFollow(answer.places, false); } // a run of places holds the runner: the window follows it
-        else if (answer.id) { whatIf.sentKey = null; whatIfMessage(whatIfSaid('alreadyRunning')); whatIfWatch(answer.id, host); }
+        else if (answer.id) whatIfFollow(answer.id, host);
         else whatIfMessage(whatIfRefusal(answer));
     } catch (err) { whatIfMessage(whatIfGone(host)); }
 }
+
+// A search that runs already, started by another tab or before a reload: the window follows it. Its settings are not this window's, so a stop of it offers Start.
+function whatIfFollow(id, host) { whatIf.sentKey = null; whatIfMessage(whatIfSaid('alreadyRunning')); whatIfWatch(id, host); }
 
 async function whatIfStopOrResume() {
     if (!whatIf.searchId || whatIf.pending) return;
@@ -4963,14 +4966,16 @@ async function whatIfLoadList() {
     if (running && whatIfConnected() && !whatIf.pl.watch && !whatIfPageRuns()) whatIfPlacesFollow(running.id);
 }
 
+const whatIfEmpty = () => !whatIf.searchId && !whatIf.pending && !whatIf.resultLoaded && !whatIf.pl.id && !whatIf.pl.pending; // no search and no report in the window
+
 // A search that ran in this page when the page was closed or reloaded, put on show when the window opens with none of its own: its report so far, marked
 // stopped, and the button on Resume until a setting is changed. Resume goes on with the search's own stored request (its setups and prices), not the page's.
 async function whatIfShowCut() {
     try {
-        const free = () => !whatIf.searchId && !whatIf.pending && !whatIf.pl.id && !whatIf.pl.pending, id = free() && await (await whatIfPage()).cut();
+        const id = whatIfEmpty() && await (await whatIfPage()).cut();
         if (!id) return;
         const { ok, body } = await whatIfRequest('page', WHATIF_API.result(id));
-        if (!free()) return;
+        if (!whatIfEmpty()) return;
         whatIf.sentKey = whatIfSettingsKeyNow() ?? '';
         if (ok) whatIfShowResult(body, 'stopped');
         whatIf.cutId = id;
@@ -5387,6 +5392,7 @@ async function whatIfCheckRunner(connect = false) {
     if (whatIfConnected()) {
         if (['runnerGone', 'places.gone'].includes(whatIf.message?.key) || whatIf.message?.key?.startsWith('link.')) whatIfMessage('');
         if (whatIf.pl.away && whatIf.pl.status?.state === 'running' && !whatIfPageRuns()) whatIfPlacesFollow(whatIf.pl.id, false); // the run it was away with: it runs on, or stopped with the runner
+        if (answer.search && whatIfEmpty()) whatIfFollow(answer.search, 'runner'); // an older runner does not name it
         whatIfLoadList();
         if (whatIf.host === 'runner' && !whatIf.pending && !whatIf.watch && (whatIf.state === 'running' || (whatIf.searchId && whatIf.lost === whatIf.searchId))) whatIfWatch(whatIf.searchId, 'runner'); // it was away for a moment: its search runs on, or stopped with it
     } else if (view === 'waiting') whatIf.retry = setTimeout(whatIfCheckRunner, RUNNER_RETRY_MS);

@@ -8,8 +8,8 @@
 //   replaces the request's own. Both are off by default and meant for showing a search from saved runs.
 //
 // Interface (JSON over HTTP):
-//   GET  /api/version              { runner, engine, api, built, busy }: api is the request and answer format (RUNNER_API, src/whatif/runnerLink.mjs), built the time of
-//                                  its commit in seconds (null: not known), busy whether anything runs in it (a newer runner's start reads both: older.mjs)
+//   GET  /api/version              { runner, engine, api, built, busy, search? }: api is the request and answer format (RUNNER_API, src/whatif/runnerLink.mjs), built the time of
+//                                  its commit in seconds (null: not known), busy whether anything runs in it (a newer runner's start reads both: older.mjs), search the id of a search that runs by itself (a window with nothing in it follows it)
 //   POST /api/search               body { setups, options: { zone, tier, comdrop, comexp, moopass, seals, prices | marketplace }, goal, budgets,
 //                                  levers, players, stages, keep, export?, ...the optimizer's own flags without the
 //                                  dashes }; answer { id }. One search at a time: 409 { error, running } otherwise.
@@ -285,7 +285,7 @@ export function createRunner(opts = {}) {
             const url = new URL(req.url, 'http://' + req.headers.host);
             const p = url.pathname;
             let m;
-            if (req.method === 'GET' && p === '/api/version') return send(res, 200, { ...version, busy: !!seams.busy() });
+            if (req.method === 'GET' && p === '/api/version') return send(res, 200, { ...version, busy: !!seams.busy(), ...(running && !jobRunning() ? { search: running } : {}) });
             if (req.method === 'POST' && p === '/api/search') {
                 if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Content-Type must be application/json' });
                 const r = start(await readBody(req));
