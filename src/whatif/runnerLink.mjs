@@ -17,7 +17,7 @@ export const PERMISSION_NAMES = ['loopback-network', 'local-network-access'];
 // The window's views (the panes of index.html, shown by data-runner-view): 'search', 'old' (the search pane, starts refused), and the panes
 // 'checking', 'connect', 'unsupported', 'waiting', 'blocked', 'other', 'newer', 'framed'.
 // What the window does when it opens: { view, probe }. `permission` is 'prompt', 'granted', 'denied', or null when the browser does not know the
-// permission. A probe is sent only where it cannot raise the browser's prompt: 'prompt' waits for a click on Connect (or on Search places, which connects first). A framed page asks nothing.
+// permission. A probe is sent only where it cannot raise the browser's prompt: 'prompt' waits for a click on Connect (or on Start with Places ticked, which connects first). A framed page asks nothing.
 export function onOpen({ framed, permission }) {
     if (framed) return { view: 'framed', probe: false };
     if (permission === 'denied') return { view: 'blocked', probe: false };
@@ -33,6 +33,9 @@ export function afterProbe({ permission, answer }) {
     const api = Number.isInteger(answer.api) ? answer.api : 0; // a runner from before `api` sends none
     return api < RUNNER_API ? 'old' : api > RUNNER_API ? 'newer' : 'search';
 }
+
+// Whether a run of places, which only the runner does, can be asked for in this view: with a runner connected, or where the page cannot know before a click whether one is there.
+export const placesUsable = (view) => view === 'search' || view === 'connect';
 
 // Whether the runner's simulator is another release's than the page's (a warning, never a block). Unknown on either side: no warning.
 export const engineDiffers = (answer, pageEngine) => !!pageEngine && /^[0-9a-f]+$/.test(answer?.engine ?? '') && answer.engine !== pageEngine;

@@ -104,7 +104,7 @@ try {
         return until(`i18next.language === '${lng}' && document.querySelector('#whatIfModal [data-i18n="common:whatIf.goalLabel"]').textContent === ${JSON.stringify(texts[lng].goalLabel)}`, 5000);
     };
     const set = (id, value) => js(`(() => { const s = document.getElementById('${id}'); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
-    const boxes = () => js(`[...document.querySelectorAll('#whatIfLevers .form-check')].filter((r) => r.offsetParent !== null).map((r) => r.querySelector('input').value).join()`);
+    const boxes = () => js(`[...document.querySelectorAll('#whatIfLevers .form-check')].filter((r) => r.offsetParent !== null).map((r) => r.querySelector('input').value).filter((v) => v !== 'places').join()`);
 
     await page.send('Page.navigate', { url: base });
     await sleep(300);

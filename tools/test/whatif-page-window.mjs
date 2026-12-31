@@ -110,7 +110,7 @@ try {
     // ---- Before Start ----
     check('no runner: the window opens on the search, under a strip', await t.open() && await t.visible('#buttonWhatIfSearch') && await t.visible('#whatIfPageStrip'), await t.js(`document.getElementById('whatIfModal').dataset.runnerView`));
     check('the strip says where the search runs, with the runner\'s download; its panes are closed', (await t.js(`document.getElementById('whatIfPageStrip').textContent`)).includes(en.link.page) && await t.visible('#whatIfPageStrip a[data-runner-get]') && !(await t.visible('#whatIfGetRunner')));
-    check('Start is on, and so is search over places: the runner may be there, and its click connects first', await t.label() === en.start && !(await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`)) && !(await t.visible('#whatIfPlacesNeed')) && await t.visible('#buttonWhatIfStripConnect'));
+    check('Start is on, and Places can be ticked: the runner may be there, and Start connects first', await t.label() === en.start && !(await t.js(`document.getElementById('whatIfLever_places').disabled`)) && await t.visible('#buttonWhatIfStripConnect'));
     check('nothing scrolls sideways', await t.js(`(() => { const b = document.querySelector('#whatIfModal .modal-body'); return b.scrollWidth <= b.clientWidth; })()`));
     // The party's players simulated, the first one searched, on equipment, foods and drinks (the best in slot rule leaves this party's low gear no upgrade, so equipment alone has nothing to try).
     await t.js(`(() => { document.querySelectorAll('#whatIfPlayers .whatif-simulate').forEach((c, i) => { if (c.checked !== (i < ${scenario.players.length})) c.click(); }); return true; })()`);
@@ -152,10 +152,10 @@ try {
         await t.shotAll('2-searching');
         version = TEST_VERSION;
         await t.js(`window.__runnerPermission.state = 'granted', window.__runnerPermission.dispatchEvent(new Event('change')), true`);
-        check('a runner connects during the search: the strip goes, search over places is on', await t.until(`document.getElementById('whatIfModal').dataset.runnerView === 'search' && !document.getElementById('buttonWhatIfPlaces').disabled`) && !(await t.visible('#whatIfPageStrip')));
+        check('a runner connects during the search: the strip goes, Places can be ticked', await t.until(`document.getElementById('whatIfModal').dataset.runnerView === 'search' && !document.getElementById('whatIfLever_places').disabled`) && !(await t.visible('#whatIfPageStrip')));
         await sleep(1500);
         check('and the search stays in the page', await t.chip() !== 'error' && !asked.some((a) => a.includes('/api/search')), `${await t.chip()} ${JSON.stringify(asked)}`);
-        if (await t.chip() === 'searching') { await t.click('#buttonWhatIfPlaces'); check('no run of places starts beside it', await t.until(`document.getElementById('whatIfMessage').textContent === ${JSON.stringify(en.places.searchRunning)}`) && !asked.some((a) => a.startsWith('POST'))); }
+        if (await t.chip() === 'searching') { await t.js(`document.getElementById('whatIfLever_places').click(), true`); check('with Places ticked the button is still the Stop of the search that runs, and no run of places starts', await t.label() === en.stop && !asked.some((a) => a.startsWith('POST'))); await t.js(`document.getElementById('whatIfLever_places').click(), true`); }
 
         // ---- A reload during the search ----
         version = null; asked = [];

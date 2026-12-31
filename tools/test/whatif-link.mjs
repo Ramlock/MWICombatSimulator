@@ -5,7 +5,7 @@ import './heavyrun-guard.mjs';   // first, before any other import: runs only th
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PAGE_ORIGIN, PAGE_URL, RUNNER_URL, RUNNER_API, onOpen, afterProbe, engineDiffers, engineOf, siteSettingsAddress } from '../../src/whatif/runnerLink.mjs';
+import { PAGE_ORIGIN, PAGE_URL, RUNNER_URL, RUNNER_API, onOpen, afterProbe, engineDiffers, engineOf, siteSettingsAddress, placesUsable } from '../../src/whatif/runnerLink.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let failed = 0;
@@ -15,6 +15,7 @@ const same = (name, got, want) => check(name, JSON.stringify(got) === JSON.strin
 check('the page address is on the page origin, and the runner address is loopback', PAGE_URL.startsWith(PAGE_ORIGIN + '/') && RUNNER_URL === 'http://127.0.0.1:8787');
 
 // When the window opens: only a granted or an unknown permission is asked through; a prompt waits for Connect; a framed page asks nothing.
+same('Places can be ticked with a runner connected or before the browser was asked, in no other view', ['search', 'connect', 'old', 'checking', 'unsupported', 'waiting', 'blocked', 'other', 'newer', 'framed', undefined].filter(placesUsable), ['search', 'connect']);
 same('open, prompt: Connect, no request', onOpen({ framed: false, permission: 'prompt' }), { view: 'connect', probe: false });
 same('open, granted: a silent request', onOpen({ framed: false, permission: 'granted' }), { view: 'checking', probe: true });
 same('open, permission unknown to the browser: a request', onOpen({ framed: false, permission: null }), { view: 'checking', probe: true });

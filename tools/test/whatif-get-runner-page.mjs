@@ -124,14 +124,16 @@ try {
         check('Connect, then Block: the undo pane', await t.view('blocked') && asked.length === 0, list(asked));
         await t.close();
     }
-    // ---- The strip in the view 'connect': the runner may be there, so Connect and Search places stand ready with the set-up closed ----
+    // ---- The strip in the view 'connect': the runner may be there, so Connect stands there and Places can be ticked, with the set-up closed ----
+    const tick = (t) => t.js(`(() => { const b = document.getElementById('whatIfLever_places'); if (!b.checked) b.click(); return b.checked; })()`);
+    const off = (t) => t.js(`(() => { const b = document.getElementById('whatIfLever_places'); return b.disabled && !b.checked && b.closest('.form-check').dataset.off === ${JSON.stringify(en.places.needsRunnerBadge)}; })()`);
     const text = (t, sel) => t.js(`document.querySelector(${JSON.stringify(sel)}).textContent.trim()`);
     const strip = async () => { asked = []; posted = []; const t = await tab('prompt'); await t.load(); await t.open(false); await t.view('connect'); return t; };
     {
         version = TEST_VERSION;
         const t = await strip();
         check('strip: Connect and what the browser will ask, with the set-up closed', await t.visible('#buttonWhatIfStripConnect') && await t.visible('#whatIfPageStrip [data-i18n$="link.connectNote"]') && !(await t.visible('#whatIfPageStrip [data-i18n$="link.brave"]')) && !(await t.visible('#whatIfGetRunner')));
-        check('strip: Search places can be clicked, and nothing says it needs the runner', !(await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`)) && !(await t.visible('#whatIfPlacesNeed')));
+        check('strip: Places can be ticked, and nothing says it needs the runner', !(await t.js(`document.getElementById('whatIfLever_places').disabled`)) && await tick(t) && await t.visible('#whatIfPlacesSetup'));
         await sleep(RUNNER_RETRY_MS + 500);
         check('strip: nothing is asked before a click', asked.length === 0, list(asked));
         await t.shot('00-strip.png');
@@ -141,21 +143,22 @@ try {
     }
     {
         const t = await strip();
-        await t.click('#buttonWhatIfPlaces'); await sleep(300);
-        check('Search places: while the browser asks, nothing is sent and the button is off', asked.length === 0 && posted.length === 0 && await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`), list(asked));
+        await tick(t); await t.click('#buttonWhatIfSearch'); await sleep(300);
+        check('Start with Places: while the browser asks, nothing is sent and the button is off', asked.length === 0 && posted.length === 0 && await t.js(`document.getElementById('buttonWhatIfSearch').disabled`), list(asked));
         await t.set('granted');
         const t0 = Date.now(); while (!posted.length && Date.now() - t0 < 30000) await sleep(100);
-        check('Search places, then Allow: the same click connects and starts the run', await t.viewNow() === 'search' && asked[0] === '/api/version' && posted.length === 1 && posted[0].places.length > 1 && !!posted[0].request, await text(t, '#whatIfMessage'));
+        check('Start with Places, then Allow: the same click connects and starts the run', await t.viewNow() === 'search' && asked[0] === '/api/version' && posted.length === 1 && posted[0].places.length > 1 && !!posted[0].request, await text(t, '#whatIfMessage'));
         await t.close();
     }
-    for (const [what, answer, permission, view, sel, no] of [['Allow, no runner', null, 'granted', 'waiting', '#buttonWhatIfPlaces', true], ['Block', TEST_VERSION, 'denied', 'blocked', '#buttonWhatIfPlaces', true], ['Allow, no runner', null, 'granted', 'waiting', '#buttonWhatIfStripConnect', false]]) {
+    for (const [what, answer, permission, view, sel, no] of [['Allow, no runner', null, 'granted', 'waiting', '#buttonWhatIfSearch', true], ['Block', TEST_VERSION, 'denied', 'blocked', '#buttonWhatIfSearch', true], ['Allow, no runner', null, 'granted', 'waiting', '#buttonWhatIfStripConnect', false]]) {
         version = answer;
         const t = await strip();
+        if (no) await tick(t);
         await t.click(sel); await sleep(300); await t.set(permission);
-        const name = `${sel === '#buttonWhatIfPlaces' ? 'Search places' : 'strip, Connect'}, then ${what}`;
+        const name = `${no ? 'Start with Places' : 'strip, Connect'}, then ${what}`;
         check(`${name}: the pane that says so opens by itself, and no run starts`, await t.view(view) && await t.visible(`.whatif-runner-pane[data-on-view="${view}"]`) && posted.length === 0);
-        if (no) check(`${name}: the message line says it too, and the button is off until there is a runner`, await t.until(`document.getElementById('whatIfMessage').textContent.trim() === ${JSON.stringify(en.link[view])}`, 5000) && await t.js(`(() => { const b = document.getElementById('buttonWhatIfPlaces'); return b.disabled && b.textContent === ${JSON.stringify(en.places.start)}; })()`), await text(t, '#whatIfMessage'));
-        if (no && view === 'waiting') { version = TEST_VERSION; check(`${name}: once the runner answers, the line is gone and the button is on`, await t.view('search', RUNNER_RETRY_MS + 3000) && await text(t, '#whatIfMessage') === '' && !(await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`))); }
+        if (no) check(`${name}: the message line says it too, and the tick is off and greyed out until there is a runner`, await t.until(`document.getElementById('whatIfMessage').textContent.trim() === ${JSON.stringify(en.link[view])}`, 5000) && await off(t) && await t.js(`(() => { const b = document.getElementById('buttonWhatIfSearch'); return !b.disabled && b.textContent === ${JSON.stringify(en.start)}; })()`), await text(t, '#whatIfMessage'));
+        if (no && view === 'waiting') { version = TEST_VERSION; check(`${name}: once the runner answers, the line is gone and the tick is back`, await t.view('search', RUNNER_RETRY_MS + 3000) && await text(t, '#whatIfMessage') === '' && await t.js(`!document.getElementById('whatIfLever_places').disabled && document.getElementById('whatIfLever_places').checked`)); }
         await t.close();
     }
 
@@ -182,6 +185,7 @@ try {
         version = null; asked = [];
         check('granted, no runner: the window says it is not running', await t.open() && await t.view('waiting'));
         await shows(t, 'not running', ['link.waiting', 'link.waitingOld', 'link.getNew']);
+        check('not running: Places is off and greyed out, needing the runner', await off(t));
         check('not running: the link is the download', await t.js(`document.querySelector('[data-on-view="waiting"] [data-runner-get]').href`) === RUNNER_DOWNLOAD_URL);
         await t.shot('03-not-running.png');
         asked = []; await sleep(3 * RUNNER_RETRY_MS + 500);
@@ -202,7 +206,7 @@ try {
         const t = await tab('granted');
         await t.load(); await t.open();
         check('another engine: the search, with one warning line and its link', await t.view('search') && await t.visible('#whatIfEngineNote') && (await t.texts()).includes(en.link.engine) && await t.js(`document.querySelector('#whatIfEngineNote a').href`) === RUNNER_DOWNLOAD_URL && !(await t.visible('[data-on-view="old"]')));
-        check('another engine: a search may start', !(await t.js(`document.getElementById('buttonWhatIfSearch').disabled`)) && !(await t.js(`document.getElementById('buttonWhatIfPlaces').disabled`)));
+        check('another engine: a search may start', !(await t.js(`document.getElementById('buttonWhatIfSearch').disabled`)) && !(await t.js(`document.getElementById('whatIfLever_places').disabled`)));
         await t.shot('04-engine-warning.png');
         await t.closeWindow();
 
@@ -215,7 +219,7 @@ try {
             version = v;
             await t.open();
             check(`${what}: the window says the runner is too old, with the link`, await t.view('old') && (await t.texts()).includes(en.link.old) && await t.visible('.whatif-runner-note[data-on-view="old"] a') && !(await t.visible('#whatIfEngineNote')));
-            check(`${what}: a search can start (in the page), a run of places cannot, with its reason`, await t.js(`!document.getElementById('buttonWhatIfSearch').disabled && document.getElementById('buttonWhatIfPlaces').disabled`) && await t.visible('#whatIfPlacesNeed'));
+            check(`${what}: a search can start (in the page), a run of places cannot, with its reason`, await t.js(`!document.getElementById('buttonWhatIfSearch').disabled`) && await off(t));
             await t.until(`document.getElementById('selectWhatIfResult').options.length === 1`);
             asked = []; await t.click('#buttonWhatIfLoad'); await sleep(500);
             check(`${what}: a finished search is still listed and loaded`, asked.includes('/api/results/' + SAVED), list(asked));

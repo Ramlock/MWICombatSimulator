@@ -181,7 +181,7 @@ const notTheGameWord = {
     'whatIf.rounds.status.zero:clear': "\"clear\" is the adjective (claro, clara); the game's Limpar is the verb (clear a list)",
     'whatIf.result.singlesNote:clear': "\"clear\" is the adjective (claro, clara); the game's Limpar is the verb (clear a list)",
     'whatIf.result.answer:all': "Todas agrees in gender and number with \"as mudanças\"; the game's Tudo is \"everything\"",
-    'whatIf.places.titleTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
+    'whatIf.lever.places.desc:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
     'whatIf.places.survivalTip:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
     'whatIf.places.home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
     'whatIf.places.home:home': "the home place (o local base) is the run's starting point; the game's Início is the Home page",
