@@ -88,7 +88,7 @@ const { check, end } = createCheck();
 // ---- Two characters, one after the other ----
 {
     const r = await search(scenarioOf(PARTY, TEN), { players: 'Sword,Archer', loadoutRuns: 2 });
-    check(Object.keys(r.result.loadout).join() === 'Sword,Archer' && r.result.loadout.Archer.role === 'ranged' && r.lastProgress.parts.filter((p) => /^loadout/.test(p.kind)).map((p) => p.index).join() === '1,1,1,2,2,2', 'two characters: each has its own stages');
+    check(Object.keys(r.result.loadout).join() === 'Sword,Archer' && r.result.loadout.Archer.role === 'ranged' && r.lastProgress.parts.filter((p) => /^loadout/.test(p.kind)).map((p) => p.index).join() === '1,1,2,2,1,2', 'two characters: each has its own stages, the two final checks last');
 }
 
 // ---- A dungeon: the same search, with the abilities and triggers only a dungeon has ----

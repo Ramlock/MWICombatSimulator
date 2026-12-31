@@ -39,7 +39,7 @@ const race = (stage, more = {}) => ({ stage, runsPlanned: 100, runsDone: 40, can
     const kept = { 'loadout sets 1': { kept: 10, of: 672 } };
     parts.sync(race('foods')); parts.sync(race('loadout sets 1'));
     const rows = parts.sync(race('loadout orders 1', { loadoutKept: kept })).filter((r) => /^loadout/.test(r.kind));
-    check('each searched player has its rows, by name; the specials row only once it runs', rows.map((r) => `${r.player} ${r.kind}`).join() === 'Ann loadout-sets,Ann loadout-orders,Ann loadout-final,Bob loadout-sets,Bob loadout-orders,Bob loadout-final', rows.map((r) => `${r.player} ${r.kind}`).join());
+    check('each searched player has its rows, by name, in the order they run: every player\'s final check after all the others; the specials row only once it runs', rows.map((r) => `${r.player} ${r.kind}`).join() === 'Ann loadout-sets,Ann loadout-orders,Bob loadout-sets,Bob loadout-orders,Ann loadout-final,Bob loadout-final', rows.map((r) => `${r.player} ${r.kind}`).join());
     const all = parts.sync(race('loadout orders 1', { loadoutKept: kept })), html = panel.renderParts({ state: 'running', progress: { parts: all, inFlight: { runs: 24 } } }, t);
     const row = (kind, nth = 0) => [...html.matchAll(new RegExp(`<tr class="whatif-part[^>]*data-kind="${kind}"[^]*?</tr>`, 'g'))][nth]?.[0] ?? '';
     check('a done stage: its name, Done, how many go on of how many', /Ann: every loadout, same level/.test(plain(row('loadout-sets'))) && /data-state="done"/.test(row('loadout-sets')) && /10 best of 672 go on/.test(plain(row('loadout-sets'))), plain(row('loadout-sets')));

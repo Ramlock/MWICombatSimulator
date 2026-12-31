@@ -8,7 +8,8 @@
             "What-if: the list of combinations stays on show while a search runs, and Best foods and drinks show only clear changes",
             "What-if: your budget starts at the Coin you hold when you import the party from the game (needs Combat Tracker 0.17.3)",
             "What-if: the default of Smallest gain worth showing is now 0.1%",
-            "What-if: the charts and the list are now those of the stage that runs; an ended stage's chart opens from its row"
+            "What-if: the charts and the list are now those of the stage that runs; an ended stage's chart opens from its row",
+            "What-if: the rows of Search progress now stand in the order they run"
         ]
     },
     "2026-12-31":
