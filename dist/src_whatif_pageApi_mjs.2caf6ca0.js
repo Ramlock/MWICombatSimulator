@@ -11,18 +11,19 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   createIdbStore: () => (/* binding */ createIdbStore),
 /* harmony export */   listSearches: () => (/* binding */ listSearches),
+/* harmony export */   mergeRuns: () => (/* binding */ mergeRuns),
 /* harmony export */   openWhatIfDb: () => (/* binding */ openWhatIfDb)
 /* harmony export */ });
 // The core's store seam in the page: IndexedDB (database `mwi-whatif`), one search's records under its search id.
 //   runs  the run records, the same record the Node store appends to runs.jsonl, keyed [search, record.key + '#' + record.seed] (the core's own run id);
-//         a record with fewer hours than the one stored under its id is not written (the core keeps the longer run too)
+//         two records of one id are the same run at two lengths: the longer one is kept, with the checkpoints of both (mergeRuns; the core's cache does the same)
 //   aux   the small cache files of the Node store (need.json, probe.json, presses.json, progress.json), keyed [search, name]
 // put / putAll / writeAux resolve once their transaction has committed. load() streams the search's runs in batches (each batch its own transaction,
 // so the reader may await between records). `indexedDB` is passed in so a test can give its own.
 const DB_NAME = 'mwi-whatif', DB_VERSION = 1, BATCH = 500;
 
 const done = (req) => new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
-const committed = (tx) => new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error); });
+const committed = (tx) => new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); }); // a request that fails aborts its transaction, which then holds the error
 
 function openWhatIfDb(idb = globalThis.indexedDB, name = DB_NAME) {
     const req = idb.open(name, DB_VERSION);
@@ -37,6 +38,13 @@ function openWhatIfDb(idb = globalThis.indexedDB, name = DB_NAME) {
 // Every key of one search: [search, x] for any string x (an array sorts after every string, so [search, []] bounds them).
 const searchRange = (search, after) => after === undefined ? IDBKeyRange.bound([search], [search, []]) : IDBKeyRange.bound(after, [search, []], true);
 const runId = (r) => r.key + '#' + r.seed;
+// `a` is stored, `b` comes: `a` itself when b adds nothing.
+function mergeRuns(a, b) {
+    if (!a) return b;
+    const [long, short] = b.hours > a.hours ? [b, a] : [a, b], has = new Set(long.checkpoints?.map((cp) => Math.round(cp.simHours)));
+    const more = (short.checkpoints ?? []).filter((cp) => !has.has(Math.round(cp.simHours)));
+    return more.length ? { ...long, checkpoints: [...long.checkpoints ?? [], ...more].sort((x, y) => x.simHours - y.simHours) } : long;
+}
 
 // Every search with cache files: { <search id>: [its aux names] }.
 async function listSearches({ indexedDB, dbName } = {}) {
@@ -51,14 +59,14 @@ async function listSearches({ indexedDB, dbName } = {}) {
 
 async function createIdbStore(search, { indexedDB, dbName } = {}) {
     const db = await openWhatIfDb(indexedDB, dbName);
-    // Writes the records in one transaction, each only when it has more hours than the stored one.
+    // Writes the records in one transaction, each only when it adds to the stored one.
     async function write(records) {
-        const longest = new Map(); // one record per id, the longest (a runs.jsonl may hold an id twice)
-        for (const r of records) { const p = longest.get(runId(r)); if (!p || p.hours < r.hours) longest.set(runId(r), r); }
+        const byId = new Map(); // one record per id (a runs.jsonl may hold an id twice)
+        for (const r of records) byId.set(runId(r), mergeRuns(byId.get(runId(r)), r));
         const tx = db.transaction('runs', 'readwrite'), os = tx.objectStore('runs'), end = committed(tx);
-        for (const r of longest.values()) {
+        for (const r of byId.values()) {
             const k = [search, runId(r)], get = os.get(k);
-            get.onsuccess = () => { if (!get.result || get.result.hours < r.hours) os.put(r, k); };
+            get.onsuccess = () => { const kept = mergeRuns(get.result, r); if (kept !== get.result) os.put(kept, k); };
         }
         await end;
     }
@@ -113,7 +121,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _pageSearch_mjs__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./pageSearch.mjs */ "./src/whatif/pageSearch.mjs");
 // The runner's routes (API in panel.mjs; docs/codebase/whatif-window.md, "The runner's interface") answered by the search in this page (pageSearch.mjs), so
 // the window asks both the same way: (url, options) -> { ok, body }, as whatIfRequest in src/main.js reads a runner's answer. A refusal is { ok: false,
-// body: { error, ... } } with the fields the runner sends; body.otherTab: another tab of this page runs a search.
+// body: { error, ... } } with the fields the runner sends; body.otherTab: another tab of this page runs a search; body.storeFull: the browser has no room left.
 // The places routes are the runner's alone. src/main.js loads this module, and with it the search's code, when the What-if window first opens.
 
 
@@ -127,7 +135,7 @@ function createPageApi(search = (0,_pageSearch_mjs__WEBPACK_IMPORTED_MODULE_0__.
         const [, , kind, id, act] = pathname.split('/'), post = options.method === 'POST', body = () => JSON.parse(options.body ?? 'null');
         if (kind === 'search') {
             if (post && !id) return answer(await search.start(body()));
-            if (post && act === 'stop') return answer(await search.stop(id));
+            if (post && act === 'stop') { const r = await search.stop(id, searchParams.get('want')); return 'progress' in r ? ok(r) : answer(r); } // its state, which may be a failed search's
             if (post && act === 'done') return answer(await search.done(id, body()?.mode));
             if (!post && id && !act) { const s = await search.status(id, Number(searchParams.get('since')) || 0); return s ? ok(s) : refused({ error: 'no such search' }); }
         }
@@ -139,7 +147,7 @@ function createPageApi(search = (0,_pageSearch_mjs__WEBPACK_IMPORTED_MODULE_0__.
         return refused({ error: 'no such endpoint' });
     }
     return {
-        request: async (url, options = {}) => { try { return await route(url, options); } catch (e) { return refused({ error: e.message }); } },
+        request: async (url, options = {}) => { try { return await route(url, options); } catch (e) { return refused((0,_pageSearch_mjs__WEBPACK_IMPORTED_MODULE_0__.errorOf)(e)); } },
         cut: search.cut,
     };
 }
@@ -244,6 +252,7 @@ function createPagePool(init, { size = (globalThis.navigator && navigator.hardwa
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   createPageSearch: () => (/* binding */ createPageSearch),
+/* harmony export */   errorOf: () => (/* binding */ errorOf),
 /* harmony export */   pageSettings: () => (/* binding */ pageSettings)
 /* harmony export */ });
 /* harmony import */ var _tools_whatif_core_mjs__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../../tools/whatif/core.mjs */ "./tools/whatif/core.mjs");
@@ -272,8 +281,8 @@ __webpack_require__.r(__webpack_exports__);
 // which the browser frees when a tab closes). A tab that closes or reloads runs no code of ours, so the report and the rounds are stored while the search
 // goes, every SAVE_MS, and running.json stays true: cut() finds that search again.
 //   start(body)            { id } | { error, id, running } (one running already) | { error, otherTab } (in another tab) | { error }
-//   status(id, since)      { state, progress, request, error?, result?, partial?, partialVersion?, round?, roundVersion?, rounds? } | null
-//   stop(id)               { id, stopping: true } | { id, resumed: true } | { error, state }; on a stopped search, or one that failed, it resumes it: another id
+//   status(id, since)      { state, progress, request, error?, storeFull? (the error is the browser's store having no room), notStored? (its report could not be stored: this page alone has it), result?, partial?, partialVersion?, round?, roundVersion?, rounds? } | null
+//   stop(id, want)         want: 'stop' or 'run', the press (request.mjs pressActs; its state is the answer when there is nothing to do). { id, stopping: true } | { id, resumed: true } | { error, state }; on a stopped search, or one that failed, it resumes it: another id
 //                          when the page's simulation changed since (the request starts afresh, the old search keeps its report)
 //   done(id, mode)         { id, done: mode } | { error, ... }: the stage buttons, 'accept' or 'skip'
 //   results()              [{ id, finished, goal, players, stopped? }] newest first;  result(id): its result, or a stopped one's partial | null
@@ -295,6 +304,9 @@ __webpack_require__.r(__webpack_exports__);
 
 // The price snapshot's name in the run keys and in the tasks' options: the page has no file, so the key names the snapshot by its content.
 const pricesKeyOf = (marketplace) => 'snapshot:' + (0,_sha1_mjs__WEBPACK_IMPORTED_MODULE_6__.sha1)(JSON.stringify(marketplace)).slice(0, 12);
+
+// A failure as the window reads it: its text, and storeFull when the browser had no room to store more (the window has its own words for that).
+const errorOf = (e) => ({ error: String(e?.message || e), ...(e?.name === 'QuotaExceededError' ? { storeFull: true } : {}) });
 
 const SAVE_MS = 5000;
 const LOCK = 'mwi-whatif-search';
@@ -354,8 +366,8 @@ function createPageSearch(opts = {}) {
         const rounds = (await store.readAux('rounds.json')) ?? []; // what the runs before this one stored
         const { settings, data } = pageSettings(body, size);
         const pool = (0,_pagePool_mjs__WEBPACK_IMPORTED_MODULE_8__.createPagePool)({ setups: data.setups, market: data.market, rules: (0,_combatsimulator_dataSet_js__WEBPACK_IMPORTED_MODULE_4__.currentRules)() }, { size, ...(opts.makeWorker ? { makeWorker: opts.makeWorker } : {}) });
-        const breather = createPageBreather(), stop = { requested: false, done: false, breathe: breather.breathe }, writes = [];
-        const write = (name, value) => { writes.push(store.writeAux(name, value)); };
+        const breather = createPageBreather(), stop = { requested: false, done: false, breathe: breather.breathe }, writes = [], unstored = new Set(); // unstored: the files whose latest write failed
+        const write = (name, value) => { writes.push(store.writeAux(name, value).then(() => { unstored.delete(name); }, () => { unstored.add(name); })); };
         const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null, request: (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.requestShown)(body), rounds: [], stop, pool };
         searches.set(id, s);
         running = id;
@@ -388,15 +400,15 @@ function createPageSearch(opts = {}) {
         // The runner's exit codes, here: done (result written), stopped (Stop, or --max-minutes), error (the core threw; a call the Stop ended counts as stopped).
         s.ended = (0,_tools_whatif_core_mjs__WEBPACK_IMPORTED_MODULE_0__.main)(settings, seams).then(
             (outcome) => ({ state: outcome.stopped ? 'stopped' : 'done' }),
-            (err) => (stop.requested ? { state: 'stopped' } : { state: 'error', error: String(err && err.message || err) }),
+            (err) => (stop.requested ? { state: 'stopped' } : { state: 'error', ...errorOf(err) }),
         ).then(async (end) => {
             pool.kill();
             breather.close();
             flush();
             write('running.json', false);
-            await Promise.allSettled(writes);
+            await Promise.all(writes);
             free();
-            Object.assign(s, end);
+            Object.assign(s, end, unstored.has(end.state === 'done' ? 'result.json' : 'partial.json') ? { notStored: true } : {});
             if (running === id) running = null;
         });
     }
@@ -410,10 +422,10 @@ function createPageSearch(opts = {}) {
         const progress = s?.progress ?? (await store.readAux('progress.json'));
         const newer = (s?.rounds ?? []).filter((x) => x.v > since).map((x) => x.r);
         if (s?.state === 'running') return { state: 'running', progress, ...(s.partial && s.partialVersion > since ? { partial: s.partial, partialVersion: s.partialVersion } : {}), ...(s.round && s.roundVersion > since ? { round: s.round, roundVersion: s.roundVersion } : {}), ...(newer.length ? { rounds: newer } : {}) };
-        const result = s?.result ?? (await store.readAux('result.json'));
-        if (result) return { state: 'done', progress, result };
-        if (s?.state === 'error') return { state: 'error', progress, error: s.error };
-        if (await store.readAux('request.json')) return { state: 'stopped', progress };
+        const result = s?.result ?? (await store.readAux('result.json')), notStored = s?.notStored ? { notStored: true } : {};
+        if (result) return { state: 'done', progress, result, ...notStored };
+        if (s?.state === 'error') return { state: 'error', progress, error: s.error, ...(s.storeFull ? { storeFull: true } : {}) };
+        if (await store.readAux('request.json')) return { state: 'stopped', progress, ...notStored };
         return null;
     }
 
@@ -431,18 +443,19 @@ function createPageSearch(opts = {}) {
             await store.writeAux('request.json', body);
             await launch(id, body, free);
             return { id };
-        } catch (e) { if (!running) free?.(); return { error: e.message }; } finally { starting = false; }
+        } catch (e) { if (!running) free?.(); return errorOf(e); } finally { starting = false; }
     }
 
-    async function stop(id) {
-        const s = searches.get(id);
-        if ((!s || s.state !== 'running') && ['stopped', 'error'].includes((await status(id))?.state)) {
+    async function stop(id, want = null) {
+        const now = await status(id), s = searches.get(id);
+        if (now && !(0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.pressActs)(want, now.state)) return { id, ...now };
+        if ((!s || s.state !== 'running') && ['stopped', 'error'].includes(now?.state)) {
             const store = await storeOf(id), r = await start(await store.readAux('request.json'));
             if (r.error) return r;
             if (r.id !== id) await store.writeAux('running.json', false); // the old one is not cut any more (cut() below)
             return { id: r.id, resumed: true };
         }
-        if (!s || s.state !== 'running') return { error: 'not running', state: (await status(id))?.state ?? null };
+        if (!s || s.state !== 'running') return { error: 'not running', state: now?.state ?? null };
         s.stop.requested = true;
         s.pool.kill();
         return { id, stopping: true };
@@ -517,6 +530,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   checkRequest: () => (/* binding */ checkRequest),
 /* harmony export */   checkSetups: () => (/* binding */ checkSetups),
 /* harmony export */   flagArgs: () => (/* binding */ flagArgs),
+/* harmony export */   pressActs: () => (/* binding */ pressActs),
 /* harmony export */   requestShown: () => (/* binding */ requestShown),
 /* harmony export */   searchIdWith: () => (/* binding */ searchIdWith),
 /* harmony export */   searchText: () => (/* binding */ searchText)
@@ -585,6 +599,11 @@ function flagArgs(body) {
     }
     return args;
 }
+
+// The stop route is the window's one button for Stop and Resume. `want` says which of the two was pressed ('stop' or 'run'), since the search may no longer be in
+// the state the window last saw: a press for the state it is already in, or for one it cannot reach, does nothing (its state is the answer). With no want (an
+// older page), it acts on whatever state it finds.
+const pressActs = (want, state) => !want || want === (state === 'running' ? 'stop' : state === 'stopped' || state === 'error' ? 'run' : null);
 
 
 /***/ }),
@@ -1615,11 +1634,13 @@ async function main(settings, seams) {
     function put(r) {
         const id = r.key + '#' + r.seed;
         const prev = cache.get(id);
-        if (prev && prev.hours >= r.hours) return;
         if (dungeon && r.checkpoints.some((cp) => cp.dungeon?.wave === undefined)) return; // a dungeon run stored before its waves were counted, or before runs were valued (its profit then counted the monsters' loot)
         const byHours = {};
         for (const cp of r.checkpoints) byHours[Math.round(cp.simHours)] = asRead(cp);
-        cache.set(id, { wallSeconds: r.wallSeconds, hours: r.hours, byHours });
+        // Two records of one id are the same run at two lengths: the longer one counts, with the checkpoints of both. A record an earlier version made at
+        // other stage hours is longer than a run asked for now, and may lack its checkpoint.
+        const { wallSeconds, hours } = prev && prev.hours >= r.hours ? prev : r;
+        cache.set(id, { wallSeconds, hours, byHours: { ...byHours, ...prev?.byHours } });
     }
     function show(key, seed) {
         if (!seedIndex.has(key)) seedIndex.set(key, new Set());
@@ -1884,6 +1905,17 @@ async function main(settings, seams) {
             return fresh;
         }, { z, goal, cost: c.cost.cost, maxPayback: payLimit });
         if (got && !got.passed) leftOutByCheck(at, [c], got.fresh, got.ending);
+        return got;
+    }
+
+    // The check of a change that stopped at the run limit (nearpick.mjs), the one path for a step's and for a player's foods or coffees: `got` is its pick check, which must also
+    // still reach the smallest gain worth showing. One that passes is no longer about at the limit (`c`, the change of the race); one that does not stays listed as it was.
+    function nearChecked(c, got, label) {
+        got.passed &&= (0,_nearpick_mjs__WEBPACK_IMPORTED_MODULE_8__.reachesLimit)(got.fresh, { z, goal });
+        console.log(`${label}: ${(got.cand ?? c).desc}, the best of the changes about at the limit, ${got.passed ? 'passes' : 'does not pass'} its check on fresh seeds`);
+        if (!got.passed) return got;
+        c.out = undefined;
+        changeLog.set(c.id, { ...(0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.changeEntry)(c, { goal, n: setups0.length, coverage, leaders: new Set([c]) }), ...(goal !== ownGoal ? { rankedBy: goal } : {}) });
         return got;
     }
 
@@ -2855,7 +2887,7 @@ async function main(settings, seams) {
                 const onRound = (rec, live) => { result.best[kind] = inParty({ ...result.best[kind], ...liveBest(kind, baseOps, rec, live) }); publish(result); };
                 // Each player's locked filling (his leader whose reading seeds passed the pick check) is confirmed on fresh seeds, in party order,
                 // each alone against the stage's start (not the earlier players' confirmed fillings); the runs are the reading seeds, already
-                // in the cache. None locked leaves him unchanged (confirmFillings in sure.mjs). A filling that fails its check reopens its player's race
+                // in the cache. None locked, and none at the run limit that passes that check, leaves him unchanged (confirmFillings in sure.mjs). A filling that fails its check reopens its player's race
                 // (race reopenFor: what only it had put out comes back) on the same start, with only the players whose filling failed, until each one's
                 // pick passes or none is left; a player with a confirmed filling is not reopened. baseOps then holds every confirmed filling, in party order.
                 const start = baseOps, chosen = {}, freshOf = {}, asIs = new Set(), reopenFor = [];
@@ -2865,14 +2897,20 @@ async function main(settings, seams) {
                 for (;;) {
                     const res = await race(open, start, { stage: kind, byPlayer: true, onRefute: refute, onRound, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), withLook: kind === 'drinks', ...(dungeon ? { hours: _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_16__.RACE_HOURS } : {}) });
                     if (!res) return stop(result);
-                    const fpool = [...res.locked.values()];
+                    // A player whose race ended with nothing standing, only fillings stopped at the run limit: the best of them is checked in the place of a pick (nearpick.mjs), once. A Skip leaves him as he is.
+                    const atLimit = new Set(res.skipped ? [] : players.filter((p) => !res.locked.has(p)).map((p) => (0,_nearpick_mjs__WEBPACK_IMPORTED_MODULE_8__.nearPickOf)(open.filter((c) => c.player === p), rankFirst)).filter(Boolean));
+                    const fpool = [...res.locked.values(), ...atLimit];
                     // A pick the user accepted with "Accept current winner" is taken as it is: no check, not counted among the checks.
                     for (const c of res.accepted) asIs.add(c);
                     const checkers = players.filter((p) => fpool.some((c) => c.player === p && !asIs.has(c))); // the players with a pick to check, in party order (confirmFillings checks them in this order)
                     // The first block of every player's check is planned before the first one starts, so the row's total is the whole first-block total from the start (the stage's
                     // start arm is shared); only an extension (a pick between z/2 and z errors) adds runs, and that is not known before the readings.
                     for (const p of checkers) planSure(sureReqs(start, fpool.find((c) => c.player === p), _sure_mjs__WEBPACK_IMPORTED_MODULE_29__.SURE_BLOCK, fin.h));
-                    const got = await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_29__.confirmFillings)(players, fpool, start, (ops, c) => confirmPick(ops, c, fin, kind, { index: checkers.indexOf(c.player) + 1, of: checkers.length }), ({ cand, fresh, ending }) => {
+                    const got = await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_29__.confirmFillings)(players, fpool, start, async (ops, c) => {
+                        const r = await confirmPick(ops, c, fin, kind, { index: checkers.indexOf(c.player) + 1, of: checkers.length });
+                        return r && atLimit.has(c) ? nearChecked(c, r, kind) : r;
+                    }, ({ cand, fresh, ending }) => {
+                        if (atLimit.has(cand)) return; // it stays listed as about at the limit: no left-out list, and its race is not raced again
                         result.notConfirmed.push({ ...row(cand), step: null, kind: flag, fresh, ...checkOf(fresh, ending) });
                         console.log(`${kind}: ${cand.desc} not confirmed on fresh seeds (${fresh.seeds} per arm), left out`);
                         reopenFor.push(cand);
@@ -3296,11 +3334,7 @@ async function main(settings, seams) {
             if (nearPick) {
                 const got = await checkPickAt(nearPick);
                 if (got === null) return stop(result);
-                got.passed &&= (0,_nearpick_mjs__WEBPACK_IMPORTED_MODULE_8__.reachesLimit)(got.fresh, { z, goal });
-                console.log(`${label}: ${got.cand.desc}, the best of the changes about at the limit, ${got.passed ? 'passes' : 'does not pass'} its check on fresh seeds`);
-                if (!got.passed) break; // it stays listed as about at the limit, and the search ends as it did
-                nearPick.out = undefined;
-                changeLog.set(nearPick.id, { ...(0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.changeEntry)(nearPick, { goal, n: setups0.length, coverage, leaders: new Set([nearPick]) }), ...(goal !== ownGoal ? { rankedBy: goal } : {}) });
+                if (!nearChecked(nearPick, got, label).passed) break; // it stays listed as about at the limit, and the search ends as it did
                 await takeStep([got.cand], got.fresh, false, null, nearPick);
                 continue;
             }
@@ -6761,4 +6795,4 @@ function zoneOf(value, known = COMBAT_ZONES) {
 /***/ })
 
 }]);
-//# sourceMappingURL=src_whatif_pageApi_mjs.d505b462.js.map
+//# sourceMappingURL=src_whatif_pageApi_mjs.2caf6ca0.js.map
