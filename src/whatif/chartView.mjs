@@ -118,7 +118,7 @@ export function shownCharts(history, { part = null, open = new Set(), all = fals
     const tried = history.stages.filter((s) => s.pools.some((p) => p.lines.length || p.latest.length)), names = (list) => [...new Set(list.map((s) => ownStage(s.stage)))];
     // Nor does an ended one whose every change was ruled out before it had a figure to draw: its row says so (`blank`).
     const ran = tried.filter((s) => s.rounds > 0), drawn = names(ran.filter((s) => s.pools.some((p) => p.noPayback || poolModel(p).mode !== 'empty'))), blank = names(ran).filter((n) => !drawn.includes(n)), last = names(tried).pop() ?? noChart[noChart.length - 1], now = part ? part.stage : last;
-    if (all) return { show: () => true, openable: [], noChart: [], blank: [], now };
+    if (all) return { show: (stage) => names(tried).includes(ownStage(stage)) || noChart.includes(ownStage(stage)), openable: [], noChart: [], blank: [], now };
     return { show: (stage) => ownStage(stage) === now || (open.has(ownStage(stage)) && drawn.includes(ownStage(stage))), openable: drawn.filter((n) => n !== now), noChart, blank, now };
 }
 
