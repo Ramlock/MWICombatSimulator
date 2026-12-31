@@ -14,6 +14,8 @@
 // there); a day a patch falls in is cut at the switch, and the trend file starts a new section there.
 // Recorded: the day's live encounters of that fight, valued by that engine's own dropValue and consumableCost (tools/whatif/engine.mjs)
 // at the same prices; rate per 24 h of recorded fight time, margin from the day's 1-hour blocks (ratio estimator).
+// Without drop luck: the same recorded fights, their monsters valued at the mean loot the engine's own drop code gives for them (expected.mjs), less the
+// same foods and drinks; its gap to the prediction has no rare drop in it, so it shows a far smaller error.
 // Main figure: after the 4 % market tax; pre-tax and "without rare-table drops" (whose luck dominates one day) beside it.
 // Private data stays where the arguments point: nothing here holds a name, a figure or a path of anyone's.
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
@@ -22,6 +24,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import * as R from './recording.mjs';
 import { dayParts, missingParts, addTrendLine, loadEngine, canRun } from './engines.mjs';
+import { killRules, lootValueOfKills } from './expected.mjs';
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -104,13 +107,13 @@ const fmtM = (v) => (Number.isFinite(v) ? (v / 1e6).toFixed(2) + 'M' : 'n/a');
 const pm = (e) => `${fmtM(e.value)} ± ${fmtM(e.margin)}`;
 const pmPct = (g) => `${fmtM(g.value)} ± ${fmtM(g.margin)} (${g.pct.toFixed(1)} % ± ${g.pctMargin.toFixed(1)})`;
 const TABLE_HEAD = [
-    '| Day | Fight | Recorded hours, fights, blocks | Setup (export time) | Predicted | Recorded | Gap | Gap, no rare | Gap per player | Flags |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Day | Fight | Recorded hours, fights, blocks | Setup (export time) | Predicted | Recorded | Gap | Gap, no rare | Gap per player | Recorded without drop luck | Gap without drop luck: party; per player | Flags |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
 ];
 const TREND_HEAD = [
     '# Predicted against recorded daily profit',
     '',
-    'One line per day, written by `tools/calibration/profit.mjs` (fork). Coin per 24 h of recorded fight time, after the 4 % market tax; each figure is value ± its 99 % margin. Predicted: mean of the seeds (count in its cell). Recorded: the day\'s 1-hour blocks (count in the Recorded column). Gap = recorded − predicted. "No rare" leaves the rare-table drops out of both sides. Per-day detail: the run folder\'s `days/<day>.json`.',
+    'One line per day, written by `tools/calibration/profit.mjs` (fork). Coin per 24 h of recorded fight time, after the 4 % market tax; each figure is value ± its 99 % margin. Predicted: mean of the seeds (count in its cell). Recorded: the day\'s 1-hour blocks (count in the Recorded column). Gap = recorded − predicted. "No rare" leaves the rare-table drops out of both sides. "Without drop luck": the recorded kills at the mean loot of the engine\'s drop code, less the recorded foods and drinks. Per-day detail: the run folder\'s `days/<day>.json`.',
     '',
     ...TABLE_HEAD,
 ];
@@ -160,7 +163,7 @@ async function main() {
         const day0 = R.recordedDay(rec, day, () => ({ post: 0, pre: 0, rarePost: 0 }), () => 0, bounds, runs);
         if (day0 && !day0.zone && day0.otherEncounters) {
             const flags = leftOut(day0.excluded);
-            addLine(`| ${label} | none the simulator can run | 0.0 h, 0, 0 | n/a | n/a | n/a | n/a | n/a | n/a | ${flags.join('; ')} |`);
+            addLine(`| ${label} | none the simulator can run | 0.0 h, 0, 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | ${flags.join('; ')} |`);
             log(label, 'no fight the simulator can run:', flags.join('; '));
             continue;
         }
@@ -174,6 +177,8 @@ async function main() {
         const names = exp.party.names;
         log(label, `engine ${pin.commit.slice(0, 8)}, ${rd.zone.split('/').pop()} T${rd.tier} ${rd.n}p, ${rd.hours.toFixed(1)} h, ${rd.encounters} fights; export ${exp.source} ${new Date(exp.t).toISOString()}; community drop level ${comdrop.toFixed(2)}`);
         const seeds = await predict(engine, pin.commit, exp, fight, comdrop, prices);
+        const rules = await killRules(engine, { setups: exp.party.setups, zone: fight.zone, tier: fight.tier, comdrop, prices, hours: HOURS });
+        const meanLoot = rd.blocks.map((b) => lootValueOfKills(engine, rules, b.kills, names, P)); // per block, per setup
 
         // Slot -> setup: by ability set (tools/attribution/attribution-core.mjs matchSlots).
         const win = rd.lastWindow;
@@ -198,6 +203,9 @@ async function main() {
             noRare: R.meanMargin(seeds.map((m) => m.party.profitAfterTaxPerDay - m.party.rareAfterTaxPerDay)),
             encountersPerHour: R.meanMargin(seeds.map((m) => m.encountersPerHour)),
         };
+        // Per block: the mean loot of its kills for these slots, less what they ate and drank. A slot that matches no setup has no figure.
+        const noLuck = (slots) => R.ratePerDay(rd.blocks.map((b, k) => slots.reduce((a, s) => a + (meanLoot[k][slotTo[s]] ?? NaN) - (b.slots[s]?.cons || 0), 0)), xs);
+        const recNoLuck = noLuck(allSlots), gapNoLuck = R.gap(recNoLuck, pred.post);
         const perPlayer = {};
         for (const p of win.players) {
             const i = slotTo[p.slot];
@@ -206,7 +214,8 @@ async function main() {
             const drift = R.setupDrift(exp.party.setups[i], R.abilitiesAfterExport(rd.windows, p.slot, exp.t), rd.consumed[p.slot]);
             if (drift.length) flags.push(`${name}: ${drift.join(', ')}`);
             const r = R.ratePerDay(sumSlots('post', [p.slot]), xs), q = R.meanMargin(seeds.map((m) => m.players[name].profitAfterTaxPerDay));
-            perPlayer[name] = { recorded: r, predicted: q, gap: R.gap(r, q), drift };
+            const mean = noLuck([p.slot]);
+            perPlayer[name] = { recorded: r, predicted: q, gap: R.gap(r, q), withoutLuck: { recorded: mean, gap: R.gap(mean, q) }, drift };
         }
         const g = R.gap(rec3.post, pred.post), gNo = R.gap(rec3.noRare, pred.noRare);
         const detail = {
@@ -215,12 +224,13 @@ async function main() {
             export: { source: exp.source, t: new Date(exp.t).toISOString(), id: exp.party.id, newerThanDay: exp.newerThanDay }, communityDropLevel: comdrop,
             prices: path.basename(prices), seeds: SEEDS, simHours: HOURS,
             afterTax: { predicted: pred.post, recorded: rec3.post, gap: g }, preTax: { predicted: pred.pre, recorded: rec3.pre, gap: R.gap(rec3.pre, pred.pre) },
-            withoutRare: { predicted: pred.noRare, recorded: rec3.noRare, gap: gNo }, perPlayer, flags,
+            withoutRare: { predicted: pred.noRare, recorded: rec3.noRare, gap: gNo },
+            withoutLuck: { predicted: pred.post, recorded: recNoLuck, gap: gapNoLuck }, perPlayer, flags,
         };
         writeFileSync(path.join(OUT, 'days', label.replace(/:/g, '').replace(/ /g, '-') + '.json'), JSON.stringify(detail, null, 1));
-        const line = `| ${label} | ${rd.zone.split('/').pop()} T${rd.tier} ${rd.n}p | ${rd.hours.toFixed(1)} h, ${rd.encounters}, ${rec3.post.n} | ${new Date(exp.t).toISOString().slice(0, 16).replace('T', ' ')} UTC | ${pm(pred.post)} (${SEEDS}) | ${pm(rec3.post)} | ${pmPct(g)} | ${pmPct(gNo)} | ${Object.entries(perPlayer).map(([n, x]) => `${n} ${x.gap.pct.toFixed(1)} % ± ${x.gap.pctMargin.toFixed(1)}`).join('; ')} | ${flags.join('; ') || 'none'} |`;
+        const line = `| ${label} | ${rd.zone.split('/').pop()} T${rd.tier} ${rd.n}p | ${rd.hours.toFixed(1)} h, ${rd.encounters}, ${rec3.post.n} | ${new Date(exp.t).toISOString().slice(0, 16).replace('T', ' ')} UTC | ${pm(pred.post)} (${SEEDS}) | ${pm(rec3.post)} | ${pmPct(g)} | ${pmPct(gNo)} | ${Object.entries(perPlayer).map(([n, x]) => `${n} ${x.gap.pct.toFixed(1)} % ± ${x.gap.pctMargin.toFixed(1)}`).join('; ')} | ${pm(recNoLuck)} | ${[pmPct(gapNoLuck), ...Object.entries(perPlayer).map(([n, x]) => `${n} ${x.withoutLuck.gap.pct.toFixed(1)} % ± ${x.withoutLuck.gap.pctMargin.toFixed(1)}`)].join('; ')} | ${flags.join('; ') || 'none'} |`;
         addLine(line);
-        log(label, 'predicted', pm(pred.post), 'recorded', pm(rec3.post), 'gap', pmPct(g));
+        log(label, 'predicted', pm(pred.post), 'recorded', pm(rec3.post), 'gap', pmPct(g), 'gap without drop luck', pmPct(gapNoLuck));
     }
     log(`done in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 }
