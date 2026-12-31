@@ -1352,7 +1352,7 @@ try {
         check('places: the What-if button shows', await until(`document.getElementById('buttonWhatIf')?.style.display === ''`, 20000));
         await js(`(() => { const f = window.fetch; window.fetch = (u, o) => String(u).includes('marketplace.json') ? Promise.resolve(new Response(JSON.stringify({ marketData: {}, timestamp: 1700000000 }), { status: 200 })) : f(u, o); return true; })()`);
         await js(`document.getElementById('buttonWhatIf').click(), true`);
-        await until(`document.querySelectorAll('#whatIfPlacesPicker input[data-place]').length > 0`);
+        await until(`document.querySelectorAll('#whatIfPlacesPicker input[data-place]').length > 0 && document.getElementById('whatIfModal').dataset.runnerView === 'search'`); // the tick is greyed out until the window has its runner
         const setup = async () => [await js(ticked), await shows('whatIfPlacesSetup'), await shows('whatIfPlaceUnused'), await js(`['selectWhatIfZone', 'selectWhatIfTier', 'whatIfPlanetsOnlyToggle'].map((id) => document.getElementById(id).disabled).join()`)].join(' ');
         check('places: a tick under What to search, off by default: no picker, Zone and Tier in use', await setup() === 'false false false false,false,false', await setup());
         await shot('places-tick-off.png');
