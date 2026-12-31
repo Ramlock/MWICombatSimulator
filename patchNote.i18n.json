@@ -755,10 +755,10 @@
             ]
         }
     },
-    "2026-12-29": {
+    "2026-12-31": {
         "from": "en",
         "zh": {
-            "title": "2026年12月29日",
+            "title": "2026年12月31日",
             "notes": [
                 "假设分析：搜索现在直接在本页面中运行，无需安装任何东西。只有在后台以低优先级搜索，以及按地点搜索时，才需要运行器",
                 "假设分析：区域列表现已包含地下城。可按利润、经验、每小时完成次数或代币价值搜索，难度以该地下城开放的为准，并可选择代币按商店最佳兑换计或计为 0",
@@ -802,7 +802,7 @@
             ]
         },
         "pt": {
-            "title": "29/12/2026",
+            "title": "31/12/2026",
             "notes": [
                 "E se: a busca agora roda nesta página, sem instalar nada. O executor só é necessário para buscar em segundo plano com baixa prioridade e para a Busca por locais",
                 "E se: as masmorras agora estão na lista de zonas. Busque por lucro, EXP, masmorras concluídas por hora ou valor das fichas, nos níveis que a masmorra tem, e escolha se as fichas contam na melhor troca da loja ou como 0",
