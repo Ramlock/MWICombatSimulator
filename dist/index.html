@@ -12,16 +12,21 @@
             color: #f0f0f0;
         }
 
+        /* The browser's own parts (scroll bars, number arrows, open lists) follow the switch too. On the root: the page's own scroll bar reads it only there, and with none set it follows the browser's theme. */
+        :root { color-scheme: light; }
+        :root:has(body.dark-mode) { color-scheme: dark; }
+
         /* Bootstrap's own grey for hints (#6c757d) is too dark to read on the dark page. */
         body.dark-mode .text-secondary { --bs-secondary-rgb: 180, 180, 180; }
+        body.dark-mode .text-muted { color: rgb(180, 180, 180) !important; }
+        body.dark-mode .form-control::placeholder { color: rgb(180, 180, 180); opacity: 1; }
 
         body.dark-mode header {
             background-color: #666;
         }
 
         body.dark-mode input[type="number"],
-        body.dark-mode #whatIfBudgets input.form-control,
-        body.dark-mode #inputWhatIfMinGain,
+        body.dark-mode .form-control,
         body.dark-mode .form-select,
         body.dark-mode .input-group-text,
         body.dark-mode .accordion-button,
@@ -34,6 +39,12 @@
             /* Add other relevant styles for form controls in dark mode */
         }
 
+        /* The arrow of a list: Bootstrap's own, light (its #343a40 can't be seen on the dark field). */
+        body.dark-mode .form-select:not([multiple]) { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23f0f0f0' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e"); }
+
+        /* The cross that closes a window: Bootstrap's is black (this is its .btn-close-white). */
+        body.dark-mode .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
+
         .whatif-table td, .whatif-table th { padding: 2px 8px; white-space: nowrap; vertical-align: middle; }
         .whatif-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
         .whatif-table th.num { text-align: right; }
@@ -41,6 +52,9 @@
         .whatif-table th.num + th:not(.num), .whatif-table td.num + td:not(.num), .whatif-table tr.whatif-set > td.wrap { padding-left: 16px; }
         .whatif-rounds .whatif-table { table-layout: fixed; width: 100%; }
         .whatif-rounds .whatif-table th.c-cost { width: 6em; }
+        .whatif-rounds .whatif-table th.c-n { width: 3em; }
+        .whatif-rounds .whatif-table th.c-behind { width: 14em; }
+        .whatif-rounds .whatif-table th.c-why { width: 28em; }
         .whatif-rounds .whatif-table th.c-hours { width: 7em; }
         .whatif-rounds .whatif-table th.c-gain { width: 10em; }
         .whatif-rounds .whatif-table th.c-pay { width: 7em; }
@@ -55,6 +69,13 @@
         .whatif-weak td { color: #999 !important; }
         .whatif-warn { color: #b07800; }
         .whatif-dim { color: #888; }
+        /* The "How sure" slider: a mark under the track at every stop, in line with the thumb (1rem wide) there */
+        .whatif-sure-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .5rem; margin-top: .35rem; } .whatif-sure-head .whatif-help { margin-left: -.2rem; }
+        .whatif-sure .form-range { display: block; margin: 0; } body.dark-mode .whatif-sure .form-range::-webkit-slider-runnable-track { background-color: #6c757d; } body.dark-mode .whatif-sure .form-range::-moz-range-track { background-color: #6c757d; }
+        .whatif-sure-marks { position: relative; height: 1.5rem; font-size: .72rem; color: #888; }
+        .whatif-sure-marks span { position: absolute; top: 0; left: calc(.5rem + (100% - 1rem) * var(--at)); transform: translateX(-50%); padding-top: .3rem; line-height: 1.2; cursor: pointer; }
+        .whatif-sure-marks span::before { content: ""; position: absolute; top: 0; left: 50%; height: .28rem; border-left: 1px solid #6c757d; }
+        .whatif-sure-marks .whatif-sure-usual { color: #dee2e6; } .whatif-sure-marks .whatif-sure-usual::before { border-left: 2px solid #adb5bd; } .whatif-sure-marks .whatif-sure-on { color: #fff; font-weight: 700; }
         .whatif-table tr.whatif-rough > td { color: #888; } /* a rough figure: few runs, or none yet */
         .whatif-chart-stage { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .5rem; }
         .whatif-chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .15rem; }
@@ -180,7 +201,10 @@
         .whatif-st-near { background: rgba(240, 192, 96, .12); border-color: #b07800; color: #f0c060; }
         .whatif-st-measuringOf { color: #8b949e; }
         .whatif-st-dies { background: rgba(255, 107, 107, .12); border-color: #c0392b; color: #ff8787; }
-        .whatif-places { border-top: 1px solid #343a40; margin-top: .5rem; padding-top: .25rem; }
+        #whatIfPlacesSetup { display: flex; flex-wrap: wrap; gap: 0 2rem; }
+        #whatIfPlacesSetup[hidden] { display: none; }
+        #whatIfSurvivalLevers { flex: 1 1 20rem; } /* beside the picker where the width allows it */
+        #whatIfModal select:disabled { opacity: .5; } /* Zone and Tier while Places is ticked */
         .whatif-places-picker { width: auto; }
         .whatif-places-picker td, .whatif-places-picker th { padding: .1rem .5rem; }
         .whatif-places-picker td:first-child { max-width: 14rem; }
@@ -197,6 +221,7 @@
         /* The help marks' one tooltip (src/whatif/tip.mjs places it, inside the window, over everything). */
         .whatif-tip { position: fixed; z-index: 1090; top: 0; left: 0; width: max-content; max-width: 26rem; white-space: normal; background: #1e2125; color: #e9ecef; border: 1px solid #6c757d; border-radius: .3rem; padding: .4rem .6rem; font-weight: 400; font-size: .85rem; line-height: 1.35; text-align: left; box-shadow: 0 4px 14px rgba(0, 0, 0, .6); }
         .whatif-fig { font-size: .85rem; margin-left: 1.25rem; white-space: nowrap; }
+        .whatif-parts-head .whatif-chip { margin-left: .6rem; } /* a chip after a figure stands apart from it */
         .whatif-fig-k { color: #9aa4ae; } .whatif-fig-v { font-variant-numeric: tabular-nums; font-weight: 600; color: #f8f9fa; }
         .whatif-parts-head { display: flex; align-items: baseline; flex-wrap: wrap; row-gap: .25rem; margin-bottom: .35rem; }
         .whatif-from { color: #9aa4ae; } .whatif-arrow { color: #6c757d; margin: 0 .25em; } .whatif-to { font-weight: 600; }
@@ -206,7 +231,8 @@
         .whatif-toolbar { display: flex; padding-bottom: .5rem; border-bottom: 1px solid #495057; }
         #whatIfLevers { display: grid; grid-template-columns: repeat(3, max-content); gap: .3rem 1.75rem; }
         /* Two columns where three are wider than their half of the window (Portuguese needs the most), so the window never scrolls sideways. */
-        @media (max-width: 1365px) { #whatIfLevers { grid-template-columns: repeat(2, max-content); } }
+        @media (max-width: 1365px) { #whatIfLevers { column-gap: 1rem; } }
+        @media (max-width: 1099px) { #whatIfLevers { grid-template-columns: repeat(2, max-content); } }
         @media (max-width: 1680px) { #whatIfLevers:lang(pt) { grid-template-columns: repeat(2, max-content); } }
         #whatIfLevers .form-check { display: flex; align-items: center; }
         #whatIfLevers .form-check[hidden] { display: none; }
@@ -215,6 +241,7 @@
         /* A fixed layout (panel.mjs PART_COL_WIDTHS): no state, badge, count, bar or text of a row moves or resizes a column. */
         .whatif-parts-table { width: 100%; table-layout: fixed; margin-bottom: 0; }
         .whatif-parts-table td, .whatif-parts-table th { overflow: hidden; }
+        .whatif-open-part td, .whatif-open-part th { overflow: visible; }
         .whatif-pct-in { display: flex; align-items: center; gap: .4em; }
         .whatif-pct-in .progress { flex: 1; min-width: 0; }
         .whatif-pct-in .num { flex: none; min-width: 2.8em; text-align: right; font-variant-numeric: tabular-nums; }
@@ -226,6 +253,15 @@
         .whatif-parts-table tr.whatif-part-running > td { background: rgba(61, 139, 253, .13) !important; }
         .whatif-parts-table tr.whatif-part-running > td:first-child { box-shadow: inset 3px 0 0 #3d8bfd; }
         .whatif-parts-table tr.whatif-part-waiting, .whatif-parts-table tr.whatif-part-skipped { opacity: .5; }
+        .whatif-parts-table tr[data-whatif-row] { cursor: pointer; }
+        .whatif-parts-table tr[data-whatif-row]:hover > td { background: rgba(255, 255, 255, .06); }
+        /* the rows' names stand in one line, with the button (or its empty place) before them, also where a name wraps */
+        .whatif-parts-table td.whatif-part-label, .whatif-parts-table > thead > tr > th:nth-child(2) { padding-left: 1.5rem; }
+        .whatif-row-open { background: none; border: 0; color: #adb5bd; padding: 0; margin-left: -1.25rem; width: 1.25rem; font-size: 1rem; line-height: 1; }
+        .whatif-row-open[aria-expanded="true"] { color: #6ea8fe; }
+        .whatif-row-open:focus-visible { outline: 2px solid #6ea8fe; border-radius: .2rem; }
+        /* the chart and the list of an open row, right under it over the whole table */
+        body.dark-mode #whatIfModal .whatif-parts-table > tbody > tr.whatif-open-part > td { white-space: normal; padding: .5rem .5rem .25rem 1rem; background: transparent; box-shadow: inset 3px 0 0 #6ea8fe; }
         .whatif-parts-table td.whatif-part-btns { white-space: normal; }
         .whatif-parts-table td.whatif-part-btns .btn { display: block; margin: .1rem 0; }
         .whatif-parts-table td.whatif-part-btns .whatif-btn-slot { visibility: hidden; }
@@ -383,7 +419,6 @@
             <div class="card-body py-2">
                 <div class="fw-bold" data-i18n="common:rulesSwitch.unverifiedTitle">Rules not verified</div>
                 <div class="small text-secondary mb-1" data-i18n="common:rulesSwitch.unverifiedHint">No source settles these; each starts at upstream's reading.</div>
-                <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedINTERRUPTED_CHARGE_SPENDS_COOLDOWN" data-unverified-rule="INTERRUPTED_CHARGE_SPENDS_COOLDOWN"><label class="form-check-label" for="unverifiedINTERRUPTED_CHARGE_SPENDS_COOLDOWN" data-i18n="common:rulesSwitch.toggles.INTERRUPTED_CHARGE_SPENDS_COOLDOWN">INTERRUPTED_CHARGE_SPENDS_COOLDOWN</label></div>
                 <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="unverifiedSPECIAL_ONCE_AT_BEST_GRADE" data-unverified-rule="SPECIAL_ONCE_AT_BEST_GRADE"><label class="form-check-label" for="unverifiedSPECIAL_ONCE_AT_BEST_GRADE" data-i18n="common:rulesSwitch.toggles.SPECIAL_ONCE_AT_BEST_GRADE">SPECIAL_ONCE_AT_BEST_GRADE</label></div>
                 <ul id="unverifiedRulesNotes" class="small mb-0"></ul>
             </div>
@@ -1395,7 +1430,7 @@
             </div>
             <div class="col-md-5">
                 <div class="row mb-3">
-                    <b data-i18n="common:simulationResults.title">Simulation Results</b>
+                    <b><span data-i18n="common:simulationResults.title">Simulation Results</span><span id="simulationResultPlayer"></span></b>
                 </div>
                 <div class="row">
                     <!-- #region Simulation Results -->
@@ -2148,7 +2183,8 @@
                                 <div class="col-9"><div class="input-group input-group-sm"><label for="selectWhatIfZone" class="input-group-text" data-i18n="common:whatIf.zone">Zone</label><select id="selectWhatIfZone" class="form-select form-select-sm"></select></div></div>
                                 <div class="col-3"><div class="input-group input-group-sm"><label for="selectWhatIfTier" class="input-group-text" data-i18n="common:whatIf.tier">Tier</label><select id="selectWhatIfTier" class="form-select form-select-sm"></select></div></div>
                             </div>
-                            <div class="form-check mb-0 small" data-i18n-title="party.planetsOnlyHint" title="Hides the fights against one kind of monster. Turn off to list every zone."><input class="form-check-input" type="checkbox" id="whatIfPlanetsOnlyToggle" checked><label class="form-check-label" for="whatIfPlanetsOnlyToggle" data-i18n="common:whatIf.dungeon.hideSingles">Hide single monsters</label></div></div>
+                            <div class="form-check mb-0 small" data-i18n-title="party.planetsOnlyHint" title="Hides the fights against one kind of monster. Turn off to list every zone."><input class="form-check-input" type="checkbox" id="whatIfPlanetsOnlyToggle" checked><label class="form-check-label" for="whatIfPlanetsOnlyToggle" data-i18n="common:whatIf.dungeon.hideSingles">Hide single monsters</label></div>
+                            <div id="whatIfPlaceUnused" class="small text-secondary" data-i18n="common:whatIf.places.zoneUnused" hidden>Not used while Places is ticked: the ticked planets and tiers are searched instead.</div></div>
                             <div id="whatIfTokensRow" hidden><div class="input-group input-group-sm"><label for="selectWhatIfTokens" class="input-group-text"><span data-i18n="common:whatIf.dungeon.tokensLabel">Tokens</span><span class="whatif-help" tabindex="0" data-whatif-tip="dungeon.tokensTip">?</span></label><select id="selectWhatIfTokens" class="form-select form-select-sm"><option value="shop" data-i18n="common:whatIf.dungeon.tokensShop">at their best shop trade</option><option value="zero" data-i18n="common:whatIf.dungeon.tokensZero">count as 0</option></select></div></div>
                             <div id="whatIfShrineCaps"><div class="small text-muted" data-i18n="common:whatIf.shrineCap">Guild shrine levels (each the cap of its shrine; empty = the game's maximum)</div><div class="whatif-shrine-caps"></div><div id="whatIfShrineCapsFrom" class="small text-muted" hidden></div></div>
                         </div>
@@ -2156,6 +2192,8 @@
                             <div class="whatif-sec">
                                 <div class="whatif-h" data-i18n="common:whatIf.levers">What to search</div>
                                 <div id="whatIfLevers"></div>
+                                <!-- Shown while Places is ticked (whatIfDrawPlacesTick in src/main.js) -->
+                                <div id="whatIfPlacesSetup" hidden><div id="whatIfPlacesPicker"></div><div id="whatIfSurvivalLevers"></div></div>
                             </div>
                             <div class="whatif-sec">
                                 <div class="row g-1">
@@ -2166,6 +2204,12 @@
                                     <label for="inputWhatIfMinGain" class="col-7 col-form-label col-form-label-sm"><span data-i18n="common:whatIf.minGainPct">Smallest gain worth showing (% of the buyer's own profit per day)</span><span class="whatif-help" tabindex="0" data-whatif-tip="minGainPctTip">?</span></label>
                                     <div class="col-5"><input id="inputWhatIfMinGain" type="text" inputmode="decimal" value="" class="form-control form-control-sm"></div>
                                 </div>
+                                <!-- How sure the search must be (src/whatif/howSure.mjs fills the marks, the level and the time) -->
+                                <div id="whatIfSure" class="whatif-sure">
+                                    <div class="whatif-sure-head"><label for="inputWhatIfSure"><span data-i18n="common:whatIf.sure.label">How sure</span></label><span class="whatif-help" tabindex="0" data-whatif-tip="sure.tip">?</span><b data-sure-value>99 %</b><span class="small text-secondary" data-sure-time></span></div>
+                                    <input id="inputWhatIfSure" type="range" class="form-range">
+                                    <div class="whatif-sure-marks" aria-hidden="true"></div>
+                                </div>
                             </div>
                             <div class="whatif-sec">
                                 <div class="whatif-h" data-i18n="common:whatIf.budgets">Budget per player (coin, empty or 0 = no limit)</div>
@@ -2174,6 +2218,7 @@
                         </div>
                     </div>
                     <div id="whatIfNoAbilities" class="whatif-callout mb-0" role="status" hidden></div>
+                    <div id="whatIfPlacesGoal" class="whatif-callout mb-0" role="status" data-i18n="common:whatIf.places.dungeonGoal" hidden>A run of places searches planets: pick profit or EXP as the goal.</div>
                             <div class="flex-wrap gap-2 align-items-center whatif-toolbar" id="whatIfStartRow">
                                 <!-- One Start / Stop button: its label, look and state are drawn by whatIfDrawSearchButton (src/main.js) -->
                                 <button type="button" class="btn btn-primary btn-sm" id="buttonWhatIfSearch">Start</button>
@@ -2181,19 +2226,8 @@
                                 <select id="selectWhatIfResult" class="form-select form-select-sm" style="width: auto;"></select>
                                 <button type="button" class="btn btn-secondary btn-sm" id="buttonWhatIfLoad" data-i18n="common:whatIf.load">Show</button>
                             </div>
-                    <!-- Search over places (src/whatif/placesPanel.mjs, drawn by whatIfDrawPlaces* in src/main.js): the picker and survival ticks behind a fold, one Places button, earlier runs, the run's block -->
-                    <div id="whatIfPlaces" class="whatif-places">
-                        <div id="whatIfPlacesFold"></div>
-                        <div id="whatIfPlacesSetup" class="whatif-more" hidden><div id="whatIfPlacesPicker"></div><div id="whatIfSurvivalLevers"></div></div>
-                        <div class="flex-wrap gap-2 align-items-center whatif-toolbar" id="whatIfPlacesRow">
-                            <button type="button" class="btn btn-primary btn-sm" id="buttonWhatIfPlaces">Search places</button>
-                            <span id="whatIfPlacesNeed" class="small text-secondary" data-i18n="common:whatIf.places.needsRunner" hidden>Search over places needs the runner.</span>
-                            <span class="ms-3" data-i18n="common:whatIf.places.earlier">Earlier runs of places</span>
-                            <select id="selectWhatIfPlacesRun" class="form-select form-select-sm" style="width: auto;"></select>
-                            <button type="button" class="btn btn-secondary btn-sm" id="buttonWhatIfPlacesLoad" data-i18n="common:whatIf.load">Show</button>
-                        </div>
-                        <div id="whatIfPlacesRun"></div>
-                    </div>
+                    <!-- The run of places on show (src/whatif/placesPanel.mjs, drawn by whatIfDrawPlacesRun in src/main.js) -->
+                    <div id="whatIfPlacesRun"></div>
                     <div id="whatIfProgress"></div>
                     <div id="whatIfMessage" class="whatif-warn"></div>
                     <!-- Over an earlier search opened while another one runs (whatIfDrawBack in src/main.js) -->
@@ -2201,11 +2235,17 @@
                         <span class="me-2" data-i18n="common:whatIf.earlierOnShow">This is an earlier search.</span>
                         <button type="button" class="btn btn-secondary btn-sm" id="buttonWhatIfBack" data-i18n="common:whatIf.backToSearch">Return to the current search</button>
                     </div>
+                    <!-- The rows of Search progress of an earlier search on show (whatIfDrawProgress in src/main.js) -->
+                    <div id="whatIfEarlierRows"></div>
                     <div id="whatIfDiff"></div>
                     <div id="whatIfResult"></div>
-                    <div id="whatIfChips"></div>
-                    <div id="whatIfCharts"></div>
-                    <div id="whatIfRounds"></div>
+                    <!-- The chart and the list of the row of Search progress on show: they stand under that row (whatIfPlaceOnShow in src/main.js), and here for a search with no rows -->
+                    <div id="whatIfAtEnd"><div id="whatIfOnShow">
+                        <div id="whatIfChips"></div>
+                        <div id="whatIfCharts"></div>
+                        <div id="whatIfRounds"></div>
+                    </div></div>
+                    <div id="whatIfMore"></div>
                 </div>
             </div>
         </div>
@@ -2578,10 +2618,10 @@
         </div>
         <!-- #endregion -->
     </div>
-    <script src="js/i18n.js?v=6b6c976f"></script>
+    <script src="js/i18n.js?v=e57d6bd8"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.2.0/js/bootstrap.bundle.min.js" integrity="sha512-9GacT4119eY3AcosfWtHMsT5JyZudrexyEVzTBWV3viP/YfB9e2pEy3N7WXL3SV6ASXpTU0vzzSxsbfsuUH4sQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js" integrity="sha512-Y51n9mtKTVBh3Jbx5pZSJNDDMyY+yGe77DGtBPzRlgsf/YLCh13kSZ3JmfHGzYFCmOndraf0sQgfM654b7dJ3w==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <script src="bundle.6b6c976f.js" type="module"></script>
+    <script src="bundle.e57d6bd8.js" type="module"></script>
 </body>
 <footer>
     <div style="text-align: center;">

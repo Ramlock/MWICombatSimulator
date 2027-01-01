@@ -1,9 +1,37 @@
 {
-    "2027-01-03":
+    "2027-01-08":
     {
         "fork": "Ramlock",
         "notes":
         [
+            "What-if: Places is now a tick under What to search, with one Start, Stop and Resume button and one list of earlier runs",
+            "What-if: a reloaded page or a second tab shows the search running in the runner (needs the new runner), and a search cut off when the runner closes can be resumed once it is back",
+            "What-if: a run of places no longer leaves out the Dragon Planet before trying an ability that stops its charge",
+            "Skilling shrines no longer count in combat (earlier results with a Rarity or Scholar skilling level were too high), and their levels no longer carry over to another player or an imported setup",
+            "Results now show when player 1 is not in the run, and the title says whose they are",
+            "What-if: each stage says when it was not run or had nothing to try, and why a button is off",
+            "What-if: the progress bar of a stage no longer goes back, and ending a stage or a search early no longer opens an error box",
+            "What-if: a run of places shows only the report of the place being searched",
+            "What-if: earlier searches open without leftovers of another search or empty charts",
+            "What-if: item names no longer repeat the slot, and changes not accepted have their own heading",
+            "What-if: the help of \"Each change alone\" says what the changes are measured against",
+            "Dark Mode: list arrows, hints and window crosses are easy to see, every text field is dark, and scroll bars follow the switch",
+            "Rules: \"A stun or silence during a charge spends its cooldown\" is confirmed in the live game and left the list of rules not verified",
+            "Tooltips follow the chosen language",
+            "What-if: a How sure slider, from 95 % to 99.999 %, sets how sure a search must be before it recommends a change; surer takes longer (needs the new runner)",
+            "What-if: every ± is now the full range at the level you picked, so it is wider than before and the same gain reads the same everywhere",
+            "What-if: a new Charms box finds the charm that earns each player the most, and when it pays for itself (needs the new runner)",
+            "What-if: every row of Search progress opens its own chart and list, loadouts and final checks included",
+            "What-if: house rooms and guild shrines are now one row each, from the level you have to the best one found, and every level is tried",
+            "What-if: two nearly equal changes are now recognised as tied much sooner, so a search ends earlier (needs the new runner)"
+        ]
+    },
+    "2027-01-01":
+    {
+        "fork": "Ramlock",
+        "notes":
+        [
+            "What-if: a search could go on for ever between two equally good changes; it now takes the better one and continues",
             "What-if: a Connect button on top while the browser still has to allow the runner, and Search places connects by itself",
             "What-if: the list of combinations stays on show while a search runs, and Best foods and drinks show only clear changes",
             "What-if: your budget starts at the Coin you hold when you import the party from the game (needs Combat Tracker 0.17.3)",
