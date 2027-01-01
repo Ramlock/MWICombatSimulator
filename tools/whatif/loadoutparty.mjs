@@ -10,7 +10,7 @@ import { openAbilitySlots, firstLookLevel } from './levers/loadout.mjs';
 import { loadoutTriggers, meanEnemyHp } from './triggers.mjs';
 import { booksChange, BOOK_OF } from './levers/houses.mjs';
 import { abilityLadder, perDayOf } from './books.mjs';
-import { firstSteps } from './ladder.mjs';
+import { firstSteps, levelsWithin } from './ladder.mjs';
 import { searchLoadout } from './loadoutsearch.mjs';
 import { errorsAt } from './rounds.mjs';
 import { gameMap } from './gameData.mjs';
@@ -169,6 +169,7 @@ export async function stepsOf({ players, setups, options, choice, level, rules, 
     for (const p of players) {
         const now = choice[p], fresh = now.keep ? [] : now.levels.filter((l) => !l.known && level[p] > 1).map((l) => l.ability);
         if (!fresh.length) continue;
+        const held = {}; // ability -> the level its gain alone would take it to, where the budget stops it lower
         const setup = setups.find((s) => s.name === p), at = Object.fromEntries(now.levels.map((l) => [l.ability, l.to]));
         const stateOf = (to) => players.flatMap((q) => (q === p ? now.ops.map((o) => (o.op === 'ability' && o.ability ? { ...o, level: to[o.ability] } : o)) : choice[q].ops));
         const less = (a, b, k, h) => { const x = value(a, p, k, h), y = value(b, p, k, h); return Object.fromEntries(Object.keys(x).map((s) => [s, x[s] - y[s]])); };
@@ -178,7 +179,7 @@ export async function stepsOf({ players, setups, options, choice, level, rules, 
             if (!await run([base], first.k, first.h)) return null;
             const casts = uses(base, p, first.k, first.h);
             if (!casts) continue; // (the runs carry no casts a day: no level can be judged by its payback)
-            const to = { ...at };
+            const to = { ...at }, parts = [];
             for (const ability of fresh) {
                 const got = await abilityLadder({ ability, from: 1, xp: 0, unit: BOOK_OF[ability] ? rules[p].buy(BOOK_OF[ability].hrid) : Infinity, perDay: perDayOf(casts, ability), limit: limit(), schedule, margin, measure: async (levels, k, h) => {
                     const up = stateOf({ ...at, [ability]: 1 + levels });
@@ -186,7 +187,11 @@ export async function stepsOf({ players, setups, options, choice, level, rules, 
                 } });
                 if (!got) return null;
                 to[ability] = 1 + got.r.levels;
+                parts.push({ from: 1, to: to[ability], perLevel: got.r.perLevel, costAt: (l) => got.changeAt(l).cost });
             }
+            // (over the budget together: the levels it pays for, as in the planet search's check)
+            const levels = levelsWithin(parts, (ls) => { const o = optionAt(setup, now.loadout, 'steps', { ...to, ...Object.fromEntries(fresh.map((h, i) => [h, ls[i]])) }, rules[p]); return o.usable || !o.price.known; });
+            if (levels) fresh.forEach((h, i) => { if (levels[i] < to[h]) { held[h] = to[h]; to[h] = levels[i]; } });
             Object.assign(at, to);
         } else for (const ability of fresh) {
             const steps = levelSteps(level[p]), stateAt = (l) => stateOf({ ...at, [ability]: l });
@@ -200,7 +205,10 @@ export async function stepsOf({ players, setups, options, choice, level, rules, 
             }
             at[ability] = take;
         }
-        if (!options[p].some((o) => o.loadout === now.loadout && o.levels.every((l) => l.to === at[l.ability]))) out[p] = optionAt(setup, now.loadout, 'steps', at, rules[p]);
+        if (!options[p].some((o) => o.loadout === now.loadout && o.levels.every((l) => l.to === at[l.ability]))) {
+            out[p] = optionAt(setup, now.loadout, 'steps', at, rules[p]);
+            for (const l of out[p].levels) if (held[l.ability]) l.byBudget = held[l.ability];
+        }
     }
     return out;
 }

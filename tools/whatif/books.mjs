@@ -7,8 +7,8 @@
 // One player at a time; the held abilities first (a switch gives up the held ability of its slot, whose gain per level it needs), then
 // the switches. Every state runs on the pick check's seeds (one block at a time up to the ceiling), so the loop's differences are paired.
 // The rows carry no figure of their own: the payback is payback() of the change at the recommended level, at the centre gain per level.
-import { payback, abilityClock, HORIZON_DAYS } from '../../src/whatif/payback.mjs';
-import { measureLadder, booksChangeAt, switchChangeAt, stopOf, precisions } from './ladder.mjs';
+import { payback, abilityClock, levelOn, HORIZON_DAYS } from '../../src/whatif/payback.mjs';
+import { measureLadder, booksChangeAt, switchChangeAt, stopOf, precisions, levelsWithin } from './ladder.mjs';
 import { BOOK_OF, XP, MAX_LEVEL, xpAt, xpOfLearned, booksNeeded, slotOpen } from './levers/houses.mjs';
 import { errorsAt } from './rounds.mjs';
 import { gameMap } from './gameData.mjs'; // the game maps of the set the rules setting picks
@@ -25,6 +25,9 @@ const meetsReq = (setup, req = []) => req.every((r) => (setup.player[short(r.ski
 // count existed): an unknown count is never read as zero (casting would then never raise the ability, and every lead would look longer than it is). An ability
 // the list does not name was never cast: 0.
 export const perDayOf = (uses, hrid) => (uses ? abilityClock(0, uses[hrid] ?? 0).perDay : null);
+
+// The level an ability has after `limit` days with this XP and this much more a day: how far a look past a seeming stop goes (ladder.mjs `reach`).
+const levelBy = (xp, perDay, limit) => levelOn({ xp, perDay: perDay || 0 }, limit, XP);
 
 // A state's reading as the ladder takes it, from its samples by seed.
 function stateOf(levels, s) {
@@ -43,8 +46,9 @@ function stateOf(levels, s) {
 //   null when a run lacks them), or null when a stop ended the runs. ops: [] reads the start itself (samples all 0).
 // - firstHours, fullHours: the hours of the first block and of the pick check (ladder.mjs precisions)
 // - switches: build the switch rows too (false: the books on held abilities only)
-// Returns null on a stop, else { rows, apart, held, checks }: checks: Map(row with levels to buy -> the same change as confirmRow takes it: the gain on the day bought with the
-// levels in it, what casting adds after them, and the growth given up); rows (each judged by the loop), apart (not judged, with the reason) and held, what each held ability gives and
+// Returns null on a stop, else { rows, apart, held, checks, within }: checks: Map(row with levels to buy -> the same change as confirmRow takes it: the gain on the day bought with the
+// levels in it, what casting adds after them, and the growth given up); within: Map(row with levels to buy -> (canPay(cost)) => { row, check } at the highest level the budget pays for that
+// pays back, from the gains already measured (no run): the row itself when it pays for all of it, null when nothing fits; row.byBudget: the level the gain alone would take it to); rows (each judged by the loop), apart (not judged, with the reason) and held, what each held ability gives and
 // how fast it grows, by slot (the switches and the loadouts' final check give these up): { slot, ability, xp, perDay, perLevel, knee, samples, last, bookXp }.
 // - margin: the errors at each end of a range (level.mjs errorsAt); max: the most seeds of a check (none: ladder.mjs precisions' own)
 // - gainsOfAll: measure a held ability nothing sells a book for too (its level still grows by casting); it is listed apart all the same
@@ -70,6 +74,7 @@ export async function abilityLadder({ ability, from, xp, unit, perDay, limit, sc
     const changeAt = (p, knee) => booksChangeAt({ ...shape, perLevel: p, knee: knee == null ? undefined : from + knee });
     const r = await measureLadder({
         room: MAX_LEVEL - from, schedule, margin, stopAt: (p, knee) => stopOf({ from, changeAt: changeAt(p, knee), limit, table: XP }).level - from,
+        reach: (levels) => levelBy(shape.xpAfter(from + levels), perDay, limit) - from,
         measure: async (levels, k, h) => {
             const s = await measure(levels, k, h);
             if (s === null) return null;
@@ -86,23 +91,35 @@ export async function abilityLadder({ ability, from, xp, unit, perDay, limit, sc
 
 export async function booksForPlayer({ player, setup, learned, buy, limit, measure, firstHours, fullHours, switches = true, gainsOfAll = false, margin = 2, max = undefined }) {
     const schedule = precisions({ firstHours, fullHours, max });
-    const lim = limit > 0 ? limit : HORIZON_DAYS, rows = [], apart = [], held = {}, checks = new Map();
+    const lim = limit > 0 ? limit : HORIZON_DAYS, rows = [], apart = [], held = {}, checks = new Map(), within = new Map();
     const start = await measure([], schedule[0].k, schedule[0].h);
     if (start === null) return null;
-    const result = () => ({ rows, apart, held: Object.values(held), checks });
-    const toCheck = (row, slope, gone) => { if (row.ops) checks.set(row, { ops: row.ops, price: { cost: row.cost }, slopes: [slope], held: gone ? [gone] : [] }); };
+    const result = () => ({ rows, apart, held: Object.values(held), checks, within });
+    // A row at the levels the gain is worth, and at fewer when the budget asks for it. rowAt(level): the row that buys up to there; slopeAt(level): what casting adds after that.
+    const offer = (rowAt, costAt, slopeAt, { from, to }, gone) => {
+        const full = rowAt(to), checkOf = (row, level) => ({ ops: row.ops, price: { cost: row.cost }, slopes: [slopeAt(level)], held: gone ? [gone] : [] });
+        rows.push(full);
+        if (!full.ops) return;
+        checks.set(full, checkOf(full, to));
+        within.set(full, (canPay) => {
+            const at = levelsWithin([{ from, to, perLevel: full.perLevel, costAt }], ([level]) => level <= from || canPay(costAt(level)))?.[0];
+            if (!(at > from)) return null;
+            const row = at === to ? rowAt(to) : { ...rowAt(at), byBudget: to };
+            return row.payback !== null && row.payback <= lim ? { row, check: checkOf(row, at) } : null;
+        });
+    };
     const usesNow = start.uses;
     const toLadder = (samplesOf) => async (levels, k, h) => {
         const s = await samplesOf(levels, k, h);
         return s === null ? null : stateOf(levels, s);
     };
-    const rowOf = (base, r, from, changeAtCentre) => {
-        const to = from + r.levels, at = r.levels > 0 || base.kind === 'switch' && r.levels >= 0 ? changeAtCentre(to) : null;
+    const rowOf = (base, r, from, changeAtCentre, levels = r.levels) => {
+        const to = from + levels, at = levels > 0 || base.kind === 'switch' && levels >= 0 ? changeAtCentre(to) : null;
         return {
             ...base, from, to, upTo: from + r.upTo, measuredTo: from + r.measuredTo,
             cost: at ? at.cost : 0, payback: at ? payback(at, { table: XP }) : null,
             perLevel: r.perLevel, perLevelSe: r.perLevelSe, perLevelLow: r.perLevelLow, perLevelHigh: r.perLevelHigh, mark: r.mark,
-            knee: r.knee ? { from: from + r.knee.from, to: from + r.knee.to } : null, seeds: r.seeds, hours: r.hours, states: r.runs.length,
+            knee: r.knee ? { from: from + r.knee.from, to: from + r.knee.to } : null, seeds: r.seeds, hours: r.hours, states: r.runs.length, ...(r.stop ? { stop: r.stop } : {}),
         };
     };
 
@@ -124,9 +141,8 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
         held[i] = { slot: i, ability, xp: xpNow, perDay, perLevel: r.perLevel, knee: ladder.knee, samples: ladder.samples, hours: r.hours, last: ladder.last, bookXp: ladder.bookXp };
         if (!sold) continue;
         // ops, gain: the change at the recommended level (what the plan buys when the row is taken) and its gain a day on the day bought.
-        rows.push({ ...rowOf(base, r, L0, changeAt), books: nBooks(L0 + r.levels), ...(ex ? {} : { costBound: 'upper' }),
-            ops: r.levels > 0 ? ops(r.levels) : null, gain: r.perLevel * r.levels, gainSe: r.perLevelSe * r.levels });
-        toCheck(rows.at(-1), { perLevel: r.perLevel, knee: ladder.knee, xp: ladder.xpAfter(L0 + r.levels), perDay, samples: ladder.samples }, held[i]);
+        const rowAt = (level) => { const n = level - L0; return { ...rowOf(base, r, L0, changeAt, n), books: nBooks(level), ...(ex ? {} : { costBound: 'upper' }), ops: n > 0 ? ops(n) : null, gain: r.perLevel * n, gainSe: r.perLevelSe * n }; };
+        offer(rowAt, (level) => changeAt(level).cost, (level) => ({ perLevel: r.perLevel, knee: ladder.knee, xp: ladder.xpAfter(level), perDay, samples: ladder.samples }), { from: L0, to: L0 + r.levels }, held[i]);
     }
     if (!switches || !learned) return result();
 
@@ -172,14 +188,17 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
                 const gain = dayOne.gain + { low: -1, centre: 0, high: 1 }[end] * errorsAt(margin, dayOne.seeds - 1) * dayOne.se;
                 return stopOf({ from: 0, changeAt: changeAt(p, knee, gain), limit: lim, table: XP }).level - 1;
             };
-            const r = await measureLadder({ room: MAX_LEVEL - 1, measure: toLadder(samplesOf), stopAt, schedule, margin });
+            const r = await measureLadder({ room: MAX_LEVEL - 1, measure: toLadder(samplesOf), stopAt, schedule, margin,
+                reach: (levels) => levelBy((nBooks(1 + Math.max(0, levels)) - 1) * bookXp, perDayOf(dayOne.uses, ability), lim) - 1 });
             if (r === null) return null;
             if (perDayOf(dayOne.uses, ability) === null) { apart.push({ ...base, note: 'casts a day unknown (runs recorded before the count existed): start a new search' }); continue; }
-            const row = rowOf(base, r, 1, (to) => changeAt(r.perLevel, r.knee?.from)(to));
-            // levels -1: no switch (not even the first book pays back); the row keeps its figures, with no level bought.
-            rows.push(r.levels < 0 ? { ...row, to: 0, cost: 0, payback: null, books: 0, dayOne: dayOne.gain, dayOneSe: dayOne.se, dayOneDf: dayOne.seeds - 1, ops: null }
-                : { ...row, books: nBooks(row.to), dayOne: dayOne.gain, dayOneSe: dayOne.se, dayOneDf: dayOne.seeds - 1, ops: ops(row.to), gain: dayOne.gain + r.perLevel * (row.to - 1), gainSe: Math.hypot(dayOne.se, r.perLevelSe * (row.to - 1)) });
-            toCheck(rows.at(-1), { perLevel: r.perLevel, knee: r.knee ? 1 + r.knee.from : undefined, xp: (nBooks(row.to) - 1) * bookXp, perDay: perDayOf(dayOne.uses, ability), samples: perLevelAt.get(r.steps.at(-1)?.levels) ?? {} }, old);
+            // (level 0: no switch, not even the first book pays back; the row keeps its figures, with no level bought.)
+            const one = dayOne, rowAt = (level) => {
+                const row = { ...rowOf(base, r, 1, (to) => changeAt(r.perLevel, r.knee?.from, one.gain)(to), level - 1) }, day = { dayOne: one.gain, dayOneSe: one.se, dayOneDf: one.seeds - 1 };
+                return level < 1 ? { ...row, to: 0, cost: 0, payback: null, books: 0, ...day, ops: null }
+                    : { ...row, books: nBooks(level), ...day, ops: ops(level), gain: one.gain + r.perLevel * (level - 1), gainSe: Math.hypot(one.se, r.perLevelSe * (level - 1)) };
+            };
+            offer(rowAt, (level) => unit * nBooks(level), (level) => ({ perLevel: r.perLevel, knee: r.knee ? 1 + r.knee.from : undefined, xp: (nBooks(level) - 1) * bookXp, perDay: perDayOf(one.uses, ability), samples: perLevelAt.get(r.steps.at(-1)?.levels) ?? {} }), { from: 0, to: 1 + r.levels }, old);
         }
     }
     return result();

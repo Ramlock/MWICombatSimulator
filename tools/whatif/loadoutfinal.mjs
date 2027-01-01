@@ -12,6 +12,7 @@
 // Every loadout at the first precision, then one precision at a time only the one to recommend and those that could still take its place (finalCheck).
 import { XP, BOOK_OF, booksChange } from './levers/houses.mjs';
 import { abilityLadder, perDayOf } from './books.mjs';
+import { levelsWithin } from './ladder.mjs';
 import { errorsAt } from './rounds.mjs';
 import { worthIt, breakEven, leadDays } from '../../src/whatif/payback.mjs';
 
@@ -129,6 +130,8 @@ export async function finalCheck({ player, setup, best, owned, listed, held, buy
     const unknown = heldNow.some((a) => !held.some((h) => h.ability === a.abilityHrid));
     let stopped = false;
 
+    const emptied = (row, i) => row.opsAt(row.base).some((o) => o.op === 'ability' && o.index === i); // the loadout leaves this slot empty
+
     // One loadout, its ladders at the precisions of `plan`: each ability's levels about the loadout at the levels known now, then the loadout with the levels bought, as one state.
     async function measureRow(row, plan) {
         if (unknown) { row.status = 'castsUnknown'; return; }
@@ -145,22 +148,46 @@ export async function finalCheck({ player, setup, best, owned, listed, held, buy
         };
         const ladders = await Promise.all(row.put.map((a) => (a.from >= XP.length ? { top: true } : abilityLadder({ ability: a.ability, from: a.from, xp: a.xp, unit: BOOK_OF[a.ability] ? buy(BOOK_OF[a.ability].hrid) : Infinity, perDay: perDayOf(start.uses, a.ability), limit, schedule: plan, measure: stepOf(a) }))));
         if (ladders.some((l) => l === null)) { stopped = true; return; }
-        row.levels = row.put.map((a, i) => {
-            const l = ladders[i], to = l.top ? a.from : a.from + l.r.levels;
-            return { index: a.index, ability: a.ability, known: a.known, to, upTo: l.top ? to : a.from + l.r.upTo, mark: l.top ? null : l.r.mark, knee: l.r?.knee ? { from: a.from + l.r.knee.from, to: a.from + l.r.knee.to } : null, perLevel: l.r?.perLevel ?? 0, perLevelSe: l.r?.perLevelSe ?? 0 };
+        // The levels worth buying, or those the budget pays for: the loadout is measured as it would be bought.
+        const worth = row.put.map((a, i) => ({ from: a.from, to: ladders[i].top ? a.from : a.from + ladders[i].r.levels, perLevel: ladders[i].r?.perLevel ?? 0, costAt: (level) => (ladders[i].top ? 0 : ladders[i].changeAt(level).cost) }));
+        const loadoutAt = (to) => [0, 1, 2, 3, 4].map((i) => { const j = row.put.findIndex((a) => a.index === i); return j >= 0 ? { abilityHrid: row.put[j].ability, level: to[j] } : emptied(row, i) ? null : setup.abilities?.[i] ?? null; });
+        const bought = levelsWithin(worth, (to) => { const price = booksChange(setup.abilities, loadoutAt(to), owned, buy); return !price.known || affordable(price); }) ?? worth.map((w) => w.to);
+        const levelsAt = (at) => row.put.map((a, i) => {
+            const l = ladders[i], to = at[i];
+            return { index: a.index, ability: a.ability, known: a.known, to, ...(to < worth[i].to ? { byBudget: worth[i].to } : {}), upTo: l.top ? to : a.from + l.r.upTo, mark: l.top ? null : l.r.mark, knee: l.r?.knee ? { from: a.from + l.r.knee.from, to: a.from + l.r.knee.to } : null, perLevel: l.r?.perLevel ?? 0, perLevelSe: l.r?.perLevelSe ?? 0 };
         });
-        row.ops = row.opsAt(Object.fromEntries(row.levels.map((l) => [l.ability, l.to])));
-        row.loadout = [0, 1, 2, 3, 4].map((i) => { const l = row.levels.find((x) => x.index === i); return l ? { abilityHrid: l.ability, level: l.to } : row.ops.some((o) => o.op === 'ability' && o.index === i) ? null : setup.abilities?.[i] ?? null; });
+        // What the row buys, at these levels: its changes, its loadout, its price and its books.
+        const buyAt = (at) => {
+            const levels = levelsAt(at), loadout = loadoutAt(at), price = booksChange(setup.abilities, loadout, owned, buy);
+            if (!listed && price.cost > 0 && row.put.some((a) => !a.known)) price.costBound = 'upper';
+            return { levels, ops: row.opsAt(Object.fromEntries(levels.map((l) => [l.ability, l.to]))), loadout, price, books: levels.reduce((n, l, i) => n + (row.put[i].known ? 0 : 1) + (ladders[i].top ? 0 : ladders[i].books(l.to)), 0) };
+        };
+        Object.assign(row, buyAt(bought));
         const day = await measure(row.ops, first.k, first.h);
         if (!day) { stopped = true; return; }
-        row.slopes = row.put.map((a, i) => { const l = ladders[i], read = stepOf(a); return l.top ? { perLevel: 0, samples: {}, xp: a.xp, perDay: 0, last: 0 } : { perLevel: l.r.perLevel, knee: l.knee, samples: l.samples, xp: l.xpAfter(a.from + l.r.levels), perDay: perDayOf(day.uses, a.ability), last: l.last, hours: l.r.hours, read: async (k, h) => (await read(l.last, k, h))?.samples }; });
+        row.slopes = row.put.map((a, i) => { const l = ladders[i], read = stepOf(a); return l.top ? { perLevel: 0, samples: {}, xp: a.xp, perDay: 0, last: 0 } : { perLevel: l.r.perLevel, knee: l.knee, samples: l.samples, xp: l.xpAfter(bought[i]), perDay: perDayOf(day.uses, a.ability), last: l.last, hours: l.r.hours, read: async (k, h) => (await read(l.last, k, h))?.samples }; });
         row.held = held.map((h) => ({ ...h, read: async (k, hours) => (await measure([{ op: 'abilityLevel', player, index: h.slot, delta: h.last }], k, hours))?.samples }));
         row.at = 0; row.slopesAt = 0;
         row.depth = plan.length; row.quick = row.depth < schedule.length;
         row.room = row.quick ? row.put.reduce((t, a, i) => t + (ladders[i].top ? 0 : roomOf({ xp: a.xp, perDay: perDayOf(start.uses, a.ability) }, ladders[i], a.from, limit)), 0) : 0;
-        row.price = booksChange(setup.abilities, row.loadout, owned, buy);
-        if (!listed && row.price.cost > 0 && row.put.some((a) => !a.known)) row.price.costBound = 'upper';
-        row.books = row.levels.reduce((n, l, i) => n + (row.put[i].known ? 0 : 1) + (ladders[i].top ? 0 : ladders[i].books(l.to)), 0);
+        // The same loadout with fewer levels, for a budget an earlier step of the plan spent a part of (canPay(loadout)): no run, the gain on the day bought less the levels left
+        // out at what the ladders say one is worth. The plan reads it again on fresh seeds before it buys it (confirmRow), as every row. null: nothing fits.
+        const made = new Map();
+        row.within = (canPay) => {
+            const at = levelsWithin(worth.map((w, i) => ({ ...w, to: bought[i] })), (to) => canPay(loadoutAt(to)));
+            if (!at) return null;
+            if (at.every((l, i) => l === bought[i])) return row;
+            if (!made.has(at.join())) {
+                const less = row.slopes.map((s, i) => ({ s, n: bought[i] - at[i] })).filter((x) => x.n > 0);
+                const fewer = { ...row, ...buyAt(at), full: row, confirmed: false, slopes: row.slopes.map((s, i) => (ladders[i].top ? s : { ...s, xp: ladders[i].xpAfter(at[i]) })) };
+                fewer.samples = Object.fromEntries(Object.entries(row.samples).map(([seed, g]) => [seed, g - less.reduce((t, { s, n }) => t + n * (s.samples[seed] ?? s.perLevel), 0)]));
+                fewer.gain = mean(Object.values(fewer.samples)); fewer.gainSe = errorOf(Object.values(fewer.samples));
+                settle(fewer);
+                fewer.payback = breakEven(fewer.change, { table: XP, maxDays: limit });
+                made.set(at.join(), fewer);
+            }
+            return made.get(at.join());
+        };
         read(row, day.samples);
     }
     function read(row, samples) {
@@ -249,6 +276,16 @@ export function loadoutNow(rows, { owned, buy, limit, abilities, xpNow, undone, 
     }).filter((x) => x.cost.known && affordable(x.cost));
     const best = bestOf(list, limit);
     return best ? { ...best, payback: breakEven(best.change, { table: XP, maxDays: limit }) } : null;
+}
+
+// The rows as the budget left can pay for them: each that pays back and is now too dear at the levels it still reaches, each that fits again as it was measured. fits(loadout).
+export function rowsWithin(rows, fits) {
+    return rows.map((r) => {
+        const full = r.full ?? r;
+        if (full.status !== 'in' || !full.within) return full;
+        const now = full.within(fits);
+        return now?.status === 'in' ? now : full;
+    });
 }
 
 // A row as the result carries it.

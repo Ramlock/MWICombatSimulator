@@ -69,8 +69,8 @@ export function renderLoadouts(result, t, names = null, floor = null) {
     const order = (r) => [r.special ? word(r.special) : '', r.abilities.filter(Boolean).map(word).join(', ')].filter(Boolean).join(' · ');
     // What it takes that the character does not have, from the level it has now: 0 for an ability it does not know, whose first book teaches it at level 1.
     const fresh = (r) => {
-        const up = r.levels.filter((l) => l.to > l.known).map((l) => `${word(l.ability)} ${l.known} → ${l.to}`);
-        return up.length ? `<td class="chg">${up.join(', ')}</td>` : `<td class="whatif-dim">${esc(t('loadout.nothingNew'))}</td>`;
+        const up = r.levels.filter((l) => l.to > l.known).map((l) => `${word(l.ability)} ${l.known} → ${l.to}`), held = r.levels.filter((l) => l.byBudget);
+        return up.length ? `<td class="chg">${up.join(', ')}${held.length ? ' ' + chip(esc(t('books.byBudget')), 'whatif-chip-warn', held.map((l) => esc(t('loadout.byBudgetTip', { what: names?.get('abilityNames', slugOf(l.ability)) ?? slugOf(l.ability), n: l.byBudget, to: l.to }))).join(' ')) : ''}</td>` : `<td class="whatif-dim">${esc(t('loadout.nothingNew'))}</td>`;
     };
     const paysBack = (r) => (r.payback === 0 ? `<td class="num whatif-gain">${esc(t('loadout.betterToday'))}</td>` : `<td class="num">${r.payback === null ? '—' : paybackText(r.payback, t)}</td>`);
     const row = (r, i) => {

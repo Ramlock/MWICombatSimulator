@@ -121,6 +121,15 @@ const charmsResult = (() => {
     return { ...result, steps: [{ id: 'ch', player: 'Player 1', kind: 'charm', desc: row.desc, cost: row.cost, costPath: 'buy', note: '', payback: 16, gain: 0, se: 0, gainPerUser: null, sePerUser: null, buyerNet: 0, buyerNetSe: 0, accepted: true, ops: [{ op: 'equip', player: 'Player 1', slot: 'charm', item: row.item, level: 0 }], book: row }],
         charms: [row], charmsApart: [charmRow('attack', 93, { notTaken: 'better' }), charmRow('intelligence', null, { notTaken: 'noPayback' }), charmRow('magic', null, { notTaken: 'noGain' })] };
 })();
+// serveMoo: a plan with a week of MooPass after a charm, and two weeks left out (invented figures): its mean gain a day is 7.3M / 365 = 20k.
+let serveMoo = false;
+const mooRow = (player, more) => ({ kind: 'moopass', player, slot: 'moopass', cost: 2500000, path: 'market', note: '', limit: 365, sum: 7.3e6, sumErr: 365000, payback: 128, levelStart: player !== 'Player 1', desc: `${player} MooPass 7 days`,
+    skills: [{ skill: 'defense', perLevel: 31000, low: 29000, high: 33000, ahead: 0.043 }, { skill: 'stamina', perLevel: 9000, low: 8000, high: 10000, ahead: 0.0128 }], ...more });
+const mooResult = (() => {
+    const row = mooRow('Player 1', { step: 2, paybackLow: 121, paybackHigh: 136 });
+    return { ...charmsResult, steps: [...charmsResult.steps, { id: 'moo', player: 'Player 1', kind: 'moopass', desc: row.desc, cost: row.cost, costPath: 'market', note: '', payback: 128, gain: 0, se: 0, gainPerUser: null, sePerUser: null, buyerNet: 0, buyerNetSe: 0, accepted: true, ops: [], book: row }],
+        charms: [...charmsResult.charms, row], charmsApart: [...charmsResult.charmsApart, mooRow('Player 2', { sum: 900000, payback: null, notTaken: 'noPayback', kindUnknown: true }), mooRow('Player 3', { sum: null, payback: null, skills: [], notTaken: 'notStandard' })] };
+})();
 const bookStep = (id, desc, cost, payback, book, versus, ops) => ({ id, player: 'Player 1', desc, gain: 2600, se: 300, gainPerUser: null, sePerUser: null, buyerNet: 2600, buyerNetSe: 300, cost, payback, costPath: 'books', note: '', accepted: true, ops, book, versus });
 const booksResult = {
     ...result,
@@ -182,7 +191,7 @@ const server = http.createServer((req, res) => {
     if (/^\/api\/results\/[^/]+\/rounds$/.test(url.pathname)) { roundsFetches++; return send(res, 200, savedRounds); }
     if (url.pathname === '/api/results/search-stopped') return send(res, 200, stoppedReport());
     if (url.pathname === '/api/results/search-other') return send(res, 200, { ...result, request: otherRequest });
-    if (url.pathname.startsWith('/api/results/')) return send(res, 200, serveRows ? rowsResult : serveCharms ? charmsResult : serveBooks ? booksResult : serveBig ? bigResult : serveOlder ? olderResult : serveTrigger ? withTrigger() : result);
+    if (url.pathname.startsWith('/api/results/')) return send(res, 200, serveRows ? rowsResult : serveMoo ? mooResult : serveCharms ? charmsResult : serveBooks ? booksResult : serveBig ? bigResult : serveOlder ? olderResult : serveTrigger ? withTrigger() : result);
     if (url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     const file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
     if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
@@ -1141,7 +1150,7 @@ try {
     serveCharms = true;
     await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
     check('charms: the step shows its mean gain, its payback and its levels, and the totals say it is not in them', await until(`(() => { const tr = document.querySelector('#whatIfResult [data-charm-mean]')?.closest('tr'); return !!tr && tr.textContent.includes('200k') && tr.textContent.includes('on average') && tr.textContent.includes('16 days') && tr.textContent.includes('Defense +41') && tr.textContent.includes('Stamina −41') && !!document.querySelector('#whatIfResult [data-charms-apart]'); })()`), await js(`document.querySelector('#whatIfResult [data-charm-mean]')?.closest('tr').textContent ?? 'no row'`));
-    check('charms: a chip under the answer counts the 3 left out', await js(`document.querySelector('#whatIfResult [data-left-out="charmsNotTaken"]')?.textContent === '3 charms left out'`));
+    check('charms: a chip under the answer counts the 3 left out', await js(`document.querySelector('#whatIfResult [data-left-out="charmsNotTaken"]')?.textContent === '3 charms or MooPass left out'`));
     await openFolds('whatIfDetails', 'whatIfCharmsNotTaken');
     await shot('whatIfModal', 'charms.png');
     for (const [lang, words] of [['en', ['another earns more', 'pays back too slowly', 'earns no more than now']], ['pt', ['outro rende mais', 'se paga devagar demais', 'não rende mais que agora']], ['zh', ['另一个收益更高', '回本太慢', '收益不高于现在']]]) {
@@ -1150,6 +1159,23 @@ try {
     }
     await js(`i18next.changeLanguage('en').then(() => true)`);
     serveCharms = false;
+    // A week of MooPass: its row in the plan (no Apply button of its own), and the two left out with their reasons, in en, pt and zh. The pictures are at 1920.
+    serveMoo = true;
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+    await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
+    const mooTr = `[...document.querySelectorAll('#whatIfResult [data-charm-mean]')].map((x) => x.closest('tr')).find((x) => x.textContent.includes('MooPass') || x.textContent.includes('哞卡'))`;
+    check('MooPass: its step says one week, its mean gain, its payback and how far ahead each skill is', await until(`(() => { const s = ${mooTr}?.textContent ?? ''; return ['MooPass: one week', '20k', 'on average', '4 months', 'Defense +0.043', 'Stamina +0.013'].every((x) => s.includes(x)); })()`), await js(`${mooTr}?.textContent ?? 'no row'`));
+    check('MooPass: no Apply button on its step (it changes no setup), and no sideways scroll at 1920', await js(`!${mooTr}.querySelector('[data-whatif-apply]') && (() => { const b = document.querySelector('#whatIfModal .modal-body'); return b.scrollWidth <= b.clientWidth; })()`));
+    await shot('whatIfModal', 'moopass-in-plan.png');
+    await openFolds('whatIfDetails', 'whatIfCharmsNotTaken');
+    await js(`(() => { document.getElementById('whatIfCharmsNotTaken')?.scrollIntoView({ block: 'center' }); return true; })()`);
+    await shot('whatIfModal', 'moopass-left-out.png');
+    for (const [lang, words] of [['en', ['pays back too slowly', 'Standard characters only']], ['pt', ['se paga devagar demais', 'só personagens Padrão']], ['zh', ['回本太慢', '仅限标准角色']]]) {
+        await js(`i18next.changeLanguage('${lang}').then(() => true)`);
+        check(`MooPass: in ${lang} the weeks left out have their reasons and the game's name`, await until(`(() => { const r = [...document.querySelectorAll('#whatIfCharmsNotTaken tbody tr')].map((x) => x.textContent).slice(-2), w = ${JSON.stringify(words)}; return r.length === 2 && w.every((x, i) => r[i].includes(x) && r[i].includes(${JSON.stringify(lang === 'zh' ? '哞卡' : 'MooPass')})); })()`), await js(`document.getElementById('whatIfCharmsNotTaken')?.textContent ?? 'no list'`));
+    }
+    await js(`i18next.changeLanguage('en').then(() => true)`);
+    serveMoo = false;
     // One row per slot, one line per player in a set, and why each change was left out (rowsResult), at the usual sizes; pictures with --shots.
     serveRows = true;
     for (const [w, h] of [[1600, 1000], [1366, 768], [1920, 1080]]) {

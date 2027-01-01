@@ -249,6 +249,26 @@ export function xpPerBase(setup) {
     return Object.fromEntries(Object.entries(seen.experienceGained[player.hrid]).filter(([, x]) => x > 0));
 }
 
+// The sum of the XP bonuses (wisdom) a player fights with: the gear's, the house's, the guild's, the achievements', the community's, the seals' and the drinks', by the
+// engine's own rule (simResult.js addExperienceGain: 1 + combatExperience). The drinks count as always on, as they are in a fight that never runs out of them.
+// opts: runParty's (comdrop, comexp, moopass, seals, tier, zone).
+export function wisdomOf(setup, opts = {}) {
+    const dto = buildDtos([setup])[0], zone = opts.zone ? new Zone(opts.zone, opts.tier ?? 0) : null, player = fighterOf(dto, setup.name, zone, extraBuffsFor(opts), opts);
+    player.generatePermanentBuffs();
+    for (const d of player.drinks) for (const b of d?.buffs ?? []) player.addPermanentBuff(b);
+    player.clearBuffs(); // the start of a fight: the permanent buffs come into force
+    return player.combatDetails.combatStats.combatExperience;
+}
+
+// A player as a run starts with them: the zone's buffs, the party's, and their own seals, built as the page's own simulation builds them.
+function fighterOf(dto, name, zone, extraBuffs, opts) {
+    const pl = Player.createFromDTO(structuredClone(dto));
+    pl.zoneBuffs = zone?.buffs || [];
+    pl.extraBuffs = [...extraBuffs, ...buildExtraBuffs({ personalBuffs: sealHrids(opts.seals, name) })];
+    applyTalismans(pl, dto.talismans); // the same step as src/simSetup.js createSimPlayer; absent = no change
+    return pl;
+}
+
 function extraBuffsFor({ comdrop = 0, comexp = 0, moopass = false }) {
     const buffBase = { ratioBoost: 0, ratioBoostLevelBonus: 0, flatBoostLevelBonus: 0, startTime: '0001-01-01T00:00:00Z', duration: 0 };
     const out = [];
@@ -311,13 +331,7 @@ export async function runParty(opts) {
     const dtos = buildDtos(setups, opts);
     const zone = new Zone(zoneHrid, tier);
     const extraBuffs = extraBuffsFor(opts);
-    const players = dtos.map((d, i) => {
-        const pl = Player.createFromDTO(structuredClone(d));
-        pl.zoneBuffs = zone.buffs || [];
-        pl.extraBuffs = [...extraBuffs, ...buildExtraBuffs({ personalBuffs: sealHrids(opts.seals, setups[i].name) })]; // the player's seals, built as the page's own simulation builds them
-        applyTalismans(pl, d.talismans); // the same step as src/simSetup.js createSimPlayer; absent = no change
-        return pl;
-    });
+    const players = dtos.map((d, i) => fighterOf(d, setups[i].name, zone, extraBuffs, opts));
     const sim = new CombatSimulator(players, zone, null, {});
     if (opts.streams) installStreams(sim, zone, seed);
     const dungeonRuns = watchRuns(sim, zone);

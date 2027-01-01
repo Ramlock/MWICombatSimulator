@@ -11,6 +11,7 @@ import { XP, MAX_LEVEL, xpAt } from './levers/houses.mjs';
 import { leadDays, breakEven, levelOn, skillClock } from '../../src/whatif/payback.mjs';
 import { measureLadder, precisions } from './ladder.mjs';
 import { errorsAt } from './rounds.mjs';
+import { mooChange, mooRow } from './moopass.mjs';
 
 // Two charms whose summed results differ by less than this share of the better one's count as the same choice: no runs are spent on telling them apart.
 export const SAME_CHOICE = 0.05;
@@ -76,15 +77,17 @@ export function skillXpNow(setup, skillXp) {
 
 // opts: player, setup (at the start), cands (charmCands), per (above), xpNow { <skill>: XP } or null (the start of each level), limit (days), firstHours, fullHours,
 // margin, max (as booksForPlayer), affordable(cost),
+// moo: a week of MooPass is on offer to this player ({ cost, wisdom }, moopass.mjs), or null: the skills' gains are then measured as far as its payback hangs on them too,
 // measure(ops, k, h): a Promise of { samples: { seed: gain a day against the start }, xp: { <skill>: XP an hour } (means) }, null on a stop.
 // Resolves to null on a stop, else { row, others, gains, again }:
 // - row: the charm to buy (null: none), with `check` for confirmCharm kept apart from it
 // - again(affordable): { row, check } chosen once more among those that fit, from the gains already measured (no runs), when the budget left no longer pays for `row`; null: none fits
+// - moo(charm): the week of MooPass as { row, check } from the gains measured, with the XP this charm ({ item, level }; null: the worn one) brings; null when none is on offer or no skill trains
 // - others: one row per skill, its best charm that is not taken, with `notTaken` (better, noGain, noPayback, overBudget)
-// - gains: by skill { perLevel, low, high, mark, knee, stop ('real' or 'false': a gain that seemed to stop, by the look past it), seeds, hours, states, xp, perHour }: what a level of it is worth a day (any other change that brings XP reads it)
-export async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit, measure, firstHours, fullHours, margin = 2, max = undefined, affordable = () => true }) {
-    const none = { row: null, check: null, again: () => null, others: [], gains: {} };
-    if (!cands.length) return none;
+// - gains: by skill { perLevel, low, high, mark, knee, stop ('real' or 'false': a gain that seemed to stop, by the look past it; none: no stop, or no choice hangs on it), seeds, hours, states, xp, perHour }: what a level of it is worth a day (any other change that brings XP reads it)
+export async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit, measure, firstHours, fullHours, margin = 2, max = undefined, affordable = () => true, moo = null }) {
+    const none = { row: null, check: null, again: () => null, moo: () => null, others: [], gains: {} };
+    if (!cands.length && !moo) return none;
     const schedule = precisions({ firstHours, fullHours, max }), start = await measure([], schedule[0].k, schedule[0].h);
     if (start === null) return null;
     const nowPer = per(null), now = start.xp, level = (s) => Number(setup.player[s + 'Level']), xp = {}, then = new Map(cands.map((c) => [c, ratesUnder(now, nowPer, per(c))]));
@@ -97,7 +100,14 @@ export async function charmsForPlayer({ player, setup, cands, per, xpNow = null,
         if (!memo.has(key)) memo.set(key, leadDays(charmChange({ cost: c.cost, now, then: then.get(c), xp, gains: { [s]: { perLevel: 1, knee } } }), { table: XP, maxDays: limit }).at(-1)?.levelDays[0] ?? 0);
         return memo.get(key);
     };
-    const skills = all.filter((s) => level(s) < MAX_LEVEL && cands.some((c) => daysOf(c, s) !== 0)); // (a skill no charm moves by a whole level is not measured)
+    // The same of a week of MooPass, under the worn charm (null) or another.
+    const mooDays = (c, s, knee) => {
+        const key = `moo|${c ? cands.indexOf(c) : ''}|${s}|${knee ?? ''}`;
+        if (!memo.has(key)) memo.set(key, leadDays(mooChange({ cost: moo.cost, rates: c ? then.get(c) : now, xp, gains: { [s]: { perLevel: 1, knee } }, wisdom: moo.wisdom }), { table: XP, maxDays: limit }).at(-1)?.levelDays[0] ?? 0);
+        return memo.get(key);
+    };
+    const mooPays = (g, c) => !!moo && skills.reduce((a, s) => a + g[s].perLevel * mooDays(c, s, g[s].knee), 0) > moo.cost;
+    const skills = all.filter((s) => level(s) < MAX_LEVEL && (cands.some((c) => daysOf(c, s) !== 0) || (moo && mooDays(null, s) > 0))); // (a skill no charm moves by a whole level is not measured)
     if (!skills.length) return none;
     const gains = {};
     const judged = (g) => cands.map((c) => ({ c, cost: c.cost, sum: skills.reduce((a, s) => a + g[s].perLevel * daysOf(c, s, g[s].knee), 0) }));
@@ -105,36 +115,28 @@ export async function charmsForPlayer({ player, setup, cands, per, xpNow = null,
     const reach = (c, s) => levelOn(skillClock(xp[s], (c ? then.get(c) : now)[s] ?? 0), limit, XP) - level(s);
 
     const measureSkill = async (s, others, was) => {
-        const at = new Map(), from = level(s), dayOf = (c) => (c ? daysOf(c, s) : 0), order = [...new Set([null, ...cands].map(dayOf))].sort((a, b) => a - b);
+        const from = level(s), dayOf = (c) => (c ? daysOf(c, s) : 0), order = [...new Set([null, ...cands].map(dayOf))].sort((a, b) => a - b);
         // How far the recommendation carries this skill, at this gain per level: the level it reaches by the limit, and the charm's place by the levels it brings
         // (a part of a level, so another charm that reaches the same level is another answer). The more a level is worth, the further the best charm takes it.
         const stopAt = (p, knee) => {
             if (!others) return 0;
             const g = { ...others, [s]: { perLevel: p, knee: knee == null ? undefined : from + knee } }, best = choose(g), held = was && judged(g).find((x) => x.c === was);
             const same = best && held && paysBack(held) && (held.sum - held.cost) >= (1 - SAME_CHOICE) * (best.sum - best.cost), c = same ? was : best?.c ?? null;
-            return Math.max(0, reach(c, s)) + order.indexOf(dayOf(c)) / 1000;
+            return Math.max(0, reach(c, s)) + order.indexOf(dayOf(c)) / 1000 + (mooPays(g, c) ? 0.0005 : 0);
         };
         const r = await measureLadder({
             room: MAX_LEVEL - from, schedule: others ? schedule : schedule.slice(0, 1), margin, even: EVEN, stopAt,
+            // (the first pass knows nothing of the other skills yet, so it looks past every stop)
+            reach: () => Math.max(...[null, ...cands].map((c) => reach(c, s))), lookAlways: !others,
             measure: async (levels, k, h) => {
                 const got = await measure([{ op: 'level', player, skill: s, delta: levels }], k, h);
                 if (got === null) return null;
                 const v = Object.values(got.samples);
-                at.set(levels, got.samples);
                 return { levels, gain: mean(v), se: errorOf(v), samples: got.samples };
             },
         });
         if (r === null) return null;
-        const last = r.steps.at(-1).levels, top = Math.min(MAX_LEVEL - from, Math.max(0, ...[null, ...cands].map((c) => reach(c, s)))), stop = r.knee && top > r.knee.from ? at.get(r.knee.from) : null;
-        // The gain seems to stop: believed only after one look past it, at the level a charm takes the skill to by the limit. Gains come in steps, and two steps apart read as a
-        // stop. More gain there than at the stop, by more than the error of the two: no stop, and a level is worth that gain over those levels.
-        if (stop) {
-            const got = await measure([{ op: 'level', player, skill: s, delta: top }], r.seeds, r.hours);
-            if (got === null) return null;
-            const seeds = Object.keys(got.samples).filter((x) => x in stop), more = seeds.map((x) => got.samples[x] - stop[x]), past = seeds.map((x) => got.samples[x] / top), e = errorsAt(margin, seeds.length - 1);
-            if (mean(more) > e * errorOf(more)) return { perLevel: mean(past), low: mean(past) - e * errorOf(past), high: mean(past) + e * errorOf(past), mark: 'even', stop: 'false', stopAt: from + r.knee.from, last: top, seeds: r.seeds, hours: r.hours, states: r.runs.length + 1 };
-        }
-        return { perLevel: r.perLevel, low: r.perLevelLow, high: r.perLevelHigh, mark: r.mark, knee: r.knee ? from + r.knee.from : undefined, kneeTo: r.knee ? from + r.knee.to : undefined, last, seeds: r.seeds, hours: r.hours, states: r.runs.length + (stop ? 1 : 0), ...(r.knee ? { stop: 'real' } : {}) };
+        return { perLevel: r.perLevel, low: r.perLevelLow, high: r.perLevelHigh, mark: r.mark, knee: r.knee ? from + r.knee.from : undefined, kneeTo: r.knee ? from + r.knee.to : undefined, last: r.steps.at(-1).levels, seeds: r.seeds, hours: r.hours, states: r.runs.length, ...(r.stop ? { stop: r.stop } : {}), ...(r.stop === 'false' ? { stopAt: from + r.stoppedAt } : {}) };
     };
     const passOf = async (others, was) => {
         const got = await Promise.all(skills.map((s) => measureSkill(s, others, was)));
@@ -143,11 +145,11 @@ export async function charmsForPlayer({ player, setup, cands, per, xpNow = null,
         return true;
     };
     if (!await passOf(null, null)) return null;
-    for (let i = 0, was = choose(gains)?.c ?? null; i < PASSES; i++) {
+    for (let i = 0, was = choose(gains)?.c ?? null, pays = mooPays(gains, was); i < PASSES; i++) {
         if (!await passOf({ ...gains }, was)) return null;
-        const next = choose(gains)?.c ?? null;
-        if (next === was) break;
-        was = next;
+        const next = choose(gains)?.c ?? null, pay = mooPays(gains, next);
+        if (next === was && pay === pays) break;
+        was = next; pays = pay;
     }
 
     const list = judged(gains), best = choose(gains);
@@ -180,7 +182,11 @@ export async function charmsForPlayer({ player, setup, cands, per, xpNow = null,
         if (top) others.push({ ...rowOf(top), notTaken: top.sum <= 0 ? 'noGain' : !paysBack(top) ? 'noPayback' : !affordable(top.cost) ? 'overBudget' : 'better' });
     }
     others.sort((a, b) => b.net - a.net);
-    return { row, check, again, others, gains: Object.fromEntries(skills.map((s) => [s, { ...gains[s], xp: xp[s], perHour: now[s] ?? 0 }])) };
+    const mooOf = (charm) => {
+        const c = charm && cands.find((x) => x.item === charm.item && x.level === charm.level);
+        return moo && mooRow({ player, cost: moo.cost, wisdom: moo.wisdom, rates: c ? then.get(c) : now, xp, gains: Object.fromEntries(skills.map((s) => [s, gains[s]])), limit, all, level: Object.fromEntries(all.map((s) => [s, level(s)])), levelStart: !xpNow });
+    };
+    return { row, check, again, moo: mooOf, others, gains: Object.fromEntries(skills.map((s) => [s, { ...gains[s], xp: xp[s], perHour: now[s] ?? 0 }])) };
 }
 
 // The days a charm is checked on: three up to its payback, where the day it pays back is settled, and three more, evenly spaced in ratio, up to the limit.
@@ -192,24 +198,26 @@ export function checkDays(payback, limit) {
 // levels of that day with the worn one, the same seeds. Gains come in steps and do not stop where two measured steps suggest, so the sum and the payback day come from
 // here; the gains per level only give the shape between two measured days. A block of seeds at a time, until what the charm earns up to the limit is above its price at
 // the low end of its range, or not even at the high end.
+// A check with `summed` (a week of MooPass) reads on each day what was earned by then, not that day's gain: its state's gain times `scale(day)`, and `line(day)` is that sum.
 // The check gets `status` ('in', 'out', or 'unsettled' when `max` seeds cannot tell), `sum`, `sumErr`, `payback`, `paybackLow`, `paybackHigh` (null: not by the limit),
 // `measured` ([{ day, gain, err }]), `seeds`, `hours`. Resolves to whether it is confirmed, or null on a stop.
 export async function confirmCharm(check, { measure, limit, block, max, hours, margin = 2 }) {
-    const bar = Math.max(0, check.cost), days = checkDays(check.payback, limit), whole = Math.round(limit), line = Array.from({ length: whole }, (_, i) => check.line(i + 0.5));
+    const bar = Math.max(0, check.cost), days = checkDays(check.payback, limit), whole = Math.round(limit), line = Array.from({ length: whole }, (_, i) => check.line(check.summed ? i + 1 : i + 0.5));
     const read = async (k) => {
         const got = await Promise.all(days.flatMap((d) => check.states(d).map((ops) => measure(ops, k, hours))));
         if (got.some((x) => x === null)) return null;
-        const seeds = Object.keys(got[0].samples), e = errorsAt(margin, seeds.length - 1), at = days.map((_, i) => seeds.map((s) => got[2 * i].samples[s] - got[2 * i + 1].samples[s]));
+        const seeds = Object.keys(got[0].samples), e = errorsAt(margin, seeds.length - 1), at = days.map((day, i) => { const scale = check.scale?.(day) ?? 1; return seeds.map((s) => scale * (got[2 * i].samples[s] - got[2 * i + 1].samples[s])); });
         // (the shape between two measured days: the line of the gains per level, at the size that fits what was measured)
         const on = days.map(check.line), fit = on.reduce((a, y, i) => a + y * mean(at[i]), 0) / (on.reduce((a, y) => a + y * y, 0) || 1), offs = at.map((v, i) => v.map((x) => x - fit * on[i]));
         // Per seed, the running sum at the end of each day.
         const sums = seeds.map((_, n) => {
             let sum = 0, j = 0;
             return line.map((x, i) => {
-                const d = i + 0.5;
+                const d = i + (check.summed ? 1 : 0.5);
                 while (j < days.length - 1 && days[j] < d) j++;
                 const from = j ? days[j - 1] : 0, was = j ? offs[j - 1][n] : 0, f = Math.min(1, (d - from) / (days[j] - from));
-                return sum += fit * x + was * (1 - f) + offs[j][n] * f;
+                const v = fit * x + was * (1 - f) + offs[j][n] * f;
+                return check.summed ? v : (sum += v);
             });
         });
         const mid = line.map((_, i) => mean(sums.map((s) => s[i]))), err = line.map((_, i) => e * errorOf(sums.map((s) => s[i])));

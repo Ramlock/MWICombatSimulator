@@ -4601,7 +4601,7 @@ function whatIfApplyExportLevers(prevDisabled = null) {
 // The game's names in the shown language, from the same bundles the page's data-i18n lookups read (output only).
 function whatIfNames() {
     const bundle = (lng) => i18next.getResourceBundle(lng, 'translation');
-    return whatIfNamesFrom(bundle(i18next.resolvedLanguage || i18next.language), bundle('en'), { empty: whatIfT('rounds.slotEmpty'), ability: bundle(i18next.resolvedLanguage || i18next.language)?.abilitySlot?.ability || bundle('en')?.abilitySlot?.ability, trig: Object.fromEntries(['trigger', 'always', 'and', 'then', 'gameDefault', 'drop', 'add', 'kept', 'copied'].map((k) => [k, whatIfT('trig.' + k, { x: '{x}' })])) });
+    return whatIfNamesFrom(bundle(i18next.resolvedLanguage || i18next.language), bundle('en'), { empty: whatIfT('rounds.slotEmpty'), mooWeek: whatIfT('charms.moo.week', { name: bundle(i18next.resolvedLanguage || i18next.language)?.cowbellStorePanel?.mooPass || 'MooPass' }), ability: bundle(i18next.resolvedLanguage || i18next.language)?.abilitySlot?.ability || bundle('en')?.abilitySlot?.ability, trig: Object.fromEntries(['trigger', 'always', 'and', 'then', 'gameDefault', 'drop', 'add', 'kept', 'copied'].map((k) => [k, whatIfT('trig.' + k, { x: '{x}' })])) });
 }
 
 // `running`: the report so far of a search that is still going (the runner's `partial`), drawn as the finished report is, with a

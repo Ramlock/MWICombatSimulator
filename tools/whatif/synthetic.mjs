@@ -199,7 +199,7 @@ export async function runSynthetic(scenario, extra = {}, { onRound, onProgress, 
             stopped(s) { result = s; },
             final(s, md) { result = s; markdown = md; return 'memory'; },
         },
-        sim: syntheticSim({ probeRun: E.probeRun, measureNeed: E.measureNeed, zoneMonsters: E.zoneMonsters, buildDtos: E.buildDtos, xpPerBase: E.xpPerBase, runValue: (hrid, tier, { cowbells }) => E.dungeonRun(hrid, tier, E.loadPrices(undefined, { cowbells })).perRun }, scenario),
+        sim: syntheticSim({ probeRun: E.probeRun, measureNeed: E.measureNeed, zoneMonsters: E.zoneMonsters, buildDtos: E.buildDtos, xpPerBase: E.xpPerBase, wisdomOf: E.wisdomOf, runValue: (hrid, tier, { cowbells }) => E.dungeonRun(hrid, tier, E.loadPrices(undefined, { cowbells })).perRun }, scenario),
     };
     const settings = { flags, argsText: 'synthetic', jobs: Number(flags.jobs), pricesFile: 'synthetic', pricesKey: 'synthetic', setupsDir: 'synthetic', simVersion: null };
     const outcome = await main(settings, seams);
