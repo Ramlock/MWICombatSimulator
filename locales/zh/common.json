@@ -565,7 +565,7 @@
             "endedByUser": "由你在第 {{n}} 轮后结束",
             "endedByUserDuring": "由你在第 {{n}} 轮中结束，已完成的运行已保留",
             "acceptedAsIs": "按原样采纳",
-            "closeTo": "与 {{changes}} 差距太小，无法排序：较好的一项先选",
+            "closeTo": "与 {{changes}} 几乎相同：较好的一项先选",
             "setMarginals": "一起采纳。每项改动自身的增益（整组对比去掉该项后的整组），每人每天：",
             "mergedTip": "只购买一次：搜索在第 {{steps}} 步更改了此项，本行直接从你现有的到其中最后一步。",
             "pendingTip": "在最终确认前重新测量之前，其收益为这些步骤之和。",

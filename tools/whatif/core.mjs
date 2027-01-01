@@ -1324,7 +1324,7 @@ export async function main(settings, seams) {
                 const first = tg?.barred ? [...tg.set].sort(rank)[0] : null;
                 if (first) closeTo = tg.set.filter((c) => c !== first).map((c) => c.desc);
                 const set = !tg ? null : first ? [first] : !groups.length ? tg.set : groups.length === 1 ? groups[0] : null;
-                if (tg) console.log(`  ${stage}: ${first ? `too close to rank, and not to be taken together: ${first.desc} goes first, before ${closeTo.join(', ')}` : set ? `accepted together: ${set.map((c) => c.desc).join(' + ')}` : `the set does not fit the budgets: ${groups.length} groups race`}${tg.slotLosers.length ? ` (same slot, left: ${tg.slotLosers.map((c) => c.desc).join(', ')})` : ''}`);
+                if (tg) console.log(`  ${stage}: ${first ? `almost equal, and not to be taken together: ${first.desc} goes first, before ${closeTo.join(', ')}` : set ? `accepted together: ${set.map((c) => c.desc).join(' + ')}` : `the set does not fit the budgets: ${groups.length} groups race`}${tg.slotLosers.length ? ` (same slot, left: ${tg.slotLosers.map((c) => c.desc).join(', ')})` : ''}`);
                 if (tg) togetherKey = setKey(tg.set);
                 if (set && set.length === 1) lockedBy.set('*', set[0]);
                 else if (set) together = set;
@@ -2285,7 +2285,7 @@ export async function main(settings, seams) {
         const rows = shownRows(result).steps;
         L.push('## Changes, in order', '','| # | Change | Party gain per user | Buyer\'s gain per day | Cost | Payback | Running cost | Cost path |', '|---|---|---|---|---|---|---|---|');
         rows.forEach((s, i) => {
-            L.push(`| ${i + 1} | ${s.desc}${s.mergedFrom?.length > 1 ? ` (one purchase: steps ${s.mergedFrom.join(', ')} of the search)` : ''}${s.acceptedAsIs ? ' (accepted as is)' : ''}${s.closeTo ? ` (too close to rank with ${s.closeTo.join(', ')}: the better one first)` : ''}${s.members ? ' (accepted together)' : ''}${s.book || s.loadout ? ` (${s.book ? 'books' : 'ability loadout'}: before the race's pick${s.versus != null ? `, ${paybackWords(s.versus)}` : ''})` : ''} | ${s.book || s.loadout ? '-' : gainMd(s.gainPerUser, s, 'sePerUser', s.fresh)} | ${buyerMd(s)} | ${s.costBound === 'upper' ? '≤ ' : ''}${fmt(s.cost)} | ${paybackMd(s)} | ${fmt(s.runningCost)} | ${pathMd(s)} |`);
+            L.push(`| ${i + 1} | ${s.desc}${s.mergedFrom?.length > 1 ? ` (one purchase: steps ${s.mergedFrom.join(', ')} of the search)` : ''}${s.acceptedAsIs ? ' (accepted as is)' : ''}${s.closeTo ? ` (almost equal to ${s.closeTo.join(', ')}: the better one goes first)` : ''}${s.members ? ' (accepted together)' : ''}${s.book || s.loadout ? ` (${s.book ? 'books' : 'ability loadout'}: before the race's pick${s.versus != null ? `, ${paybackWords(s.versus)}` : ''})` : ''} | ${s.book || s.loadout ? '-' : gainMd(s.gainPerUser, s, 'sePerUser', s.fresh)} | ${buyerMd(s)} | ${s.costBound === 'upper' ? '≤ ' : ''}${fmt(s.cost)} | ${paybackMd(s)} | ${fmt(s.runningCost)} | ${pathMd(s)} |`);
             // A set accepted together: one indented line per member, with its own gain (the set against the set without it, same seeds).
             for (const m of s.members || []) L.push(`|  | ↳ ${m.desc} (own gain ${m.marginal ? gainMd(m.marginal.gainPerUser, m.marginal, 'sePerUser') : '—'}) |  |  | ${fmt(m.cost)} |  |  |  |`);
             // A set of two or more buyers: one line per buyer, his own net and payback on his own cost (the row shows the longest, s.payer's).

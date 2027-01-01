@@ -564,7 +564,7 @@
             "endedByUser": "encerrada por você após a rodada {{n}}",
             "endedByUserDuring": "encerrada por você durante a rodada {{n}}, as execuções concluídas mantidas",
             "acceptedAsIs": "aceita como está",
-            "closeTo": "perto demais para ordenar com {{changes}}: a melhor entra primeiro",
+            "closeTo": "quase igual a {{changes}}: a melhor entra primeiro",
             "setMarginals": "Aceitas juntas. O ganho próprio de cada mudança (o conjunto contra o conjunto sem ela), por usuário por dia:",
             "mergedTip": "Comprado uma vez só: a busca mudou isto nos passos {{steps}}, e a linha vai direto do que você tem ao último deles.",
             "pendingTip": "O ganho é a soma desses passos até ser medido de novo, antes da confirmação final.",
