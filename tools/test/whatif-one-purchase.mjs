@@ -110,9 +110,10 @@ const flags = { levers: 'equip', 'max-up': 1, 'max-steps': 2 };
     check('books: two level steps on one ability buy the books of one purchase, 12 (4, then 8 more), and the cost is exact', near(up.cost, 40_000) && near(more.cost, 80_000) && !more.costBound, `${up.cost} ${more.cost}`);
 
     // The books stage buys scratch levels first (the shortest payback). A free change ranks first, so the learned ability must be worth something only later:
-    // it is a loss until the body is +5, then better than anything else.
+    // it is a loss until the body is +5, then better than anything else. Scratch gains nothing past level 23 (kneeDelta), so its books fit the budget: with no such
+    // stop the stage recommends level 56, whose books cost more than the whole budget.
     const body = { op: 'enhance', player: 'Alice', slot: 'body', delta: 1 }, slash = { op: 'ability', player: 'Alice', index: 1, ability: '/abilities/crippling_slash' };
-    const base = one([{ match: { op: 'abilityLevel', player: 'Alice', index: 1 }, lootPerLevel: 9000 }, { match: slash, loot: 100_000, when: body }, { match: slash, loot: -20_000 }, { match: body, loot: 60_000 }], M({ '/items/scratch': { 0: { a: 10_000, b: 0 } } }));
+    const base = one([{ match: { op: 'abilityLevel', player: 'Alice', index: 1 }, lootPerLevel: 9000, kneeDelta: 13 }, { match: slash, loot: 100_000, when: body }, { match: slash, loot: -20_000 }, { match: body, loot: 60_000 }], M({ '/items/scratch': { 0: { a: 10_000, b: 0 } } }));
     // The budget holds the scratch books and the body (1.62M), never the body's next level (0.3M more), so the last step is the swap alone.
     const s = { ...base, budgets: { Alice: 1_700_000 }, players: [{ ...alice, abilities: held }], exports: { Alice: { learnedAbilities: learned } }, model: { ...base.model, abilityUses: { Alice: { '/abilities/scratch': 400 } } } };
     const { result, markdown } = await runSynthetic(s, { ...flags, levers: 'equip,abilities,abilitylevels', slots: 'body', 'max-steps': 3 });
