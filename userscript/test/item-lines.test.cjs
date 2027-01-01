@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createStatModel, createDamageModel, createItemModel, createOrderSplit, attributeBonuses, ITEMS, wornOf, furyStacks, curseStacks, applyItemUpdates } = require('../mwics-exporter.user.js');
+const { createStatModel, createDamageModel, createItemModel, createOrderSplit, attributeBonuses, ITEMS, wornOf, furyStacks, curseStacks, applyItemUpdates, sourceLines } = require('../mwics-exporter.user.js');
 const near = (a, b, what, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, (what || '') + ': ' + a + ' is not ' + b);
 
 const gear = (slot, combatStats, combatEnhancementBonuses = {}) => ({ equipmentDetail: { type: '/equipment_types/' + slot, combatStats, combatEnhancementBonuses } });
@@ -23,6 +23,7 @@ const CLIENT = {
     abilityDetailMap: { '/abilities/roar': { cooldownDuration: 30e9, castDuration: 1e9, abilityEffects: [{ targetType: 'self', effectType: '/ability_effect_types/buff', buffs: [{ uniqueHrid: '/buff_uniques/roar', typeHrid: '/buff_types/damage', ratioBoost: 0.2, duration: 20e9 }] }] },
         '/abilities/bolt': { cooldownDuration: 10e9, castDuration: 1e9, abilityEffects: [{ targetType: 'enemy', effectType: '/ability_effect_types/damage', combatStyleHrid: '/combat_styles/magic', damageType: '/damage_types/water', baseDamageRatio: 1 }] } },
 };
+const ROT = { cooldownDuration: 10e9, castDuration: 1e9, abilityEffects: [{ targetType: 'allEnemies', effectType: '/ability_effect_types/damage', combatStyleHrid: '/combat_styles/magic', damageType: '/damage_types/water', baseDamageRatio: 1, buffs: [{ uniqueHrid: '/buff_uniques/rot', typeHrid: '/buff_types/water_resistance', ratioBoost: 0, flatBoost: -50, duration: 10e9 }] }] };
 const T0 = 1700000000000, LEVELS = Object.fromEntries(['stamina', 'intelligence', 'attack', 'melee', 'defense', 'ranged', 'magic'].map((k) => [k, 90]));
 const at = (slot, hrid, level = 0) => ({ itemLocationHrid: '/item_locations/' + slot, itemHrid: '/items/' + hrid, enhancementLevel: level, count: 1 });
 const foe = (hrid, evasion) => ({ hrid: '/monsters/' + hrid, currentHitpoints: 1e9, maxHitpoints: 1e9, combatBuffMap: {}, combatDetails: { magicEvasionRating: evasion, smashEvasionRating: evasion, totalArmor: 0, totalWaterResistance: 0, totalNatureResistance: 0, totalFireResistance: 0, combatStats: {} } });
@@ -31,7 +32,7 @@ const foe = (hrid, evasion) => ({ hrid: '/monsters/' + hrid, currentHitpoints: 1
 // The damage sums and the item model hear the same messages, the item model first, as on the page.
 function rig(o = {}) {
     const client = o.client || CLIENT, store = o.store || {}, sums = o.sums || {}, tals = o.talismans || [], todo = [], x = { t: o.t || T0, worn: o.worn || [at('two_hand', 'staff')], place: 'zone T1', store, sums };
-    const damage = createDamageModel({ place: () => x.place, load: (id) => sums[id], save: (id, s) => { sums[id] = JSON.parse(JSON.stringify(s)); } });
+    const damage = createDamageModel({ place: () => x.place, abilities: () => client.abilityDetailMap, load: (id) => sums[id], save: (id, s) => { sums[id] = JSON.parse(JSON.stringify(s)); } });
     const items = createItemModel({ client: () => client, worn: () => (x.worn ? wornOf(x.worn, tals) : null), self: () => 7, ticking: damage.ticking,
         view: (now, id) => { const v = damage.view('session', now, id); if (v && o.mates) for (const r of v.rows) r.own = r.dealt * (1 - o.mates); return v; }, place: () => x.place, load: (id) => store[id] || null, save: (id, s) => { store[id] = JSON.parse(JSON.stringify(s)); }, rand: o.rand, ahead: o.ahead, ready: () => { x.told = (x.told || 0) + 1; },
         idle: (fn) => { todo.push(fn); } });
@@ -185,6 +186,29 @@ test('the split is worked out bit by bit when the page has nothing to do; the la
     x.fight([foe('a', 100), foe('b', 0)]); x.hit(5000); x.pass(5000); assert.ok(ask().share > 0, 'a new enemy: still the old one'); assert.equal(x.told, 1); x.idle(); ask(); x.idle(); assert.ok(x.told > 1);
     x.worn = [at('two_hand', 'staff')]; assert.equal(ask().waits, true, 'the ring is off'); x.idle(); near(ask().share, 1 - FIST / 100.5, 'without it', 1e-6);
     x.items.clear(); assert.equal(ask(), null);
+});
+// Rot: the enemy's water resistance falls by 50, from 100 to 50: 100 / 150 of a hit for 100 / 200.
+test('a debuff of the own on the enemies is a part of the damage dealt under it, and of no other', () => {
+    const hard = () => { const f = foe('a', 100); f.combatDetails.totalWaterResistance = 100; return [f]; }, play = (abilities, o = {}) => {
+        const x = rig({ client: { ...CLIENT, abilityDetailMap: { ...CLIENT.abilityDetailMap, '/abilities/rot': ROT } }, abilities, ...o }); x.fight(hard()); x.hit(3000); x.hit(50, '/abilities/rot'); x.hit(7000); x.pass(20000); return x; };
+    const x = play(['bolt', 'rot']); x.items.breakdown(x.t); x.idle(); const b = x.items.breakdown(x.t), rot = b.parts.find((p) => p.debuff);
+    // the fist is physical and the enemy has no armor, so Rot is worth something with the staff only. Under it the staff's hit is S x 2/3, without it S / 2 (S = 100.5), the fist's F.
+    const S = 100.5, v = S * (2 / 3 - 1 / 2) / 2 / (S * 2 / 3); assert.equal(rot.debuff, '/abilities/rot');
+    near(rot.steps[0], 7000 / 20 * v, 'an eighth of the 7000 dealt under it', 1e-6); near(b.total, 502.5, 'total', 1e-6); near(b.base + b.parts.reduce((a, p) => a + p.steps.reduce((c, y) => c + y, 0), 0), b.total, 'sum', 1e-6);
+    assert.equal(x.told, 1); x.hit(50, '/abilities/rot'); x.hit(7000); near(x.items.breakdown(x.t).parts.find((p) => p.debuff).steps[0], 14000 / 20 * v, 'after more damage', 1e-6); assert.equal(x.told, 1, 'nothing is worked out again');
+    // a swap is weighed with it on as well: penetration is not in this data, so accuracy, which it does not touch
+    near(x.swap('sharp_ring').change, 2 / (1 + Math.pow(2, -1.4)) - 1);
+    const y = play(['bolt']); y.items.breakdown(y.t); y.idle(); assert.ok(y.items.breakdown(y.t).parts.every((p) => !p.debuff), 'no longer equipped');
+    // a fight sent again with Rot on the enemy: the enemy is taken without it where the hits were not under it
+    const z = rig({ client: { ...CLIENT, abilityDetailMap: { ...CLIENT.abilityDetailMap, '/abilities/rot': ROT } }, abilities: ['bolt', 'rot'] }), f = hard()[0]; f.combatDetails.totalWaterResistance = 50; f.combatBuffMap = { r: { uniqueHrid: '/buff_uniques/rot', typeHrid: '/buff_types/water_resistance', ratioBoost: 0, flatBoost: -50, startTime: new Date(T0 - 1000).toISOString(), duration: 10e9 } };
+    z.fight([f]); z.hit(700); z.pass(12000); z.hit(300); z.pass(8000); z.items.breakdown(z.t); z.idle(); near(z.items.breakdown(z.t).parts.find((p) => p.debuff).steps[0], 700 / 20 * v, 'sent again', 1e-6);
+});
+test('a coffee is named after the one drunk: plain, Super and Ultra share the id of their buff', () => {
+    const drink = (r, f) => ({ consumableDetail: { buffs: [{ uniqueHrid: '/buff_uniques/magic_coffee', typeHrid: '/buff_types/magic_level', ratioBoost: r, flatBoost: f }] } }), client = { ...CLIENT, itemDetailMap: { ...CLIENT.itemDetailMap, '/items/magic_coffee': drink(0.08, 1), '/items/super_magic_coffee': drink(0.16, 2), '/items/ultra_magic_coffee': drink(0.22, 3) } };
+    const named = (r, f, had, more = 0) => { const m = createStatModel(client), b = m.read({ combatConsumables: had && had.map((h) => ({ itemHrid: '/items/' + h, count: 3 })), combatDetails: { combatStats: { drinkConcentration: more } }, combatBuffMap: { k: { uniqueHrid: '/buff_uniques/magic_coffee', typeHrid: '/buff_types/magic_level', ratioBoost: r * (1 + more), flatBoost: f * (1 + more) } } }).buffs[0]; return b.item; };
+    assert.equal(named(0.22, 3, ['ultra_magic_coffee']), '/items/ultra_magic_coffee'); assert.equal(named(0.16, 2, ['ultra_magic_coffee', 'super_magic_coffee'], 0.15), '/items/super_magic_coffee', 'of two, the one as strong'); assert.equal(named(0.22, 3, null), '/items/ultra_magic_coffee', 'none is known: by its strength'); assert.equal(named(0.5, 9, ['magic_coffee']), '/items/magic_coffee');
+    const x = rig({ client }); x.fight(undefined, { buffs: [{ id: '/buff_uniques/magic_coffee', type: 'magic_level', r: 0.22, f: 3, drink: true }] }); x.hit(5000); x.pass(10000); x.items.breakdown(x.t); x.idle();
+    assert.deepEqual(sourceLines(x.items.breakdown(x.t), [], {}).find((l) => l.kind === 'drink').list.map((l) => l.name), ['/items/ultra_magic_coffee']);
 });
 test('the sampled split gives the exact one: a product of five, each of the two numbers for itself', () => {
     let seed = 3; const by = [1.5, 1.2, 1.1, 2, 0.9], one = (on) => by.reduce((a, b, i) => a * (on[i] ? b : 1), 1), rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;

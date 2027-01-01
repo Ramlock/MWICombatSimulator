@@ -1393,13 +1393,13 @@
     // - What is on: the buffs of the last new_battle with their strengths, moved on by the casts seen since. A buff runs out by its own duration.
     //   One whose cast was seen ends that long after the cast's message. For any other there is only the start time the game writes, on its own clock:
     //   the gap to the PC's is the median of (cast message - start time written). A gap that would have a buff the game just sent start in the future or
-    //   be over already is wrong (messages that come minutes late): then a teammate's is given to nobody.
+    //   be over already is wrong (messages that come minutes late): then it is not certain that the buff is still on, and a teammate's part is marked as an estimate.
     // - An aura's strength depends on its caster's levels, so a cast uses the last strength the game sent. Before the first one it is worked out as in the
     //   simulator (scaleAbilityBuff) from the levels of the last battle start, which a coffee drunk since can raise: marked as not exact.
     // - A debuff on an enemy is never sent: it is worked out from the hit that put it there, its ability's level and its duration.
     // - Curse (a weapon's stat, no ability): each landed hit of its wearer adds one to that enemy, CURSE.MAX at most, all renewed for CURSE.MS. The
     //   enemy then takes that much more damage from everyone. With two wearers the last one to hit has them all (as in the simulator; not seen in a recording).
-    // - Whose it is: who cast it, else the one party member with that ability equipped (or that stat), else nobody (slot -1).
+    // - Whose it is: who was last seen to cast it, else the one party member with that ability equipped (or that stat), else nobody (slot -1).
     // - The talismans that change damage are their wearer's: Shatter is in a crit's penetration, Smite a factor of the whole hit, and the true damage
     //   Overkill adds is taken out of a hit before it is split.
     // Effects on chance or speed (CREDIT.AVERAGE) say how many more crits, hits or attacks there are over time, not which: marked as an average.
@@ -1444,14 +1444,15 @@
             }
             return u;
         }
+        const holds = (p, def) => (def.id === CURSE.ID ? p.cs.curse > 0 : p.levels.has(def.ability));
+        // slot: the player a buff is on, -1 for a debuff on an enemy. What an enemy put on a player is no teammate's help: it stays that player's own.
         function ownerOf(def, slot) {
-            if (!def.aura) return slot;
+            if (slot >= 0 && !def.aura) return slot;
             const last = P.findIndex((p) => p.id === caster.get(def.id));
-            if (last >= 0 && P[last].levels.has(def.ability)) return last;
-            return onlyOne(def);
+            return last >= 0 && holds(P[last], def) ? last : onlyOne(def);
         }
         function onlyOne(def) {
-            const has = P.filter((p) => (def.id === CURSE.ID ? p.cs.curse > 0 : p.levels.has(def.ability)));
+            const has = P.filter((p) => holds(p, def));
             return has.length === 1 ? P.indexOf(has[0]) : -1;
         }
         function start(msg, t) {
@@ -1479,14 +1480,14 @@
                 const end = (seenAt.has(u.id + b.def.id) ? seenAt.get(u.id + b.def.id) : b.at + gap) + b.def.ms;
                 return end > t ? end : 2 * t - end; // still sent, so still on: the messages slowed down since it began; taken to last as long again as it is over
             };
-            for (const [slot, p] of P.entries()) for (const b of p.list) {
-                p.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: endOf(p, b), owner: clockOff && unseen(p, b) && b.owner !== slot ? -1 : b.owner, ability: b.def.ability });
+            for (const p of P) for (const b of p.list) {
+                p.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: endOf(p, b), owner: b.owner, ability: b.def.ability, guess: clockOff && unseen(p, b) });
                 if (b.owner >= 0) strength.set(P[b.owner].id + b.def.id, { r: b.r, f: b.f });
             }
             // A fight sent again half-way (a page reload) has enemies with buffs on them already.
             for (const m of M) for (const b of m.list) {
-                const owner = b.def.foe ? onlyOne(b.def) : null;
-                m.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: endOf(m, b), owner: clockOff && owner !== null ? -1 : owner, ability: b.def.ability, n: owner >= 0 && b.def.id === CURSE.ID ? Math.round(b.f / P[owner].cs.curse) : 0 });
+                const owner = b.def.foe ? ownerOf(b.def, -1) : null;
+                m.on.set(b.def.id, { type: b.type, r: b.r, f: b.f, end: endOf(m, b), owner, ability: b.def.ability, guess: clockOff || (owner >= 0 && onlyOne(b.def) < 0), n: owner >= 0 && b.def.id === CURSE.ID ? Math.round(b.f / P[owner].cs.curse) : 0 });
             }
             for (const [k, x] of ticks) if (t - x.t > CREDIT.TICKS_MS) ticks.delete(k);
         }
@@ -1507,6 +1508,15 @@
             if (!p) return;
             p.dead = !c.up;
             if (c.up && !c.revived) for (const [id, b] of p.on) if (b.end !== Infinity) p.on.delete(id);
+        }
+        // Puts an ability's debuffs on an enemy, as a hit of it does.
+        function afflict(monster, ability, slot, t) {
+            for (const d of acts[ability].foe) { caster.set(d.id, P[slot].id); M[monster].on.set(d.id, { type: d.type, ...atLevel(d, P[slot].levels.get(ability)), end: t + d.ms, owner: slot, ability }); }
+        }
+        // Just these abilities' debuffs on an enemy, whatever the battle start gave it (createItemModel).
+        function expose(monster, abilities, slot, t) {
+            for (const id of M[monster].on.keys()) if (defs[id].foe) M[monster].on.delete(id);
+            for (const a of abilities) afflict(monster, a, slot, t);
         }
         // The hit's formula: f(on) with on[i] = teammates' effect i applies; f(on, true) = a crit's damage before rounding. null when a stat is missing.
         function formulaOf(h) {
@@ -1581,9 +1591,10 @@
             }
             return spent && !spent.avg ? { ...out, stored: Math.floor(spent.v + 1e-9) } : out;
         }
-        // The teammates' parts of a hit, in damage: { parts: [{ slot, ability, v, avg }], effects, method }. The rest of the hit is the player's own.
+        // The teammates' parts of a hit, in damage: { parts: [{ slot, ability, v, avg }], effects, method, under }. The rest of the hit is the player's own.
+        // under: the abilities whose debuffs of the hitter's own were on the enemy (Curse is a weapon's stat and not among them).
         function split(h) {
-            let out = { parts: [], effects: 0, method: 'exact' };
+            let out = { parts: [], effects: 0, method: 'exact', under: [] };
             // A hit nobody can be named for may have used the store of any player who acted then.
             if (h.slot < 0) { if (h.hit) for (const i of h.acted || []) if (P[i]) stores.delete(P[i].id); return out; }
             if (!h.hit && !/:dot$/.test(h.source) && P[h.slot]) overkill(h, null);
@@ -1600,13 +1611,15 @@
                 out = { ...out, effects: m.list.length, method: a.method, parts: m.list.map((u, i) => ({ slot: u.slot, ability: u.ability, v: (h.amount - extra.v) * a.shapley[i] / a.full, avg: u.avg || extra.avg || a.method !== 'exact' })) };
             }
             const act = acts[h.source];
+            if (M[h.monster]) out.under = [...new Set([...M[h.monster].on].filter(([id, b]) => b.owner === h.slot && b.end > h.t && id !== CURSE.ID).map(([, b]) => b.ability))].sort();
             if (act) {
                 if (act.dmg && act.dmg.damageOverTimeRatio > 0) ticks.set(key(h.source, h.t), { t: h.t, amount: h.amount, out });
-                for (const d of act.foe) if (M[h.monster]) M[h.monster].on.set(d.id, { type: d.type, ...atLevel(d, P[h.slot] && P[h.slot].levels.get(h.source)), end: h.t + d.ms, owner: h.slot, ability: h.source });
+                if (M[h.monster]) afflict(h.monster, h.source, h.slot, h.t);
             }
             const curse = P[h.slot] ? nz(P[h.slot].cs.curse, 0) : 0, foe = M[h.monster];
             if (curse > 0 && foe) {
                 const was = foe.on.get(CURSE.ID), n = Math.min(CURSE.MAX, (was && was.end > h.t ? was.n : 0) + 1);
+                caster.set(CURSE.ID, P[h.slot].id);
                 foe.on.set(CURSE.ID, { type: 'damage_taken', r: 0, f: curse * n, end: h.t + CURSE.MS, owner: h.slot, ability: CURSE.ID, n });
             }
             return out;
@@ -1634,7 +1647,9 @@
             if (!act) return nz(p.d.attackInterval, 0) / 1e6 * (1 + sent.r + sent.f) / (1 + on.r + on.f);
             return act.cast * 1000 / (1 + nz(p.d.totalCastSpeed, nz(p.cs.castSpeed, 0)) - sent.r - sent.f + on.r + on.f);
         }
-        return { start, cast, life, split, predict, mean, actMs, buff: (id) => defs[id] || null, clock: () => ({ gap, casts: clock.length }) };
+        // The one party member who has an ability (or the stat of Curse) at the last battle start, else -1.
+        function only(ability) { const d = Object.values(defs).find((x) => x.ability === ability); return d ? onlyOne(d) : -1; }
+        return { start, cast, life, split, expose, only, predict, mean, actMs, buff: (id) => defs[id] || null, clock: () => ({ gap, casts: clock.length }) };
     }
 
     // ================= Item lines: a player's stats out of gear, talismans, levels and buffs (pure; no DOM) =================
@@ -1662,7 +1677,14 @@
     }
     function createStatModel(c) {
         const items = c.itemDetailMap || {}, table = c.enhancementLevelTotalBonusMultiplierTable || [], mods = c.talismanModifierDetailMap || {};
-        const drinkBuffs = new Set(Object.values(items).flatMap((i) => ((i.consumableDetail && i.consumableDetail.buffs) || []).map((b) => b.uniqueHrid)));
+        // A drink's buff -> the drinks that give it: the plain, the Super and the Ultra one of a coffee share its id.
+        const drinkBuffs = new Map();
+        for (const [hrid, i] of Object.entries(items)) for (const b of (i.consumableDetail && i.consumableDetail.buffs) || []) drinkBuffs.set(b.uniqueHrid, [...(drinkBuffs.get(b.uniqueHrid) || []), { hrid, r: nz(b.ratioBoost, 0), f: nz(b.flatBoost, 0) }]);
+        // Which of them a buff is of: the one the player has with them that is as strong, else any of theirs, else the one as strong.
+        function drinkOf(b, had) {
+            const all = drinkBuffs.get(b.id), theirs = all.filter((x) => had.has(x.hrid)), strong = (x) => Math.abs(x.r - b.r) < 1e-6 && Math.abs(x.f - b.f) < 1e-6;
+            return (theirs.find(strong) || theirs[0] || all.find(strong) || {}).hrid;
+        }
         const detail = (hrid) => (items[hrid] && items[hrid].equipmentDetail) || null;
         // The combat slot an item goes in; null for anything else (a tool, a material).
         function slotOf(hrid) { const d = detail(hrid), s = d && lastPart(d.type); return s && COMBAT_SLOTS.includes('/item_locations/' + s) ? s : null; }
@@ -1697,6 +1719,8 @@
         function read(player) {
             const d = player.combatDetails, more = 1 + nz(d.combatStats.drinkConcentration, 0), levels = {};
             const buffs = Object.entries(player.combatBuffMap || {}).map(([k, b]) => { const id = b.uniqueHrid || k, drink = drinkBuffs.has(id), by = drink ? more : 1; return { id, type: lastPart(b.typeHrid), r: nz(b.ratioBoost, 0) / by, f: nz(b.flatBoost, 0) / by, drink, sent: b }; });
+            const had = new Set((player.combatConsumables || []).filter(Boolean).map((x) => x.itemHrid));
+            for (const b of buffs) if (b.drink) b.item = drinkOf(b, had);
             for (const s of SKILLS) { let r = 1, f = 0; for (const b of buffs) if (b.type === s + '_level') { r += b.r * (b.drink ? more : 1); f += b.f * (b.drink ? more : 1); } levels[s] = Math.round((nz(d[s + 'Level'], 1) - f) / r * 1e6) / 1e6; }
             return { levels, buffs };
         }
@@ -1765,6 +1789,7 @@
     // - The part of a player's damage that came from teammates' buffs (createBuffCredit) is kept per giver and ability as [exact, average]; giver -1
     //   (saved as '') is a buff whose caster is not known. Every player's own part is the rest, so a bar always adds up to the damage dealt.
     // - Per player also the damage by ability (by: [damage, blows, landed, crits]; a damage-over-time tick is no blow) and by enemy (foe: [damage]).
+    // - Of the player whose page this is also the damage by ability and by which debuffs of their own were on the enemy (under: 'ability|debuff+debuff': [damage]).
     // - And the HP and MP gained by what gave them (gain: [HP, MP]). A session saved before 0.17.0 has none: its time until then (gainFrom) does not count for them.
     // - A line over time is { step, pts: [[ms, damage of each player, credited damage of each player]] }. Credited: the player's own damage plus what
     //   their buffs and debuffs added to teammates (a buff of unknown origin stays with the one who dealt the damage). A session saved before 0.16.0
@@ -1772,6 +1797,8 @@
     //   Each point but the last is at least step long; a full line joins its points
     //   two by two and doubles step, so it never has more than POINTS. Both lines start at STEP: a fight's points follow the clock, and a session's are the
     //   points of its fights one after the other. A session saved before 0.17.2 starts at 15 s or more and keeps it.
+    // - named: a session saved by 0.17.4 or older has none. It gave a teammate's buff to nobody whenever the clock was uncertain; where only one member can have cast
+    //   it, that part goes to them once the next battle start shows who has what (settle).
     // - late: in the fight, true when the page read it late; in the session, how many such fights it holds.
     // - What is saved has a bound: POINTS points, and NAMES names in each list (the damage of any further one goes to the name '', shown as "Others").
     // deps: place() = the fight's zone and tier as a text, null when not known; load(id) / save(id, session or null) = the saved session of a character;
@@ -1782,7 +1809,7 @@
         // An object nested deep times whose innermost values are lists of n numbers.
         const tree = (o, deep, n, ok) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every((v) => (deep ? tree(v, deep - 1, n, ok) : Array.isArray(v) && v.length === n && v.every(ok)));
         const readable = (s) => !!s && s.v === 1 && typeof s.party === 'string' && num(s.ms) && num(s.fights) && num(s.other) && !!s.dealt && typeof s.dealt === 'object' && Object.values(s.dealt).every(num)
-            && tree(s.got, 2, 2, Number.isFinite) && tree(s.by, 1, 4, num) && tree(s.foe, 1, 1, num) && (s.late === undefined || num(s.late)) && (s.mine === undefined || tree(s.mine, 1, 3, Number.isFinite)) && (s.gain === undefined || (tree(s.gain, 1, 2, num) && num(s.gainFrom)))
+            && tree(s.got, 2, 2, Number.isFinite) && tree(s.by, 1, 4, num) && tree(s.foe, 1, 1, num) && (s.late === undefined || num(s.late)) && (s.mine === undefined || tree(s.mine, 1, 3, Number.isFinite)) && (s.under === undefined || tree(s.under, 1, 1, num)) && (s.gain === undefined || (tree(s.gain, 1, 2, num) && num(s.gainFrom)))
             && !!s.line && s.line.step >= PANEL.STEP && Array.isArray(s.line.pts) && s.line.pts.length <= PANEL.POINTS && s.line.pts.every((p) => Array.isArray(p) && [1, 2].some((k) => p.length === k * s.party.split(',').length + 1) && p.every(num));
         // A 0.15.x session's points have no credited part. It is spread from the session's own sums: a player who dealt damage gets their credited
         // total in proportion to their damage in each point, one who dealt none in proportion to the party's; the points still add up to the sums.
@@ -1797,6 +1824,7 @@
                 return [...p, ...p.slice(1).map((d, i) => Math.max(0, dealt[i] > 0 ? d * cred[i] / dealt[i] : party > 0 ? cred[i] * sum / party : d))];
             });
             if (!s.mine) s.mine = {};
+            if (!s.under) s.under = {};
             if (!s.gain) { s.gain = {}; s.gainFrom = s.ms; }
             return s;
         };
@@ -1807,7 +1835,23 @@
         };
         const mix = (to, from) => { for (const [k, v] of Object.entries(from)) { if (Array.isArray(v)) put(to, k, v); else mix(to[k] || (to[k] = {}), v); } return to; };
         const idOf = (f, slot) => (f.players[slot] ? f.players[slot].id : '');
-        const KEPT = ['by', 'foe', 'got', 'mine', 'gain'];
+        // Gives what an older version left with nobody to the one member who has that ability, as an estimate. Not where another member gave it in this session too.
+        function settle(s, f) {
+            const ids = s.party.split(','), n = ids.length, sum = (o) => Object.values(o).reduce((a, v) => a + v[0] + v[1], 0);
+            for (const [r, got] of Object.entries(s.got)) for (const [ability, v] of Object.entries(got[''] || {})) {
+                const slot = credit.only(ability), id = slot < 0 ? null : f.players[slot].id;
+                if (id === null || Object.values(s.got).some((g) => Object.entries(g).some(([k, list]) => k !== '' && k !== id && list[ability]))) continue;
+                const v1 = v[0] + v[1], own = (s.dealt[r] || 0) - Object.entries(got).reduce((a, [k, list]) => a + (k === '' ? 0 : sum(list)), 0);
+                delete got[''][ability]; if (!Object.keys(got['']).length) delete got[''];
+                if (id === r) continue; // their own: it was in their own damage all along
+                put(got[id] || (got[id] = {}), ability, [0, v1]);
+                if (own > 0) for (const m of Object.values(s.mine[r] || {})) for (const k of [0, 1]) m[k] *= Math.max(0, 1 - v1 / own);
+                const i = n + 1 + ids.indexOf(r), j = n + 1 + ids.indexOf(id), all = s.line.pts.reduce((a, p) => a + p[i], 0), part = all > 0 ? Math.min(1, v1 / all) : 0;
+                for (const p of s.line.pts) { const d = p[i] * part; p[i] -= d; p[j] += d; }
+            }
+            s.named = 1;
+        }
+        const KEPT = ['by', 'foe', 'got', 'mine', 'gain', 'under'];
         // Adds a fight to lists kept by player id ({ by, foe, got }); in a fight they are by place in the party.
         const merge = (to, f) => f.players.forEach((p, i) => {
             for (const k of KEPT) mix(to[k][p.id] || (to[k][p.id] = {}), k === 'got' ? Object.fromEntries(Object.entries(f.got[i]).map(([g, v]) => [idOf(f, g), v])) : f[k][i]);
@@ -1860,14 +1904,15 @@
                 if (cur) close(t);
                 if (!session || self !== selfId) { const s = self != null ? deps.load(self) : null; session = readable(s) ? widen(s) : null; }
                 selfId = self;
-                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, gain: {}, gainFrom: 0, line: { step: PANEL.STEP, pts: [] } };
+                if (!session || session.party !== party || (place && session.place && place !== session.place)) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, gain: {}, gainFrom: 0, under: {}, named: 1, line: { step: PANEL.STEP, pts: [] } };
                 if (!session.place) session.place = place;
                 const again = battle !== null && battle === session.closed;
-                cur = { battle, again, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), gain: each(), line: { step: PANEL.STEP, pts: [] }, other: 0 };
-                if (!credit && players.length > 1) { const map = deps.abilities ? deps.abilities() : null; if (map) credit = createBuffCredit(map); }
+                cur = { battle, again, t0: t, last: t, ms: null, players, foes: (msg.monsters || []).map((m) => m.hrid || '?'), dealt: players.map(() => 0), cred: players.map(() => 0), by: each(), foe: each(), got: each(), mine: each(), gain: each(), under: each(), self: players.findIndex((p) => p.id === String(self)), line: { step: PANEL.STEP, pts: [] }, other: 0 };
+                if (!credit) { const map = deps.abilities ? deps.abilities() : null; if (map) credit = createBuffCredit(map); }
                 cur.credit = !!credit && players.length > 1;
                 lateBy(late);
                 if (credit) credit.start(msg, t);
+                if (credit && !session.named) settle(session, cur);
             },
             cast(c) { if (cur && credit) credit.cast(c); },
             life(c) { if (cur && credit) credit.life(c); },
@@ -1875,7 +1920,7 @@
                 if (!cur) return;
                 if (!(h.slot >= 0 && h.slot < cur.dealt.length)) { cur.other += h.amount; return; }
                 const source = h.source || '?', blow = !/:dot$/.test(source);
-                const pt = pointAt(cur, h.t), n = cur.dealt.length, parts = credit ? credit.split(h).parts : [];
+                const pt = pointAt(cur, h.t), n = cur.dealt.length, { parts, under } = credit ? credit.split(h) : { parts: [], under: [] };
                 cur.dealt[h.slot] += h.amount; pt[h.slot + 1] += h.amount;
                 let mine = h.amount;
                 for (const p of parts) if (p.slot >= 0 && p.slot < n) { cur.cred[p.slot] += p.v; pt[n + 1 + p.slot] += p.v; mine -= p.v; }
@@ -1885,6 +1930,7 @@
                 put(cur.mine[h.slot], source, [mine, 0, h.amount]);
                 put(cur.by[h.slot], source, [h.amount, +blow, +(blow && h.hit), +(blow && h.hit && !!h.crit)]);
                 if (h.amount) put(cur.foe[h.slot], cur.foes[h.monster] || '?', [h.amount]);
+                if (h.amount && h.slot === cur.self) put(cur.under[h.slot], source.replace(/:dot$/, '') + '|' + under.join('+'), [h.amount]);
                 for (const p of parts) put(cur.got[h.slot][p.slot] || (cur.got[h.slot][p.slot] = {}), p.ability, p.avg ? [0, p.v] : [p.v, 0]);
             },
             gain(g) { if (cur && cur.gain[g.slot]) put(cur.gain[g.slot], g.source, [g.hp, g.mp]); },
@@ -1943,7 +1989,7 @@
                 return { at, ms: p[0], dealt: d, rates: span === 'session' ? run.map((x) => x / Math.max(1, at / 1000)) : d.map((x) => x / Math.max(1, p[0] / 1000)) };
             });
             const slot = rows.findIndex((r) => r.id === id);
-            return { ms, fights, late, total, rate: total / sec, other, otherRate: other / sec, otherShare: share(other), credit: f.credit, rows, line: { step: line.step, points }, detail: slot < 0 ? null : { ...detailOf(slot, dealt[slot], sec, all, credited ? rows[slot] : null), gain: Object.entries(all.gain[slot]).map(([key, [hp, mp]]) => ({ key, hp: hp / Math.max(1, gainMs / 1000), mp: mp / Math.max(1, gainMs / 1000) })) } };
+            return { ms, fights, late, total, rate: total / sec, other, otherRate: other / sec, otherShare: share(other), credit: f.credit, rows, line: { step: line.step, points }, detail: slot < 0 ? null : { ...detailOf(slot, dealt[slot], sec, all, credited ? rows[slot] : null), under: Object.entries(all.under[slot]).map(([key, [d]]) => [key, d]), gain: Object.entries(all.gain[slot]).map(([key, [hp, mp]]) => ({ key, hp: hp / Math.max(1, gainMs / 1000), mp: mp / Math.max(1, gainMs / 1000) })) } };
         }
         // One player's damage by ability, by enemy and per teammate's buff, each with the most first; every share is of that player's own bar.
         // c: the player's credited row, for the credited view: by ability, each ability's own damage plus what it added to teammates (the part of
@@ -1987,9 +2033,11 @@
     // is the one the damage panel counts hit by hit (createDamageModel), so the items, the rest and the teammates add up to the recorded damage.
     // A buff that runs out counts at the share of the fight starts it was on at. The split is kept per source and enemy type, so it only has to be worked out
     // again when the stats change, not when the damage does; it is done in the page's idle time.
+    // A debuff of the player's own on the enemies is a part too. The recorded damage is kept apart by which of them were on the enemy (createDamageModel's under),
+    // so the damage dealt with none on gives them nothing, and no mean strength is needed.
     // Regeneration is split the same way, over what adds to the HP and MP of one tick: the most HP or MP times the share of it that comes back.
     // Every battle start checks the gear: when the stats built from it are not the ones the game sent, no line is shown for that fight.
-    const ITEMS = { WEIGH_FIGHTS: 20, SAVE_MS: 60000, FURY_MAX: 5, ECHO: 0.5, ORDERS: 480, UPTIME_STEP: 0.05, SLICE_MS: 3 };
+    const ITEMS = { WEIGH_FIGHTS: 20, SAVE_MS: 60000, FURY_MAX: 5, ECHO: 0.5, ORDERS: 480, UPTIME_STEP: 0.05, STATE_MIN: 0.005, SLICE_MS: 3 };
     // Buffs with no part in the damage.
     const NO_DAMAGE = /^(hp_regen|mp_regen|wisdom|rare_find|combat_drop_rate|combat_drop_quantity|max_hitpoints|max_manapoints|stamina_level|intelligence_level|life_steal|healing_amplify|threat|tenacity)$/;
     // The gear stats that heal, the player or the party: a swap that changes one of them also changes how often someone dies, which no figure here counts.
@@ -2018,7 +2066,7 @@
         function sumsOf(now) {
             const v = deps.view(now, String(who)), d = v && v.detail, row = d && v.rows[d.slot];
             if (!d || !d.by.some((x) => x.dealt > 0)) return null;
-            return { own: row.dealt > 0 ? row.own / row.dealt : 1, by: d.by.map((x) => [x.key, x.dealt]), foes: d.foes.map((x) => [x.key, x.dealt]), landed: d.landed, fights: v.fights, sec: Math.max(1, v.ms / 1000) };
+            return { own: row.dealt > 0 ? row.own / row.dealt : 1, by: d.by.map((x) => [x.key, x.dealt]), foes: d.foes.map((x) => [x.key, x.dealt]), under: d.under || [], landed: d.landed, fights: v.fights, sec: Math.max(1, v.ms / 1000) };
         }
         function keep(t) { const s = cur && cur.fits ? sumsOf(t) : null; if (s) prev = { ...cur, sums: s }; return !!s; }
         const watch = {
@@ -2065,8 +2113,10 @@
                 d = begin([...calm, ...['damage', 'accuracy'].map((type) => ({ id: '/buff_uniques/fury_' + type, type, r, f: 0 }))]);
             }
             const curse = sum('curse') > 0 ? 1 + sum('curse') * curseStacks(s.sums.landed / (s.sums.fights * alive)) : 1;
-            const blaze = foes.map((_, i) => { if (!sum('blaze')) return 0; const m = mean(BLAZE, i); return sum('blaze') * up * m.hit * m.land / (1 + sum('abilityDamage')) * curse; });
-            const expected = (source, i) => {
+            const blazeOf = (i) => { if (!sum('blaze')) return 0; const m = mean(BLAZE, i); return sum('blaze') * up * m.hit * m.land / (1 + sum('abilityDamage')) * curse; }, blaze = foes.map((_, i) => { credit.expose(i, [], 0, s.t0); return blazeOf(i); });
+            // debuffs: the abilities of the player's own whose debuffs are on the enemy
+            const expected = (source, i, debuffs) => {
+                credit.expose(i, debuffs, 0, s.t0);
                 if (source === 'auto') {
                     const last = mean('auto', i, true), more = sum('pierce') || sum('mayhem');
                     if (!last) return null;
@@ -2075,7 +2125,7 @@
                     return v * curse * 1e9 / d.attackInterval;
                 }
                 const e = damageOf(source), m = e && mean(source, i);
-                return m ? ((/^all/i.test(String(e.targetType)) ? up : 1) * m.hit * m.land * curse * (1 + ITEMS.ECHO * sum('echo')) + blaze[i]) * m.pace : null;
+                return m ? ((/^all/i.test(String(e.targetType)) ? up : 1) * m.hit * m.land * curse * (1 + ITEMS.ECHO * sum('echo')) + blazeOf(i)) * m.pace : null;
             };
             return { expected, blaze };
         }
@@ -2083,6 +2133,18 @@
         function weightsOf(s) {
             const names = Object.keys(s.foes), got = names.map((k) => (s.sums.foes.find((x) => x[0] === k) || [0, 0])[1]), all = got.reduce((a, x) => a + x, 0);
             return names.map((_, i) => (s.sums.fights >= ITEMS.WEIGH_FIGHTS && all > 0 ? got[i] / all : 1 / names.length));
+        }
+        // Of a source's recorded damage, the share dealt under each set of the player's own debuffs: [[abilities, share]]. Sets with next to no damage are left out.
+        function statesOf(s, source) {
+            const mine = new Set(s.abilities.map((a) => a.abilityHrid)), sets = new Map();
+            for (const [key, v] of s.sums.under || []) {
+                const cut = key.indexOf('|');
+                if (cut < 0 || key.slice(0, cut) !== source) continue;
+                const set = key.slice(cut + 1).split('+').filter((a) => mine.has(a)).join('+');
+                sets.set(set, (sets.get(set) || 0) + v);
+            }
+            const all = [...sets.values()].reduce((a, v) => a + v, 0), kept = [...sets].filter(([, v]) => v > ITEMS.STATE_MIN * all), sum = kept.reduce((a, [, v]) => a + v, 0);
+            return kept.length ? kept.map(([set, v]) => [set ? set.split('+') : [], v / sum]).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)) : [[[], 1]];
         }
         // The recorded damage a second: by source, what no formula here says anything about (rest), and how often a cast comes that deals no damage by itself.
         function recorded(s) {
@@ -2098,10 +2160,10 @@
         function damageWith(s, list) {
             const w = weightsOf(s), was = outlook(s, s.worn), { sources, rest, idle } = recorded(s);
             // was.expected is read before the next outlook: they share one formula, which holds the stats of its last start.
-            const base = new Map(sources.map(([k]) => [k, w.map((_, i) => was.expected(k, i))]));
+            const cells = new Map(sources.map(([k]) => [k, w.flatMap((y, i) => statesOf(s, k).map(([set, part]) => ({ i, set, w: y * part, base: was.expected(k, i, set) })))]));
             return list.map((worn) => {
                 const to = outlook(s, worn);
-                return sources.reduce((a, [k, v]) => a + v * w.reduce((x, y, i) => { const b = base.get(k)[i]; return x + y * (b > 0 ? to.expected(k, i) / b : 1); }, 0), rest) + idle * w.reduce((a, y, i) => a + y * to.blaze[i], 0);
+                return sources.reduce((a, [k, v]) => a + v * cells.get(k).reduce((x, c) => x + c.w * (c.base > 0 ? to.expected(k, c.i, c.set) / c.base : 1), 0), rest) + idle * w.reduce((a, y, i) => a + y * to.blaze[i], 0);
             });
         }
         // The state a line is worked out against: this zone's once it has damage, else the last one saved.
@@ -2131,29 +2193,31 @@
         const forDamage = (b) => !NO_DAMAGE.test(b.type) && !/\/fury_/.test(b.id);
         function ownBuffs(s, use = forDamage) {
             const mine = new Set(s.abilities.map((a) => a.abilityHrid));
-            return [...s.buffs.filter((b) => use(b) && !credit.buff(b.id)).map(({ id, type, r, f, drink }) => ({ id, type, r, f, drink })),
-                ...Object.values(s.timed || {}).filter((b) => use(b) && mine.has(credit.buff(b.id).ability)).map((b) => { const now = b.n / s.fights; if (!(Math.abs(now - uptime[b.id]) <= ITEMS.UPTIME_STEP)) uptime[b.id] = now; const up = uptime[b.id]; return { id: b.id, type: b.type, r: b.r * up, f: b.f * up, drink: false, ability: credit.buff(b.id).ability }; })];
+            return [...s.buffs.filter((b) => use(b) && !credit.buff(b.id)).map(({ id, type, r, f, drink, item }) => ({ id, type, r, f, drink, item })),
+                ...Object.values(s.timed || {}).filter((b) => use(b) && !credit.buff(b.id).foe && mine.has(credit.buff(b.id).ability)).map((b) => { const now = b.n / s.fights; if (!(Math.abs(now - uptime[b.id]) <= ITEMS.UPTIME_STEP)) uptime[b.id] = now; const up = uptime[b.id]; return { id: b.id, type: b.type, r: b.r * up, f: b.f * up, drink: false, ability: credit.buff(b.id).ability }; })];
         }
         // Asks for the split of this state's damage with this gear on, unless it is there or under way. A split under way is finished first, except for other gear.
         function want(s, worn) {
             const buffs = ownBuffs(s), body = ownBuffs(s, (b) => BODY.test(b.type)), alive = s.enemies / s.fights, { sums } = stats.gear(worn), sources = [...new Set(['auto', ...s.abilities.map((a) => a.abilityHrid).filter(damageOf), ...recorded(s).sources.map(([k]) => k)])];
-            const key = JSON.stringify([wornKey(worn), wornKey(s.worn), s.levels, buffs, body, s.abilities, sources, s.foes, sums.blaze || sums.pierce || sums.mayhem ? Math.round(alive) : 0, sums.curse ? Math.round(s.sums.landed / (s.sums.fights * Math.max(1, alive))) : 0]);
+            const key = JSON.stringify([wornKey(worn), wornKey(s.worn), s.levels, buffs, body, s.abilities, sources.map((k) => [k, statesOf(s, k).map((x) => x[0])]), s.foes, sums.blaze || sums.pierce || sums.mayhem ? Math.round(alive) : 0, sums.curse ? Math.round(s.sums.landed / (s.sums.fights * Math.max(1, alive))) : 0]);
             if (done && done.key === key) { wanted = null; return; }
             wanted = { key, worn: wornKey(worn), make: () => ({ ...begin(s, worn, buffs, sources), body: beginBody(s, worn, body) }) };
             if (job && job.worn !== wanted.worn) job = null;
             if (!asked) { asked = true; deps.idle(work); }
         }
-        // The parts and the formula of one split: numbers[c] = expected damage of one source on one enemy type over the expected one with the gear the damage was
+        // The parts and the formula of one split: numbers[c] = expected damage of one source on one enemy type under one set of the player's own debuffs over the expected one with the gear the damage was
         // recorded with; after those, per enemy type, the damage of Blaze on a cast.
         function begin(s, worn, buffs, sources) {
             const names = Object.keys(s.foes), full = outlook(s, s.worn, buffs);
-            const cells = sources.flatMap((k) => names.map((foe, i) => ({ k, foe, i, base: full.expected(k, i) }))).filter((c) => c.base > 0);
-            const parts = [...worn.items.map((item) => ({ item, steps: item.level > 0 ? 2 : 1 })), ...worn.talismans.map((talisman) => ({ talisman, steps: 1 })), ...buffs.map((buff) => ({ buff, steps: 1 }))];
+            const cells = sources.flatMap((k) => names.flatMap((foe, i) => statesOf(s, k).map(([set]) => ({ k, foe, i, set, base: full.expected(k, i, set) })))).filter((c) => c.base > 0);
+            const parts = [...worn.items.map((item) => ({ item, steps: item.level > 0 ? 2 : 1 })), ...worn.talismans.map((talisman) => ({ talisman, steps: 1 })), ...buffs.map((buff) => ({ buff, steps: 1 })), ...[...new Set(cells.flatMap((c) => c.set))].map((debuff) => ({ debuff, steps: 1 }))];
             const formula = (on) => {
-                const o = { items: [], talismans: [] }, list = [];
-                parts.forEach((p, i) => { if (!on[i]) return; if (p.item) o.items.push(on[i] === p.steps ? p.item : { ...p.item, level: 0 }); else if (p.talisman) o.talismans.push(p.talisman); else list.push(p.buff); });
+                const o = { items: [], talismans: [] }, list = [], off = new Set(), had = new Map();
+                parts.forEach((p, i) => { if (!on[i]) { if (p.debuff) off.add(p.debuff); return; } if (p.debuff) return; if (p.item) o.items.push(on[i] === p.steps ? p.item : { ...p.item, level: 0 }); else if (p.talisman) o.talismans.push(p.talisman); else list.push(p.buff); });
                 const to = outlook(s, o, list);
-                return [...cells.map((c) => (to.expected(c.k, c.i) || 0) / c.base), ...to.blaze];
+                // with a debuff off, the damage under it is that of the set without it: worked out once
+                const expected = (c) => { const set = off.size ? c.set.filter((a) => !off.has(a)) : c.set, key = c.k + c.i + set; if (!had.has(key)) had.set(key, to.expected(c.k, c.i, set) || 0); return had.get(key); };
+                return [...cells.map((c) => expected(c) / c.base), ...to.blaze];
             };
             return { cells, names, parts, split: createOrderSplit(formula, parts.length, { steps: parts.map((p) => p.steps), even: true, rand: deps.rand }) };
         }
@@ -2177,7 +2241,7 @@
             } while ((job || wanted) && deadline.timeRemaining() > ITEMS.SLICE_MS);
             if ((job || wanted) && !asked) { asked = true; deps.idle(work); }
         }
-        // What the split says of the damage recorded: { total, parts: [{ item | talisman | buff, steps: damage a second of each step }] }, all in damage a second.
+        // What the split says of the damage recorded: { total, parts: [{ item | talisman | buff | debuff, steps: damage a second of each step }] }, all in damage a second.
         // null while it is not worked out for this gear; one for the enemies and buffs of a moment ago stands until the next is done.
         function shares(s, worn) {
             want(s, worn);
@@ -2185,9 +2249,10 @@
             const { sources, rest, idle } = recorded(s), w = weightsOf(s), foes = Object.keys(s.foes), weight = (foe) => w[foes.indexOf(foe)] || 0, orders = ITEMS.ORDERS, factor = [];
             let total = rest;
             for (const [k, v] of sources) {
-                const at = done.cells.map((c, i) => [c, i]).filter(([c]) => c.k === k), all = at.reduce((a, [c]) => a + weight(c.foe), 0);
+                const states = new Map(statesOf(s, k).map(([set, part]) => [String(set), part])), of = (c) => weight(c.foe) * (states.get(String(c.set)) || 0);
+                const at = done.cells.map((c, i) => [c, i]).filter(([c]) => c.k === k), all = at.reduce((a, [c]) => a + of(c), 0);
                 if (!(all > 0)) { total += v; continue; }
-                for (const [c, i] of at) factor[i] = v * weight(c.foe) / all;
+                for (const [c, i] of at) factor[i] = v * of(c) / all;
             }
             done.names.forEach((foe, i) => { factor[done.cells.length + i] = idle * weight(foe); });
             const sum = (list, by) => list.reduce((a, x, i) => a + x / by * (factor[i] || 0), 0), own = s.sums.own === undefined ? 1 : s.sums.own;
@@ -2335,7 +2400,7 @@
     // What a buff of the player's own is, for the view "Where it comes from": [kind, name]. rooms: the game's house rooms.
     function buffKind(b, rooms) {
         const id = lastPart(b.id), named = (s) => plainName(s).replace(/ Buff$/, '');
-        if (b.drink) return ['drink', named(id)];
+        if (b.drink) return ['drink', b.item || named(id)];
         if (id.startsWith('labyrinth_crate_')) return ['drink', null];
         if (id.startsWith('house_')) { const r = Object.values(rooms || {}).filter((x) => [...(x.actionBuffs || []), ...(x.globalBuffs || [])].some((y) => y.uniqueHrid === b.id)); return ['house', r.length === 1 ? r[0].name : named(id.slice(6))]; }
         if (/^achievement_|_buff$/.test(id)) return ['world', named(id)];
@@ -2351,7 +2416,7 @@
         if (top) out.push({ ...top, bare: true, rate: top.steps[0] });
         if (top && top.steps.length > 1) out.push({ kind: 'plus', key: 'plus', item: top.item, rate: top.steps[1] });
         if (rest.length) out.push({ kind: 'gear', key: 'gear', rate: rest.reduce((a, g) => a + g.rate, 0), list: rest });
-        const buffs = b.parts.filter((p) => p.buff).map((p) => { const [kind, name] = buffKind(p.buff, rooms); return { kind, key: kind + (name || ''), name, rate: all(p) }; }).filter((x) => Math.abs(x.rate) > 1e-6 * b.total);
+        const buffs = b.parts.filter((p) => p.buff || p.debuff).map((p) => { const [kind, name] = p.debuff ? ['own', p.debuff] : buffKind(p.buff, rooms); return { kind, key: kind + (name || ''), name, rate: all(p) }; }).filter((x) => Math.abs(x.rate) > 1e-6 * b.total);
         for (const kind of ['house', 'drink', 'world', 'own']) { const list = lumped(buffs.filter((x) => x.kind === kind), ['rate']); if (list.length) out.push({ kind, key: kind, rate: list.reduce((a, x) => a + x.rate, 0), list }); }
         for (const m of mates) out.push({ kind: 'mate', key: 'mate' + m.slot + m.key, slot: m.slot, ability: m.key, rate: m.rate, avg: m.dealt > 0 ? m.rate * m.avg / m.dealt : 0 });
         const left = b.total - out.reduce((a, x) => a + x.rate, 0);
@@ -3636,7 +3701,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
             const itemName = (i, bare) => nameOf(i.hrid) + (i.level && !bare ? ' +' + i.level : '');
             const nameFor = (x) => ({
                 item: () => itemName(x.item, x.bare), plus: () => put(L.plus, { n: x.item.level }), gear: () => put(L.gear, { n: x.list.length }), talisman: () => put(L.talisman, { n: x.talisman.slot }),
-                mate: () => (x.slot < 0 ? L.grey + ': ' + sourceName(x.ability) : put(L.mate, { p: sv.rows[x.slot].name, a: sourceName(x.ability) })), lost: () => L.grey, own: () => (x.name ? nameOf(x.name) : L.ownBuffs), drink: () => (x.list ? L.drink : x.name || L.crates),
+                mate: () => (x.slot < 0 ? L.grey + ': ' + sourceName(x.ability) : put(L.mate, { p: sv.rows[x.slot].name, a: sourceName(x.ability) })), lost: () => L.grey, own: () => (x.name ? nameOf(x.name) : L.ownBuffs), drink: () => (x.list ? L.drink : !x.name ? L.crates : x.name.startsWith('/') ? nameOf(x.name) : x.name),
                 gain: () => (x.key.startsWith('food:') ? nameOf(x.key.slice(5)) : L[x.key] || sourceName(x.key)),
             }[x.kind] || (() => x.name || L[x.kind]))();
             // The lines one after the other, an open one with what is in it below; a line with one thing in it is that thing.

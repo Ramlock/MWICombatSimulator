@@ -306,11 +306,59 @@ test('a buff whose cast was not seen ends by the start time the game wrote and t
     x.wait(79000); x.use(0, 'auto', [1200]); near(from(x.row(0), 1).exact, 200, '119 s after it'); x.wait(1100); x.use(0, 'auto', [1000]); near(from(x.row(0), 1).exact, 200, '120.1 s after it: nothing more');
 });
 
-test("a gap that cannot be true is not used: what the game just sent is on, and is given to nobody", () => {
+test("a gap that cannot be true is not used: what the game just sent is on, and stays the one's who has the ability, as an estimate", () => {
     const run = (ago) => { const x = rig(); x.fight([{ id: 1, cs: { physicalAmplify: 0.2 }, buffs: fierce(0.2, T0 - ago) }, { id: 2, ab: { fierce_aura: 1 } }]); x.wait(1000); x.use(0, 'auto', [1200]); const r = x.row(0); addsUp(r); return r; };
     near(from(run(60000), 1).exact, 200, 'started a minute ago');
-    for (const ago of [-60000, 200000]) { const r = run(ago); near(from(r, 1).exact, 0); near(from(r, -1).exact, 200, ago < 0 ? 'starts in the future' : 'ended long ago'); near(r.own, 1000); }
+    for (const ago of [-60000, 200000]) { const r = run(ago); near(from(r, 1).exact, 0); near(from(r, -1).exact + from(r, -1).avg, 0); near(from(r, 1).avg, 200, ago < 0 ? 'starts in the future' : 'ended long ago'); near(r.own, 1000); }
     const x = rig(); x.fight([{ id: 1, buffs: fierce(0.2, T0 + 60000), ab: { fierce_aura: 1 } }, { id: 2 }]); x.wait(1000); x.use(0, 'auto', [1200]); assert.deepEqual(x.row(0).pieces, [], "the player's own stays own");
+});
+
+test('"Origin not known" is only for an ability two members have and nobody was seen to cast, on players and on enemies', () => {
+    const off = T0 + 60000, me = { id: 1, style: 'magic', type: 'nature' }, soft = { d: { totalNatureResistance: 80 }, buffs: buff('toxic_pollen_nature_resistance', 'nature_resistance', { f: -20 }, off, 10) };
+    const on = (mates, mine = {}) => { const x = rig(); x.fight([{ ...me, ...mine }, ...mates], [soft]); x.wait(1000); x.use(0, 'auto', [1000]); const r = x.row(0); addsUp(r); return r; }, pollen = { toxic_pollen: 1 };
+    near(from(on([{ id: 2, ab: pollen }]), 1).avg, 100, "on an enemy, the one teammate's"); assert.deepEqual(on([{ id: 2 }], { ab: pollen }).pieces, [], 'their own');
+    near(from(on([{ id: 2, ab: pollen }, { id: 3, ab: pollen }]), -1).avg, 100, 'two have it');
+    // who was seen to put it there last keeps it when the fight is sent again
+    const x = rig(), all = [me, { id: 2, ab: pollen }, { id: 3, ab: pollen }]; x.fight(all, [{ d: { totalNatureResistance: 100 } }]); x.wait(1000); x.use(2, 'toxic_pollen', [5]); x.wait(1000);
+    x.fight(all, [soft]); x.wait(1000); x.use(0, 'auto', [1000]); near(from(x.row(0), 2).avg, 100); near(from(x.row(0), -1).avg, 0);
+    // an aura two have, its caster seen, the clock wrong
+    const y = rig(), aura = { id: 1, cs: { physicalAmplify: 0.25 }, buffs: fierce(0.25, T0 - 9000) }, two = [{ id: 2, ab: { fierce_aura: 1 } }, { id: 3, ab: { fierce_aura: 1, critical_aura: 1 } }];
+    y.fight([aura, ...two]); y.use(2, 'fierce_aura'); y.wait(4000); y.fight([{ ...aura, cs: { physicalAmplify: 0.25, criticalDamage: 0.5 }, buffs: { ...fierce(0.25, T0 - LAG), ...buff('critical_aura_damage', 'critical_damage', { f: 0.25 }, T0 + 9e5, 120) } }, ...two]); y.wait(1000); y.use(0, 'auto', [1250 * 1.5], { crit: true });
+    assert.ok(from(y.row(0), 2).exact > 0 && from(y.row(0), 2).avg > 0, 'the one whose cast was seen stays exact, the other is an estimate'); assert.ok(!y.row(0).pieces.some((p) => p.slot < 0));
+});
+
+test('a debuff an enemy put on a player is not the help of the teammate who has the same ability', () => {
+    for (const at of [T0 - 2000, T0 + 60000]) { const y = rig(); y.fight([{ id: 1, ab: { shield_bash: 1 }, d: { totalArmor: 20 }, buffs: buff('toxic_pollen_armor', 'armor', { f: -12 }, at, 10) }, { id: 2, ab: { toxic_pollen: 1 } }]); y.wait(1000); y.use(0, 'shield_bash', [500]); assert.deepEqual(y.row(0).pieces, []); }
+});
+
+test('a debuff on the enemies shows for each teammate it helped, and under "gave"', () => {
+    const x = rig(), mate = { style: 'magic', type: 'nature' }; x.fight([{ id: 1, ab: { toxic_pollen: 1 } }, { id: 2, ...mate }, { id: 3, ...mate }], [{ d: { totalNatureResistance: 100 } }]);
+    x.wait(1000); x.use(0, 'toxic_pollen', [5]); x.use(1, 'auto', [1000]); x.use(2, 'auto', [500]);
+    near(from(x.row(1), 0).exact, 100); near(from(x.row(2), 0).exact, 50); near(x.row(0).gave, 150);
+    assert.deepEqual(x.view('fight', '1', 'credited').detail.mates.map((m) => [m.slot, m.key, Math.round(m.dealt)]), [[1, ab('toxic_pollen'), 100], [2, ab('toxic_pollen'), 50]]);
+});
+
+test("the player's own damage is kept apart by which debuffs of their own were on the enemy, also alone and for the ticks", () => {
+    for (const mates of [[], [{ id: 2, ab: { maim: 1 } }]]) {
+        const x = rig(); x.fight([{ id: 1, style: 'magic', type: 'nature', ab: { toxic_pollen: 1, frost_surge: 1 } }, ...mates], [{}, {}]); x.wait(1000);
+        if (mates.length) x.use(1, 'maim', [7]);
+        x.use(0, 'auto', [100]); x.use(0, 'toxic_pollen', [30, 0]); x.use(0, 'auto', [200]); x.use(0, 'auto', [null, 40]); x.use(0, 'frost_surge', [50]); x.use(0, 'auto', [60]); x.wait(9500); x.use(0, 'auto', [70]); x.wait(1000); x.use(0, 'auto', [80]);
+        assert.deepEqual(Object.fromEntries(x.view('fight', '1').detail.under), { 'auto|': 220, [ab('toxic_pollen') + '|']: 30, ['auto|' + ab('toxic_pollen')]: 270, [ab('frost_surge') + '|' + ab('toxic_pollen')]: 50, ['auto|' + ab('frost_surge') + '+' + ab('toxic_pollen')]: 60 });
+        if (mates.length) assert.deepEqual(x.view('fight', '2').detail.under, [], "only the page's own player");
+    }
+});
+
+test('a saved session with "Origin not known" rows: each goes to the one who can have cast it, the rest stays', () => {
+    const a = { id: 1, style: 'magic', type: 'nature', ab: { toxic_pollen: 1 } }, b = { id: 2, ab: { critical_aura: 1, fierce_aura: 1 } }, c = { id: 3, ab: { fierce_aura: 1 } }, store = {}, x = rig({ store });
+    x.fight([a, b, c]); x.wait(1000); x.use(0, 'auto', [1000]); x.wait(3000); x.fight([a, b, c]);
+    const s = store[1]; delete s.named; delete s.under; s.got['1'] = { '': { [ab('critical_aura')]: [60, 40], [ab('toxic_pollen')]: [5, 0], [ab('fierce_aura')]: [30, 0] } };
+    const y = rig({ store, t: x.s.t + 1000 }); y.fight([a, b, c]); y.wait(1000); y.use(0, 'auto', [1]);
+    const v = y.view('session', '1'), r = v.rows[0]; near(r.dealt, 1001); addsUp(r); near(from(r, 1).avg, 100); near(from(r, 1).exact, 0); near(from(r, -1).exact, 30, 'two have it'); near(r.own, 871);
+    assert.deepEqual(v.detail.mates.map((m) => [m.slot, m.key]), [[1, ab('critical_aura')], [-1, ab('fierce_aura')]]); credits(v, y.view('session', '1', 'credited'), 'session');
+    near(y.view('session', '1', 'credited').detail.by.reduce((t, k) => t + k.dealt, 0), 901, 'by ability: the bar');
+    y.wait(3000); y.fight([a, { ...b, ab: {} }, c]); near(from(y.row(0, 'session'), -1).exact, 30, 'later, with another setup, nothing is moved any more');
+    // given by another member too in this session: not certain
+    delete s.named; s.got['1'] = { '': { [ab('critical_aura')]: [60, 0] }, 3: { [ab('critical_aura')]: [9, 0] } }; const z = rig({ store: { 1: s }, t: x.s.t + 1000 }); z.fight([a, b, c]); near(from(z.row(0, 'session'), -1).exact, 60);
 });
 
 test('any mix of buffs, debuffs, crits, casts and ticks adds up to the damage the recorder counted', () => {

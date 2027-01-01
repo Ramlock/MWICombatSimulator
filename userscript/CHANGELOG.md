@@ -4,6 +4,13 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### next
+
+- Damage panel: "Origin not known" now shows only for an ability that two members of the party have and nobody was seen to cast. Before, a buff or debuff that only one member has could stand there too, beside that member's own line. A session already under way is put right at the first fight after the page is loaded.
+- Damage panel: a debuff an enemy puts on a player no longer counts as the help of a teammate who has the same ability.
+- "Where it comes from": your own debuffs on the enemies, like Toxic Pollen, have a line under "Own abilities" with what they add to your damage. Before, that was spread over all the other lines. What they add to teammates stays under "gave".
+- "Where it comes from": a coffee has its full name, so Ultra Magic Coffee is no longer called Magic Coffee.
+
 ### 0.17.4 (2027-01-01)
 
 - "Import party from game" and "Copy export" also have the XP of your combat skills, so the What-if window counts a charm from where you are inside each level, not from the level's beginning. "Copy group export" never has it; "XP of each combat skill" in Settings turns it off.
