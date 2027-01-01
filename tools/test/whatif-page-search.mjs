@@ -67,7 +67,7 @@ async function nodeSearch(body, out) {
     let tNode = performance.now();
     console.log = () => {};
     try {
-        await main(settings, { data, store: S.createNodeStore(out, null), pool: nodePool, sink: S.createNodeSink(out), stop: { requested: false, done: false }, hash: S.sha1, sim: { probeRun: E.probeRun, measureNeed: E.measureNeed, measureAbility: E.measureAbility, zoneMonsters: E.zoneMonsters, buildDtos: E.buildDtos, runValue: (zone, tier, { cowbells }) => E.dungeonRun(zone, tier, E.loadPrices(settings.pricesFile, { cowbells })).perRun } });
+        await main(settings, { data, store: S.createNodeStore(out, null), pool: nodePool, sink: S.createNodeSink(out), stop: { requested: false, done: false }, hash: S.sha1, sim: { probeRun: E.probeRun, measureNeed: E.measureNeed, measureAbility: E.measureAbility, zoneMonsters: E.zoneMonsters, buildDtos: E.buildDtos, priceRun: E.priceRun(settings.pricesFile), runValue: (zone, tier, { cowbells }) => E.dungeonRun(zone, tier, E.loadPrices(settings.pricesFile, { cowbells })).perRun } });
     } finally { console.log = log; nodePool.kill(); }
     tNode = (performance.now() - tNode) / 1000;
     const runs = path.join(out, 'runs.jsonl');

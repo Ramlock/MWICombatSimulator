@@ -3,7 +3,7 @@
 // This file imports no fs, process, os or child_process, so any shell can drive it. A shell hands it:
 //   settings  { flags, argsText, jobs, pricesFile, pricesKey, setupsDir, simVersion }: the flags as data (options.mjs; the flags are listed in optimize.mjs),
 //             the command line for the report, the run processes to use, the price snapshot's name (opaque; the run processes read it) and
-//             its name inside the run keys, the setups folder name (opaque, passed to the run processes), the version of the simulation the runs are made with
+//             its name in the result, the setups folder name (opaque, passed to the run processes), the version of the simulation the runs are made with
 //             (simversion.cjs, in the run keys and in the result; null when a scenario answers the runs)
 //   seams     { data, store, pool, sink, stop, hash, sim }:
 //     data   { setups, market, pricesTimestamp, exportData, userTrig }: the party, the price snapshot, the exporter JSON, the user's trigger candidates
@@ -13,8 +13,9 @@
 //     sink   progress(p), partial(snapshot), round(r), stopped(snapshot, { replay }) (replay: this call made no run of its own, so a report already there says more and stays), final(snapshot, markdown) -> where the markdown went
 //     stop   { requested, done }: requested is true once the user asked to stop; done is 'accept' or 'skip' once he pressed one of the two stage buttons (the race stage running now ends at once, its runs in flight ended: Accept with its pick taken as it is; Skip with a pool that has no lock left unchanged); press(mode) is the core's (set by main()): the shell calls it on a press, never sets done itself; breathe(), optional, lets the shell's messages in (a 'stop' is only read between two pieces of work): the core awaits it inside its long work
 //     hash   sha1 hex of a text (the run keys)
-//     sim    { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, runValue }: the engine's own functions (probeRun: the trigger counter's run, tools/whatif/probe.mjs; it
-//            answers only plain numbers, so a page worker can run it); the core awaits every call that simulates (zoneMonsters and runValue run none and answer at once); runValue(zone, tier, { cowbells }): one finished dungeon run's value at the search's prices (dungeonRun's perRun, engine-pure.mjs; asked for a dungeon only); enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
+//     sim    { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, priceRun, runValue }: the engine's own functions (priceRun(checkpoint): a run's checkpoint with its
+//            money at this search's prices, engine-pure.mjs priceCheckpoint; probeRun: the trigger counter's run, tools/whatif/probe.mjs; it
+//            answers only plain numbers, so a page worker can run it); the core awaits every call that simulates (zoneMonsters, priceRun and runValue run none and answer at once); runValue(zone, tier, { cowbells }): one finished dungeon run's value at the search's prices (dungeonRun's perRun, engine-pure.mjs; asked for a dungeon only); enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
 // Resolves with { stopped } (stopped: the search ended early, every finished run is in the store, the same call resumes).
 import { applyOps } from '../../src/whatif/applyOps.mjs';
 import { makePricer, MARKET_TAX, TAX_LABEL, upgradeLevels, swapLevelsOf, slotPrice, highestFree, ownedInstead, bookPurchases } from './prices.mjs';
@@ -70,7 +71,7 @@ const itemDetailMap = gameMap('itemDetailMap'), abilityDetailMap = gameMap('abil
 
 export async function main(settings, seams) {
     const { data, store: runStore, pool: runPool, sink: outSink, stop: stopSignal, hash, sim } = seams;
-    const { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, xpPerBase, wisdomOf, enhanceBar: barOf = enhanceBar } = sim;
+    const { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, priceRun, xpPerBase, wisdomOf, enhanceBar: barOf = enhanceBar } = sim;
     const arg = makeArg(settings.flags);
     // A press of a stage button (the shell calls stop.press(mode) on the runner's { done } message): stop.done takes the mode, and a race batch that
     // runs now has its runs in flight ended at once (dropRuns, set by ensure() while such a batch runs: the pool's drop()).
@@ -205,17 +206,22 @@ export async function main(settings, seams) {
     // --cache-from a.jsonl,b.jsonl: earlier runs.jsonl files read as well (never written), so a new search reuses
     // another search's runs of the same setups without copying them.
     const stageRuns = createStageRuns();
+    let noDrops = 0; // the stored runs left out because they hold no drops (put)
     for await (const r of runStore.load()) { put(r); stageRuns.load(r.key + '#' + r.seed, r); if (r.shared) show(r.key, r.seed); }
+    if (noDrops) console.log(`${noDrops} stored runs hold no drops (made before runs kept them) and cannot be priced: they are not read, and what this search needs of them is run again`);
     // The runs the record held when this process started (a resume's runs kept from before the stop): ensure() counts the ones a batch asks for (progress.runsKept).
     const fromRecord = new Set(cache.keys());
     // A resumed search's elapsed time goes on from where it stopped: the time the search's folder recorded (its last progress.json) plus this process's own.
     const elapsedBefore = Number((await runStore.readAux?.('progress.json'))?.elapsedSeconds) || 0;
+    // A run's checkpoint as the search reads it: its money at this search's prices, whatever it was made at (the drops stay in the store).
+    function valued(raw) { const { loot, ...cp } = priceRun(raw); return asRead(cp); }
     function put(r) {
         const id = r.key + '#' + r.seed;
         const prev = cache.get(id);
         if (dungeon && r.checkpoints.some((cp) => cp.dungeon?.wave === undefined)) return; // a dungeon run stored before its waves were counted, or before runs were valued (its profit then counted the monsters' loot)
+        if (settings.simVersion && r.checkpoints.some((cp) => !cp.loot)) { noDrops++; return; } // stored before runs kept their drops: it cannot be priced, so it is made again, never read at its old money
         const byHours = {};
-        for (const cp of r.checkpoints) byHours[Math.round(cp.simHours)] = asRead(cp);
+        for (const cp of r.checkpoints) byHours[Math.round(cp.simHours)] = valued(cp);
         // Two records of one id are the same run at two lengths: the longer one counts, with the checkpoints of both. A record an earlier version made at
         // other stage hours is longer than a run asked for now, and may lack its checkpoint.
         const { wallSeconds, hours } = prev && prev.hours >= r.hours ? prev : r;
@@ -229,13 +235,13 @@ export async function main(settings, seams) {
     function askFor(reqs) {
         for (const r of reqs) { const key = keyOf(r.ops), id = key + '#' + r.seed; asked.add(id); if (cache.has(id)) show(key, r.seed); }
     }
-    // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
-    const keyOptions = keyOptionsOf(options, settings.pricesKey, RULES, settings.simVersion); // a test-rules run never matches a live one (runkey.mjs)
+    // No price stands in the key: put() prices every run, stored or new, at this search's prices (runkey.mjs).
+    const keyOptions = keyOptionsOf(options, RULES, settings.simVersion); // a test-rules run never matches a live one (runkey.mjs)
     // The snapshot's own time (marketplace.json timestamp, seconds) and where it came from, for result.json (not in the key).
     // "committed": a file of tools/calibration (the repo's saved snapshot); "snapshot": any other file, such as the one the
     // runner saves from the window's request.
     const pricesStamp = data.pricesTimestamp;
-    const pricesMeta = { pricesTimestamp: Number.isFinite(pricesStamp) ? pricesStamp : null, pricesSource: keyOptions.prices.startsWith('tools/calibration/') ? 'committed' : 'snapshot' };
+    const pricesMeta = { pricesTimestamp: Number.isFinite(pricesStamp) ? pricesStamp : null, pricesSource: settings.pricesKey.startsWith('tools/calibration/') ? 'committed' : 'snapshot' };
     const keys = new Map(); // the ops as text -> their run key: a round asks for the key of every seed it reads, and the rounds ahead ask again
     // The one run key (runkey.mjs): the places look keys its runs the same way.
     const keyOf = (ops) => { const s = JSON.stringify(ops); let k = keys.get(s); if (k === undefined) keys.set(s, k = runKey(hash, setups0, ops, keyOptions)); return k; };
@@ -783,7 +789,7 @@ export async function main(settings, seams) {
             const t1 = Date.now();
             const res = await probeRun({ ...options, setups: setupsB, seed, checkpoints: [probeH], breathe, players });
             const cached = cache.get(key + '#' + seed)?.byHours[probeH];
-            if (cached && JSON.stringify(cached) !== JSON.stringify(asRead(res.checkpoints[0]))) throw new Error(`probe changed the run of seed ${seed}: the counter must only observe`);
+            if (cached && JSON.stringify(cached) !== JSON.stringify(valued(res.checkpoints[0]))) throw new Error(`probe changed the run of seed ${seed}: the counter must only observe`);
             console.log(`probe seed ${seed} ${probeH} h: ${((Date.now() - t1) / 1000).toFixed(0)} s, ${cached ? 'equal to the cached plain run' : 'no cached plain run to compare'}`);
             stores.push(res.probe);
         }
@@ -1460,7 +1466,7 @@ export async function main(settings, seams) {
     let planRows = null; // the rows of the result as the steps stand, once the steps can come
     let searchResult = null; // the report search() builds, for a stop that comes inside its long work (breathe)
     async function search() {
-        const result = { args: settings.argsText, goal, errorRule, baseMult, z: zMany, ...(level.sure !== null ? { sure: level.sure } : {}), stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: TAX_LABEL, players, partySize: setups0.length, options: { ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(dungeon ? { tokens } : {}), ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: SURE_BLOCK, maxSeeds: checkMax, firstSeed: sureOffset + 1, minGainPct } };
+        const result = { args: settings.argsText, goal, errorRule, baseMult, z: zMany, ...(level.sure !== null ? { sure: level.sure } : {}), stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: TAX_LABEL, players, partySize: setups0.length, options: { ...options, prices: settings.pricesKey, ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(dungeon ? { tokens } : {}), ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: SURE_BLOCK, maxSeeds: checkMax, firstSeed: sureOffset + 1, minGainPct } };
         notConfirmedList = result.notConfirmed;
         searchResult = result;
         result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, nearRuns, lookRuns: look.runs, lookHours: look.hours, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
@@ -1708,7 +1714,7 @@ export async function main(settings, seams) {
         // Monotone levers first (3.2 item 1), then the rest; screen then halving.
         cands.sort((a, b) => (b.monotone - a.monotone));
         result.candidates = cands.length;
-        result.candidateList = cands.map((c) => ({ id: c.id, desc: c.desc, cost: c.cost.cost, path: c.cost.path, note: c.cost.note || "", ...(c.cost.split ? { shrineSplit: c.cost.split } : {}) }));
+        result.candidateList = cands.map((c) => ({ id: c.id, player: c.player, kind: c.kind, ops: c.ops, desc: c.desc, cost: c.cost.cost, path: c.cost.path, note: c.cost.note || "", ...(c.cost.split ? { shrineSplit: c.cost.split } : {}) }));
         publish(result); // snapshot 3: the candidates are priced (over-budget list, unknown costs, skipped swaps, the count)
         console.log(`${nOf(cands.length, 'candidate')} within budget, ${result.overBudget.length} priced over budget and ${result.apart.length} with unknown cost listed apart; ${nOf(dominated.length, 'swap')} skipped (no better on any stat), ${nOf(otherStyle.length, 'swap')} skipped (only another style's bonuses)`);
 

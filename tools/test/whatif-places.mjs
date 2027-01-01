@@ -269,12 +269,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const setups = [{ name: 'a', player: { equipment: [{ itemLocationHrid: '/item_locations/head', itemHrid: '/items/x', enhancementLevel: 1 }] } }];
     const o = K.runOptions({ zone: 'z', tier: 2, comexp: 20, comdrop: 20 }, 'f.json');
     check(Object.keys(o).join() === 'comdrop,comexp,tier,zone,prices', 'run options: in the key\'s own order whatever order they come in, and no Cowbells when they are off');
-    const ko = K.keyOptionsOf(o, 'rel/f.json', 'live', 'abc'), op = [{ op: 'enhance', player: 'a', slot: 'head', delta: 1 }];
+    const ko = K.keyOptionsOf(o, 'live', 'abc'), op = [{ op: 'enhance', player: 'a', slot: 'head', delta: 1 }];
     check(K.runKey(hash, setups, op, ko) === K.runKey(hash, applyOps(setups, op), [], ko), 'run key: a party with a change applied keys as the change on the party (the closing look finds the search\'s runs)');
-    check(K.runKey(hash, setups, [], ko) !== K.runKey(hash, setups, [], K.keyOptionsOf(o, 'rel/f.json', 'test', 'abc')), 'run key: a test-rules run never matches a live one');
-    const keyOf = (o) => hash(JSON.stringify({ s: setups, o })).slice(0, 16), text = { comdrop: 20, comexp: 20, tier: 2, zone: 'z', prices: 'rel/f.json' };
+    check(K.runKey(hash, setups, [], ko) !== K.runKey(hash, setups, [], K.keyOptionsOf(o, 'test', 'abc')), 'run key: a test-rules run never matches a live one');
+    const keyOf = (o) => hash(JSON.stringify({ s: setups, o })).slice(0, 16), text = { comdrop: 20, comexp: 20, tier: 2, zone: 'z' };
     check(/^\d{4}-\d\d-\d\d$/.test(RULES_VERSION) && K.runKey(hash, setups, [], ko) === keyOf({ ...text, rulesVersion: RULES_VERSION, simVersion: 'abc' }), 'run key: the setups, the options, the version of the combat rules and that of the simulation');
-    const old = [keyOf(text), keyOf({ ...text, rules: 'test' }), keyOf({ ...text, rulesVersion: '2026-01-01' })], now = ['live', 'test'].map((r) => K.runKey(hash, setups, [], K.keyOptionsOf(o, 'rel/f.json', r, 'abc')));
+    const old = [keyOf(text), keyOf({ ...text, rules: 'test' }), keyOf({ ...text, rulesVersion: '2026-01-01' })], now = ['live', 'test'].map((r) => K.runKey(hash, setups, [], K.keyOptionsOf(o, r, 'abc')));
     check(now.every((k) => !old.includes(k)), 'run key: no run from before the patch (a key with no rules version, live or test, or an older version) is ever reused');
 }
 
