@@ -1316,12 +1316,12 @@ export async function main(settings, seams) {
             if (!several && !byPlayer && lockRule !== 'reading' && !lockedBy.has('*')) {
                 const tg = togetherOf(standing, { goal, mult: pauseMult, rounds: stageRound, clear: sure, levelOf: levelAt(base), failed: failedSets });
                 const groups = tg && !tg.barred && tg.set.length > 1 && left ? budgetGroups(tg.set, { left, gainOf: (c) => rankedOf(c.est, goal)?.q ?? 0 }) : [];
-                // A barred set (its check failed on this base): the race can neither take it nor separate its changes, so the first by the lock's own order is the pick, alone.
+                // A barred set (its check failed on this base, or it holds a trigger change): the race can neither take it nor separate its changes, so the first by the lock's own order is the pick, alone.
                 // Every one of them is clear (togetherOf), and the pick check on fresh seeds follows as for any pick; the others are candidates of the next step, on top of it.
                 const first = tg?.barred ? [...tg.set].sort(rank)[0] : null;
                 if (first) closeTo = tg.set.filter((c) => c !== first).map((c) => c.desc);
                 const set = !tg ? null : first ? [first] : !groups.length ? tg.set : groups.length === 1 ? groups[0] : null;
-                if (tg) console.log(`  ${stage}: ${first ? `too close to rank, and not confirmed together: ${first.desc} goes first, before ${closeTo.join(', ')}` : set ? `accepted together: ${set.map((c) => c.desc).join(' + ')}` : `the set does not fit the budgets: ${groups.length} groups race`}${tg.slotLosers.length ? ` (same slot, left: ${tg.slotLosers.map((c) => c.desc).join(', ')})` : ''}`);
+                if (tg) console.log(`  ${stage}: ${first ? `too close to rank, and not to be taken together: ${first.desc} goes first, before ${closeTo.join(', ')}` : set ? `accepted together: ${set.map((c) => c.desc).join(' + ')}` : `the set does not fit the budgets: ${groups.length} groups race`}${tg.slotLosers.length ? ` (same slot, left: ${tg.slotLosers.map((c) => c.desc).join(', ')})` : ''}`);
                 if (tg) togetherKey = setKey(tg.set);
                 if (set && set.length === 1) lockedBy.set('*', set[0]);
                 else if (set) together = set;

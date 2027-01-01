@@ -416,9 +416,10 @@ export function reopen(cands, failed, opts) {
 // uncapped, are more than the `rounds` it has run; equal means never separate. A set whose member ids are in `failed` (its check failed in this race) is
 // not offered again: it comes back marked `barred`, and the race takes its best change alone (the others stay candidates of the next step). Going on would never end: the changes
 // cannot be separated, those of two players are never tied, and the set is not to be had. `levelOf(c)` -> { item, level } or null: the item a change puts in its slot and its level.
-// A trigger change counts as not clear: its pick is refined before its check, which a set does not do.
+// A trigger change is never in a set: its pick is refined before its check, which a set does not do. Where one stands among changes of two players that the race cannot separate, they
+// come back `barred` at once.
 // Pure: estimates and the caller's cached readings only, so a replay of the stored runs takes the same decision.
-// Returns null (the race goes on as today) or { set: the changes in id order, slotLosers: the changes dropped by the slot rule, barred: true for a set that failed }. A set of one is the slot
+// Returns null (the race goes on as today) or { set: the changes in id order, slotLosers: the changes dropped by the slot rule, barred: true for a set that failed or cannot be one }. A set of one is the slot
 // rule leaving one change: it is that pool's pick, as a lone lock is.
 export const setKey = (list) => list.map((c) => c.id).sort().join(' + ');
 const overlaps = (a, b) => a.groups?.some((g) => b.groups?.includes(g));
@@ -438,8 +439,11 @@ export function undecided(a, b, { goal, mult, rounds }) {
 }
 export function togetherOf(pools, { goal, mult, rounds, clear, levelOf, failed = new Set() }) {
     const standing = pools.flatMap((p) => p.changes);
-    if (standing.length < 2 || !standing.every((c) => c.kind !== 'trigger' && clear(c))) return null; // a trigger change is never in a set: while one stands, the race goes on as today
+    if (standing.length < 2 || !standing.every(clear)) return null;
     let set = [...standing].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const cannotDecide = (list) => list.every((a, i) => list.slice(i + 1).every((b) => undecided(a, b, { goal, mult, rounds })));
+    // A trigger change is never in a set. Of one player the race goes on until the tie rule ends it; changes of two players are never tied, so there the best goes first, as for a barred set.
+    if (standing.some((c) => c.kind === 'trigger')) return new Set(standing.map((c) => c.player)).size > 1 && cannotDecide(set) ? { set, slotLosers: [], barred: true } : null;
     const slotLosers = [];
     for (let again = true; again;) {
         again = false;
@@ -450,7 +454,7 @@ export function togetherOf(pools, { goal, mult, rounds, clear, levelOf, failed =
         }
     }
     if (set.length >= 2) {
-        for (let i = 0; i < set.length; i++) for (let j = i + 1; j < set.length; j++) if (!undecided(set[i], set[j], { goal, mult, rounds })) return null;
+        if (!cannotDecide(set)) return null;
         if (failed.has(setKey(set))) return { set, slotLosers, barred: true };
     }
     return { set, slotLosers };

@@ -391,6 +391,17 @@ for (const [who, first] of [['two players', 0], ['two players', 1], ['one player
     if (who === 'two players') check(`endless race: the step says it was too close to rank, not tied, in the result and the report (order ${first})`, steps[0]?.closeTo?.length === 1 && /too close to rank with/.test(r.markdown), JSON.stringify(steps[0]?.closeTo));
 }
 
+// The same between two players' trigger changes, which are never in a set: two free changes, equal run by run.
+for (const first of [0, 1]) {
+    const sc = structuredClone(scenario), two = (first ? [1, 0] : [0, 1]).map((i) => sc.players[i].name), loot = 60000 * sc.players.length, seen = [];
+    sc.effects = two.map((player) => ({ match: { op: 'trigger', player, hrid: '/abilities/poke' }, loot }));
+    sc.model = { ...sc.model, noiseSalt: 'equal', lootSd50: 100000, suppliesSd50: 0, sharedNoise: 1 };
+    sc.plainProbe = true;
+    sc.request = { ...sc.request, levers: ['triggers'], 'max-payback': 0 };
+    const r = await runSynthetic(sc, { 'max-steps': 1, 'max-rounds': 40 }, { onRound: (rec) => { if (rec.stage === 'screen' && !rec.provisional) seen.push(new Set(rec.pools.flatMap((p) => p.leaders.filter((l) => l.status === 'confirmed').map((l) => l.player))).size); } });
+    check(`endless race: equal trigger changes of two players end the race, one of them taken (order ${first})`, !r.result.endedByCap?.screen && seen.includes(2) && r.result.steps.length === 1 && r.result.steps[0].kind === 'trigger' && r.result.steps[0].closeTo?.length > 0, JSON.stringify({ capped: r.result.endedByCap, seen, steps: r.result.steps.map((s) => [s.id, s.closeTo]) }).slice(0, 400));
+}
+
 // Stop and Resume on the same folder (records and progress.json): elapsed goes on from the time spent before the stop (core.mjs elapsedBefore), and the round that
 // was cut says how many of its runs the record kept (progress.runsKept, drawn on its row). A clock that moves 1 s per run stands in for the time a run takes.
 {

@@ -135,7 +135,11 @@ export function syntheticSim(realSim, scenario) {
             return { hours, seeds, perSeed: [], mean: structuredClone(scenario.model.need), sources: { hp: [], mp: [] } };
         },
         async measureAbility({ ability }) { return { ability, hit: { mean: 400, n: 1000 }, heal: { mean: 200, n: 1000 } }; },
-        async probeRun() { throw new Error('synthetic scenario: probeRun is not available (the trigger lever must be off)'); },
+        // With `plainProbe` (beside model.sharedNoise 1 and suppliesSd50 0, where a run's figures do not hang on its key): the plain run, with nothing counted, so the trigger lever offers the changes that need no count.
+        async probeRun({ seed, checkpoints, zone, tier }) {
+            if (scenario.plainProbe) return { probe: {}, checkpoints: checkpoints.map((h) => checkpointFor(scenario, { ops: [], variant: '', seed, options: { zone, tier } }, h)) };
+            throw new Error('synthetic scenario: probeRun is not available (the trigger lever must be off)');
+        },
     };
 }
 
