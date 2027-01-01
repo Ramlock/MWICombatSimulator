@@ -62,13 +62,15 @@ export const roomLevel = (setup, room) => Number(setup.houseRooms?.[room] || 0);
 // A room raised from one level to another, as a change: a candidate's, and a row's that stands for several picks (oneperslot.mjs).
 export const roomChange = (p, room, from, to) => ({ id: `${p}:house:${short(room)}=${to}`, desc: `${p} ${houseRoomDetailMap[room].name} ${from} -> ${to}`, ops: [{ op: 'house', player: p, room, delta: to - from }] });
 
-// maxUp: the most levels above the one owned; without it, every level up to the top.
+// maxUp: the most levels above the one owned; without it, every level up to the top, those more than FAR_ABOVE away marked `far` (core.mjs: one ruled out by
+// the payback limit waits for the last look instead of being measured after every step).
+const FAR_ABOVE = 2;
 export function houseCands(setup, p, { rooms = COMBAT_ROOMS, maxUp = Infinity, buy }) {
     const out = [];
     for (const room of rooms) {
         const from = roomLevel(setup, room), top = roomMaxLevel(room);
         for (let d = 1; d <= maxUp && from + d <= top; d++) {
-            out.push({ ...roomChange(p, room, from, from + d), kind: 'house', groups: [`${p}:house:${short(room)}`], player: p, monotone: true, cost: roomUpgradeCost(room, from, from + d, buy) });
+            out.push({ ...roomChange(p, room, from, from + d), kind: 'house', groups: [`${p}:house:${short(room)}`], player: p, monotone: true, ...(maxUp === Infinity && d > FAR_ABOVE ? { far: true } : {}), cost: roomUpgradeCost(room, from, from + d, buy) });
         }
     }
     return out;

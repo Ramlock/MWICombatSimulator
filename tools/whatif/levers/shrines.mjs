@@ -126,6 +126,7 @@ export function shrineChange(p, raised) {
 }
 
 const routeMemo = new WeakMap(); // pricer -> { routes, token }: one scan of the item table per price snapshot
+const FAR_ABOVE = 3; // with every level tried, one shrine's levels more than this above the one owned are marked `far` (levers/houses.mjs, core.mjs)
 export function shrineCands(setup, p, { pricer, cap = null, steps = null, allFive = true }) {
     if (!routeMemo.has(pricer)) { const routes = creditRoutes((h) => pricer.buy(h, 0).cost); routeMemo.set(pricer, { routes, token: tokenValue(routes) }); }
     const { routes, token } = routeMemo.get(pricer);
@@ -135,7 +136,7 @@ export function shrineCands(setup, p, { pricer, cap = null, steps = null, allFiv
         info.push({ buff, from, top, slug });
         const tos = [...new Set(steps ? steps.map((d) => (d === 'cap' ? top : from + d)) : Array.from({ length: Math.max(top - from, 0) }, (_, i) => from + 1 + i))].filter((to) => to > from && to <= top).sort((a, b) => a - b);
         for (const to of tos) {
-            out.push({ ...shrineChange(p, [{ buff, from, to }]), kind: 'shrine', groups: [`${p}:shrine:${slug}`], player: p, monotone: true, cost: shrineCost(buff, from, to, routes, token) });
+            out.push({ ...shrineChange(p, [{ buff, from, to }]), kind: 'shrine', groups: [`${p}:shrine:${slug}`], player: p, monotone: true, ...(!steps && to - from > FAR_ABOVE ? { far: true } : {}), cost: shrineCost(buff, from, to, routes, token) });
         }
     }
     if (allFive) {

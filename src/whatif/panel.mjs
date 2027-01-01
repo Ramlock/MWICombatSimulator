@@ -558,6 +558,8 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
                 ...(lastFail ? [`<span class="whatif-part-what" data-left-out="${failed.length}" data-ending="${esc(lastFail.ending ?? '')}">${esc(t(lastFail.ending === 'unsure' ? (over ? 'progress.unsureEnded' : 'progress.unsureGoesOn') : over ? 'progress.leftOutEnded' : 'progress.leftOutGoesOn'))} ${whatHtml(lastFail)}</span>`] : []),
                 // The changes that winner had put out and that came back into the race (progress.stageBack), while the race goes on.
                 ...(lastFail && !over && Number(r.back) > 0 ? [`<span class="whatif-part-runs whatif-part-back">${plural(t, 'progress.backInRace', r.back, { n: num(r.back) })}</span>`] : []),
+                // The far jumps of houses and shrines measured once more before the search ends (progress.stageLastLook), while the stage runs and after it.
+                ...(rounded && Number(r.lastLook) > 0 ? [`<span class="whatif-part-runs whatif-part-last">${plural(t, 'progress.lastLook', r.lastLook, { n: num(r.lastLook) })}</span>`] : []),
                 // The changes stopped at the run limit (rounds.mjs stopNear), while the race goes on and after it.
                 ...(rounded && Number(r.near) > 0 ? [`<span class="whatif-part-runs whatif-part-near">${plural(t, 'progress.near', r.near, { n: num(r.near) })}</span>`] : []),
                 // The runs going at this moment (progress.inFlight.runs, the core's count), on the running race stage's row only.

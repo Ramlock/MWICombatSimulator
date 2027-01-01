@@ -102,6 +102,7 @@ export async function main(settings, seams) {
     const leadersK = Number(arg('leaders', 10)); // K leaders per pool
     const pauseMult = Number(arg('pause-mult', level.pauseMult)); // errors: a candidate is paused when its upper bound at this many errors is below the leaders' line
     const coverage = Number(arg('coverage', level.coverage)); // the displayed range is a t range at this coverage
+    const lastLookOn = arg('last-look', 'on') !== 'off'; // the far jumps set aside by the payback limit are measured once more before the search ends (off: for the tests and measurements)
     const nearRuns = Number(arg('near-runs', level.nearRuns)); // a change whose range is still on both sides of the smallest gain worth showing after this many runs stops being measured (rounds.mjs stopNear; 0 = never)
     const readStep = Number(arg('reading-step', 2)); // reading seeds added per leader per round (0 = none)
     const readMin = Number(arg('reading-min', 8)); // a leader with fewer reading seeds is shown as too few
@@ -254,7 +255,7 @@ export async function main(settings, seams) {
     // the refined change's measurement, the original base the first step's single rows need, a budget-group race; a run is done once (doneIds).
     const sure = { planned: 0, done: 0, counted: new Set(), doneIds: new Set() };
     let partsTracker = null; // stacked parts (progress.mjs), created once the candidates are known
-    const STAGE_FIELDS = ['round', 'phase', 'stageCandidates', 'stageContending', 'stagePaused', 'stageAcceptable', 'stageSeparate', 'stageDropped', 'stageNear', 'stageBack', 'stageRuns', 'stageSimHours', 'roundsAhead', 'runsAhead', 'runsEnded', 'roundsBefore', 'stageEnded', 'stageSkipped', 'stageToCheck']; // the progress fields of a race stage
+    const STAGE_FIELDS = ['round', 'phase', 'stageCandidates', 'stageContending', 'stagePaused', 'stageAcceptable', 'stageSeparate', 'stageDropped', 'stageNear', 'stageBack', 'stageLastLook', 'stageRuns', 'stageSimHours', 'roundsAhead', 'runsAhead', 'runsEnded', 'roundsBefore', 'stageEnded', 'stageSkipped', 'stageToCheck']; // the progress fields of a race stage
     // The end mark of a race stage outlives the race: the pick checks that follow report under the same stage name, and the row must stay done (no
     // stage buttons) through them. It goes when the next race starts, and at the confirmation and the end (they carry no stage field).
     // stageToCheck: whether the ended race left something to check (a check that fails takes it up again); false once that is over, so the row is done for good.
@@ -1028,7 +1029,7 @@ export async function main(settings, seams) {
         const it = slotItem(applyOps(setups0, base), o.player, o.slot);
         return it ? { item: it.itemHrid, level: it.enhancementLevel + o.delta } : null;
     };
-    async function race(cands, base, { stage, byPlayer, onRefute, onRound, onEnd, onBack, reopenFor = [], failedSets = new Set(), left = null, extraRows = null, asCheck = false, several = null, withLook = false, hours = unitH }) {
+    async function race(cands, base, { stage, byPlayer, onRefute, onRound, onEnd, onBack, reopenFor = [], failedSets = new Set(), left = null, extraRows = null, asCheck = false, several = null, withLook = false, hours = unitH, lastLookAt = 0 }) {
         const H = hours, bk = keyOf(base), n = setups0.length, raceAt = ++raceNo, hoursBefore = unitH;
         unitH = H;
         rankFor(base); // until round 1 has its runs (below)
@@ -1059,7 +1060,7 @@ export async function main(settings, seams) {
         const placePrev = new Map(); // pool key -> { candidate id -> its place (1 = first) in the pool's table last round }: the leader rows' `prev`, for the window's chart
         let stageCont = { acceptable: 0 };
         let stageBack = 0; // the changes that came back into this race after a failed pick check (reopen), counted once per return
-        stageCtx = () => { const counts = countsOf(cands), ran = stageRuns.of(stage); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageNear: counts.near, stageBack, stageRuns: ran.runs, stageSimHours: ran.hours, roundsBefore: before, roundsAhead: aheadLog.furthest, runsAhead: aheadLog.done, runsEnded: aheadLog.ended }; };
+        stageCtx = () => { const counts = countsOf(cands), ran = stageRuns.of(stage); return { stageCandidates: cands.length, stageContending: counts.contending, stagePaused: counts.paused, stageAcceptable: stageCont.acceptable, stageSeparate: stageCont.separate ?? null, stageDropped: counts.dropped, stageNear: counts.near, stageBack, stageLastLook: lastLookAt, stageRuns: ran.runs, stageSimHours: ran.hours, roundsBefore: before, roundsAhead: aheadLog.furthest, runsAhead: aheadLog.done, runsEnded: aheadLog.ended }; };
         // The stage's end (the one path): its last figures and its end go to the progress record at once (stageEnded names the stage), so the row stops
         // reading "running" and drops the buttons however long the pick checks take. A stage that stops (return null) is not ended: it stays the part that was running, drawn halted.
         let front = []; // the leaders at the last decision, best first in each pool: their runs are asked for first (roundReqs); none before round 1's decision
@@ -1765,6 +1766,22 @@ export async function main(settings, seams) {
             return true;
         };
         let step = 0;
+        // A far jump (`far`, the levers: a room or one shrine many levels up) that the payback limit ruled out is set aside (`aside`, ids) when a step is taken, not raced
+        // again after every step: its room or shrine is as it was. When no change is left that pays, those set aside are measured once more on the setup as it then
+        // stands, in the same stage and under the same cuts (`looking`, their ids): one that pays is a step like any other, and the search goes on; none, and the search ends.
+        const aside = new Set();
+        let looking = null;
+        const lookAgain = async (at) => {
+            if (!lastLookOn || looking || step >= maxSteps || !aside.size || at in endedByUser || at in endedByCap) return false;
+            const setupsNow = applyOps(setups0, baseOps), have = new Set(cur.map((c) => c.id));
+            const back = guard((await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => aside.has(c.id) && !have.has(c.id) && !dead.has(c.id) && c.cost.known && affordable(c, budgets, spent)));
+            aside.clear();
+            if (!back.length) return false;
+            console.log(`step ${step + 1}: last look at ${nOf(back.length, 'far jump')} set aside by the payback limit`);
+            looking = new Set(back.map((c) => c.id));
+            cur = [...cur, ...back];
+            return true;
+        };
         const REBUILT = new Set(['equip', 'owned', 'house', 'shrine', 'order']);
         const takeStep = async (members, fresh, asIs, marginals, orig = members[0]) => {
             checkOff(); // the pick is taken: its row is done
@@ -1817,7 +1834,10 @@ export async function main(settings, seams) {
             }
             const touched = new Set(members.flatMap((m) => m.groups));
             const ids = new Set(members.flatMap((m) => [m.id, m === members[0] ? orig.id : m.id]));
-            const survivors = new Set(cur.filter((c) => !ids.has(c.id) && c !== orig && !c.timeOnly).map((c) => c.id));
+            looking = null;
+            const setAside = (c) => c.far && c.out === 'payback';
+            for (const c of cur) if (setAside(c)) aside.add(c.id);
+            const survivors = new Set(cur.filter((c) => !ids.has(c.id) && c !== orig && !c.timeOnly && !setAside(c)).map((c) => c.id));
             cur = (await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => !dead.has(c.id) && c.cost.known && affordable(c, budgets, spent) && (
                 c.groups.some((g) => touched.has(g)) && REBUILT.has(c.kind)
                     ? (c.monotone || !onlyCands || onlyCands.includes(c.id))
@@ -1839,12 +1859,12 @@ export async function main(settings, seams) {
                 refusePick(c, c, p, { inRace: true });
                 publish(result);
             };
-            const res = await race(cur, baseOps, { stage: at, byPlayer: false, onRefute: refuteStep, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), failedSets: failedAt(baseOps), left: (p) => (p in budgets ? budgets[p] - (spent[p] ?? 0) : 0), extraRows: step < maxSteps ? bookRows : null });
+            const res = await race(cur, baseOps, { stage: at, byPlayer: false, onRefute: refuteStep, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), failedSets: failedAt(baseOps), left: (p) => (p in budgets ? budgets[p] - (spent[p] ?? 0) : 0), extraRows: step < maxSteps ? bookRows : null, lastLookAt: looking?.size ?? 0 });
             if (!res) return stop(result);
             // From here until its pick is taken (takeStep) or left out (the next race), the Change's work is its check on its row (checkOn): the original base the
             // first step's single rows need, a trigger pick's refinement and its measurement, a budget-group race, the pick check itself. A race that picked
             // nothing, the race after the last step and a pick taken as it is ("Accept current winner") have no check: the row is done.
-            const nearPick = step < maxSteps && !res.locked && !res.set && !res.groups && !nextRow() ? nearPickOf(cur, rank) : null; // nothing left but changes stopped at the run limit: the best of them is checked
+            const nearPick = step < maxSteps && !res.locked && !res.set && !res.groups && !nextRow() ? nearPickOf(looking ? cur.filter((c) => looking.has(c.id)) : cur, rank) : null; // nothing left but changes stopped at the run limit: the best of them is checked (after the last look: of those it measured)
             const toCheck = step >= maxSteps ? null : nearPick ? [nearPick] : res.groups ? [...new Set(res.groups.flat())] : res.set ? res.set : res.locked && !res.accepted.includes(res.locked) ? [res.locked] : null;
             if (toCheck) checkOn(label, at, whatOf(toCheck));
             if (!singlesDone) {
@@ -1936,11 +1956,11 @@ export async function main(settings, seams) {
             if (nearPick) {
                 const got = await checkPickAt(nearPick);
                 if (got === null) return stop(result);
-                if (!nearChecked(nearPick, got, label).passed) break; // it stays listed as about at the limit, and the search ends as it did
+                if (!nearChecked(nearPick, got, label).passed) { if (await lookAgain(at)) continue; break; } // it stays listed as about at the limit, and the search ends as it did
                 await takeStep([got.cand], got.fresh, false, null, nearPick);
                 continue;
             }
-            if (!ok.length) break;
+            if (!ok.length) { if (await lookAgain(at)) continue; break; }
             // A pick the user accepted with "Accept current winner" joins as it is: no refinement, no pick check, no fresh reading (result.steps[].acceptedAsIs).
             const asIs = ok.length > 0 && res.accepted.includes(res.locked);
             const picked = asIs ? { best: res.locked, orig: res.locked, fresh: null, failed: [] } : await firstConfirmed(ok, checkPickAt, ({ cand, orig, fresh, ending }) => {
