@@ -387,7 +387,7 @@ for (const [who, first] of [['two players', 0], ['two players', 1], ['one player
     sc.request = { ...sc.request, levers: ['equip'], 'max-up': 1, 'max-payback': 0 };
     const r = await runSynthetic(sc, { 'max-steps': 3, 'max-rounds': 40 }), steps = r.result.steps, capped = Object.keys(r.result.endedByCap ?? {});
     check(`endless race: two equal changes of ${who} whose set fails end the race, one of them taken (order ${first})`, capped.length === 0 && steps.length === 1 && [x, y].some((o) => steps[0].id.startsWith(`${o.player}:${o.slot}=`)), JSON.stringify({ capped, steps: steps.map((s) => s.id) }));
-    if (who === 'two players') check(`endless race: the step says it was too close to rank, not tied, in the result and the report (order ${first})`, steps[0]?.closeTo?.length === 1 && /too close to rank with/.test(r.markdown), JSON.stringify(steps[0]?.closeTo));
+    if (who === 'two players') check(`endless race: the step says it was almost equal, not tied, in the result and the report (order ${first})`, steps[0]?.closeTo?.length === 1 && /almost equal to/.test(r.markdown), JSON.stringify(steps[0]?.closeTo));
 }
 
 // The same between two players' trigger changes, which are never in a set: two free changes, equal run by run.
