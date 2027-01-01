@@ -18,8 +18,11 @@ export function stopByKey(level, key) {
     const to = { ArrowRight: i + 1, ArrowUp: i + 1, PageUp: i + 1, ArrowLeft: i - 1, ArrowDown: i - 1, PageDown: i - 1, Home: 0, End: last }[key];
     return to === undefined ? null : SURE_STOPS[Math.min(last, Math.max(0, to))];
 }
-// The words beside it: how long a search takes against 99 %; at 99 % that it is the usual level.
-export const sureTimeText = (level, t) => (level === SURE_USUAL ? t('sure.usual') : t('sure.time', { n: Number(timeOf(level).toFixed(1)) }));
+// The words beside it: how long a search takes against 99 %, in tenths; at 99 % that it is the usual level.
+export const sureTimeText = (level, t) => { const n = Number(timeOf(level).toFixed(1)); return level === SURE_USUAL ? t('sure.usual') : n === 1 ? t('sure.same') : t('sure.time', { n }); };
+// The stops whose mark stands a line lower: one nearer than ROOM (a mark's width, in % of the slider) to the mark before it on the upper line.
+const ROOM = 9;
+export const SURE_LOW = (() => { let before = -ROOM; return SURE_STOPS.filter((l) => { if (placeOf(l) - before < ROOM) return true; before = placeOf(l); return false; }); })();
 
 // The slider in its box: the range input, a mark under it at every stop (99 marked as the usual one), the level and the time. `get()` is the level picked.
 export function makeSure(box, t) {
@@ -37,6 +40,7 @@ export function makeSure(box, t) {
     marks.replaceChildren(...SURE_STOPS.map((l) => {
         const m = doc.createElement('span'); m.dataset.sure = String(l); m.textContent = String(l); m.style.setProperty('--at', placeOf(l) / 100);
         if (l === SURE_USUAL) m.classList.add('whatif-sure-usual');
+        if (SURE_LOW.includes(l)) m.classList.add('whatif-sure-low');
         m.addEventListener('click', () => pick(l)); return m;
     }));
     input.addEventListener('input', () => pick(stopAt(Number(input.value))));

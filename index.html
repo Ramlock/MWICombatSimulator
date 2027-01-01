@@ -76,6 +76,7 @@
         .whatif-sure-marks span { position: absolute; top: 0; left: calc(.5rem + (100% - 1rem) * var(--at)); transform: translateX(-50%); padding-top: .3rem; line-height: 1.2; cursor: pointer; }
         .whatif-sure-marks span::before { content: ""; position: absolute; top: 0; left: 50%; height: .28rem; border-left: 1px solid #6c757d; }
         .whatif-sure-marks .whatif-sure-usual { color: #dee2e6; } .whatif-sure-marks .whatif-sure-usual::before { border-left: 2px solid #adb5bd; } .whatif-sure-marks .whatif-sure-on { color: #fff; font-weight: 700; }
+        .whatif-sure-marks:has(.whatif-sure-low) { height: 2.3rem; } .whatif-sure-marks .whatif-sure-low { padding-top: 1.1rem; } .whatif-sure-marks .whatif-sure-low::before { height: 1.05rem; } /* a mark with no room beside the one before it stands a line lower */
         .whatif-table tr.whatif-rough > td { color: #888; } /* a rough figure: few runs, or none yet */
         .whatif-chart-stage { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .5rem; }
         .whatif-chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .15rem; }
