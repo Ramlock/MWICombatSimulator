@@ -13,7 +13,7 @@ export const root = path.resolve(here, '..', '..');
 
 // Imported after the hooks are registered (an import above would run first).
 const pure = await import('./engine-pure.mjs');
-export const { ONE_HOUR, MARKET_TAX, seedRandom, installStreams, metrics, buildDtos, dropValue, consumableCost, rareTableItems, dungeonRun, zoneMonsters, landedHits, installHealCounter } = pure;
+export const { ONE_HOUR, MARKET_TAX, seedRandom, installStreams, metrics, buildDtos, xpPerBase, dropValue, consumableCost, rareTableItems, dungeonRun, zoneMonsters, landedHits, installHealCounter } = pure;
 export const DEFAULT_PRICES = path.join(root, 'tools', 'calibration', 'marketplace-2026-11-03.json');
 
 // The price table of a marketplace file (engine-pure.mjs buildPrices), read once per file and cowbells setting.

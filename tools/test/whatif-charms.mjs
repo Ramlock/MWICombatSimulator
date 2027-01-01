@@ -1,0 +1,128 @@
+// Test: the charms stage of the what-if search (tools/whatif/charms.mjs) and its place in the search (core.mjs, on the synthetic pool).
+// Made-up players, prices and gains, so the right answer is known. The expected sums are added up here day by day, without payback.mjs.
+// Usage: node tools/test/run-tests.mjs whatif-charms.mjs        Exit code 0 on pass, 1 on fail.
+import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { xpPerBase, runParty } from '../whatif/engine.mjs';
+import { loadScenario, runSynthetic } from '../whatif/synthetic.mjs';
+const { charmsForPlayer, charmCands, chooseCharm, ratesUnder, confirmCharm } = await import('../whatif/charms.mjs');
+const { applyOps } = await import('../../src/whatif/applyOps.mjs');
+const { gameMap } = await import('../whatif/gameData.mjs');
+const { XP } = await import('../whatif/charm-lib.mjs');
+
+const here = path.dirname(fileURLToPath(import.meta.url)), items = gameMap('itemDetailMap');
+let fails = 0;
+const check = (ok, what, more = '') => { if (!ok) { fails++; console.log('FAIL', what, more); } else console.log('ok  ', what); };
+const near = (a, b, eps) => Math.abs(a - b) <= eps * Math.max(1, Math.abs(b));
+
+// ---- The one rule of which charm is recommended ----
+{
+    const a = { sum: 100, cost: 40 }, b = { sum: 130, cost: 60 }, c = { sum: 150, cost: 95 }, d = { sum: 10, cost: 20 }, free = { sum: -1, cost: 0 }, cheaper = { sum: -5, cost: -50 };
+    check(chooseCharm([a, b, c, d]) === b, 'choice: the highest sum less cost (a dearer charm only when its extra cost alone is covered)');
+    check(chooseCharm([d]) === null && chooseCharm([]) === null, 'choice: a charm that does not cover its price by the limit is no choice');
+    check(chooseCharm([free, cheaper]) === null && chooseCharm([{ sum: 1, cost: 0 }]).sum === 1, 'choice: a charm that costs nothing, or frees Coin, only when its own sum is above 0');
+}
+
+// ---- XP under another charm: the engine's rule against real runs ----
+const scenario = loadScenario(path.join(here, 'synthetic', 'scenario.json'));
+const withCharm = (setup, charm) => ({ ...structuredClone(setup), player: { ...structuredClone(setup.player), equipment: [...setup.player.equipment.filter((e) => e.itemLocationHrid !== '/item_locations/charm'), ...(charm ? [{ itemLocationHrid: '/item_locations/charm', itemHrid: `/items/${charm[0]}`, enhancementLevel: charm[1] }] : [])] } });
+{
+    const s = scenario.players.map((p, i) => withCharm(p, [['advanced_stamina_charm', 3], ['trainee_melee_charm', 0], null][i]));
+    const run = async (setups) => (await runParty({ setups, seed: 7, streams: true, checkpoints: [5], zone: '/actions/combat/smelly_planet', tier: 0, comdrop: 20, comexp: 20 })).checkpoints[0];
+    const base = await run(s);
+    let worst = 0, n = 0, profit = 0;
+    for (const p of s) for (const c of [['advanced_attack_charm', 10], ['basic_melee_charm', 0]]) {
+        const s2 = s.map((x) => (x === p ? withCharm(x, c) : x)), got = await run(s2), real = got.players[p.name].expPerHourBySkill, calc = ratesUnder(base.players[p.name].expPerHourBySkill, xpPerBase(p), xpPerBase(s2[s.indexOf(p)]));
+        for (const k of Object.keys(real)) { n++; worst = Math.max(worst, Math.abs((calc[k] ?? 0) - real[k]) / Math.max(1, real[k])); }
+        profit = Math.max(profit, Math.abs(got.party.profitAfterTaxPerDay - base.party.profitAfterTaxPerDay));
+    }
+    check(n >= 30 && worst < 1e-9, `XP under another charm: computed from one run, the same as a run of its own (${n} figures)`, String(worst));
+    check(profit === 0, 'a charm changes no Coin: the same profit on the same seed', String(profit));
+}
+
+// ---- The stage, on a player whose right answer is known ----
+const setup = withCharm(scenario.players[0], ['advanced_stamina_charm', 0]), name = setup.name, skills = ['attack', 'defense', 'intelligence', 'melee', 'stamina'];
+const per = (c) => xpPerBase(c ? applyOps([setup], [{ op: 'equip', player: name, slot: 'charm', item: c.item, level: c.level }])[0] : setup);
+const priceOf = { advanced: 20e6, basic: 3e6, trainee: 0.5e6 };
+const price = (item, level) => ({ cost: priceOf[item.split('/')[2].split('_')[0]] * (1 + level / 5), known: true, path: 'buy, sell old' });
+const cands = charmCands({ setup, skills, items, per, levelsOf: () => [0, 5, 10], price });
+check(new Set(cands.map((c) => c.skill)).size === 5 && !cands.some((c) => c.item === '/items/advanced_stamina_charm' && c.level === 0) && cands.some((c) => c.item === '/items/advanced_stamina_charm' && c.level === 5), 'candidates: every skill of the style, the worn charm only at its higher levels', JSON.stringify(cands.map((c) => c.item + c.level)));
+check(!cands.some((c) => /expert|master/.test(c.item) || /magic|ranged/.test(c.item)), 'candidates: none the player cannot wear, none of another style');
+check(!charmCands({ setup, skills, items, per, levelsOf: () => [0, 5], price: () => ({ cost: 5, known: true, path: 'buy' }) }).some((c) => c.level === 0), 'candidates: of two at one price only the better one');
+{
+    const own = charmCands({ setup, skills, items, per, levelsOf: () => [], price, owned: [{ itemHrid: '/items/basic_melee_charm', enhancementLevel: 4 }, { itemHrid: '/items/expert_melee_charm' }] });
+    check(own.length === 1 && own[0].cost === 0 && own[0].owned && own[0].level === 4, 'candidates: an owned charm costs nothing; one the player cannot wear is left out');
+}
+const START_XPH = 20000 * 3, total = Object.values(per(null)).reduce((a, x) => a + x, 0), ratesNow = Object.fromEntries(Object.entries(per(null)).map(([s, x]) => [s, x / total * START_XPH]));
+const gauss = (i, salt) => { const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453, y = Math.sin(i * 269.5 + salt * 183.3) * 24634.6345; return Math.sqrt(-2 * Math.log(Math.max(1e-9, x - Math.floor(x)))) * Math.cos(2 * Math.PI * (y - Math.floor(y))); };
+// worth: { <skill>: Coin a day per level }; knee: { <skill>: levels above the start past which a level is worth nothing }.
+const fake = ({ worth, knee = {}, noise = 20000, seen = [] /* (a run's noise: the mean of its stretches of 75 h, so a longer run holds the shorter one) */ }) => async (ops, k, h) => {
+    seen.push({ ops, k, h });
+    const o = ops[0];
+    return { xp: ratesNow, samples: Object.fromEntries(Array.from({ length: k }, (_, i) => [i + 1, o ? (worth[o.skill] ?? 0) * Math.min(o.delta, knee[o.skill] ?? Infinity) + noise * 2 * Array.from({ length: h / 75 }, (_, part) => gauss(i + 1, o.delta + skills.indexOf(o.skill) * 211 + part * 1009)).reduce((a, x) => a + x, 0) / (h / 75) : 0])) };
+};
+const levelAt = (xp) => { let l = 1; while (l < XP.length && XP[l] <= xp) l++; return l; };
+// What a charm earns by the limit, day by day.
+const sumOf = (c, worth, days, knee = {}) => {
+    const then = per(c), all = Object.values(then).reduce((a, x) => a + x, 0) / total * START_XPH, tot = Object.values(then).reduce((a, x) => a + x, 0);
+    let sum = 0;
+    for (let d = 0; d < days; d++) for (const s of skills) {
+        const at = (rate) => Math.min(levelAt(XP[69] + rate * 24 * (d + 0.5)), knee[s] ? 70 + knee[s] : Infinity);
+        sum += (worth[s] ?? 0) * (at((then[s] ?? 0) / tot * all) - at(ratesNow[s] ?? 0));
+    }
+    return sum;
+};
+const stage = (o) => charmsForPlayer({ player: name, setup, cands, per, limit: 365, firstHours: 75, fullHours: 300, measure: fake(o), ...o });
+const bestBy = (worth, days, knee) => cands.map((c) => ({ c, sum: sumOf(c, worth, days, knee) })).filter((x) => x.sum > x.c.cost).sort((a, b) => b.sum - b.c.cost - (a.sum - a.c.cost))[0];
+{
+    const worth = { melee: 300000, attack: 20000, stamina: 5000, defense: 5000, intelligence: 1000 }, seen = [], got = await stage({ worth, seen }), want = bestBy(worth, 365);
+    check(got.row?.skill === 'melee' && got.row.item === want.c.item, `one skill worth far more: its charm is recommended (${got.row?.item} +${got.row?.level}, by hand ${want.c.item} +${want.c.level})`);
+    check(near(got.row.sum, sumOf(got.row, worth, 365), 0.05), 'its summed gain is the one added up by hand, day by day', `${got.row.sum} ${sumOf(got.row, worth, 365)}`);
+    check(want.sum - want.c.cost - (sumOf(got.row, worth, 365) - got.row.cost) <= 0.06 * (want.sum - want.c.cost), 'the charm recommended is the best by hand, or within the share that counts as the same');
+    let sum = 0, day = 0; while (sum < got.row.cost) { sum = sumOf(got.row, worth, ++day); if (day > 400) break; }
+    check(Math.abs(Math.ceil(got.row.payback) - day) <= Math.max(3, 0.05 * day), `its payback is the day by hand (${got.row.payback.toFixed(1)}, ${day})`);
+    check(got.row.skills.find((s) => s.skill === 'stamina').ahead < 0 && got.row.skills.find((s) => s.skill === 'melee').ahead > 0, 'the skill of the worn charm falls behind, the new one goes ahead');
+    const order = got.others.map((o) => o.net);
+    check(got.others.every((o) => o.skill !== 'melee' && ['better', 'noPayback'].includes(o.notTaken)) && order.every((x, i) => i === 0 || x <= order[i - 1]), 'the best charm of each other skill is listed with its reason, the best first');
+    check(new Set(seen.filter((s) => s.ops.length).map((s) => s.ops[0].op)).size === 1 && seen.filter((s) => s.ops.length).every((s) => s.ops[0].op === 'level'), 'no run wears another charm: every state is a level of a skill');
+    for (const s of Object.keys(got.gains)) check(Math.abs(got.gains[s].perLevel - worth[s]) <= 0.75 * (got.gains[s].high - got.gains[s].low), `gain per level of ${s}: the true one is within three errors`, JSON.stringify(got.gains[s]));
+    const conf = (w) => confirmCharm({ ...got.check }, { player: name, measure: fake({ worth: w }), limit: 365, block: 16, max: 64, hours: 300 });
+    check(await conf(worth) === true, 'the check on fresh runs confirms it');
+    check(await conf({}) === false, 'the check refuses a charm whose gain is not there on fresh runs');
+    const poor = await stage({ worth, affordable: (cost) => cost < 4e6 });
+    check(poor.row.cost < 4e6 && poor.others.some((o) => o.notTaken === 'overBudget' && o.skill === 'melee'), 'over the budget: the best charm it can pay, the better one listed as over the budget', JSON.stringify(poor.others.map((o) => [o.skill, o.notTaken])));
+}
+{
+    const seen = [], none = await stage({ worth: { melee: 300, attack: 300, stamina: 300, defense: 300, intelligence: 300 }, noise: 500, seen });
+    check(none.row === null && none.others.length === 5 && none.others.every((o) => o.notTaken === 'noPayback' && o.payback === null), 'no charm pays back: none is recommended, each skill\'s best one is listed with that reason');
+    check(seen.every((s) => s.k === 16 && s.h === 75), 'nothing to decide: no runs past the first block', JSON.stringify(seen.at(-1)));
+    const worn = await stage({ worth: { stamina: 300000 } });
+    check(worn.row?.skill === 'stamina' && per(worn.row).stamina > per(null).stamina, 'the worn charm trains the skill that pays: a better one for the same skill', JSON.stringify(worn.row?.item));
+    const flat = { melee: 300000 }, knee = { melee: 3 }, k = await stage({ worth: flat, knee, noise: 5000 });
+    check(k.gains.melee.mark === 'notEven' && k.gains.melee.knee === 80 && near(k.row.sum, sumOf(k.row, Object.fromEntries(Object.entries(k.gains).map(([s, x]) => [s, x.perLevel])), 365, { melee: 10 }), 0.05), 'a gain that stops (at +3, seen as flat from +10 on) is not counted past there', JSON.stringify([k.row?.sum, k.gains.melee]));
+    check(await stage({ worth: flat, measure: async () => null }) === null, 'a stop ends the stage');
+}
+
+// ---- In the search ----
+{
+    const scen = structuredClone(scenario), [a, b, c] = scen.players.map((p) => p.name);
+    scen.players = scen.players.map((p) => withCharm(p, ['advanced_stamina_charm', 0]));
+    for (const it of Object.values(items)) if (/(advanced|basic)_(attack|defense|intelligence|melee|stamina)_charm$/.test(it.hrid)) scen.market.marketData[it.hrid] = Object.fromEntries([0, 5].map((l) => [l, { a: (/advanced/.test(it.hrid) ? 20e6 : 3e6) * (1 + l / 5), b: (/advanced/.test(it.hrid) ? 18e6 : 2.5e6) * (1 + l / 5) }]));
+    scen.budgets = Object.fromEntries(scen.players.map((p) => [p.name, 1e9]));
+    scen.model.xpPerHour = Object.fromEntries(scen.players.map((p) => [p.name, Object.fromEntries(Object.entries(xpPerBase(p)).map(([s, x]) => [s, x * 50000]))]));
+    scen.effects.unshift({ match: { op: 'level', player: a, skill: 'melee' }, lootPerLevel: 900000, note: 'melee of the first player' });
+    scen.request = { ...scen.request, levers: ['equip', 'charms'], 'max-steps': 4 };
+    const run = await runSynthetic(scen), r = run.result, row = r.charms.find((x) => x.player === a), step = r.steps.find((s) => s.kind === 'charm');
+    check(row?.skill === 'melee' && row.step > 0 && step?.player === a && step.payback === row.payback && r.steps[row.step - 1].kind === 'charm', 'search: the charm is a step of the plan, with the stage\'s payback', JSON.stringify([row, r.steps.map((s) => [s.desc, s.payback])]));
+    check(r.steps.filter((s) => s.kind === 'charm').length === 1 && [b, c].every((p) => !r.charms.some((x) => x.player === p && x.step)), 'search: one row for the player it pays for, none for the others', JSON.stringify(r.charms.map((x) => [x.player, x.desc, x.step, x.notTaken])));
+    check(r.charmsApart.some((x) => x.player === b && x.notTaken === 'noPayback') && /## Charms/.test(run.markdown) && run.markdown.includes('melee_charm'), 'search: the others are listed with their reason, in result.md too');
+    const off = await runSynthetic({ ...scen, request: { ...scen.request, levers: ['equip'] } });
+    check(!off.result.charms.length && !off.result.steps.some((s) => /charm/.test(s.desc)) && !off.result.candidateList.some((x) => /charm/.test(x.id)), 'search: without the charms lever no charm is looked at');
+    const again = await runSynthetic(scen, {}, { records: run.records, aux: run.aux });
+    check(again.runs === 0 && JSON.stringify(again.result.steps.map((s) => s.desc)) === JSON.stringify(r.steps.map((s) => s.desc)), 'search: the same search again makes no run and ends at the same plan', String(again.runs));
+    const exp = await runSynthetic({ ...scen, request: { ...scen.request, goal: 'exp', slots: 'charm', swaps: true } }, { 'max-steps': 0 });
+    check(!exp.result.charms.length && exp.result.candidateList.some((x) => /charm/.test(x.id)), 'search: an XP goal races its charms as before, and has no charms stage');
+}
+console.log(fails ? `${fails} FAILED` : 'all passed');
+process.exit(fails ? 1 : 0);

@@ -10,6 +10,7 @@ import { buildDto, calcCombatLevel } from '../calibration/setupDto-pure.mjs';
 import CombatSimulator from '../../src/combatsimulator/combatSimulator.js';
 import CombatStartEvent from '../../src/combatsimulator/events/combatStartEvent.js';
 import Player from '../../src/combatsimulator/player.js';
+import SimResult from '../../src/combatsimulator/simResult.js';
 import Zone from '../../src/combatsimulator/zone.js';
 import Monster from '../../src/combatsimulator/monster.js';
 import { applyTalismans, buildExtraBuffs } from '../../src/simSetup.js';
@@ -236,6 +237,16 @@ export function buildDtos(setups, { legacyImport = false } = {}) {
     for (const d of dtos) { d.combatLevel = calcCombatLevel(d.staminaLevel, d.intelligenceLevel, d.defenseLevel, d.attackLevel, d.meleeLevel, d.rangedLevel, d.magicLevel); maxCL = Math.max(maxCL, d.combatLevel); }
     for (const d of dtos) d.debuffOnLevelGap = maxCL / d.combatLevel > 1.2 ? -Math.min(0.9, 3 * (maxCL / d.combatLevel - 1.2)) : 0;
     return dtos;
+}
+
+// The XP by skill one base XP gives a player of this setup, by the engine's own rule (simResult.js addExperienceGain): where the weapon and the charm send it, with the
+// gear's bonus per skill. What every skill shares (the XP buffs, the party's level gap) is left out: only the proportions count. The fight is the same whichever charm is worn,
+// so the XP per hour under one charm gives the XP per hour under any other.
+export function xpPerBase(setup) {
+    const dto = buildDtos([setup])[0], player = applyTalismans(Player.createFromDTO(structuredClone(dto)), dto.talismans), seen = { experienceGained: {} };
+    player.updateCombatDetails();
+    SimResult.prototype.addExperienceGain.call(seen, player, 1);
+    return Object.fromEntries(Object.entries(seen.experienceGained[player.hrid]).filter(([, x]) => x > 0));
 }
 
 function extraBuffsFor({ comdrop = 0, comexp = 0, moopass = false }) {

@@ -24,7 +24,7 @@
 // opts: { indexedDB, dbName, size (workers, default navigator.hardwareConcurrency), makeWorker } (a test passes its own).
 import { main } from '../../tools/whatif/core.mjs';
 import { parseFlags } from '../../tools/whatif/options.mjs';
-import { buildDtos, buildPrices, dungeonRun, zoneMonsters } from '../../tools/whatif/engine-pure.mjs';
+import { buildDtos, xpPerBase, buildPrices, dungeonRun, zoneMonsters } from '../../tools/whatif/engine-pure.mjs';
 import { isMarketplace } from '../marketplace.mjs';
 import { currentRules } from '../combatsimulator/dataSet.js';
 import { normalizeRules } from '../combatsimulator/rulesSetting.mjs';
@@ -125,7 +125,7 @@ export function createPageSearch(opts = {}) {
         // A call runs in a worker, so the core's breathe stays here (a function does not cross to a worker, and the main thread is free meanwhile); a call the
         // Stop ended goes through it, which ends the search there as a stop.
         const call = (fn) => async ({ breathe, ...o }) => { try { return await pool.call(fn, o); } catch (e) { if (e.name === 'stopped') await breathe?.(); throw e; } };
-        const sim = { probeRun: call('probeRun'), measureNeed: call('measureNeed'), measureAbility: call('measureAbility'), zoneMonsters, buildDtos: (setups, o) => buildDtos(setups, o), runValue: (zone, tier, { cowbells }) => dungeonRun(zone, tier, buildPrices(data.market, { cowbells })).perRun };
+        const sim = { probeRun: call('probeRun'), measureNeed: call('measureNeed'), measureAbility: call('measureAbility'), zoneMonsters, buildDtos: (setups, o) => buildDtos(setups, o), xpPerBase, runValue: (zone, tier, { cowbells }) => dungeonRun(zone, tier, buildPrices(data.market, { cowbells })).perRun };
         const seams = { data, store: watched, pool, sink, stop, hash: sha1, sim };
         write('running.json', true);
         write('saved.json', new Date().toISOString());
