@@ -129,7 +129,7 @@ try {
     const EXP = await boxes();
     check('the EXP goal: the three boxes and not the new one', !/loadout/.test(EXP) && ['abilities', 'order', 'books'].every((x) => EXP.split(',').includes(x)), EXP);
     await set('selectWhatIfGoal', 'profit');
-    if (dungeon) { await set('selectWhatIfZone', dungeon); const D = await boxes(); check('a dungeon: the three boxes and not the new one', D === EXP, D); await set('selectWhatIfZone', planet); }
+    if (dungeon) { await set('selectWhatIfZone', dungeon); const D = await boxes(); check('a dungeon: the three boxes and not the new one; of the boxes, only Charms is there for profit and not for EXP', D.split(',').includes('charms') && D.split(',').filter((x) => x !== 'charms').join() === EXP, `${D} / ${EXP}`); await set('selectWhatIfZone', planet); }
     check('back to profit on a planet: the new box again, still ticked', await boxes() === NEW && await js(`document.getElementById('whatIfLever_loadout').checked`));
     for (const lng of ['en', 'pt', 'zh']) {
         check(`${lng}: the page changes language`, await language(lng));
