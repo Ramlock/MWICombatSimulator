@@ -1021,7 +1021,7 @@ export async function main(settings, seams) {
     const barsOf = (base, count) => barsOn(base, pick(base, unitH, count));
     function barsOn(base, seeds) {
         const cps = seeds.map((s) => cpOf(base, s, unitH)), at = (fraction) => barsFrom(cps, { players, n: setups0.length, goal, metric, fraction });
-        return { bars: at(minGainPct / 100), ties: at(TIE_FRACTION) };
+        return { bars: at(minGainPct / 100), ties: at(TIE_FRACTION), diffOf: diffOn(base) }; // (with the difference of two changes that the tie width is held against)
     }
     // The limit as a round record carries it (`limit`), for the window's chip and the chart's line: the share in % and, per player with a change of his own in
     // this race, its value in the unit of a row's deciding figure (the buyer's gain per day; on another goal the figure per user). A player with no limit above 0
@@ -1090,7 +1090,7 @@ export async function main(settings, seams) {
         // The leaders this race's pick check left out, by ending (the round record's candidates.leftOut, the Search rounds table).
         const leftOutBy = { loss: 0, small: 0, unsure: 0 };
         const fallBack = (failed, limits) => {
-            const back = reopen(cands, failed, { goal, mult: pauseMult, byPlayer, ...limits, payLimit, nearRuns, tieRuns, diffOf: diffOn(base), order: players });
+            const back = reopen(cands, failed, { goal, mult: pauseMult, byPlayer, ...limits, payLimit, nearRuns, tieRuns, order: players });
             stageBack += back.length;
             console.log(`  ${stage}: ${failed.desc} left out by its pick check; ${back.length ? `back in the race: ${back.map((c) => c.desc).join(', ')}` : 'nothing it had put out comes back'}`);
             onBack?.(failed, back);
@@ -1225,13 +1225,13 @@ export async function main(settings, seams) {
             // The elimination rule (rounds.mjs eliminate): per pool, the changes and the current setup; who is out leaves the race (c.out), until what put it out has left (releaseOut).
             // The bar of each player is worked out from the base runs this round already has (no run of its own).
             const barsNow = several ? { bars: new Map(), ties: new Map(), current: false, oneBeater: true } : barsOf(base, maxK * baseMult);
-            const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, ...barsNow, payLimit: several ? 0 : payLimit, nearRuns: several ? 0 : nearRuns, tieRuns: several ? 0 : tieRuns, diffOf: diffOn(base), order: players });
+            const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, ...barsNow, payLimit: several ? 0 : payLimit, nearRuns: several ? 0 : nearRuns, tieRuns: several ? 0 : tieRuns, order: players });
             stampOut(cands, { round: stageRound, stage, bars: barsNow.bars, barPct: minGainPct, payLimit }); // why each change that is out went out (result.changes)
             const cont = contention(active.filter((c) => !c.out), { K: leadersK, mult: pauseMult, goal, byPlayer, rank: rankFirst, order: players });
             // The progress row and the table follow the cut at once, not after the leaders' check below (which may take minutes): "In the running" and
             // "Set aside" follow it from here, as "Ruled out" (countsOf, live, so the three add up), with the pool nearest to ending (rounds.mjs
             // nearestSeparation: the rounds it still needs to separate its top two); round 1's first look goes out again with only the changes still standing.
-            stageCont = { separate: several ? null : nearestSeparation(standing, { goal, mult: pauseMult, rounds: stageRound, ties: barsNow.ties, diffOf: diffOn(base) }) };
+            stageCont = { separate: several ? null : nearestSeparation(standing, { goal, mult: pauseMult, rounds: stageRound, ties: barsNow.ties, diffOf: barsNow.diffOf }) };
             report();
             if (first) outSink.round(firstLook(cands, base, byPlayer, stage, stageRound, several));
             // A pool's last candidate standing is read even when it is not among the K best by rank (it is the one that can be locked).
