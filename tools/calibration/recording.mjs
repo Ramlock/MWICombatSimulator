@@ -152,11 +152,17 @@ export function exportFiles(dir) {
 
 // The export a day is predicted with: of the exports holding the fight's party size n (a recorded export can hold fewer
 // players than the party, when the recorder saw only its own setup), the newest taken at or before the day's end (or the end of its part, bounds),
-// else the earliest (marked newer).
-export function pickExport(exports, day, n, [, end] = dayBounds(day)) {
+// else the earliest (marked newer). fits(export): how many players of the day's fight it holds with the abilities they fought it with. A party that changes
+// its loadouts for another fight later that day leaves a newest export of the wrong loadouts, so of the exports of the last FIT_DAYS the newest of those
+// that fit the most players is taken. An older one is not: its gear and levels are further off than one wrong loadout.
+export const FIT_DAYS = 7;
+export function pickExport(exports, day, n, [, end] = dayBounds(day), fits = () => 0) {
     const all = [...exports].filter((e) => n === undefined || e.party.names.length === n).sort((a, b) => a.t - b.t);
     const before = all.filter((e) => e.t < end);
-    if (before.length) return { ...before[before.length - 1], newerThanDay: false };
+    if (before.length) {
+        const recent = before.filter((e) => e.t >= end - FIT_DAYS * 86400e3), most = Math.max(...recent.map(fits));
+        return { ...(recent.filter((e) => fits(e) === most).at(-1) ?? before.at(-1)), newerThanDay: false };
+    }
     return all.length ? { ...all[0], newerThanDay: true } : null;
 }
 
