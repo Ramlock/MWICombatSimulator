@@ -90,7 +90,11 @@ const at0 = cands({});
 const f1 = at0.find((c) => c.id === 'Alpha:shrine:force=1');
 check('shrines: force 0 -> 1 costs the hand-computed Coin (credits at their cheapest market item, tokens at their best exchange)', f1 && f1.cost.known && near(f1.cost.cost, forceOne), `${f1?.cost.cost} vs ${forceOne}`);
 check('shrines: force 0 -> 1 split: 400 tokens required, the credits\' Coin, or 600 spare tokens', f1 && f1.cost.split.tokens === 400 && f1.cost.split.creditsTokens === 600 && near(f1.cost.split.creditsCoin, forceOne - 400 * perToken) && near(f1.cost.split.tokenCoin, 400 * perToken), JSON.stringify(f1?.cost.split));
-check('shrines: from 0, no cap: +1, +2, +3 and up to the game\'s top level (20), one group per buff', ids(at0, 'force') === '1,2,3,20' && ids(at0, 'scholar') === '1,2,3,20', ids(at0, 'force'));
+const upTo = (n) => Array.from({ length: n }, (_, i) => i + 1).join(); // '1,2,...,n'
+check('shrines: from 0, no cap: every level up to the game\'s top (20), one group per buff', ids(at0, 'force') === upTo(20) && ids(at0, 'scholar') === upTo(20), ids(at0, 'force'));
+check('shrines: cap 7 from level 3: levels 4 to 7, none above the cap', ids(cands({ guildCombatBuffLevels: { force: 3 } }, { cap: 7 }), 'force') === '4,5,6,7');
+check('shrines: --shrine-steps 1,2,cap offers those jumps alone', ids(cands({}, { steps: S.parseSteps('1,2,cap') }), 'force') === '1,2,20' && S.parseSteps(null) === null);
+check('shrines: every level tried, still two all-five rows', at0.filter((c) => c.groups.length === 5).length === 2);
 check('shrines: cap 2: +1 and +2 only (a jump past the cap is not offered; the cap row is the +2 row, once)', ids(cands({}, { cap: 2 }), 'force') === '1,2');
 check('shrines: cap 0: no shrine row', cands({}, { cap: 0 }).length === 0);
 check('shrines: force at 19: only +1 (to 20)', ids(cands({ guildCombatBuffLevels: { force: 19 } }), 'force') === '20');
@@ -109,10 +113,10 @@ check('shrines: --shrine-steps and --shrine-cap parse, a bad value throws', JSON
 // One max level per shrine (Tempo 5, the others 0): no other shrine moves, Tempo stops at 5; the all-five rows follow each cap.
 const per = { force: 0, spirit: 0, tempo: 5, rarity: 0, scholar: 0 };
 const pc = cands({}, { cap: per });
-check('shrines: per-shrine caps, Tempo 5 and the others 0: only Tempo rows, none past 5, no all-five row', pc.length > 0 && pc.every((c) => c.groups.length === 1 && c.groups[0] === 'Alpha:shrine:tempo') && ids(pc, 'tempo') === '1,2,3,5', pc.map((c) => c.id).join(' '));
+check('shrines: per-shrine caps, Tempo 5 and the others 0: only Tempo rows, none past 5, no all-five row', pc.length > 0 && pc.every((c) => c.groups.length === 1 && c.groups[0] === 'Alpha:shrine:tempo') && ids(pc, 'tempo') === upTo(5), pc.map((c) => c.id).join(' '));
 const pc2 = cands({}, { cap: { tempo: 5, force: 3, spirit: 0, rarity: 0, scholar: 0 } }), ac = pc2.find((c) => c.groups.length === 5 && c.ops[0].delta > 1);
 check('shrines: the all-five rows follow each shrine\'s own cap (all up to the cap = tempo 0 -> 5 and force 0 -> 3 only)', ac && ac.ops.length === 2 && ac.ops.find((o) => o.buff.endsWith('tempo_combat'))?.delta === 5 && ac.ops.find((o) => o.buff.endsWith('force_combat'))?.delta === 3, JSON.stringify(ac?.ops));
-check('shrines: a shrine left out of the per-shrine caps goes to the game\'s maximum', ids(cands({}, { cap: { tempo: 5 } }), 'force') === '1,2,3,20');
+check('shrines: a shrine left out of the per-shrine caps goes to the game\'s maximum', ids(cands({}, { cap: { tempo: 5 } }), 'force') === upTo(20));
 check('shrines: a plain number still caps every shrine', ['force', 'tempo', 'spirit', 'rarity', 'scholar'].every((s) => ids(cands({}, { cap: S.parseCap('2') }), s) === '1,2'));
 check('shrines: --shrine-cap parses the per-shrine form; a bad level or an unknown shrine throws', JSON.stringify(S.parseCap('tempo=5,force=0')) === '{"tempo":5,"force":0}' && JSON.stringify(S.parseCap({ tempo: '5', force: '' })) === '{"tempo":5}' && ['tempo=-1', 'temp=5', 'tempo=', 'tempo=1.5'].every((v) => { try { S.parseCap(v); return false; } catch { return true; } }));
 check('runner: per-shrine shrineCap is passed as --shrine-cap slug=level pairs', R.buildArgs({ setups: party, levers: ['shrines'], shrineCap: { tempo: 5, force: 0 } }, tmp).join(' ').includes('--shrine-cap tempo=5,force=0'));

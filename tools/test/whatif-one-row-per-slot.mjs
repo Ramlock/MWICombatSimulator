@@ -1,7 +1,8 @@
-// Test: one row per equipment slot in the what-if result (tools/whatif/oneperslot.mjs), a cheaper item that gains, and the one more check at the limit
+// Test: one row per equipment slot, house room and guild shrine in the what-if result (tools/whatif/oneperslot.mjs), a cheaper item that gains, and the one more check at the limit
 // (tools/whatif/nearpick.mjs). (1) The pure functions. (2) Whole searches (core.mjs main) on the synthetic pool with known gains. Generic players and prices.
 // Usage: node tools/test/run-tests.mjs whatif-one-row-per-slot.mjs [--pure]        --pure: part (1) alone, a second. Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -53,8 +54,35 @@ const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
     add([m('A', equip('A', 'feet', 'plain', 0), -200, 5)], { 'A:legs': buy(70), 'B:feet': buy(240) });
     v = view();
     check('back to the item owned: nothing is left to buy, the row goes', v.rows.length === 3 && !v.out.some((x) => /A feet/.test(x.desc)) && agree(v.rows));
-    check('other changes are never joined', rowsOf([1, 2].map(() => ({ ops: [{ op: 'house', player: 'A', room: '/house_rooms/dojo', delta: 1 }], purchases: {}, members: [m('A', [{ op: 'house', player: 'A', room: '/house_rooms/dojo', delta: 1 }], 5, 1, 'house')] })), party, applyOps).length === 2);
+    check('other changes are never joined', rowsOf([1, 2].map(() => ({ ops: [{ op: 'level', player: 'A', skill: 'magic', delta: 1 }], purchases: {}, members: [m('A', [{ op: 'level', player: 'A', skill: 'magic', delta: 1 }], 5, 1, 'level')] })), party.map((s) => ({ ...s, player: { ...s.player, magicLevel: 1 } })), applyOps).length === 2);
     check('readings added up: the errors as the root of the squares', near(addUp([R(1), R(2)]).se, Math.sqrt(18)) && addUp([{ gain: 1, se: 1 }]).buyerNet === undefined);
+}
+{
+    // House rooms and guild shrines: a later pick on one already raised joins its row. Player A owns dojo 4 and tempo 2.
+    const DOJO = '/house_rooms/dojo', GYM = '/house_rooms/gym', buff = (s) => `/guild_buffs/${s}_combat`, FIVE = ['force', 'tempo', 'spirit', 'rarity', 'scholar'];
+    const party = ['A', 'B'].map((name) => ({ name, houseRooms: { [DOJO]: 4 }, guildCombatBuffLevels: { tempo: 2 }, player: { equipment: [] } }));
+    const R = (g) => ({ gain: g, se: 3, buyerNet: g, buyerNetSe: 4 }), split = (n) => ({ tokens: n, tokenCoin: 2 * n, tokenValue: 2, creditsCoin: 10 * n, creditsTokens: 3 * n });
+    const pick = (player, kind, desc, ops, cost, gain, more = {}) => ({ id: desc, desc, player, kind, ops, cost, spend: cost, costPath: kind === 'house' ? 'house upgrade' : 'guild shrine', note: '', reading: R(gain), ...more });
+    const room = (p, r, delta, cost, gain) => pick(p, 'house', `${r} +${delta}`, [{ op: 'house', player: p, room: r, delta }], cost, gain);
+    const shrine = (p, slugs, delta, cost, gain) => pick(p, 'shrine', `${slugs} +${delta}`, slugs.map((s) => ({ op: 'shrine', player: p, buff: buff(s), delta })), cost, gain, { shrineSplit: split(cost / 10) });
+    const view = (...sets) => {
+        const log = sets.map((x) => [x].flat()).map((members) => ({ ops: members.flatMap((x) => x.ops), purchases: {}, members })), rows = rowsOf(log, party, applyOps), steps = log.map((e, i) => ({ id: 'step' + i, desc: e.members.map((x) => x.desc).join(' + '), cost: e.members.reduce((a, x) => a + x.cost, 0) }));
+        const out = resultRows(rows, steps, { n: 2, zero: { A: 0, B: 0 }, paybackDays: (c, g) => (c > 0 && g > 0 ? c / g : null), readingOf: () => null, stale: (i) => rows[i].merged });
+        const levels = (ops) => JSON.stringify(applyOps(party, ops).map((s) => [s.houseRooms, FIVE.map((x) => s.guildBuffs?.[buff(x)] ?? s.guildCombatBuffLevels[x] ?? 0)]));
+        return { out, descs: out.map((x) => x.desc).join(' | '), same: levels(rows.flatMap(rowOps)) === levels(log.flatMap((e) => e.ops)), total: log.flatMap((e) => e.members).reduce((a, x) => a + x.cost, 0) };
+    };
+    let v = view(room('A', DOJO, 1, 100, 20), room('A', GYM, 1, 50, 9), room('A', DOJO, 1, 300, 30)), [a, b] = v.out;
+    check('a room twice: one row in the first one\'s place, from the level owned to the last, its op one step', v.out.length === 2 && a.desc === 'A Dojo 4 -> 6' && a.id === 'A:house:dojo=6' && a.kind === 'house' && a.mergedFrom.join() === '1,3' && a.ops.length === 1 && a.ops[0].delta === 2 && b.desc === GYM + ' +1' && v.same, JSON.stringify(v.out));
+    check('a room twice: every level paid once, the running cost ends at the total, the payback is the whole cost over the whole gain', a.cost === 400 && a.runningCost === 400 && b.runningCost === 450 && b.runningSpend.A === v.total && a.pending && near(a.payback, 400 / 50), JSON.stringify(v.out));
+    check('the same room of two players is two rows', view(room('A', DOJO, 1, 100, 20), room('B', DOJO, 1, 100, 20)).out.length === 2);
+    v = view(shrine('A', ['tempo'], 1, 200, 20), shrine('A', ['tempo'], 3, 900, 30)); [a] = v.out;
+    check('a shrine twice: one row from the level owned to the last, its cost and its split added up', v.out.length === 1 && a.desc === 'A tempo 2 -> 6' && a.id === 'A:shrine:tempo=6' && a.cost === 1100 && JSON.stringify(a.shrineSplit) === JSON.stringify(split(110)) && v.same, JSON.stringify(v.out));
+    v = view(shrine('A', FIVE, 1, 500, 20), room('A', DOJO, 1, 100, 5), shrine('A', ['force'], 2, 300, 30)); [a, b] = v.out;
+    check('all five shrines and then one: one row in the first one\'s place, no level shown or paid twice', v.out.length === 2 && a.cost === 800 && a.ops.length === 5 && a.shrineSplit.tokens === 80 && !a.members && a.desc.split(', ').length === 5 && a.desc.includes('force 0 -> 3') && a.desc.includes('tempo 2 -> 3') && a.desc.includes('scholar 0 -> 1') && b.runningCost === v.total && v.same, v.descs);
+    v = view(shrine('A', ['force'], 1, 100, 20), shrine('A', ['tempo'], 1, 200, 20), shrine('A', FIVE, 1, 500, 30)); [a] = v.out;
+    check('two shrines and then all five: one row for them all', v.out.length === 1 && a.mergedFrom.join() === '1,2,3' && a.cost === 800 && a.desc.includes('force 0 -> 2') && a.desc.includes('tempo 2 -> 4') && v.same, v.descs);
+    v = view([room('A', DOJO, 1, 100, 20), shrine('B', ['force'], 1, 200, 9)], room('A', DOJO, 2, 500, 30)); [a] = v.out;
+    check('a later pick on a room of a set joins it there, the set\'s shrine stays as it was', v.out.length === 1 && a.members.map((x) => x.desc).join(' | ') === `A Dojo 4 -> 7 | force +1` && a.members[0].cost === 600 && a.cost === 800 && v.same, JSON.stringify(v.out));
 }
 {
     const c = (id, out, v, more = {}) => ({ id, out, est: { v }, ...more }), rank = (a, b) => b.est.v - a.est.v;
@@ -98,6 +126,22 @@ const alike = (a, b) => JSON.stringify([a.result.steps, a.result.searchSteps, a.
     // The body and the legs accepted together, then the body one level more: one row, a set, the body in it bought once.
     const both = await runSynthetic(one([{ match: up('body', 1), loot: 60_000 }, { match: up('body', 2), loot: 75_000 }, { match: up('legs', 1), loot: 24_000 }], market), opts), [set] = both.result.steps;
     check('merged row: a later pick on a slot of a set joins the set, priced once, each of its changes measured again', both.result.steps.length === 1 && set.mergedFrom?.join() === '1,2' && set.members.length === 2 && near(set.cost, 1_960_000 - sold + 300_000) && near(set.gain, 99_000, 3000) && near(set.members[0].marginal.gainPerUser * both.result.partySize, 75_000, 3000) && near(set.members[1].marginal.gainPerUser * both.result.partySize, 24_000, 3000), say(both) + JSON.stringify(set.members));
+}
+{
+    // One search that picks a room twice and a shrine twice: what is shown, applied, paid, budgeted and paid back is the joined rows'.
+    const DOJO = '/house_rooms/dojo', FORCE = '/guild_buffs/force_combat', read = (f) => JSON.parse(fs.readFileSync(path.join(root, 'src/combatsimulator/data', f), 'utf8'));
+    const prices = Object.fromEntries([...Object.values(read('houseRoomDetailMap.json')[DOJO].upgradeCostsMap).flat().map((x) => x.itemHrid).filter((h) => h !== '/items/coin'), ...Object.values(read('itemDetailMap.json')).filter((it) => it.guildCreditConversions && it.hrid !== '/items/guild_token').map((it) => it.hrid)].map((h) => [h, { 0: { a: 1000, b: 900 } }]));
+    const ups = (op, field, per) => [1, 2].map((delta) => ({ match: { op, player: 'Alice', ...field, delta }, loot: per * delta }));
+    const base = one([...ups('house', { room: DOJO }, 400_000), ...ups('shrine', { buff: FORCE }, 300_000)], M(prices)), s = { ...base, players: [{ ...alice, houseRooms: { [DOJO]: 3 } }] };
+    const opts = { levers: 'houses,shrines', 'house-rooms': 'dojo', 'shrine-cap': 'force=2,tempo=0,spirit=0,rarity=0,scholar=0', 'max-steps': 4, 'max-payback': 0 }, run = await runSynthetic(s, opts), { steps, searchSteps, confirmation } = run.result;
+    const total = searchSteps?.reduce((a, x) => a + x.cost, 0), dojo = steps.find((x) => x.kind === 'house'), force = steps.find((x) => x.kind === 'shrine');
+    check('rooms and shrines: the search picks each twice, the result shows two rows from the level owned to the last', searchSteps?.length === 4 && steps.length === 2 && dojo?.desc === 'Alice Dojo 3 -> 5' && force?.desc === 'Alice force 0 -> 2', say(run));
+    check('rooms and shrines: both are measured again and show the gain of both levels', steps.every((x) => !x.pending && x.fresh?.seeds >= 16) && near(dojo.gain, 800_000, 5000) && near(force.gain, 600_000, 5000), say(run));
+    check('rooms and shrines: the total cost, the running cost and the payback are the rows\'', near(confirmation.cost, total) && near(steps.at(-1).runningCost, total) && near(steps.at(-1).runningSpend.Alice, total) && near(steps.reduce((a, x) => a + x.cost, 0), total) && steps.every((x) => near(x.payback, x.cost / x.buyerNet)), say(run));
+    const panel = await imp('src/whatif/panel.mjs'), { applyMeasured } = await imp('src/whatif/applyOps.mjs'), at = (n) => applyMeasured(s.players, s.players, panel.opsFor(run.result, 'steps:' + n))[0], was = applyOps(s.players, searchSteps.flatMap((x) => x.ops))[0];
+    check('rooms and shrines: Apply and the numbered setups give the rows\' levels, all of them the setup the search ended at', at(2).houseRooms[DOJO] === 5 && at(2).guildBuffs[FORCE] === 2 && was.houseRooms[DOJO] === 5 && was.guildBuffs[FORCE] === 2 && (steps[0] === dojo ? at(1).houseRooms[DOJO] === 5 && !at(1).guildBuffs?.[FORCE] : at(1).guildBuffs[FORCE] === 2 && at(1).houseRooms[DOJO] === 3), JSON.stringify([at(1).houseRooms, at(2).houseRooms, at(2).guildBuffs]));
+    const exact = await runSynthetic({ ...s, budgets: { Alice: total } }, opts), tight = await runSynthetic({ ...s, budgets: { Alice: total - 1 } }, opts);
+    check('rooms and shrines: a budget of exactly the rows\' cost takes them all, one Coin less does not', near(exact.result.confirmation.cost, total) && exact.result.steps.length === 2 && tight.result.confirmation.cost <= total - 1, say(tight));
 }
 {
     // Another item for the legs, cheaper than the owned ones sell for: one gains, one loses. The owned item one level down is never offered.

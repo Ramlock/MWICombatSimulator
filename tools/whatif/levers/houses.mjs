@@ -3,7 +3,7 @@
 // ({ id, kind, groups, player, monotone, desc, ops, cost: { cost, known, path, note } }); the optimizer's own runs
 // measure every gain. Costs are buy-side only (buying pays no market tax).
 //
-// - houses: each room +1..+N (--house-up 2), up to the game's top level. Cost = the sum of the game's upgradeCostsMap
+// - houses: each room at every level from the next one to the game's top (--house-up N: +1..+N only). Cost = the sum of the game's upgradeCostsMap
 //   for each level crossed (houseRoomDetailMap.json): coin at face value, every item at its +0 ask. Rooms:
 //   --house-rooms combat (default: rooms whose usableInActionTypeMap holds combat), all, or a comma list of room
 //   names (dojo,gym). Every room also carries global wisdom and rare find, which apply in combat.
@@ -58,12 +58,17 @@ export function roomsFor(spec) {
     return String(spec).split(',').map((x) => (x.startsWith('/') ? x : '/house_rooms/' + x.trim())).map((h) => { if (!houseRoomDetailMap[h]) throw new Error('unknown house room ' + h); return h; });
 }
 
-export function houseCands(setup, p, { rooms = COMBAT_ROOMS, maxUp = 2, buy }) {
+export const roomLevel = (setup, room) => Number(setup.houseRooms?.[room] || 0);
+// A room raised from one level to another, as a change: a candidate's, and a row's that stands for several picks (oneperslot.mjs).
+export const roomChange = (p, room, from, to) => ({ id: `${p}:house:${short(room)}=${to}`, desc: `${p} ${houseRoomDetailMap[room].name} ${from} -> ${to}`, ops: [{ op: 'house', player: p, room, delta: to - from }] });
+
+// maxUp: the most levels above the one owned; without it, every level up to the top.
+export function houseCands(setup, p, { rooms = COMBAT_ROOMS, maxUp = Infinity, buy }) {
     const out = [];
     for (const room of rooms) {
-        const from = Number(setup.houseRooms?.[room] || 0), top = roomMaxLevel(room);
+        const from = roomLevel(setup, room), top = roomMaxLevel(room);
         for (let d = 1; d <= maxUp && from + d <= top; d++) {
-            out.push({ id: `${p}:house:${short(room)}=${from + d}`, kind: 'house', groups: [`${p}:house:${short(room)}`], player: p, monotone: true, desc: `${p} ${houseRoomDetailMap[room].name} ${from} -> ${from + d}`, ops: [{ op: 'house', player: p, room, delta: d }], cost: roomUpgradeCost(room, from, from + d, buy) });
+            out.push({ ...roomChange(p, room, from, from + d), kind: 'house', groups: [`${p}:house:${short(room)}`], player: p, monotone: true, cost: roomUpgradeCost(room, from, from + d, buy) });
         }
     }
     return out;
@@ -188,7 +193,7 @@ export function upgradeCands(setup, p, levers, { arg, pricer, ex, base = setup, 
     if (bounds) once(p + ':abilitylevels', `warning: ${p}: ${bounds} of ${levels.length} ability-level rows cost an upper bound (no exporter experience for ${p} at that level; pass --export with ${p}'s export)`);
     if (levers.has('books') && !learned) once(p + ':books', `warning: ${p}: no book candidates generated; books need the exporter's learned-ability list for ${p} (--export with ${p}'s export)`);
     return [
-        ...(levers.has('houses') ? houseCands(setup, p, { rooms: roomsFor(arg('house-rooms', 'combat')), maxUp: Number(arg('house-up', 2)), buy }) : []),
+        ...(levers.has('houses') ? houseCands(setup, p, { rooms: roomsFor(arg('house-rooms', 'combat')), maxUp: Number(arg('house-up', Infinity)), buy }) : []),
         ...levels,
         ...(levers.has('books') ? bookCands(setup, p, { levels: nums(arg('book-levels', null), [1]), buy, learned, base, onDrop }) : []),
     ];

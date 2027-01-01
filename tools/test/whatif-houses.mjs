@@ -38,6 +38,15 @@ const setup = { name: 'P', player: { intelligenceLevel: 60, magicLevel: 50, stam
 const hc = H.houseCands(setup, 'P', { rooms: ['/house_rooms/dojo', '/house_rooms/gym'], maxUp: 2, buy: flat });
 check(hc.map((c) => c.id).join() === 'P:house:dojo=8,P:house:gym=3,P:house:gym=4', 'house candidates: +1, +2, never past the top level');
 check(hc.every((c) => c.monotone && c.kind === 'house') && hc[2].cost.cost === byHand('/house_rooms/gym', 2, 4), 'house candidates are monotone and costed from their own level');
+const every = H.houseCands(setup, 'P', { rooms: ['/house_rooms/dojo', '/house_rooms/gym'], buy: flat });
+check(every.map((c) => c.id.split(':house:')[1]).join() === 'dojo=8,gym=3,gym=4,gym=5,gym=6,gym=7,gym=8', 'house candidates: without --house-up, every level from the next one to the game\'s top, none above it');
+check(every.slice(1).every((c, i) => c.ops[0].delta === i + 1 && c.cost.cost === byHand('/house_rooms/gym', 2, 3 + i) && c.desc === `P ${rooms['/house_rooms/gym'].name} 2 -> ${3 + i}`), 'house candidates: each level costs every level crossed, and its desc and op go from the level owned');
+const entry = H.upgradeCands(setup, 'P', new Set(['houses']), { arg: (n, d) => (n === 'house-rooms' ? 'gym' : d), pricer: { buy: () => ({ cost: 10 }) } });
+check(entry.length === 6, 'the optimizer entry: every level without --house-up');
+// An item that only some levels ask for, with no seller: those levels and the ones above them have no price, the ones below keep theirs.
+const gymAt = (L) => rooms['/house_rooms/gym'].upgradeCostsMap[L].map((x) => x.itemHrid), rare = gymAt(6).find((h) => h !== '/items/coin' && ![3, 4, 5].some((L) => gymAt(L).includes(h)));
+const short1 = H.houseCands(setup, 'P', { rooms: ['/house_rooms/gym'], buy: (h) => (h === rare ? Infinity : 10) });
+check(!!rare && short1.map((c) => c.cost.known).join() === 'true,true,true,false,false,false' && short1.slice(3).every((c) => c.cost.note === 'no seller: ' + rare.split('/').pop()), 'a room without a seller for one of its items: the levels below still have a price, the others name the item');
 check(applyOps([setup], hc[2].ops)[0].houseRooms['/house_rooms/gym'] === 4 && applyOps([setup], hc[0].ops)[0].houseRooms['/house_rooms/dojo'] === 8, 'house op raises the room');
 
 // ---- Ability levels and books ----

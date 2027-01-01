@@ -564,7 +564,7 @@
             "endedByUserDuring": "ended by you during round {{n}}, its finished runs kept",
             "acceptedAsIs": "accepted as is",
             "setMarginals": "Accepted together. Each one's own gain (the set against the set without it), per user per day:",
-            "mergedTip": "Bought once: the search changed this slot in its steps {{steps}}, and only the last item is bought.",
+            "mergedTip": "Bought once: the search changed this in its steps {{steps}}, and the row goes straight from what you have to the last of them.",
             "pendingTip": "Its gain is the sum of those steps until it is measured again, before the final confirmation.",
             "setCost": "Cost of the whole step: {{cost}}",
             "leftOutWhy": {"sep": ", ", "col": "Why it was left out", "style": "{{only}} only; {{who}}'s style is {{own}}", "element": "{{only}} only; {{who}} deals {{own}}", "penalty": "lowers {{stats}}", "defense": "made for {{skill}}, no {{own}} stat", "buffs": "raises only {{stats}}, which {{who}} does not use", "heal": "heals; only mages are offered heals", "tank": "a tank buff ({{stats}}); {{who}} uses none"},

@@ -18,6 +18,7 @@ const scenario = loadScenario(path.join(root, 'tools/test/synthetic/scenario.jso
 const one = (setup, effects, market = {}, more = {}) => ({ ...scenario, players: [{ ...alice, ...setup }], budgets: { Alice: 1e9 }, effects, market: { ...scenario.market, marketData: { ...scenario.market.marketData, ...market } }, ...more,
     model: { ...scenario.model, lootPerDay: 5_000_000, lootSd50: 3000, supplies: { Alice: 100_000 }, suppliesSd50: 500, need: { Alice: scenario.model.need.Alice } } });
 const descs = (r) => r.result.steps.map((s) => s.desc).join(' | ');
+const taken = (r) => (r.result.searchSteps ?? r.result.steps).map((s) => /(\d+) -> (\d+)$/.exec(s.desc)?.slice(1).join('>')).join(); // the steps as the search took them: the result shows one row per room and shrine
 const levels = (op, field, to, per) => Array.from({ length: to }, (_, i) => ({ match: { op, player: 'Alice', ...field, delta: i + 1 }, loot: per * (i + 1) }));
 
 {
@@ -25,15 +26,17 @@ const levels = (op, field, to, per) => Array.from({ length: to }, (_, i) => ({ m
     const DOJO = '/house_rooms/dojo', costs = data('houseRoomDetailMap.json')[DOJO].upgradeCostsMap;
     const market = Object.fromEntries(Object.values(costs).flat().filter((x) => x.itemHrid !== '/items/coin').map((x) => [x.itemHrid, { 0: { a: 1000, b: 900 } }]));
     const r = await runSynthetic(one({ houseRooms: { [DOJO]: 3 } }, levels('house', { room: DOJO }, 3, 400_000), market), { levers: 'houses', 'house-rooms': 'dojo', 'max-steps': 3 });
-    check('house: 3 to 4, then 4 to 5, then 5 to 6, a level a step', r.result.steps.map((s) => /(\d+) -> (\d+)$/.exec(s.desc)?.slice(1).join('>')).join() === '3>4,4>5,5>6', descs(r));
-    check('house: the three steps have three ids', new Set(r.result.steps.map((s) => s.id)).size === 3, r.result.steps.map((s) => s.id).join());
+    check('house: 3 to 4, then 4 to 5, then 5 to 6, a level a step', taken(r) === '3>4,4>5,5>6', taken(r));
+    check('house: the three steps have three ids', new Set(r.result.searchSteps.map((s) => s.id)).size === 3, r.result.searchSteps.map((s) => s.id).join());
+    check('house: the three are one row in the result', r.result.steps.length === 1 && / 3 -> 6$/.test(r.result.steps[0].desc), descs(r));
 }
 {
-    // Force at 0, the guild's shrine at 3: the jumps +1, +2 and up to the cap.
+    // Force at 0, the guild's shrine at 3: the levels 1, 2 and 3.
     const FORCE = '/guild_buffs/force_combat', items = data('itemDetailMap.json');
     const market = Object.fromEntries(Object.values(items).filter((it) => it.guildCreditConversions && it.hrid !== '/items/guild_token').map((it) => [it.hrid, { 0: { a: 1000, b: 900 } }]));
     const r = await runSynthetic(one({}, levels('shrine', { buff: FORCE }, 3, 400_000), { ...market, ...scenario.market.marketData }), { levers: 'shrines', 'shrine-cap': 'force=3,tempo=0,spirit=0,rarity=0,scholar=0', 'max-steps': 3 });
-    check('shrine: 0 to 1, then 1 to 2, then 2 to 3, a level a step', r.result.steps.map((s) => /(\d+) -> (\d+)$/.exec(s.desc)?.slice(1).join('>')).join() === '0>1,1>2,2>3', descs(r));
+    check('shrine: 0 to 1, then 1 to 2, then 2 to 3, a level a step', taken(r) === '0>1,1>2,2>3', taken(r));
+    check('shrine: the three are one row in the result', r.result.steps.length === 1 && / force 0 -> 3$/.test(r.result.steps[0].desc), descs(r));
 }
 {
     // The worn helmet's next level looks good on the search seeds and fails its check. Then another helmet is bought at +4, and ITS next level is worth buying.

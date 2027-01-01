@@ -5,9 +5,9 @@
 //   (guildLevels, src/guildLevels.mjs). Each shrine's level in the guild caps its own buff: `cap` (--shrine-cap), either one number
 //   for every shrine (the older form) or one level per shrine keyed by its slug ("tempo=5,force=0"; a shrine left out = the game's
 //   maximum); empty = the game's maximum for all. Never above the buff's own top level.
-// - Jumps: `steps` (--shrine-steps, a list, default 1,2,3,cap): each entry is a number of levels or `cap` (straight to the cap); a jump
-//   past the cap is not offered, and two entries reaching the same level give one candidate. The rows of one buff are alternatives
-//   (one group).
+// - Levels tried: every one from the next to the cap. With `steps` (--shrine-steps, a list such as 1,2,cap) only those jumps: each
+//   entry is a number of levels or `cap` (straight to the cap); a jump past the cap is not offered, and two entries reaching the
+//   same level give one candidate. The rows of one buff are alternatives (one group).
 // - All five: per player, one row "all five combat buffs +1" and one "all five up to the cap" (`allFive`), each the sum of its parts;
 //   a buff that cannot move is left out, and the row is not offered when fewer than two buffs can move. It touches every buff group,
 //   so after it is taken the single rows are rebuilt from the new levels. Only this lever has a combined row.
@@ -78,10 +78,9 @@ export function shrineCost(buff, from, to, routes, token) {
     return { cost: creditsCoin + tokenCoin, known: true, path: 'guild shrine', note: '', split: { tokens, tokenCoin, tokenValue: token.coin, creditsCoin, creditsTokens: Number.isFinite(creditsTokens) ? creditsTokens : null } };
 }
 
-// The jump list: numbers and `cap` (a string, or a list from a command line "1,2,cap").
-export const DEFAULT_STEPS = [1, 2, 3, 'cap'];
-export function parseSteps(v, def = DEFAULT_STEPS) {
-    if (v === null || v === undefined || v === true || v === '') return def;
+// The jump list: numbers and `cap` (a string, or a list from a command line "1,2,cap"); null (none given) = every level.
+export function parseSteps(v) {
+    if (v === null || v === undefined || v === true || v === '') return null;
     const list = (Array.isArray(v) ? v : String(v).split(',')).map((x) => String(x).trim()).filter(Boolean).map((x) => (x === 'cap' ? 'cap' : Number(x)));
     if (!list.length || list.some((x) => x !== 'cap' && !(Number.isInteger(x) && x >= 1))) throw new Error('--shrine-steps: whole numbers of 1 or more, or cap (e.g. 1,2,cap)');
     return list;
@@ -105,36 +104,49 @@ export function parseCap(v) {
 // The cap of one shrine under a parsed cap: Infinity = none.
 export const capOf = (cap, slug) => (cap === null || cap === undefined ? Infinity : typeof cap === 'number' ? cap : cap[slug] ?? Infinity);
 
+// The split of several shrine costs together (null = one of them has no route for its tokens).
+export function sumSplits(splits) {
+    const add = (k) => splits.reduce((a, s) => (a === null || s[k] === null ? null : a + s[k]), 0);
+    return { tokens: add('tokens'), tokenCoin: add('tokenCoin'), tokenValue: splits[0].tokenValue, creditsCoin: add('creditsCoin'), creditsTokens: add('creditsTokens') };
+}
+
 // The sum of several costs (the all-five rows): one Coin figure and one split, unknown when any part is.
 function sumCosts(parts) {
     const bad = parts.find((c) => !c.known);
     if (bad) return { ...bad };
-    const add = (k) => parts.reduce((a, c) => (a === null || c.split[k] === null ? null : a + c.split[k]), 0);
-    return { cost: parts.reduce((a, c) => a + c.cost, 0), known: true, path: 'guild shrine', note: '', split: { tokens: add('tokens'), tokenCoin: add('tokenCoin'), tokenValue: parts[0].split.tokenValue, creditsCoin: add('creditsCoin'), creditsTokens: add('creditsTokens') } };
+    return { cost: parts.reduce((a, c) => a + c.cost, 0), known: true, path: 'guild shrine', note: '', split: sumSplits(parts.map((c) => c.split)) };
+}
+
+// Shrine buffs raised together, as one change: a candidate's, and a row's that stands for several picks (oneperslot.mjs). raised: [{ buff, from, to }].
+const slugOf = (buff) => short(guildBuffDetailMap[buff].shrineHrid);
+export function shrineChange(p, raised) {
+    const at = raised.map((b) => ({ ...b, slug: slugOf(b.buff) }));
+    return { id: `${p}:shrine:${at.length === 1 ? `${at[0].slug}=${at[0].to}` : `all=${at.map((b) => b.slug + b.to).join('/')}`}`,
+        desc: `${p} ${at.map((b) => `${b.slug} ${b.from} -> ${b.to}`).join(', ')}`, ops: at.map((b) => ({ op: 'shrine', player: p, buff: b.buff, delta: b.to - b.from })) };
 }
 
 const routeMemo = new WeakMap(); // pricer -> { routes, token }: one scan of the item table per price snapshot
-export function shrineCands(setup, p, { pricer, cap = null, steps = DEFAULT_STEPS, allFive = true }) {
+export function shrineCands(setup, p, { pricer, cap = null, steps = null, allFive = true }) {
     if (!routeMemo.has(pricer)) { const routes = creditRoutes((h) => pricer.buy(h, 0).cost); routeMemo.set(pricer, { routes, token: tokenValue(routes) }); }
     const { routes, token } = routeMemo.get(pricer);
     const out = [], info = [];
     for (const buff of COMBAT_BUFFS) {
-        const slug = short(guildBuffDetailMap[buff].shrineHrid), from = buffLevel(setup, buff), top = Math.min(buffMaxLevel(buff), capOf(cap, slug));
+        const slug = slugOf(buff), from = buffLevel(setup, buff), top = Math.min(buffMaxLevel(buff), capOf(cap, slug));
         info.push({ buff, from, top, slug });
-        const tos = [...new Set(steps.map((d) => (d === 'cap' ? top : from + d)))].filter((to) => to > from && to <= top).sort((a, b) => a - b);
+        const tos = [...new Set(steps ? steps.map((d) => (d === 'cap' ? top : from + d)) : Array.from({ length: Math.max(top - from, 0) }, (_, i) => from + 1 + i))].filter((to) => to > from && to <= top).sort((a, b) => a - b);
         for (const to of tos) {
-            out.push({ id: `${p}:shrine:${slug}=${to}`, kind: 'shrine', groups: [`${p}:shrine:${slug}`], player: p, monotone: true, desc: `${p} ${slug} ${from} -> ${to}`, ops: [{ op: 'shrine', player: p, buff, delta: to - from }], cost: shrineCost(buff, from, to, routes, token) });
+            out.push({ ...shrineChange(p, [{ buff, from, to }]), kind: 'shrine', groups: [`${p}:shrine:${slug}`], player: p, monotone: true, cost: shrineCost(buff, from, to, routes, token) });
         }
     }
     if (allFive) {
         const seen = new Set(); // one level below every cap the two rows are one change
         for (const target of [(b) => b.from + 1, (b) => b.top]) {
             const parts = info.map((b) => ({ ...b, to: target(b) })).filter((b) => b.to > b.from && b.to <= b.top);
-            const id = `${p}:shrine:all=${parts.map((b) => b.slug + b.to).join('/')}`;
-            if (parts.length < 2 || seen.has(id)) continue;
-            seen.add(id);
-            out.push({ id, kind: 'shrine', groups: info.map((b) => `${p}:shrine:${b.slug}`), player: p, monotone: true,
-                desc: `${p} ${parts.map((b) => `${b.slug} ${b.from} -> ${b.to}`).join(', ')}`, ops: parts.map((b) => ({ op: 'shrine', player: p, buff: b.buff, delta: b.to - b.from })),
+            if (parts.length < 2) continue;
+            const change = shrineChange(p, parts);
+            if (seen.has(change.id)) continue;
+            seen.add(change.id);
+            out.push({ ...change, kind: 'shrine', groups: info.map((b) => `${p}:shrine:${b.slug}`), player: p, monotone: true,
                 cost: sumCosts(parts.map((b) => shrineCost(b.buff, b.from, b.to, routes, token))) });
         }
     }
