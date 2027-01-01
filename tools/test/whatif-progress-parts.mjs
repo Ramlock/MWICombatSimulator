@@ -496,6 +496,13 @@ for (const l of ['en', 'pt', 'zh']) check(`strings: ${l} has every progress key`
     check('a row of a stage with no stage fields (the confirmation) has no round', !('round' in createParts(plan).sync({ stage: 'confirmation', runsPlanned: 1, runsDone: 0 }).at(-1)));
 }
 check('core: no picksLeftOut field (a winner its check left out is named on its row, checkFailed)', !read('tools/whatif/core.mjs').includes('picksLeftOut') && !read('tools/whatif/progress.mjs').includes('picksLeftOut'));
+{
+    // The charms stage: one row before the screen, its runs counted while it runs, its time left on hover; no row in a search without it.
+    const c = createParts({ ...plan, charms: true }), wait = c.sync({ stage: 'probe' }), on = c.sync({ stage: 'charms', runsPlanned: 200, runsDone: 50, etaSeconds: 300 }), next = c.sync({ stage: 'screen', runsPlanned: 100, runsDone: 1 });
+    check('charms: one row before the screen; waits, runs, is done once the screen starts', wait[0].kind === 'charms' && wait[0].state === 'waiting' && wait[1].kind === 'screen' && on.filter((p) => p.kind === 'charms').length === 1 && on[0].state === 'running' && next[0].state === 'done' && next[1].state === 'running' && !createParts(plan).sync({ stage: 'probe' }).some((p) => p.kind === 'charms'), kinds(next));
+    const row = partRows(panel.renderProgress({ state: 'running', progress: { parts: on } }, t))[0];
+    check('charms: the row reads Charms, 50 / 200, with its time left on hover', row.label.trim() === 'Charms' && row.runs === '50 / 200' && row.stTip.includes('left') && row.tip.length > 0, JSON.stringify([row.label, row.runs, row.stTip]));
+}
 check('strings: placeholders match across languages', keys.every((k) => ['pt', 'zh'].every((l) => (locales[l].progress[k].match(/\{\{\w+\}\}/g) || []).sort().join() === (locales.en.progress[k].match(/\{\{\w+\}\}/g) || []).sort().join())));
 const ptHtml = panel.renderProgress({ state: 'running', progress: { parts: [{ kind: 'step', index: 2, state: 'running', runsPlanned: 4, runsDone: 1, etaSeconds: 9 }] } }, tIn('pt'));
 check('strings: pt renders without a missing key', !ptHtml.includes('#'), ptHtml);

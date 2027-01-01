@@ -1174,6 +1174,8 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // An ability loadout's step (s.loadout) was bought the same way.
         // A charm's step (kind 'charm'): the levels it brings, and on hover how its payback day was measured.
         const charmStep = (s) => charmMarks(s.book, t, names) + help(esc(t('charms.stepTip', { days: limitText }) + (Number.isFinite(s.book.paybackLow) && s.payback > 0 ? ' ' + t('charms.stepRange', { low: paybackText(s.book.paybackLow, t, true), high: Number.isFinite(s.book.paybackHigh) ? paybackText(s.book.paybackHigh, t, true) : t('charms.never') }) : '') + (s.book.levelStart ? ' ' + t('charms.levelStart') : '')));
+        // Its gain: the mean a day over the days looked at, from the same check (on the day bought it is 0), marked as a mean. Its payback is the check's own.
+        const charmGains = (s) => { const days = s.book.limit, pm = Number.isFinite(s.book.sumErr) ? s.book.sumErr / days : null; return '<td class="num">—</td>' + gainCell(s.book.sum / days, pm, t, null, ` <span class="whatif-dim" data-charm-mean title="${esc(t('charms.meanTip', { days: limitText }))}">${esc(t('charms.mean'))}</span>`); };
         const bookStep = (s) => (s.kind === 'charm' && s.book ? charmStep(s) : s.book || s.loadout ? bookMarks(s.book, t) + help(esc(t((s.book ? 'books.' : 'loadout.') + (s.versus != null ? 'stepTip' : 'stepTipAlone'), { versus: paybackText(s.versus, t, true) }))) : '');
         // One purchase per slot: a row that took several steps of the search says which, and that its gain is their sum until it is measured again.
         const mergedNote = (s) => (s.mergedFrom?.length > 1 ? help(esc(t('result.mergedTip', { steps: s.mergedFrom.join(', ') }) + (s.pending ? ' ' + t('result.pendingTip') : ''))) : s.pending ? help(esc(t('result.pendingTip'))) : '');
@@ -1182,9 +1184,10 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
             const end = s.soFar ? `<td>${chip(esc(t('result.soFar')), 'whatif-st-running', esc(t('result.soFarRowTip')))}</td>`
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
             const num1 = `<td>${s.soFar ? '' : i + 1}</td>`, marks = `${s.acceptedAsIs ? asIsMark(t) : ''}${bookStep(s)}${mergedNote(s)}`;
-            const gains = s.rough ? roughCell(roughFig(s.gainPerUser, s.pmPerUser) + waveUnit(s, t)) + roughCell(goalExp || byWave(s) ? '—' : roughFig(s.buyerNet, s.buyerNetPm)) : gainCells(s, goalExp, t, floor, true);
+            const charm = s.kind === 'charm' && Number.isFinite(s.book?.sum) && s.book.limit > 0;
+            const gains = charm ? charmGains(s) : s.rough ? roughCell(roughFig(s.gainPerUser, s.pmPerUser) + waveUnit(s, t)) + roughCell(goalExp || byWave(s) ? '—' : roughFig(s.buyerNet, s.buyerNetPm)) : gainCells(s, goalExp, t, floor, true);
             const runs = stepCells(result, s, t);
-            const pays = s.rough ? roughCell(paybackCell(s, t)) : paybackTd(s, goalExp, t, true, floor);
+            const pays = charm ? `<td class="num">${paybackCell(s, t)}</td>` : s.rough ? roughCell(paybackCell(s, t)) : paybackTd(s, goalExp, t, true, floor);
             if (Array.isArray(s.members) && s.members.length > 1) return setRows(s, { cls, num1, marks, gains: gains + runs, pays, end });
             return `<tr${cls}>${num1}<td>${esc(s.player)}</td><td class="chg">${shown(s)}${marks}</td>${gains}${runs}<td class="num">${costCell(s)}</td>${pays}` + (s.soFar && !s.costPath ? '<td></td>' : pathCell(s, t)) + end + '</tr>';
         };
@@ -1231,7 +1234,8 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
                 const payback = free ? esc(t('result.noCost')) : paybackCell({ payback: confirmedPayback(b.payback), costBound: bound }, t, [b.gain, b.pm], floor);
                 return `<tr><td>${esc(p)}</td>${gainCell(b.gain, b.pm, t, floor)}<td class="num${free ? ' whatif-free' : ''}">${payback}</td><td class="small">${supplyNote(c, p, t, c.pmPerUser, floor)}</td></tr>`;
             }).join('');
-            L.push(`<table class="table table-sm whatif-table whatif-confirm" data-confirm="players"><thead><tr><th>${esc(t('col.player'))}</th><th class="num">${esc(t('result.gainPerDay'))}</th><th class="num">${esc(t('result.paysBackIn'))}</th><th></th></tr></thead><tbody>${body}</tbody></table>`);
+            L.push(`<table class="table table-sm whatif-table whatif-confirm" data-confirm="players"><thead><tr><th>${esc(t('col.player'))}</th><th class="num">${esc(t('result.gainPerDay'))}</th><th class="num">${esc(t('result.paysBackIn'))}</th><th></th></tr></thead><tbody>${body}</tbody></table>` +
+                ((result.steps || []).some((s) => s.kind === 'charm') ? `<div class="mb-1 small whatif-dim" data-charms-apart>${esc(t('charms.notInTotal'))}</div>` : ''));
         }
         else if (!goalExp && !waves) L.push(`<div class="mb-1 small whatif-dim">${esc(t('result.oldSplit'))}</div>`);
     }

@@ -72,7 +72,7 @@ export const charmChange = ({ cost, now, then, xp, gains }) => ({
 // Resolves to null on a stop, else { row, others, gains, again }:
 // - row: the charm to buy (null: none), with `check` for confirmCharm kept apart from it
 // - again(affordable): { row, check } chosen once more among those that fit, from the gains already measured (no runs), when the budget left no longer pays for `row`; null: none fits
-// - others: one row per skill, its best charm that is not taken, with `notTaken` (better, noPayback, overBudget)
+// - others: one row per skill, its best charm that is not taken, with `notTaken` (better, noGain, noPayback, overBudget)
 // - gains: by skill { perLevel, low, high, mark, knee, stop ('real' or 'false': a gain that seemed to stop, by the look past it), seeds, hours, states, xp, perHour }: what a level of it is worth a day (any other change that brings XP reads it)
 export async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit, measure, firstHours, fullHours, margin = 2, max = undefined, affordable = () => true }) {
     const none = { row: null, check: null, again: () => null, others: [], gains: {} };
@@ -169,7 +169,7 @@ export async function charmsForPlayer({ player, setup, cands, per, xpNow = null,
     const others = [];
     for (const skill of new Set(cands.map((c) => c.skill))) {
         const mine = list.filter((x) => x.c.skill === skill && x !== best && !(best && best.c.skill === skill && affordable(x.cost))), top = mine.length ? mine.reduce((a, x) => (x.sum - x.cost > a.sum - a.cost ? x : a)) : null;
-        if (top) others.push({ ...rowOf(top), notTaken: !paysBack(top) ? 'noPayback' : !affordable(top.cost) ? 'overBudget' : 'better' });
+        if (top) others.push({ ...rowOf(top), notTaken: top.sum <= 0 ? 'noGain' : !paysBack(top) ? 'noPayback' : !affordable(top.cost) ? 'overBudget' : 'better' });
     }
     others.sort((a, b) => b.net - a.net);
     return { row, check, again, others, gains: Object.fromEntries(skills.map((s) => [s, { ...gains[s], xp: xp[s], perHour: now[s] ?? 0 }])) };

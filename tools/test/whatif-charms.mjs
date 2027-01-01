@@ -84,7 +84,7 @@ const bestBy = (worth, days, knee) => cands.map((c) => ({ c, sum: sumOf(c, worth
     check(Math.abs(Math.ceil(got.row.payback) - day) <= Math.max(3, 0.05 * day), `its payback is the day by hand (${got.row.payback.toFixed(1)}, ${day})`);
     check(got.row.skills.find((s) => s.skill === 'stamina').ahead < 0 && got.row.skills.find((s) => s.skill === 'melee').ahead > 0, 'the skill of the worn charm falls behind, the new one goes ahead');
     const order = got.others.map((o) => o.net);
-    check(got.others.every((o) => o.skill !== 'melee' && ['better', 'noPayback'].includes(o.notTaken)) && order.every((x, i) => i === 0 || x <= order[i - 1]), 'the best charm of each other skill is listed with its reason, the best first');
+    check(got.others.every((o) => o.skill !== 'melee' && ['better', 'noGain', 'noPayback'].includes(o.notTaken)) && order.every((x, i) => i === 0 || x <= order[i - 1]), 'the best charm of each other skill is listed with its reason, the best first');
     check(new Set(seen.filter((s) => s.ops.length).map((s) => s.ops[0].op)).size === 1 && seen.filter((s) => s.ops.length).every((s) => s.ops[0].op === 'level'), 'no run wears another charm: every state is a level of a skill');
     for (const s of Object.keys(got.gains)) check(Math.abs(got.gains[s].perLevel - worth[s]) <= 0.75 * (got.gains[s].high - got.gains[s].low), `gain per level of ${s}: the true one is within three errors`, JSON.stringify(got.gains[s]));
     const conf = (w, knee, c = { ...got.check }) => confirmCharm(c, { measure: fake({ worth: w, knee }), limit: 365, block: 16, max: 64, hours: 75 }), sure = { ...got.check };
@@ -102,7 +102,7 @@ const bestBy = (worth, days, knee) => cands.map((c) => ({ c, sum: sumOf(c, worth
 }
 {
     const seen = [], none = await stage({ worth: { melee: 300, attack: 300, stamina: 300, defense: 300, intelligence: 300 }, noise: 500, seen });
-    check(none.row === null && none.others.length === 5 && none.others.every((o) => o.notTaken === 'noPayback' && o.payback === null), 'no charm pays back: none is recommended, each skill\'s best one is listed with that reason');
+    check(none.row === null && none.others.length === 5 && none.others.every((o) => o.notTaken === (o.sum <= 0 ? 'noGain' : 'noPayback') && o.payback === null), 'no charm pays back: none is recommended, each skill\'s best one is listed with that reason');
     check(seen.every((s) => s.k === 16 && s.h === 75), 'nothing to decide: no runs past the first block', JSON.stringify(seen.at(-1)));
     const worn = await stage({ worth: { stamina: 300000 } });
     check(worn.row?.skill === 'stamina' && per(worn.row).stamina > per(null).stamina, 'the worn charm trains the skill that pays: a better one for the same skill', JSON.stringify(worn.row?.item));
@@ -126,8 +126,11 @@ const bestBy = (worth, days, knee) => cands.map((c) => ({ c, sum: sumOf(c, worth
     scen.request = { ...scen.request, levers: ['equip', 'charms'], 'max-steps': 4 };
     const run = await runSynthetic(scen), r = run.result, row = r.charms.find((x) => x.player === a), step = r.steps.find((s) => s.kind === 'charm');
     check(row?.skill === 'melee' && row.step > 0 && step?.player === a && step.payback === row.payback && r.steps[row.step - 1].kind === 'charm', 'search: the charm is a step of the plan, with the stage\'s payback', JSON.stringify([row, r.steps.map((s) => [s.desc, s.payback])]));
+    // The last check runs the setup on the day of buying, where a charm gains nothing: its cost is in the spend, and in no payback.
+    const cf = r.confirmation, rest = cf.runningSpend[a] - row.cost, by = cf.buyerByPlayer[a];
+    check(cf.charmSpend[a] === row.cost && cf.charmSpend[b] === 0 && near(by.payback ?? 0, rest > 0 && by.gain > 0 ? rest / by.gain : 0, 1e-9), 'search: the plan\'s own payback leaves the charm\'s cost out', JSON.stringify([cf.charmSpend, cf.runningSpend, by]));
     check(r.steps.filter((s) => s.kind === 'charm').length === 1 && [b, c].every((p) => !r.charms.some((x) => x.player === p && x.step)), 'search: one row for the player it pays for, none for the others', JSON.stringify(r.charms.map((x) => [x.player, x.desc, x.step, x.notTaken])));
-    check(r.charmsApart.some((x) => x.player === b && x.notTaken === 'noPayback') && /## Charms/.test(run.markdown) && run.markdown.includes('melee_charm'), 'search: the others are listed with their reason, in result.md too');
+    check(r.charmsApart.some((x) => x.player === b && ['noGain', 'noPayback'].includes(x.notTaken)) && /## Charms/.test(run.markdown) && run.markdown.includes('melee_charm'), 'search: the others are listed with their reason, in result.md too');
     // The first player's budget pays for the recommended charm or for a quicker change, not for both: the charm gives its place to one that fits.
     const tight = structuredClone(scen), at = tight.effects.find((e) => e.match.skill === 'melee');
     tight.players = tight.players.map((p) => withCharm(p, ['basic_stamina_charm', 0]));

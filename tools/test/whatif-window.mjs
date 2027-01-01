@@ -112,6 +112,15 @@ const rowsResult = (() => {
             out('Bob', 'head', 'crimson_helmet +0 -> umbral_hood +0', { styles: ['ranged'], elements: [] }, { style: 'melee', element: null, kind: 'slash' }), out('Cara', 'head', 'umbral_hood +3 -> crimson_helmet +3', { ...none, defenseOnly: true }, { style: 'ranged', element: null, kind: 'ranged' })] };
 })();
 let serveRows = false;
+// serveCharms: a plan with one charm and three left out (invented figures): the row's mean gain a day is 73M / 365 = 200k.
+let serveCharms = false;
+const charmRow = (name, payback, more) => ({ kind: 'charm', player: 'Player 1', slot: 'charm', item: `/items/basic_${name}_charm`, level: 0, skill: name, cost: 800000, path: 'buy', note: '', limit: 365, sum: 73e6, sumErr: 3.65e6, payback, levelStart: true, desc: `Player 1 charm advanced_stamina_charm +3 -> basic_${name}_charm +0`,
+    skills: [{ skill: 'stamina', perLevel: 6000, low: 5500, high: 6500, ahead: -41 }, { skill: name, perLevel: 12000, low: 11000, high: 13000, ahead: 41 }], ...more });
+const charmsResult = (() => {
+    const row = charmRow('defense', 16, { step: 1, paybackLow: 15, paybackHigh: 17 });
+    return { ...result, steps: [{ id: 'ch', player: 'Player 1', kind: 'charm', desc: row.desc, cost: row.cost, costPath: 'buy', note: '', payback: 16, gain: 0, se: 0, gainPerUser: null, sePerUser: null, buyerNet: 0, buyerNetSe: 0, accepted: true, ops: [{ op: 'equip', player: 'Player 1', slot: 'charm', item: row.item, level: 0 }], book: row }],
+        charms: [row], charmsApart: [charmRow('attack', 93, { notTaken: 'better' }), charmRow('intelligence', null, { notTaken: 'noPayback' }), charmRow('magic', null, { notTaken: 'noGain' })] };
+})();
 const bookStep = (id, desc, cost, payback, book, versus, ops) => ({ id, player: 'Player 1', desc, gain: 2600, se: 300, gainPerUser: null, sePerUser: null, buyerNet: 2600, buyerNetSe: 300, cost, payback, costPath: 'books', note: '', accepted: true, ops, book, versus });
 const booksResult = {
     ...result,
@@ -173,7 +182,7 @@ const server = http.createServer((req, res) => {
     if (/^\/api\/results\/[^/]+\/rounds$/.test(url.pathname)) { roundsFetches++; return send(res, 200, savedRounds); }
     if (url.pathname === '/api/results/search-stopped') return send(res, 200, stoppedReport());
     if (url.pathname === '/api/results/search-other') return send(res, 200, { ...result, request: otherRequest });
-    if (url.pathname.startsWith('/api/results/')) return send(res, 200, serveRows ? rowsResult : serveBooks ? booksResult : serveBig ? bigResult : serveOlder ? olderResult : serveTrigger ? withTrigger() : result);
+    if (url.pathname.startsWith('/api/results/')) return send(res, 200, serveRows ? rowsResult : serveCharms ? charmsResult : serveBooks ? booksResult : serveBig ? bigResult : serveOlder ? olderResult : serveTrigger ? withTrigger() : result);
     if (url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     const file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
     if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
@@ -320,7 +329,7 @@ try {
     const singleShown = await shownLevers();
     check('profit on a single monster: the window shows Abilities, Ability order and New abilities, and not the ability loadout', ['abilities', 'order', 'books'].every((id) => singleShown.split(',').includes(id)) && !singleShown.split(',').includes('loadout'), singleShown);
     await pickZone(await js(`[...document.getElementById('selectWhatIfZone').options].find((o) => o.dataset.planet === '1').value`));
-    check('profit on a planet: the window shows nine levers (foods and drinks apart, the ability loadout in place of abilities, order and books, shrines last), all ticked but the ones that need an export (disabled, unticked, with a reason); no pairs or skills box', await js(`[...document.querySelectorAll('#whatIfLevers .form-check:not([hidden]) input:not(#whatIfLever_places)')].map((i) => i.value).join() === 'equip,foods,drinks,owned,loadout,triggers,houses,abilitylevels,shrines' && document.getElementById('whatIfLever_shrines') && [...document.querySelectorAll('#whatIfShrineCaps input[data-shrine]')].every((i) => i.value === '') && document.getElementById('whatIfShrineCapsFrom').hidden && !document.getElementById('whatIfLever_pairs') && !document.getElementById('whatIfLever_skills') && [...document.querySelectorAll('#whatIfLevers input:not(#whatIfLever_places)')].filter((i) => !i.checked).map((i) => i.value).sort().join() === 'abilities,books,owned' && ['owned', 'abilities', 'books'].every((id) => document.getElementById('whatIfLever_' + id).disabled && document.getElementById('whatIfLever_' + id).title !== '')`), await js(`JSON.stringify([...document.querySelectorAll('#whatIfLevers input')].map((i) => [i.value, i.closest('.form-check').hidden ? 'hidden' : 'shown', i.checked, i.disabled, i.title !== ''].join(' ')))`));
+    check('profit on a planet: the window shows ten levers (foods and drinks apart, the ability loadout in place of abilities, order and books, then charms, shrines last), all ticked but the ones that need an export (disabled, unticked, with a reason); no pairs or skills box', await js(`[...document.querySelectorAll('#whatIfLevers .form-check:not([hidden]) input:not(#whatIfLever_places)')].map((i) => i.value).join() === 'equip,foods,drinks,owned,loadout,triggers,houses,abilitylevels,charms,shrines' && document.getElementById('whatIfLever_shrines') && [...document.querySelectorAll('#whatIfShrineCaps input[data-shrine]')].every((i) => i.value === '') && document.getElementById('whatIfShrineCapsFrom').hidden && !document.getElementById('whatIfLever_pairs') && !document.getElementById('whatIfLever_skills') && [...document.querySelectorAll('#whatIfLevers input:not(#whatIfLever_places)')].filter((i) => !i.checked).map((i) => i.value).sort().join() === 'abilities,books,owned' && ['owned', 'abilities', 'books'].every((id) => document.getElementById('whatIfLever_' + id).disabled && document.getElementById('whatIfLever_' + id).title !== '')`), await js(`JSON.stringify([...document.querySelectorAll('#whatIfLevers input')].map((i) => [i.value, i.closest('.form-check').hidden ? 'hidden' : 'shown', i.checked, i.disabled, i.title !== ''].join(' ')))`));
     await pickZone(windowZone);
     check('back on the single monster, the boxes are the ones it had', (await shownLevers()) === singleShown);
     check('the runner version is shown', await js(`document.getElementById('whatIfVersion').textContent.includes('test-runner')`));
@@ -476,7 +485,7 @@ try {
             ['zh', 'en'].every((l) => seen[l].want.every((k) => seen[l].keys.includes(k)) && seen[l].button === seen[l].wantButton) && seen.zh.want[0] !== seen.en.want[0], JSON.stringify(seen));
     }
     check('the request carries the party, budgets, levers, zone and tier', received && received.setups.length >= 1 && received.setups.some((s) => s.name === 'Player 1' && s.player) &&
-        received.budgets['Player 1'] === 1500000 && received.maxPayback === 365 && received.sure === 99 && received.levers.join() === 'equip,foods,drinks,owned,abilities,order,triggers,houses,abilitylevels,books,shrines' && !('shrineCap' in received) && received.goal === 'profit' && typeof received.options.tier === 'number' && !!received.options.zone, JSON.stringify(received)?.slice(0, 300));
+        received.budgets['Player 1'] === 1500000 && received.maxPayback === 365 && received.sure === 99 && received.levers.join() === 'equip,foods,drinks,owned,abilities,order,triggers,houses,abilitylevels,books,charms,shrines' && !('shrineCap' in received) && received.goal === 'profit' && typeof received.options.tier === 'number' && !!received.options.zone, JSON.stringify(received)?.slice(0, 300));
     check('the request follows the window\'s zone, tier and players, not the page\'s', received.options.zone === windowZone && windowZone !== pageChoices.zone && received.options.tier === 1 && received.players.join() === 'Player 1', JSON.stringify(received.options.zone) + ' ' + JSON.stringify(received.players));
     check('the request carries the export map for the ticked players that have one, nobody else', !!received.export && Object.keys(received.export).join() === 'Player 1' && received.export['Player 1'].coin === 5, JSON.stringify(received.export)?.slice(0, 200));
     check('the request carries the market snapshot the page fetched', received?.options?.marketplace?.timestamp === 1700000000 && !!received.options.marketplace.marketData['/items/apple']);
@@ -1128,6 +1137,19 @@ try {
     }
     await js(`i18next.changeLanguage('en').then(() => true)`);
     serveBooks = false;
+    // Charms: the step shows its mean gain a day, its payback and the levels it moves; those left out are a list, each with its reason; in en, pt and zh.
+    serveCharms = true;
+    await js(`(() => { document.getElementById('selectWhatIfResult').value = 'search-1'; document.getElementById('buttonWhatIfLoad').click(); return true; })()`);
+    check('charms: the step shows its mean gain, its payback and its levels, and the totals say it is not in them', await until(`(() => { const tr = document.querySelector('#whatIfResult [data-charm-mean]')?.closest('tr'); return !!tr && tr.textContent.includes('200k') && tr.textContent.includes('on average') && tr.textContent.includes('16 days') && tr.textContent.includes('Defense +41') && tr.textContent.includes('Stamina −41') && !!document.querySelector('#whatIfResult [data-charms-apart]'); })()`), await js(`document.querySelector('#whatIfResult [data-charm-mean]')?.closest('tr').textContent ?? 'no row'`));
+    check('charms: a chip under the answer counts the 3 left out', await js(`document.querySelector('#whatIfResult [data-left-out="charmsNotTaken"]')?.textContent === '3 charms left out'`));
+    await openFolds('whatIfDetails', 'whatIfCharmsNotTaken');
+    await shot('whatIfModal', 'charms.png');
+    for (const [lang, words] of [['en', ['another earns more', 'pays back too slowly', 'earns no more than now']], ['pt', ['outro rende mais', 'se paga devagar demais', 'não rende mais que agora']], ['zh', ['另一个收益更高', '回本太慢', '收益不高于现在']]]) {
+        await js(`i18next.changeLanguage('${lang}').then(() => true)`);
+        check(`charms: in ${lang} each left-out charm has its reason`, await until(`(() => { const r = [...document.querySelectorAll('#whatIfCharmsNotTaken tbody tr')].map((x) => x.textContent), w = ${JSON.stringify(words)}; return r.length === 3 && w.every((x, i) => r[i].includes(x)); })()`), await js(`document.getElementById('whatIfCharmsNotTaken')?.textContent ?? 'no list'`));
+    }
+    await js(`i18next.changeLanguage('en').then(() => true)`);
+    serveCharms = false;
     // One row per slot, one line per player in a set, and why each change was left out (rowsResult), at the usual sizes; pictures with --shots.
     serveRows = true;
     for (const [w, h] of [[1600, 1000], [1366, 768], [1920, 1080]]) {
