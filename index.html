@@ -71,7 +71,7 @@
         .whatif-dim { color: #888; }
         /* The "How sure" slider: a mark under the track at every stop, in line with the thumb (1rem wide) there */
         .whatif-sure-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .5rem; margin-top: .35rem; } .whatif-sure-head .whatif-help { margin-left: -.2rem; }
-        .whatif-sure .form-range { display: block; margin: 0; }
+        .whatif-sure .form-range { display: block; margin: 0; } body.dark-mode .whatif-sure .form-range::-webkit-slider-runnable-track { background-color: #6c757d; } body.dark-mode .whatif-sure .form-range::-moz-range-track { background-color: #6c757d; }
         .whatif-sure-marks { position: relative; height: 1.5rem; font-size: .72rem; color: #888; }
         .whatif-sure-marks span { position: absolute; top: 0; left: calc(.5rem + (100% - 1rem) * var(--at)); transform: translateX(-50%); padding-top: .3rem; line-height: 1.2; cursor: pointer; }
         .whatif-sure-marks span::before { content: ""; position: absolute; top: 0; left: 50%; height: .28rem; border-left: 1px solid #6c757d; }
