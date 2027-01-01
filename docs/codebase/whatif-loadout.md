@@ -79,7 +79,7 @@ One loadout is one change against the setup as it stands, as `payback()` takes i
 
 - **Levels:** an ability the character knows starts at its own level, one it does not know at level 1. Each ability's levels are walked by `books.mjs` `abilityLadder` (the loop of the books stage), one ability at a time, the rest of the loadout at the known levels: a level is bought while it pays back by itself within the limit.
 - **No list of learned abilities** (no export): an ability not held counts as unknown, so the cost is an upper figure (`costBound: 'upper'`, "≤").
-- **Status** (`sureOf`, 2 errors each way; the error is that of the summed difference, the day bought's gain and the gains per level together):
+- **Status** (`sureOf`, 2 errors each way, or the search's own level, `--sure`: whatif-runner.md; the error is that of the summed difference, the day bought's gain and the gains per level together):
 
 | Status | When |
 |---|---|

@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { applyOps } from '../../../src/whatif/applyOps.mjs';
 import { pressActs } from '../../../src/whatif/request.mjs';
 import { searchOutcome, seedsFrom } from '../places.mjs';
+import { levelOf } from '../level.mjs';
 import { readJsonOr, writeWhole } from '../files.mjs';
 import { forkJob } from './fork-job.mjs';
 
@@ -52,7 +53,7 @@ export function createChainJob(runner, plan, opts) {
 
     // The request a step's search is: the window's own request at the step's place, on the party with the step's changes applied, with the step's levers.
     const searchBody = (req, step) => ({ ...req, setups: applyOps(req.setups, step.ops), options: { ...(req.options ?? {}), ...Object.fromEntries(Object.entries(step.placeAt).filter(([, v]) => v != null)) }, levers: step.levers });
-    const confirmOf = (req) => { const f = (a, b, d) => Number(req[a] ?? req[b] ?? d); return { seeds: f('confirmSeeds', 'confirm-seeds', 16), hours: f('confirmHours', 'confirm-hours', 300), from: f('confirmSeedOffset', 'confirm-seed-offset', 10000) + 1 }; };
+    const confirmOf = (req) => { const f = (a, b, d) => Number(req[a] ?? req[b] ?? d); return { seeds: f('confirmSeeds', 'confirm-seeds', levelOf(req.sure).confirmSeeds), hours: f('confirmHours', 'confirm-hours', 300), from: f('confirmSeedOffset', 'confirm-seed-offset', 10000) + 1 }; };
 
     async function runLook(id, L, name, spec) {
         const out = path.join(dirOf(id), 'look-' + name);
@@ -74,7 +75,7 @@ export function createChainJob(runner, plan, opts) {
     async function drive(id, L) {
         const req = readJson(path.join(dirOf(id), 'request.json')).request;
         const seqDir = dirOf(id), setupsDir = path.join(seqDir, 'setups'), prices = runner.searchPrices(req, seqDir) ?? opts.defaultPrices;
-        const base = { goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), moopass: req.options?.moopass === true, ...(req.options?.seals ? { seals: req.options.seals } : {}), cowbells: req.options?.cowbells === true, rules: req.rules ?? req.options?.rules ?? null };
+        const base = { coverage: Number(req.coverage ?? levelOf(req.sure).coverage), goal: req.goal ?? 'profit', players: req.setups.length, comdrop: Number(req.options?.comdrop ?? 20), comexp: Number(req.options?.comexp ?? 20), moopass: req.options?.moopass === true, ...(req.options?.seals ? { seals: req.options.seals } : {}), cowbells: req.options?.cowbells === true, rules: req.rules ?? req.options?.rules ?? null };
         let rec = load(id);
         delete rec.error; // a run that failed goes on: its error is over
         for (;;) {

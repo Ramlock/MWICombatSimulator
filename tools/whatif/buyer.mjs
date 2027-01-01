@@ -1,4 +1,6 @@
 // The buyer's side of a change (profit goal), as pure functions of the saved checkpoints so a test can run them.
+import { errorsAt } from './rounds.mjs';
+
 // The party's loot income after tax (profit after tax plus its consumables, there is no post-tax income field) and one
 // player's own consumables spend per day.
 export const lootOf = (cp) => cp.party.profitAfterTaxPerDay + cp.party.consumablesPerDay;
@@ -40,7 +42,7 @@ export function diffStat(vs, bs, rule, bsSame) {
 export function buyerNet(vcp, bcp, player, n, rule, z, bcpSame) {
     const ps = Array.isArray(player) ? player : [player], q = (cp) => ps.reduce((a, p) => a + lootOf(cp) / n - suppliesOf(cp, p), 0);
     const { gain: net, se, df, seSame } = diffStat(vcp.map(q), bcp.map(q), rule, bcpSame && bcpSame.map(q));
-    return { net, se, df, seSame, accepted: net > 0 && net >= z * se };
+    return { net, se, df, seSame, accepted: net > 0 && net >= errorsAt(z, df) * se };
 }
 
 // The score: the net over the price, which is 1 / the buyer's payback (a free change with a net above 0 is Infinity). A
@@ -63,8 +65,8 @@ export const rankAcceptedFirst = (a, b) => (Number(b.accepted) - Number(a.accept
 // The profit goal's acceptance: one of the two figures (the party's shared loot gain and the buyer's net) is above 0 by at least
 // z errors, and the other is not a clear loss: at least -(z / 2) errors (so a pure cost cut, or a change that does not touch the
 // group at all, passes when the buyer's side is clear). gain/se are the party's (totals; only the ratio matters),
-// net/netSe the buyer's. At z = 0 neither may be below 0 and one must be above 0.
-export const acceptBoth = (gain, se, net, netSe, z) => {
-    const clear = (v, e) => v > 0 && v >= z * e, notLoss = (v, e) => v >= -(z / 2) * e;
-    return (clear(gain, se) && notLoss(net, netSe)) || (clear(net, netSe) && notLoss(gain, se));
+// net/netSe the buyer's, df/netDf the degrees of freedom of the two errors (level.mjs errorsAt). At z = 0 neither may be below 0 and one must be above 0.
+export const acceptBoth = (gain, se, net, netSe, z, df, netDf) => {
+    const party = errorsAt(z, df) * se, buyer = errorsAt(z, netDf) * netSe, clear = (v, e) => v > 0 && v >= e, notLoss = (v, e) => v >= -e / 2;
+    return (clear(gain, party) && notLoss(net, buyer)) || (clear(net, buyer) && notLoss(gain, party));
 };

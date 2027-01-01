@@ -3,8 +3,8 @@
 //
 // A reading: { accepted, gain, se, buyerNet?, buyerNetSe?, floor? } (accepted = the search's own accept rule on that measurement:
 // acceptBoth on the profit goal, the party test on another). The deciding figure is the buyer's net on the profit goal, the party gain
-// on another; `floor` is the smallest gain worth showing in that figure's unit (MIN_GAIN_PCT of the buyer's own profit per day on the
-// profit goal, of the party figure on another: core.mjs freshRead), 0 when absent. "The range" is the deciding figure plus and minus z errors.
+// on another, its error's degrees of freedom `buyerNetDf` / `df` (none: the flat multiplier); `floor` is the smallest gain worth showing in that figure's unit (MIN_GAIN_PCT of the buyer's own profit per day on the
+// profit goal, of the party figure on another: core.mjs freshRead), 0 when absent. "The range" is the deciding figure plus and minus z errors (`z`: level.mjs errorsAt).
 // The check has four endings (his "approved", 2026-11-15: a check that cannot tell is not a refutation):
 //   'pass'   confirmed: accepted (acceptBoth on both figures; the party test on another goal);
 //   'loss'   a loss: the whole range is below 0;
@@ -14,6 +14,7 @@
 // Only 'pass' accepts a change; each of the other three leaves it out.
 
 import { overPaybackLimit } from '../../src/whatif/payback.mjs';
+import { errorsAt } from './rounds.mjs';
 
 export const SURE_BLOCK = 16, SURE_MAX = 64;
 // The default smallest gain worth showing, in % of the buyer's own profit per day (the search's --min-gain-pct, the window's field): src/whatif/minGain.mjs.
@@ -23,12 +24,12 @@ export { MIN_GAIN_PCT } from '../../src/whatif/minGain.mjs';
 // result.notConfirmed, and is not a left-out ending of the check.
 export const LEFT_OUT_ENDINGS = ['loss', 'small', 'unsure'];
 
-export const deciding = (reading, goal) => (goal === 'profit' ? { v: reading.buyerNet, se: reading.buyerNetSe } : { v: reading.gain, se: reading.se });
+export const deciding = (reading, goal) => (goal === 'profit' ? { v: reading.buyerNet, se: reading.buyerNetSe, df: reading.buyerNetDf } : { v: reading.gain, se: reading.se, df: reading.df });
 
 // 'pass', 'loss', 'small', 'unsure', or 'more' (none of them yet: another block of seeds).
 export function verdict(reading, k, { z, goal, max = SURE_MAX }) {
     if (reading.accepted) return 'pass';
-    const { v, se } = deciding(reading, goal), top = v + z * (se > 0 ? se : 0);
+    const { v, se, df } = deciding(reading, goal), top = v + errorsAt(z, df) * (se > 0 ? se : 0);
     if (top < 0) return 'loss';
     if (top < (reading.floor > 0 ? reading.floor : 0)) return 'small';
     return k < max ? 'more' : 'unsure';
@@ -37,7 +38,7 @@ export function verdict(reading, k, { z, goal, max = SURE_MAX }) {
 // The range a check's ending is shown with, in the unit the window shows it (the buyer's gain per day on the profit goal, the gain per user
 // on another, `n` players): { low, high, floor }. One function for the result, the progress record and the log.
 export function rangeOf(reading, { z, goal, n = 1 }) {
-    const { v, se } = deciding(reading, goal), per = goal === 'profit' ? 1 : n, e = z * (se > 0 ? se : 0);
+    const { v, se, df } = deciding(reading, goal), per = goal === 'profit' ? 1 : n, e = errorsAt(z, df) * (se > 0 ? se : 0);
     return { low: (v - e) / per, high: (v + e) / per, floor: (reading.floor > 0 ? reading.floor : 0) / per };
 }
 

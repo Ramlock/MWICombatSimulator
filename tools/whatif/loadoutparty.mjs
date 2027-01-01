@@ -12,6 +12,7 @@ import { booksChange, BOOK_OF } from './levers/houses.mjs';
 import { abilityLadder, perDayOf } from './books.mjs';
 import { firstSteps } from './ladder.mjs';
 import { searchLoadout } from './loadoutsearch.mjs';
+import { errorsAt } from './rounds.mjs';
 import { gameMap } from './gameData.mjs';
 const abilityDetailMap = gameMap('abilityDetailMap');
 
@@ -23,7 +24,7 @@ export const AURA_KEEP = 30; // the splits of the auras that go on from their sh
 export const AGAIN_ROWS = 300;
 export const PARTY_KEEP = 5; // the loadouts of a character that get the final check
 export const PARTY_SCHEDULE = [{ k: 16, h: 12 }, { k: 16, h: 25 }, { k: 16, h: 50 }]; // the final check's precisions
-export const MARGIN = 2; // errors at each end of a range, as loadoutfinal.mjs
+export const MARGIN = 2; // errors at each end of a range, as loadoutfinal.mjs (a search's own: `margin`)
 const ROUNDS = 3; // how often the final check asks every character again after another one's choice changed
 
 const slug = (h) => h.split('/').pop();
@@ -114,7 +115,8 @@ export function optionsOf(setup, best, { level, ...rules }) {
 // picks the measure there). start: the choice to begin from. limit(): the payback limit in days, 0 for a goal that has none.
 // { choice: { <player>: option }, rows: { <player>: [{ option, gain, se, seeds, hours, status, tied }] } }, or null. gain: against the character's own setup, the others
 // at their choice. status: 'in', 'out' (its high end is under 0), 'unsettled', 'noSeller', 'overBudget'. tied: this check cannot tell it from the one chosen.
-export async function partyCheck({ players, options, run, value, settle = () => {}, limit = () => 0, schedule = PARTY_SCHEDULE, start = null }) {
+export async function partyCheck({ players, options, run, value, settle = () => {}, limit = () => 0, schedule = PARTY_SCHEDULE, start = null, margin = MARGIN }) {
+    const sure = (d) => errorsAt(margin, d.seeds - 1) * d.se; // the half width of a difference's range
     const choice = start ? { ...start } : Object.fromEntries(players.map((p) => { const list = options[p].filter((o) => o.usable && !o.keep); return [p, list.find((o) => o.loadout === list[0].loadout && o.kind === 'books') ?? list[0] ?? options[p][0]]; }));
     const stateOf = (p, o) => players.flatMap((q) => (q === p ? o.ops : choice[q].ops));
     let rows = {}, settled = false;
@@ -134,13 +136,13 @@ export async function partyCheck({ players, options, run, value, settle = () => 
                 let best = keep;
                 for (const { o } of usable[p].slice(1).map((o) => ({ o, gain: less(o, keep).gain })).sort((a, b) => a.o.price.cost - b.o.price.cost || b.gain - a.gain)) {
                     const d = less(o, best), more = o.price.cost - best.price.cost;
-                    if (d.gain > MARGIN * d.se && d.gain > 0 && (!limit() || more <= d.gain * limit())) best = o;
+                    if (d.gain > sure(d) && d.gain > 0 && (!limit() || more <= d.gain * limit())) best = o;
                 }
                 return best;
             };
             let pick = pickOf();
             for (let i = 1; i < schedule.length; i++) {
-                const near = usable[p].filter((o) => o !== pick && Math.abs(less(o, pick).gain) <= MARGIN * less(o, pick).se && less(o, pick).se > 0);
+                const near = usable[p].filter((o) => o !== pick && Math.abs(less(o, pick).gain) <= sure(less(o, pick)) && less(o, pick).se > 0);
                 if (!near.length) break;
                 if (!await go([...new Set([pick, keep, ...near])].filter((o) => at.get(o) < i).map((o) => ({ p, o })), i)) return null;
                 pick = pickOf();
@@ -148,7 +150,7 @@ export async function partyCheck({ players, options, run, value, settle = () => 
             rows[p] = options[p].filter((o) => !o.keep).map((option) => {
                 if (!option.usable) return { option, status: option.price.known ? 'overBudget' : 'noSeller' };
                 const d = less(option, keep), v = option === pick ? null : less(option, pick);
-                return { option, ...d, status: d.gain > MARGIN * d.se && d.gain > 0 ? 'in' : d.gain + MARGIN * d.se < 0 ? 'out' : 'unsettled', ...(option === pick ? { chosen: true } : Math.abs(v.gain) <= MARGIN * v.se ? { tied: true } : {}) };
+                return { option, ...d, status: d.gain > sure(d) && d.gain > 0 ? 'in' : d.gain + sure(d) < 0 ? 'out' : 'unsettled', ...(option === pick ? { chosen: true } : Math.abs(v.gain) <= sure(v) ? { tied: true } : {}) };
             });
             choice[p] = pick;
         }
@@ -162,7 +164,7 @@ export async function partyCheck({ players, options, run, value, settle = () => 
 //   without one       the lowest level of levelSteps that cannot be told from the best of them, one ability after the other, up to the common level
 // The party stays at `choice` but for the ability read. uses(ops, player, k, h): that player's casts a day by ability, null when not known. Returns { <player>: option } (kind 'steps') for
 // those whose levels are other than the options they have, or null on a stop; the caller lets partyCheck choose between them and those.
-export async function stepsOf({ players, setups, options, choice, level, rules, run, value, uses, limit, schedule = PARTY_SCHEDULE }) {
+export async function stepsOf({ players, setups, options, choice, level, rules, run, value, uses, limit, schedule = PARTY_SCHEDULE, margin = MARGIN }) {
     const out = {}, first = schedule[0], last = schedule.at(-1);
     for (const p of players) {
         const now = choice[p], fresh = now.keep ? [] : now.levels.filter((l) => !l.known && level[p] > 1).map((l) => l.ability);
@@ -178,7 +180,7 @@ export async function stepsOf({ players, setups, options, choice, level, rules, 
             if (!casts) continue; // (the runs carry no casts a day: no level can be judged by its payback)
             const to = { ...at };
             for (const ability of fresh) {
-                const got = await abilityLadder({ ability, from: 1, xp: 0, unit: BOOK_OF[ability] ? rules[p].buy(BOOK_OF[ability].hrid) : Infinity, perDay: perDayOf(casts, ability), limit: limit(), schedule, measure: async (levels, k, h) => {
+                const got = await abilityLadder({ ability, from: 1, xp: 0, unit: BOOK_OF[ability] ? rules[p].buy(BOOK_OF[ability].hrid) : Infinity, perDay: perDayOf(casts, ability), limit: limit(), schedule, margin, measure: async (levels, k, h) => {
                     const up = stateOf({ ...at, [ability]: 1 + levels });
                     return await run([base, up], k, h) ? { samples: less(up, base, k, h), uses: uses(up, p, k, h) } : null;
                 } });
@@ -190,7 +192,7 @@ export async function stepsOf({ players, setups, options, choice, level, rules, 
             const steps = levelSteps(level[p]), stateAt = (l) => stateOf({ ...at, [ability]: l });
             if (!await run(steps.map(stateAt), first.k, first.h)) return null;
             const of = (l) => mean(Object.values(value(stateAt(l), p, first.k, first.h))), best = steps.reduce((a, l) => (of(l) > of(a) ? l : a));
-            const told = (l, { k, h }) => { const d = Object.values(less(stateAt(best), stateAt(l), k, h)); return mean(d) > MARGIN * errorOf(d); };
+            const told = (l, { k, h }) => { const d = Object.values(less(stateAt(best), stateAt(l), k, h)); return mean(d) > errorsAt(margin, d.length - 1) * errorOf(d); };
             let take = best;
             for (const l of steps.filter((x) => x < best && !told(x, first))) {
                 if (!await run([stateAt(l), stateAt(best)], last.k, last.h)) return null; // (a first look may miss a difference: asked again on the longest runs)

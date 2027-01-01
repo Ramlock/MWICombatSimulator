@@ -69,6 +69,9 @@ export function tMult(coverage, df) {
     return m;
 }
 
+// The errors a multiplier stands for at `df` degrees of freedom: a number is itself, a function (level.mjs: Student's t at the search's level) is asked (no df: the limit of many runs).
+export const errorsAt = (mult, df) => (typeof mult === 'function' ? mult(df) : mult);
+
 // The degrees of freedom of a difference of two means: n - 1 for the paired rule, Welch-Satterthwaite for the unpaired one.
 export function dfOf(vs, bs, rule) {
     const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;

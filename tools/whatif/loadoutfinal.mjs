@@ -12,9 +12,10 @@
 // Every loadout at the first precision, then one precision at a time only the one to recommend and those that could still take its place (finalCheck).
 import { XP, BOOK_OF, booksChange } from './levers/houses.mjs';
 import { abilityLadder, perDayOf } from './books.mjs';
+import { errorsAt } from './rounds.mjs';
 import { worthIt, breakEven, leadDays } from '../../src/whatif/payback.mjs';
 
-export const MARGIN = 2; // errors at each end of the range, the ladder's own margin
+export const MARGIN = 2; // errors at each end of the range, the ladder's own margin; a search with a level of its own gives its `margin` (level.mjs errorsAt)
 
 const mean = (v) => v.reduce((a, x) => a + x, 0) / v.length;
 const errorOf = (v) => { const m = mean(v); return v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1) / v.length) : 0; };
@@ -66,28 +67,28 @@ export function bestOf(list, limit) {
 const flip = (s) => ({ perLevel: -s.perLevel, samples: Object.fromEntries(Object.entries(s.samples).map(([seed, x]) => [seed, -x])) });
 const lessRow = (a, b) => ({ samples: minus(a.samples, b.samples), slopes: [...a.slopes, ...a.held, ...[...b.slopes, ...b.held].map(flip)], held: [] });
 
-// The summed difference of a change by the limit, with its range: { end: { sum, e (MARGIN errors), slope and day1 (its two parts, one error each) }, covers }.
+// The summed difference of a change by the limit, with its range: { end: { sum, e (`margin` errors), slope and day1 (its two parts, one error each) }, covers }.
 // The error of the summed difference on a day: the day bought's gain over all its days, and every lead's gain per level over its level-days, added up seed by
 // seed (they share the runs they are measured against).
-function spreadOf(row, change, limit) {
+function spreadOf(row, change, limit, margin) {
     const all = [...row.slopes, ...row.held], knots = leadDays(change, { table: XP, maxDays: limit }), cost = Math.max(change.cost, 0);
     const known = all.map((s, i) => ({ s, i })).filter(({ s }) => Object.keys(s.samples).length), seeds = known.length ? Object.keys(known[0].s.samples).filter((x) => known.every(({ s }) => x in s.samples)) : [];
-    const gainSe = errorOf(Object.values(row.samples));
+    const gainSe = errorOf(Object.values(row.samples)), errors = errorsAt(margin, Math.min(Object.keys(row.samples).length, seeds.length || Infinity) - 1); // (two errors added: the fewer runs of the two)
     const at = knots.map(({ day, levelDays }) => {
         const sum = change.gain * day + levelDays.reduce((a, d, i) => a + d * all[i].perLevel, 0);
         const slope = seeds.length ? errorOf(seeds.map((x) => known.reduce((a, { s, i }) => a + s.samples[x] * levelDays[i], 0))) : 0, day1 = gainSe * day;
-        return { sum, slope, day1, e: MARGIN * Math.hypot(slope, day1) };
+        return { sum, slope, day1, e: errors * Math.hypot(slope, day1) };
     }), end = at.at(-1);
     // Whether the end `sg` of the range (-1 low, 1 high), with `more` Coin on top, covers the cost.
     return { end, covers: (sg, more = 0) => !!end && (change.cost > 0 ? at.some((x) => x.sum + more + sg * x.e >= cost) : end.sum + more + sg * end.e >= 0) };
 }
 // How sure the reading is: { status, bySlopes (whether the gains per level make its range wider than the day bought's gain does) }.
-//   in        even the low end (MARGIN errors) pays back inside the limit
+//   in        even the low end (`margin` errors) pays back inside the limit
 //   small     even the high end earns less a day than `floor`, the smallest gain worth showing (the pick check's rule)
 //   out       even the high end does not pay back
 //   unsettled none of them yet
-function sureOf(row, change, { limit, floor }) {
-    const { end, covers } = spreadOf(row, change, limit);
+function sureOf(row, change, { limit, floor, margin }) {
+    const { end, covers } = spreadOf(row, change, limit, margin);
     if (!end) return { status: 'out' };
     const top = end.sum + end.e;
     const status = covers(-1) && worthIt(change, { table: XP, maxDays: limit }) ? 'in' : !covers(1) ? 'out' : top / limit < floor ? 'small' : 'unsettled';
@@ -117,7 +118,7 @@ export const soonestFirst = (a, b) => (a.payback ?? Infinity) - (b.payback ?? In
 // number of its books is settled as a row of the books stage is.
 // Returns the rows, one per loadout, the ones that pay back soonest first, or null on a stop. row.status: sureOf's, or 'noSeller' | 'castsUnknown'. row.depth: the precisions its
 // ladders had; row.quick: not all of them.
-export async function finalCheck({ player, setup, best, owned, listed, held, buy, affordable, limit, floor, measure, schedule, onRows = () => {} }) {
+export async function finalCheck({ player, setup, best, owned, listed, held, buy, affordable, limit, floor, measure, schedule, margin = MARGIN, onRows = () => {} }) {
     const heldNow = (setup.abilities || []).filter((a) => a?.abilityHrid), first = schedule[0];
     const rows = best.map((b) => {
         const put = b.ops.filter((o) => o.op === 'ability' && o.ability);
@@ -166,7 +167,7 @@ export async function finalCheck({ player, setup, best, owned, listed, held, buy
         row.samples = samples; row.gain = mean(Object.values(samples)); row.gainSe = errorOf(Object.values(samples)); row.seeds = Object.keys(samples).length; row.hours = schedule[row.at].h;
         settle(row);
     }
-    function settle(row) { row.change = changeOf(row, { cost: row.price.cost }); row.sure = sureOf(row, row.change, { limit, floor }); row.status = row.sure.status; }
+    function settle(row) { row.change = changeOf(row, { cost: row.price.cost }); row.sure = sureOf(row, row.change, { limit, floor, margin }); row.status = row.sure.status; }
     // One more reading of an unsettled loadout, of what makes its range wide: the day bought's gain (up to the pick check's ceiling), or every gain per level (up
     // to the pick check's hours on the first block's seeds: ten states a loadout). false when neither can be read better, null on a stop.
     async function refine(row) {
@@ -189,8 +190,8 @@ export async function finalCheck({ player, setup, best, owned, listed, held, buy
 
     // Of a loadout not read at every precision: whether its high end pays back at all, and whether it could take the place of `b` as bestOf chooses (what the dearer of the
     // two costs more is worth paying by itself).
-    const couldPay = (r) => { const s = spreadOf(r, r.change, limit); return s.covers(1, r.room) && (s.end.sum + s.end.e + r.room) / limit >= floor; };
-    const couldBeat = (r, b) => (r.change.cost > b.change.cost ? spreadOf(lessRow(r, b), instead(r.change, b.change), limit).covers(1, r.room) : !spreadOf(lessRow(b, r), instead(b.change, r.change), limit).covers(-1, -r.room));
+    const couldPay = (r) => { const s = spreadOf(r, r.change, limit, margin); return s.covers(1, r.room) && (s.end.sum + s.end.e + r.room) / limit >= floor; };
+    const couldBeat = (r, b) => (r.change.cost > b.change.cost ? spreadOf(lessRow(r, b), instead(r.change, b.change), limit, margin).covers(1, r.room) : !spreadOf(lessRow(b, r), instead(b.change, r.change), limit, margin).covers(-1, -r.room));
 
     // (onRows: the loadouts read so far, after each new reading; for the window alone)
     const seen = () => { if (!stopped) onRows(rows.filter((r) => r.status)); };
@@ -198,11 +199,11 @@ export async function finalCheck({ player, setup, best, owned, listed, held, buy
     if (stopped) return null;
     // Only what could be recommended is read again: the best of those standing until it is settled in, then, with none that pays back at its centre, the
     // unsettled one with the highest high end.
-    const spent = new Set();
+    const spent = new Set(), topOf = (r) => r.gain + errorsAt(margin, r.seeds - 1) * r.gainSe;
     for (;;) {
         const payable = rows.filter((r) => !spent.has(r) && r.price?.known && affordable(r.price)); // (one precision more can change the price)
         const pick = bestOf(payable.filter((r) => ['in', 'unsettled'].includes(r.status)), limit);
-        const next = pick ?? payable.filter((r) => r.status === 'unsettled' || (r.quick && couldPay(r))).sort((a, b) => b.gain + MARGIN * b.gainSe - a.gain - MARGIN * a.gainSe)[0];
+        const next = pick ?? payable.filter((r) => r.status === 'unsettled' || (r.quick && couldPay(r))).sort((a, b) => topOf(b) - topOf(a))[0];
         if (!next) break;
         const again = payable.filter((r) => r.quick && (r === next || (pick && couldPay(r) && couldBeat(r, pick))));
         if (again.length) {
@@ -225,13 +226,13 @@ export async function finalCheck({ player, setup, best, owned, listed, held, buy
 // than it is. Its gain on the day bought is read again by `measure` (other seeds than finalCheck's), a block at a time until its range says yes or no, and takes the place of the
 // one it was chosen by. The gains per level stay as its ladders read them. The row is then `confirmed` when it still pays back at the low end of its range, else its status says why
 // not ('unsettled' when `max` seeds cannot tell). Resolves to whether it is confirmed, or null on a stop.
-export async function confirmRow(row, { measure, limit, floor, block, max, hours }) {
+export async function confirmRow(row, { measure, limit, floor, block, max, hours, margin = MARGIN }) {
     for (let k = block; ; k += block) {
         const got = await measure(row.ops, k, hours);
         if (!got) return null;
         row.samples = got.samples; row.gain = mean(Object.values(got.samples)); row.gainSe = errorOf(Object.values(got.samples)); row.seeds = k; row.hours = hours;
         row.change = changeOf(row, { cost: row.price.cost });
-        row.status = sureOf(row, row.change, { limit, floor }).status;
+        row.status = sureOf(row, row.change, { limit, floor, margin }).status;
         if (row.status !== 'unsettled' || k + block > max) break;
     }
     row.payback = breakEven(row.change, { table: XP, maxDays: limit });

@@ -10,6 +10,7 @@
 import { payback, abilityClock, HORIZON_DAYS } from '../../src/whatif/payback.mjs';
 import { measureLadder, booksChangeAt, switchChangeAt, stopOf, precisions } from './ladder.mjs';
 import { BOOK_OF, XP, MAX_LEVEL, xpAt, xpOfLearned, booksNeeded, slotOpen } from './levers/houses.mjs';
+import { errorsAt } from './rounds.mjs';
 import { gameMap } from './gameData.mjs'; // the game maps of the set the rules setting picks
 import { playerFit, abilityMisfit } from './stylefit.mjs';
 const abilityDetailMap = gameMap('abilityDetailMap'), itemDetailMap = gameMap('itemDetailMap');
@@ -45,6 +46,7 @@ function stateOf(levels, s) {
 // Returns null on a stop, else { rows, apart, held, checks }: checks: Map(row with levels to buy -> the same change as confirmRow takes it: the gain on the day bought with the
 // levels in it, what casting adds after them, and the growth given up); rows (each judged by the loop), apart (not judged, with the reason) and held, what each held ability gives and
 // how fast it grows, by slot (the switches and the loadouts' final check give these up): { slot, ability, xp, perDay, perLevel, knee, samples, last, bookXp }.
+// - margin: the errors at each end of a range (level.mjs errorsAt); max: the most seeds of a check (none: ladder.mjs precisions' own)
 // - gainsOfAll: measure a held ability nothing sells a book for too (its level still grows by casting); it is listed apart all the same
 // Where a row's change goes in the plan's setup as it is now (`abilities`: the player's list): the place of the ability the row was measured on (a held
 // ability's levels: that ability; a switch: the one it replaces), which a reorder may have moved. A switch into an empty slot: that slot while it is
@@ -62,12 +64,12 @@ export function bookSlotNow(row, abilities) {
 // Returns null on a stop, else { r (measureLadder's), books(level), bookXp, xpAfter(level), changeAt(level): the books' change at the centre gain per level,
 // samples: the gain per level by seed at the last even step, last: that step's levels, knee: the level the gain stops at, or undefined, high: the most a level may
 // be worth (the high end of its range; after a knee, of every state measured), stopAt(perLevel): the level the books would stop at at that gain per level, no knee }.
-export async function abilityLadder({ ability, from, xp, unit, perDay, limit, schedule, measure }) {
+export async function abilityLadder({ ability, from, xp, unit, perDay, limit, schedule, measure, margin = 2 }) {
     const bookXp = BOOK_OF[ability]?.abilityBookDetail.experienceGain ?? 1, books = (L) => (L > from ? booksNeeded(xp, L, bookXp) : 0), at = new Map();
     const seen = [], shape = { xpNow: xp, perDay, costAt: (L) => (books(L) ? unit * books(L) : 0), xpAfter: (L) => xp + books(L) * bookXp };
     const changeAt = (p, knee) => booksChangeAt({ ...shape, perLevel: p, knee: knee == null ? undefined : from + knee });
     const r = await measureLadder({
-        room: MAX_LEVEL - from, schedule, stopAt: (p, knee) => stopOf({ from, changeAt: changeAt(p, knee), limit, table: XP }).level - from,
+        room: MAX_LEVEL - from, schedule, margin, stopAt: (p, knee) => stopOf({ from, changeAt: changeAt(p, knee), limit, table: XP }).level - from,
         measure: async (levels, k, h) => {
             const s = await measure(levels, k, h);
             if (s === null) return null;
@@ -78,12 +80,12 @@ export async function abilityLadder({ ability, from, xp, unit, perDay, limit, sc
     });
     if (r === null) return null;
     const last = r.steps.at(-1)?.levels ?? 0;
-    const high = Math.max(r.perLevelHigh ?? 0, ...(r.mark === 'notEven' ? seen.map((s) => (s.gain + 2 * s.se) / s.levels) : []));
+    const high = Math.max(r.perLevelHigh ?? 0, ...(r.mark === 'notEven' ? seen.map((s) => (s.gain + errorsAt(margin, Object.keys(s.samples).length - 1) * s.se) / s.levels) : []));
     return { high, stopAt: (p) => stopOf({ from, changeAt: changeAt(p, null), limit, table: XP }).level, r, books, bookXp, xpAfter: shape.xpAfter, changeAt: changeAt(r.perLevel, r.knee?.from), last, knee: r.knee ? from + r.knee.from : undefined, samples: last ? Object.fromEntries(Object.entries(at.get(last)).map(([s, g]) => [s, g / last])) : {} };
 }
 
-export async function booksForPlayer({ player, setup, learned, buy, limit, measure, firstHours, fullHours, switches = true, gainsOfAll = false }) {
-    const schedule = precisions({ firstHours, fullHours });
+export async function booksForPlayer({ player, setup, learned, buy, limit, measure, firstHours, fullHours, switches = true, gainsOfAll = false, margin = 2, max = undefined }) {
+    const schedule = precisions({ firstHours, fullHours, max });
     const lim = limit > 0 ? limit : HORIZON_DAYS, rows = [], apart = [], held = {}, checks = new Map();
     const start = await measure([], schedule[0].k, schedule[0].h);
     if (start === null) return null;
@@ -116,7 +118,7 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
         if (perDay === null) { if (sold) apart.push({ ...base, from: L0, note: 'casts a day unknown (runs recorded before the count existed): start a new search' }); continue; }
         const ex = learned?.find((l) => l.abilityHrid === ability && Number(l.level) === L0 && xpOfLearned(l) !== null), xpNow = ex ? xpOfLearned(ex) : xpAt(L0);
         const ops = (levels) => [{ op: 'abilityLevel', player, index: i, delta: levels }];
-        const ladder = await abilityLadder({ ability, from: L0, xp: xpNow, unit, perDay, limit: lim, schedule, measure: (levels, k, h) => measure(ops(levels), k, h) });
+        const ladder = await abilityLadder({ ability, from: L0, xp: xpNow, unit, perDay, limit: lim, schedule, margin, measure: (levels, k, h) => measure(ops(levels), k, h) });
         if (ladder === null) return null;
         const { r, books: nBooks, changeAt } = ladder;
         held[i] = { slot: i, ability, xp: xpNow, perDay, perLevel: r.perLevel, knee: ladder.knee, samples: ladder.samples, hours: r.hours, last: ladder.last, bookXp: ladder.bookXp };
@@ -154,7 +156,7 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
                 const one = await measure(ops(1), k, h), at = one && await measure(ops(1 + levels), k, h);
                 if (!at) return null;
                 const v = Object.values(one.samples), m = v.reduce((a, x) => a + x, 0) / v.length;
-                dayOne = { gain: m, se: Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, v.length - 1) / v.length), uses: one.uses };
+                dayOne = { gain: m, se: Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, v.length - 1) / v.length), seeds: v.length, uses: one.uses };
                 const samples = Object.fromEntries(Object.entries(at.samples).map(([s, g]) => [s, g - one.samples[s]]));
                 perLevelAt.set(levels, Object.fromEntries(Object.entries(samples).map(([s, g]) => [s, g / levels])));
                 return { samples, uses: at.uses };
@@ -167,10 +169,10 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
             // The ends of the range carry the day-one gain's range too (its own ± margin errors, the same side): a switch whose favourable
             // end does not pay back is settled out after the first block and gets no more runs (9.1 points 1 and 2).
             const stopAt = (p, knee, end = 'centre') => {
-                const gain = dayOne.gain + { low: -2, centre: 0, high: 2 }[end] * dayOne.se;
+                const gain = dayOne.gain + { low: -1, centre: 0, high: 1 }[end] * errorsAt(margin, dayOne.seeds - 1) * dayOne.se;
                 return stopOf({ from: 0, changeAt: changeAt(p, knee, gain), limit: lim, table: XP }).level - 1;
             };
-            const r = await measureLadder({ room: MAX_LEVEL - 1, measure: toLadder(samplesOf), stopAt, schedule });
+            const r = await measureLadder({ room: MAX_LEVEL - 1, measure: toLadder(samplesOf), stopAt, schedule, margin });
             if (r === null) return null;
             if (perDayOf(dayOne.uses, ability) === null) { apart.push({ ...base, note: 'casts a day unknown (runs recorded before the count existed): start a new search' }); continue; }
             const row = rowOf(base, r, 1, (to) => changeAt(r.perLevel, r.knee?.from)(to));

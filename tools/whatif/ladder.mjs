@@ -22,6 +22,7 @@
 // - No unsettled level: no more runs, however noisy the gain.
 import { evenness, stoppingLevel } from '../../src/whatif/payback.mjs';
 import { SURE_BLOCK, SURE_MAX } from './sure.mjs';
+import { errorsAt } from './rounds.mjs';
 
 // ---- The changes, as payback() takes them (design section 3) ----
 // Books on an ability held now, at level `from` with XP `xpNow` and `perDay` XP a day from casting: changeAt(level) is the change of
@@ -75,13 +76,15 @@ export function precisions({ firstHours, fullHours, block = SURE_BLOCK, max = SU
 // levels = the settled-in levels (the recommendation), upTo = the high end's stop (levels > levels: a range); both never past measuredTo,
 // the largest measured step (the last even one after a knee); mark 'even' | 'notEven' | 'assumed' (payback.mjs evenness); knee
 // { from, to } in levels above the start, or null; runs = the states measured, in order ({ levels, seeds, hours }).
+// margin: the errors at each end of a range (level.mjs errorsAt, at the seeds read); even: the errors inside which two steps count as even (a test of the shape, not of a gain: the same at every level).
 // schedule: the precisions in order (precisions() above); default: `block` seeds up to `max`, at the caller's hours.
-export async function measureLadder({ room, measure, stopAt, margin = 2, block = SURE_BLOCK, max = SURE_MAX, schedule = null }) {
+export async function measureLadder({ room, measure, stopAt, margin = 2, even = 2, block = SURE_BLOCK, max = SURE_MAX, schedule = null }) {
     const plan = schedule ?? Array.from({ length: Math.floor(max / block) }, (_, i) => ({ k: (i + 1) * block, h: undefined }));
     const empty = { steps: [], seeds: 0, hours: null, perLevel: null, perLevelLow: null, perLevelHigh: null, mark: null, knee: null, stops: { low: 0, centre: 0, high: 0 }, levels: 0, upTo: 0, measuredTo: 0, runs: [] };
     if (!(room >= 1)) return empty;
     const at = new Map(), runs = [];
     let prec = 0, fence = Infinity, failed = null, confirmed = false; // fence: the lowest step a failed pair stops the walk at; a knee once found is kept (below)
+    const errorsOf = (s) => errorsAt(margin, (s.samples ? Object.keys(s.samples).length : plan[prec].k) - 1);
     const failedAt = new Map(); // a failed step's levels -> the precisions its pair failed at
     const run = async (levels) => { const { k, h } = plan[prec], s = await measure(levels, k, h); if (s === null) return false; at.set(levels, s); runs.push({ levels, seeds: k, hours: h ?? null }); return true; };
     // The walk over the steps below the fence. A failed pair is a suspect (returned, to be measured again at the next precision) until it
@@ -90,7 +93,7 @@ export async function measureLadder({ room, measure, stopAt, margin = 2, block =
     // the walk past a knee once found.
     const judge = () => {
         for (;;) {
-            const steps = [...at.values()].filter((s) => s.levels < fence).sort((a, b) => a.levels - b.levels), ev = evenness(steps, { margin });
+            const steps = [...at.values()].filter((s) => s.levels < fence).sort((a, b) => a.levels - b.levels), ev = evenness(steps, { margin: even });
             if (!ev.flagged) return { steps, ev, suspect: null };
             const seen = failedAt.get(ev.knee.to) ?? new Set();
             seen.add(prec); failedAt.set(ev.knee.to, seen);
@@ -105,9 +108,9 @@ export async function measureLadder({ room, measure, stopAt, margin = 2, block =
             // It matters when the two readings stop elsewhere at either end of the range: the knee's (the last even step's gain per level,
             // the gain stopping there) and no knee's (the failed step's gain per level, going on: the earlier step may be the one that read
             // low). A knee changes a stop below it too: it caps the levels casting brings later.
-            const f = at.get(suspect.to);
+            const f = at.get(suspect.to), m = errorsOf(ev.lastEven ?? f), mf = errorsOf(f);
             const matters = [-1, 1].some((sg) => { const end = sg < 0 ? 'low' : 'high';
-                return stopAt(ev.perLevel + sg * margin * ev.perLevelSe, suspect.from, end) !== stopAt((f.gain + sg * margin * f.se) / f.levels, null, end); });
+                return stopAt(ev.perLevel + sg * m * ev.perLevelSe, suspect.from, end) !== stopAt((f.gain + sg * mf * f.se) / f.levels, null, end); });
             if (matters && guard < MAX_STATES) { // confirm the failed pair: both its states again, at the next precision
                 prec++;
                 if (!await run(suspect.from) || !await run(suspect.to)) return null;
@@ -117,18 +120,18 @@ export async function measureLadder({ room, measure, stopAt, margin = 2, block =
             continue;
         }
         const flagged = fence < Infinity;
-        const last = ev.lastEven, largest = steps.at(-1).levels, knee = flagged ? { from: last.levels, to: fence } : null;
-        const tell = Math.max(2, ev.perLevel > 0 ? margin * last.se / ev.perLevel : Infinity);
+        const last = ev.lastEven, m = errorsOf(last), largest = steps.at(-1).levels, knee = flagged ? { from: last.levels, to: fence } : null;
+        const tell = Math.max(2, ev.perLevel > 0 ? m * last.se / ev.perLevel : Infinity);
         // The knee's place matters only when the stops differ with the knee at either end of its bracket, at either end of the range (a knee
         // changes a stop below it too: it caps the levels casting brings later). Otherwise no halving (no unsettled level, no more runs).
-        const kneeMatters = flagged && confirmed && [-1, 1].some((sg) => { const end = sg < 0 ? 'low' : 'high', p = ev.perLevel + sg * margin * ev.perLevelSe;
+        const kneeMatters = flagged && confirmed && [-1, 1].some((sg) => { const end = sg < 0 ? 'low' : 'high', p = ev.perLevel + sg * m * ev.perLevelSe;
             return stopAt(p, knee.to, end) !== stopAt(p, knee.from, end); });
         if (guard < MAX_STATES && kneeMatters && knee.to - knee.from > tell) {
             if (!await run(Math.round((knee.from + knee.to) / 2))) return null;
             continue;
         }
         const measuredTo = largest; // the last even step after a knee
-        const ends = { low: ev.perLevel - margin * ev.perLevelSe, centre: ev.perLevel, high: ev.perLevel + margin * ev.perLevelSe };
+        const ends = { low: ev.perLevel - m * ev.perLevelSe, centre: ev.perLevel, high: ev.perLevel + m * ev.perLevelSe };
         const stops = Object.fromEntries(Object.entries(ends).map(([key, p]) => [key, stopAt(p, flagged ? knee.from : null, key)]));
         const unsettled = stops.low < stops.high;
         if (guard < MAX_STATES && !flagged && largest < room && (stops.centre > largest || unsettled)) {

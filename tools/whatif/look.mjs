@@ -84,7 +84,7 @@ const lane = async () => {
 await Promise.all(Array.from({ length: Math.max(1, Math.min(os.availableParallelism(), todo.length)) }, lane)); // every core: never a core limit
 pool.kill();
 if (stopped || want.some((w) => !have(w))) process.exit(3);
-const figureAt = (it) => figureOf(want.filter((w) => w.item === it).map(have), spec.goal, spec.players);
+const figureAt = (it) => figureOf(want.filter((w) => w.item === it).map(have), spec.goal, spec.players, spec.coverage);
 const figures = Object.fromEntries(spec.items.map((it) => [it.key, figureAt(it)])), charge = {};
 for (const { of, v: { player, ability, from, level }, item } of variants) (charge[of] ??= []).push({ player, ability, from, level, figure: figureAt(item) });
 writeWhole(path.join(OUT, 'look.json'), JSON.stringify({ figures, runsMade: todo.length, runsReused: reused, seconds: (Date.now() - t0) / 1000, ...(variants.length ? { charge } : {}) }));

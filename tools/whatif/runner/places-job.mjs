@@ -2,6 +2,7 @@
 import { createChainJob } from './chain-job.mjs';
 import { placeList, newRecord, nextStep, foldStep, forcePlace, SURVIVAL_LEVERS, deathsLimitOf } from '../places.mjs';
 import { gameMapFor } from '../gameData.mjs';
+import { levelOf } from '../level.mjs';
 
 // body: { request, places? ([{ zone, tier }], default every place of the request's Rules switch), survivalLevers? (default SURVIVAL_LEVERS), deathsLimit? }.
 const plan = {
@@ -10,7 +11,7 @@ const plan = {
     newRecord(id, body, confirm) {
         const req = body.request, rules = req.rules ?? req.options?.rules ?? 'live';
         const places = body.places ?? placeList(gameMapFor('actionDetailMap', rules === 'test' ? 'test' : 'live'));
-        return newRecord({ id, goal: req.goal ?? 'profit', players: req.setups.length, places, levers: req.levers ?? ['equip'], survivalLevers: body.survivalLevers ?? SURVIVAL_LEVERS, deathsLimit: deathsLimitOf(body), confirm });
+        return newRecord({ id, goal: req.goal ?? 'profit', players: req.setups.length, places, levers: req.levers ?? ['equip'], survivalLevers: body.survivalLevers ?? SURVIVAL_LEVERS, deathsLimit: deathsLimitOf(body), confirm, sure: levelOf(req.sure).sure });
     },
     // The second look's extra looks (chargelook.mjs): what they can change, the searched characters, and the abilities each one's export says it has learned.
     lookSpec(step, req) {

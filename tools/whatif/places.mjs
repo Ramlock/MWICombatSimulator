@@ -30,7 +30,7 @@ import { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, SEARCHED_PLACES, hasDeathsRule,
 export { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, SEARCHED_PLACES, hasDeathsRule, hasBestRule, hasChargeRule, standingLook, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit };
 // The first and second looks: the figure minimum of seeds (src/whatif/figure.mjs) at the search's unit hours.
 export const LOOK = Object.freeze({ seeds: FIGURE_MIN_SEEDS, hours: 50, from: 1 });
-export const COVERAGE = 0.99;
+export const COVERAGE = 0.99; // a run of places with no level of its own (--sure, level.mjs)
 
 
 // Every place of the game map the Rules switch picks (the caller passes it): each planet (isPlanetZone, the one test) in the game's own order, at
@@ -88,10 +88,10 @@ export function bestLo(record) {
 
 // A new record. places: [{ zone, tier }]; levers: the window's ticks; deathsLimit: the window's deaths limit (null: none); confirm: { seeds, hours,
 // from } of the searches' confirmation (the closing look).
-export function newRecord({ id, goal, players, places, levers, survivalLevers = SURVIVAL_LEVERS, deathsLimit = null, confirm = { seeds: 16, hours: 300, from: 10001 } }) {
+export function newRecord({ id, goal, players, places, levers, survivalLevers = SURVIVAL_LEVERS, deathsLimit = null, confirm = { seeds: 16, hours: 300, from: 10001 }, sure = null }) {
     const keys = places.map(placeKey);
     return {
-        version: RECORD_VERSION, id, goal, players, levers: [...levers], survivalLevers: [...survivalLevers], deathsLimit, confirm,
+        version: RECORD_VERSION, id, goal, players, levers: [...levers], survivalLevers: [...survivalLevers], deathsLimit, confirm, ...(sure != null ? { sure } : {}),
         look: { ...LOOK }, places: keys, phase: 'first', home: null, homeOps: [], allowance: null, order: [],
         rows: Object.fromEntries(keys.map((k) => [k, { ...placeOf(k), status: 'waiting' }])),
     };
