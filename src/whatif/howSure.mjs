@@ -3,12 +3,23 @@
 import { SURE_USUAL } from '../../tools/whatif/level.mjs';
 
 export { SURE_USUAL };
-// The levels the slider stops at, each with the time a search takes there against one at 99 %: timed whole searches of an invented party (docs/codebase/whatif-runner.md, "How sure",
-// the timing table), made to rise with the level. The one place these times live.
-export const SURE_TIMES = [[90, 0.75], [95, 0.86], [98, 0.95], [99, 1], [99.5, 1.1], [99.9, 1.35], [99.99, 1.8], [99.999, 2.3]];
-export const SURE_STOPS = SURE_TIMES.map(([level]) => level);
+// The time a search takes at a level against one at 99 %: measured as the runs of whole searches of 300 made-up parties (docs/codebase/whatif-runner.md, "How sure", the table). The one
+// place these times live.
+export const SURE_TIMES = [[95, 0.913], [98, 0.933], [99, 1], [99.5, 1.023], [99.9, 1.243], [99.99, 1.531], [99.999, 1.813]];
+// The levels the slider stops at: values easy to read, at about equal steps of time; and those written under it.
+export const SURE_STOPS = [95, 98.5, 99, 99.5, 99.7, 99.8, 99.9, 99.95, 99.97, 99.98, 99.99, 99.995, 99.997, 99.998, 99.999];
+export const SURE_MARKS = [95, 99, 99.9, 99.99, 99.999];
 const FIRST = SURE_TIMES[0][1], LAST = SURE_TIMES.at(-1)[1];
-export const timeOf = (level) => SURE_TIMES.find(([l]) => l === level)?.[1] ?? null;
+// Between two measured levels the time goes evenly with the nines of the level (each ten times fewer misses, the same again).
+const nines = (level) => -Math.log10(1 - level / 100);
+export function timeOf(level) {
+    const i = SURE_TIMES.findIndex(([l]) => l >= level);
+    if (i < 0 || level < SURE_TIMES[0][0]) return null;
+    const [b, tb] = SURE_TIMES[i];
+    if (b === level) return tb;
+    const [a, ta] = SURE_TIMES[i - 1];
+    return ta + (tb - ta) * (nines(level) - nines(a)) / (nines(b) - nines(a));
+}
 // A level's place on the slider, 0 to 100, by its time; and the stop nearest to a place.
 export const placeOf = (level) => 100 * (timeOf(level) - FIRST) / (LAST - FIRST);
 export const stopAt = (place) => SURE_STOPS.reduce((a, l) => (Math.abs(placeOf(l) - place) < Math.abs(placeOf(a) - place) ? l : a));
@@ -18,13 +29,14 @@ export function stopByKey(level, key) {
     const to = { ArrowRight: i + 1, ArrowUp: i + 1, PageUp: i + 1, ArrowLeft: i - 1, ArrowDown: i - 1, PageDown: i - 1, Home: 0, End: last }[key];
     return to === undefined ? null : SURE_STOPS[Math.min(last, Math.max(0, to))];
 }
-// The words beside it: how long a search takes against 99 %, in tenths; at 99 % that it is the usual level.
-export const sureTimeText = (level, t) => { const n = Number(timeOf(level).toFixed(1)); return level === SURE_USUAL ? t('sure.usual') : n === 1 ? t('sure.same') : t('sure.time', { n }); };
-// The stops whose mark stands a line lower: one nearer than ROOM (a mark's width, in % of the slider) to the mark before it on the upper line.
-const ROOM = 9;
-export const SURE_LOW = (() => { let before = -ROOM; return SURE_STOPS.filter((l) => { if (placeOf(l) - before < ROOM) return true; before = placeOf(l); return false; }); })();
+// The words beside it: how long a search takes against 99 %, in tenths, a shorter one in steps of 5 %; at 99 % that it is the usual level.
+export function sureTimeText(level, t) {
+    if (level === SURE_USUAL) return t('sure.usual');
+    const time = timeOf(level), less = 5 * Math.round(20 * (1 - time)), n = Number(time.toFixed(1));
+    return less > 0 ? t('sure.shorter', { n: less }) : n === 1 ? t('sure.same') : t('sure.time', { n });
+}
 
-// The slider in its box: the range input, a mark under it at every stop (99 marked as the usual one), the level and the time. `get()` is the level picked.
+// The slider in its box: the range input, the marks under it (99 as the usual one), the level and the time. `get()` is the level picked.
 export function makeSure(box, t) {
     const doc = box.ownerDocument, input = box.querySelector('input'), marks = box.querySelector('.whatif-sure-marks'), value = box.querySelector('[data-sure-value]'), time = box.querySelector('[data-sure-time]');
     let level = SURE_USUAL;
@@ -37,10 +49,9 @@ export function makeSure(box, t) {
     }
     const pick = (to) => { if (to === level) return draw(); level = to; draw(); box.dispatchEvent(new box.ownerDocument.defaultView.Event('change', { bubbles: true })); };
     Object.assign(input, { min: '0', max: '100', step: 'any' });
-    marks.replaceChildren(...SURE_STOPS.map((l) => {
+    marks.replaceChildren(...SURE_MARKS.map((l) => {
         const m = doc.createElement('span'); m.dataset.sure = String(l); m.textContent = String(l); m.style.setProperty('--at', placeOf(l) / 100);
         if (l === SURE_USUAL) m.classList.add('whatif-sure-usual');
-        if (SURE_LOW.includes(l)) m.classList.add('whatif-sure-low');
         m.addEventListener('click', () => pick(l)); return m;
     }));
     input.addEventListener('input', () => pick(stopAt(Number(input.value))));

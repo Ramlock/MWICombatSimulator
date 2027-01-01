@@ -1,4 +1,4 @@
-// Test: the "How sure" slider in the built page (dist/), in our own headless Chrome: 99 % and marked while untouched, its keys, a drag and a click on a mark, each mark under the thumb at its stop
+// Test: the "How sure" slider in the built page (dist/), in our own headless Chrome: 99 % and marked while untouched, its keys, a drag and a click on a mark, each mark under the thumb at its level
 // and none over another, the words beside it in en, pt and zh, its help mark, no light colour in dark mode.
 // Needs a built dist/ (npx webpack) and network for the page's CDN scripts.
 // Usage: node tools/test/run-tests.mjs whatif-sure-page.mjs -- [--shots <dir>]   Exit code 0 on pass, 1 on fail. --shots saves dark pictures.
@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome } from '../chrome-launcher.mjs';
 import { linkRunner, sendDist, TEST_VERSION } from '../page-link.mjs';
-import { SURE_STOPS, placeOf, sureTimeText } from '../../src/whatif/howSure.mjs';
+import { SURE_MARKS, placeOf, sureTimeText } from '../../src/whatif/howSure.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotsAt = process.argv.indexOf('--shots');
@@ -56,21 +56,21 @@ try {
         for (const [n, clip] of [[name, { ...r, scale: 2 }], [name + '-window', null]]) fs.writeFileSync(path.join(shots, n + '.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip } : {}) })).data, 'base64'));
     };
     const say = (level, l = 'en') => sureTimeText(level, tOf(l));
-    const is = (s, level, l = 'en') => s.level === `${level} %` && s.on === String(level) && s.time === say(level, l) && s.said === `${level} %, ${say(level, l)}` && Math.abs(s.at - placeOf(level)) < 0.01;
+    const is = (s, level, l = 'en') => s.level === `${level} %` && s.on === (SURE_MARKS.includes(level) ? String(level) : '') && s.time === say(level, l) && s.said === `${level} %, ${say(level, l)}` && Math.abs(s.at - placeOf(level)) < 0.01;
 
     check('untouched it is at 99 %, the usual level', is(await now(), 99), JSON.stringify(await now()));
     await shot('slider-untouched');
     const marks = await js(`(() => { const i = document.getElementById('inputWhatIfSure').getBoundingClientRect(); return [...document.querySelectorAll('.whatif-sure-marks span')].map((m) => { const r = m.getBoundingClientRect(), p = m.closest('.whatif-sure').getBoundingClientRect(); return { t: m.textContent, mid: (r.left + r.width / 2 - i.left - 8) / (i.width - 16) * 100, l: r.left, r: r.right, top: r.top, b: r.bottom, out: r.right > p.right + 12 || r.left < p.left - 12 || r.bottom > p.bottom + 1, usual: m.classList.contains('whatif-sure-usual') }; }); })()`);
-    check('a mark at every stop, in full, 99 marked as the usual one', marks.map((m) => m.t).join() === SURE_STOPS.join() && marks.filter((m) => m.usual).map((m) => m.t).join() === '99', JSON.stringify(marks));
-    check('each mark is where the thumb stands at its stop', marks.every((m, k) => Math.abs(m.mid - placeOf(SURE_STOPS[k])) < 1), JSON.stringify(marks.map((m) => m.mid)));
+    check('the five marks, in full, 99 marked as the usual one', marks.map((m) => m.t).join() === SURE_MARKS.join() && marks.filter((m) => m.usual).map((m) => m.t).join() === '99', JSON.stringify(marks));
+    check('each mark is where the thumb stands at its stop', marks.every((m, k) => Math.abs(m.mid - placeOf(SURE_MARKS[k])) < 1), JSON.stringify(marks.map((m) => m.mid)));
     const overText = await js(`(() => { const rs = [...document.querySelectorAll('.whatif-sure-marks span')].map((m) => { const g = document.createRange(); g.selectNodeContents(m); const r = g.getBoundingClientRect(); return [m.textContent, r.left, r.right, r.top, r.bottom]; }); const bad = []; rs.forEach((a, i) => rs.slice(i + 1).forEach((b) => { if (a[1] < b[2] + 1 && b[1] < a[2] + 1 && a[3] < b[4] && b[3] < a[4]) bad.push(a[0] + ' over ' + b[0]); })); return bad; })()`);
     check('no mark is written over another, and none leaves the box', overText.length === 0 && !marks.some((m) => m.out), overText.join(', ') + JSON.stringify(marks.filter((m) => m.out)));
     // The keyboard.
     await js(`document.getElementById('inputWhatIfSure').focus(), true`);
     const key = async (k) => { for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: { ArrowRight: 39, ArrowLeft: 37, Home: 36, End: 35 }[k] }); await sleep(50); return now(); };
     const went = []; for (const k of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'End', 'ArrowRight', 'Home', 'ArrowLeft']) went.push([k, await key(k)]);
-    check('the keys go one stop, Home and End to the ends', went.every(([, s], i) => is(s, [99.5, 99.9, 99.5, 99.999, 99.999, 90, 90][i])), JSON.stringify(went));
-    await key('End'); await shot('slider-top');
+    check('the keys go one stop, Home and End to the ends', went.every(([, s], i) => is(s, [99.5, 99.7, 99.5, 99.999, 99.999, 95, 95][i])), JSON.stringify(went));
+    await shot('slider-95'); await key('End'); await shot('slider-top');
     // A drag snaps to the nearest stop, and a click on a mark picks it.
     const drag = async (level, off) => {
         const b = await box(), x = (p) => b.x + 8 + (b.w - 16) * p / 100, y = b.y + b.h / 2, from = x((await now()).at), to = x(placeOf(level) + off);
@@ -79,8 +79,8 @@ try {
         await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to, y, button: 'left', clickCount: 1 });
         await sleep(50); return now();
     };
-    const d1 = await drag(99.9, 3), d2 = await drag(99.99, -3), d3 = await drag(90, 0.5);
-    check('a drag snaps to the nearest stop', is(d1, 99.9) && is(d2, 99.99) && is(d3, 90), JSON.stringify([d1, d2, d3]));
+    const d1 = await drag(99.9, 3), d2 = await drag(99.995, -3), d3 = await drag(95, 0.5);
+    check('a drag snaps to the nearest stop', is(d1, 99.9) && is(d2, 99.995) && is(d3, 95), JSON.stringify([d1, d2, d3]));
     const at = await js(`(() => { const g = document.createRange(); g.selectNodeContents([...document.querySelectorAll('.whatif-sure-marks span')].find((m) => m.textContent === '99.99')); const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
     await sleep(50);
