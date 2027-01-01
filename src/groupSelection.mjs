@@ -9,8 +9,9 @@ const SLOT_COUNT = 5;
 // They are for the What-if window's kept export, never for the sim slot. talismanInventory (every talisman owned, userscript 0.13.0) is kept
 // with the export and read by nothing yet; the simulator's equipped talismans field stays in the slot.
 // coin (the liquid Coin held, a number, userscript 0.17.3) is what that player's budget box starts at.
-export const OWN_EXPORT_FIELDS = ['inventory', 'learnedAbilities', 'talismanInventory', 'coin'];
-const holdsField = (k, v) => (k === 'coin' ? typeof v === 'number' && Number.isFinite(v) && v >= 0 : Array.isArray(v));
+export const OWN_EXPORT_FIELDS = ['inventory', 'learnedAbilities', 'talismanInventory', 'coin', 'skillXp'];
+// skillXp ({ <skill>: its total XP now }, userscript 0.17.4) is where the What-if search counts a charm's levels from.
+const holdsField = (k, v) => (k === 'skillXp' ? !!v && typeof v === 'object' && !Array.isArray(v) : k === 'coin' ? typeof v === 'number' && Number.isFinite(v) && v >= 0 : Array.isArray(v));
 
 // Takes OWN_EXPORT_FIELDS out of one slot (an object, or the JSON text of one). Returns the slot without them (the very same value
 // when it carried none) and the export they make up (the slot's name beside them, as a character export has it), or null.

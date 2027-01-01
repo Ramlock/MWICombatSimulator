@@ -51,6 +51,7 @@ const coinOf = (coin, more) => { const s = splitGroupImport({ 1: { name: 'Ayla',
 const bare = { name: 'Ayla', player: { attackLevel: 1 } };
 check('split: the Coin held leaves the slot and comes out with the export, 0 too', same(coinOf(2500, { inventory: [] }), [bare, { name: 'Ayla', coin: 2500, inventory: [] }]) && same(coinOf(0), [bare, { name: 'Ayla', coin: 0 }]) && parseExport('{"coin":0}').ok);
 check('split: a coin that is no amount is dropped from the slot and kept nowhere', ['x', null, -1, [5]].every((v) => same(coinOf(v), [bare, null])));
+check('split: the XP of the skills (userscript 0.17.4) leaves the slot and comes out with the export; one that is no list of skills is dropped', same(coinOf(0, { skillXp: { attack: 1234 } }), [bare, { name: 'Ayla', coin: 0, skillXp: { attack: 1234 } }]) && [5, null, [1]].every((v) => same(splitGroupImport({ 1: { ...bare, skillXp: v } }).slots['1'], bare)));
 check('split: a slot that is not an object passes through', splitGroupImport({ 1: 'not json' }).slots['1'] === 'not json' && same(splitGroupImport({ 1: null }).exports, {}));
 
 // The userscript's Copy group output goes back through the page's paste

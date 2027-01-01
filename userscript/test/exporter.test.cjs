@@ -63,6 +63,7 @@ const OWNS = {
     achievements: ['achievements'],
     guildBuffs: ["guildCombatBuffLevels", "guildShrineLevels"],
     skillLevels: ['player.attackLevel'],
+    skillXp: ['skillXp'],
     learnedAbilities: ['learnedAbilities'],
     inventory: ['inventory'],
     talismanInventory: ['talismanInventory'],
@@ -149,7 +150,7 @@ const WRITES = {
     equippedAbilities: [['selectAbility_0', '/abilities/mystic_aura'], ['inputAbilityLevel_1', '20']],
     houseRooms: [['[data-house-hrid="/house_rooms/dojo"]', 4]],
     achievements: [['[data-achievement-hrid="/achievements/defeat_shoebill"]', true, 'checked'], ['[data-achievement-hrid="/achievements/total_level_250"]', false, 'checked']],
-    guildBuffs: [], learnedAbilities: [], inventory: [], talismanInventory: [], coin: [],
+    guildBuffs: [], skillXp: [], learnedAbilities: [], inventory: [], talismanInventory: [], coin: [],
 };
 const checkKind = (r, key, imported) => {
     for (const [id, value, prop = 'value'] of WRITES[key]) assert.equal(r.els[id]?.[prop] ?? PRIOR, imported ? value : PRIOR, `${key} ${imported ? 'on' : 'off'}: ${id}.${prop}`);
@@ -183,7 +184,7 @@ for (const k of KINDS) {
 }
 // A Toolasha-style export (no new keys, abilities with 5 slots) still imports whole.
 {
-    const { learnedAbilities, inventory, coin, ...toolashaShape } = all;
+    const { skillXp, learnedAbilities, inventory, coin, ...toolashaShape } = all;
     const r = runImport(toolashaShape);
     for (const k of KINDS) checkKind(r, k.key, true);
     checks++;

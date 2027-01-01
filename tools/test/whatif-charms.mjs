@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { xpPerBase, runParty } from '../whatif/engine.mjs';
 import { loadScenario, runSynthetic } from '../whatif/synthetic.mjs';
-const { charmsForPlayer, charmCands, chooseCharm, ratesUnder, confirmCharm } = await import('../whatif/charms.mjs');
+const { charmsForPlayer, skillXpNow, charmCands, chooseCharm, ratesUnder, confirmCharm } = await import('../whatif/charms.mjs');
 const { applyOps } = await import('../../src/whatif/applyOps.mjs');
 const { gameMap } = await import('../whatif/gameData.mjs');
 const { XP } = await import('../whatif/charm-lib.mjs');
@@ -64,11 +64,11 @@ const fake = ({ worth, knee = {}, noise = 20000, seen = [] /* (a run's noise: th
 };
 const levelAt = (xp) => { let l = 1; while (l < XP.length && XP[l] <= xp) l++; return l; };
 // What a charm earns by the limit, day by day.
-const sumOf = (c, worth, days, knee = {}) => {
+const sumOf = (c, worth, days, knee = {}, from = {}) => {
     const then = per(c), all = Object.values(then).reduce((a, x) => a + x, 0) / total * START_XPH, tot = Object.values(then).reduce((a, x) => a + x, 0);
     let sum = 0;
     for (let d = 0; d < days; d++) for (const s of skills) {
-        const at = (rate) => Math.min(levelAt(XP[69] + rate * 24 * (d + 0.5)), knee[s] ? 70 + knee[s] : Infinity);
+        const at = (rate) => Math.min(levelAt((from[s] ?? XP[69]) + rate * 24 * (d + 0.5)), knee[s] ? 70 + knee[s] : Infinity);
         sum += (worth[s] ?? 0) * (at((then[s] ?? 0) / tot * all) - at(ratesNow[s] ?? 0));
     }
     return sum;
@@ -113,6 +113,15 @@ const bestBy = (worth, days, knee) => cands.map((c) => ({ c, sum: sumOf(c, worth
     const stairs = (d) => (d <= 15 ? d : Math.max(15, d - 10)), step = fake({ worth: {}, noise: 5000 }), s = await stage({ measure: async (ops, k2, h) => { const r = await step(ops, k2, h), add = ops.filter((o) => o.skill === 'melee').reduce((a, o) => a + 300000 * stairs(o.delta), 0); return { ...r, samples: Object.fromEntries(Object.entries(r.samples).map(([i, x]) => [i, x + add])) }; } });
     check(s.gains.melee.stop === 'false' && s.gains.melee.knee === undefined && s.gains.melee.perLevel > 150000 && s.row?.skill === 'melee', 'a gain in steps is not taken for one that stops', JSON.stringify(s.gains.melee));
     check(await stage({ worth: flat, measure: async () => null }) === null, 'a stop ends the stage');
+}
+
+// ---- The XP inside the level ----
+{
+    const L = Number(setup.player.meleeLevel), at = (n) => XP[n - 1], half = (at(L) + at(L + 1)) / 2, worth = { melee: 300000 };
+    check(JSON.stringify(skillXpNow(setup, { melee: half, attack: at(Number(setup.player.attackLevel)) - 1, defense: 'x' })) === JSON.stringify({ melee: half }) && skillXpNow(setup, undefined) === null && skillXpNow(setup, { melee: at(L + 1) }) === null, 'the XP of an export counts only inside the level the setup has; none: null');
+    const from0 = await stage({ worth }), fromHalf = await stage({ worth, xpNow: { melee: half } });
+    const by = sumOf(fromHalf.row, worth, 365, {}, { melee: half }) / sumOf(from0.row, worth, 365);
+    check(from0.row.levelStart === true && fromHalf.row.levelStart === false && fromHalf.gains.melee.xp === half && from0.gains.melee.xp === at(L) && by !== 1 && Math.abs(fromHalf.row.sum / from0.row.sum - by) < Math.abs(by - 1) / 4, 'from halfway into the level: the summed gain moves as the one added up by hand from there', JSON.stringify([fromHalf.row.sum / from0.row.sum, by]));
 }
 
 // ---- In the search ----

@@ -69,6 +69,7 @@ Getting the rest from the HTML would mean opening panels, which is pressing butt
 - **Setup keys**, the same as the sim's setup JSON, read by today's import (`doSoloImport`, `src/main.js`): `player` (the seven `*Level` keys from skill levels, `equipment` from gear), `food`, `drinks`, `abilities`, `triggerMap` (ability triggers with equipped abilities, consumable triggers with food and drinks), `houseRooms`, `achievements` (every achievement, `true` or `false`), `guildCombatBuffLevels`, `guildShrineLevels` (the guild's level per shrine; kept with the slot, read only by the What-if window), and `name` (the character's name, always).
 - **New keys**, not read by today's import:
   - `learnedAbilities`: `[{abilityHrid, level, experience}]`, every learned ability, from `characterAbilities`.
+  - `skillXp` (userscript 0.17.4): `{attack: 123456, ...}`, the total XP of each of the seven combat skills, from `characterSkills`; the What-if search counts a charm's levels from it (`payback.md`, "The charms stage"). Like the other new keys it is in the own slot of "Import party from game", never in the copied party text.
   - `inventory`: `[{itemHrid, enhancementLevel, count}]`, every inventory entry except Coin.
   - `talismanInventory` (userscript 0.13.0): every talisman owned, equipped or not, from `characterTalismans`; its shape is in `toolasha-loot-tracker.md`, "The talisman inventory in the character export".
   - `coin`: a number, the inventory's `/items/coin` `count`.

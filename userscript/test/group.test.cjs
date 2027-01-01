@@ -62,6 +62,15 @@ test('the snapshot (ownExport): own slot also has inventory and learned abilitie
     assert.deepEqual(r.slots[1].missing, []);
 });
 
+test('the XP of the combat skills: in the own slot of the snapshot only, a skill with no number left out; its switch turns it off', () => {
+    const me = { ...self, characterSkills: [{ skillHrid: '/skills/attack', level: 50, experience: 1234 }, { skillHrid: '/skills/stamina', level: 60 }, { skillHrid: '/skills/woodcutting', level: 9, experience: 7 }] };
+    const at = (o) => buildGroupExport({ ...ctx(o), characterObj: me });
+    assert.deepEqual(at({ ownExport: true }).group['2'].skillXp, { attack: 1234 });
+    for (const k of ['1', '3']) assert.ok(!('skillXp' in at({ ownExport: true }).group[k]));
+    assert.ok(!('skillXp' in at().group['2']), 'the copied text has none');
+    assert.ok(!('skillXp' in at({ ownExport: true, toggles: { skillXp: false } }).group['2']));
+});
+
 test('the snapshot keeps the character export switches: inventory off leaves it out', () => {
     const own = buildGroupExport(ctx({ ownExport: true, toggles: { inventory: false } })).group['2'];
     assert.ok(!('inventory' in own) && Array.isArray(own.learnedAbilities));

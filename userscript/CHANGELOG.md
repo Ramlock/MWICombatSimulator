@@ -4,6 +4,10 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
+### 0.17.4 (2027-01-01)
+
+- "Import party from game" and "Copy export" also have the XP of your combat skills, so the What-if window counts a charm from where you are inside each level, not from the level's beginning. "Copy group export" never has it; "XP of each combat skill" in Settings turns it off.
+
 ### 0.17.3 (2026-12-31)
 
 - "Import party from game" has your setup as it is in the game now: triggers, abilities, food, drinks, talismans, house rooms, achievements and guild buffs. Before, a change of one of these was in the import only after the game page was loaded again.

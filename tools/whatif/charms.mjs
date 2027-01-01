@@ -66,6 +66,14 @@ export const charmChange = ({ cost, now, then, xp, gains }) => ({
     leads: Object.keys(gains).map((s) => ({ skill: s, gainPerLevel: gains[s].perLevel, knee: gains[s].knee, with: skillClock(xp[s], then[s] ?? 0), without: skillClock(xp[s], now[s] ?? 0) })),
 });
 
+// The XP each combat skill has now, from the player's own export (its skillXp, the Combat Tracker 0.17.4), for the skills whose figure is inside the level the
+// setup has (an older export, or a level changed by hand: that skill starts at the beginning of its level). null: none (a teammate, an older export).
+export function skillXpNow(setup, skillXp) {
+    const out = {};
+    for (const [s, x] of Object.entries(skillXp && typeof skillXp === 'object' ? skillXp : {})) { const L = Number(setup.player[s + 'Level']); if (Number.isFinite(x) && L >= 1 && x >= xpAt(L) && (L >= MAX_LEVEL || x < xpAt(L + 1))) out[s] = x; }
+    return Object.keys(out).length ? out : null;
+}
+
 // opts: player, setup (at the start), cands (charmCands), per (above), xpNow { <skill>: XP } or null (the start of each level), limit (days), firstHours, fullHours,
 // margin, max (as booksForPlayer), affordable(cost),
 // measure(ops, k, h): a Promise of { samples: { seed: gain a day against the start }, xp: { <skill>: XP an hour } (means) }, null on a stop.

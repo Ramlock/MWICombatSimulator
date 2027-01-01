@@ -196,7 +196,7 @@ Strings `common:whatIf.places.*` in en, pt and zh (pt and zh for a native reader
 
 ## Paybacks and ability books
 
-Every payback in the window reads through one function, `paybackText` in `panel.mjs` (no decimals: "< 1 day", days under 60, months under 2 years, then years; "over 5 years" past the horizon, with its note); the headers say "Payback" with no unit. Ability books: the two boxes, a books step's marks and the not-bought list are in `payback.md`, "In the window".
+Every payback in the window reads through one function, `paybackText` in `panel.mjs` (no decimals: "< 1 day", days under 60, months under 2 years, then years; "over 5 years" past the horizon, with its note); the headers say "Payback" with no unit. Ability books: the two boxes, a books step's marks and the not-bought list are in `payback.md`, "In the window", as are the Charms box, a charm's step and the list of charms left out.
 
 ## Tests
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.17.3
+// @version      0.17.4
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server: the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -42,6 +42,7 @@
         { key: 'achievements', label: 'Achievements' },
         { key: 'guildBuffs', label: 'Guild buffs' },
         { key: 'skillLevels', label: 'Skill levels' },
+        { key: 'skillXp', label: 'XP of each combat skill' },
         { key: 'learnedAbilities', label: 'Learned abilities with XP' },
         { key: 'inventory', label: 'Inventory' },
         { key: 'talismanInventory', label: 'Talisman inventory' },
@@ -185,6 +186,12 @@
         if (name) out.name = name;
 
         // New keys, not read by today's import (docs/codebase/game-data-fields.md, "The export").
+        // The XP each combat skill has now (its total): how far into its level it is. A skill the game gives no number for is left out; none at all: no field.
+        if (on.skillXp) {
+            const xp = {};
+            for (const s of characterObj.characterSkills || []) { const k = String(s?.skillHrid || '').split('/').pop(); if (COMBAT_SKILLS.includes(k) && Number.isFinite(s.experience)) xp[k] = s.experience; }
+            if (Object.keys(xp).length) out.skillXp = xp;
+        }
         if (on.learnedAbilities) {
             out.learnedAbilities = (characterObj.characterAbilities || []).filter((a) => a?.abilityHrid).map((a) => ({ abilityHrid: a.abilityHrid, level: a.level || 0, experience: a.experience || 0 }));
         }
@@ -275,7 +282,7 @@
     // ctx: { characterObj (init_character_data), clientObj, toggles, members (trimBattle result), partyInfo (groupRoster's party), profiles (trimProfile results),
     // ownExport, fightStart }. fightStart (ms, fightStartOf of the last battle start): a member's profile seen before it is old.
     // ownExport (the snapshot for the simulator page only, never the clipboard copy): the user's own slot also carries
-    // the inventory, the talisman inventory, the learned abilities and the liquid Coin, as the character export writes them (the page keeps them for the What-if searches
+    // the inventory, the talisman inventory, the learned abilities, the XP of each combat skill and the liquid Coin, as the character export writes them (the page keeps them for the What-if searches
     // and never puts them in a sim slot). The clipboard copy has none of them, Coin above all: players paste it to each other. No other member has any.
     // Returns { group, slots: [{ slot, name, self, have[], missing[], seen?, old? }] }, or null when no slot has any data. A member slot
     // whose profile was opened carries seen (the profile's time, ms) and, in the export, profileSeen (the same time, ISO; the simulator's import
@@ -283,7 +290,7 @@
     // 'abilities' (its abilities differ from the battle start's); absent when it is not.
     function buildGroupExport(ctx) {
         const base = { ...defaultToggles(), ...(ctx.toggles || {}) };
-        const on = { ...base, learnedAbilities: ctx.ownExport ? !!base.learnedAbilities : false, inventory: ctx.ownExport ? !!base.inventory : false, talismanInventory: ctx.ownExport ? !!base.talismanInventory : false, coin: ctx.ownExport ? !!base.coin : false };
+        const on = { ...base, skillXp: ctx.ownExport ? !!base.skillXp : false, learnedAbilities: ctx.ownExport ? !!base.learnedAbilities : false, inventory: ctx.ownExport ? !!base.inventory : false, talismanInventory: ctx.ownExport ? !!base.talismanInventory : false, coin: ctx.ownExport ? !!base.coin : false };
         const co = ctx.characterObj || null, client = ctx.clientObj || null;
         const selfId = co?.character?.id ?? null;
         const profiles = ctx.profiles || [];
@@ -2304,7 +2311,7 @@
     // The own setup a fight is fought with, as a comparable text: what buildExport gives, without what a battle start shows by itself (the levels; the talisman
     // power, which follows from the rest) and without the triggers of what is not equipped. No client data: reading it is slow, and the text only has to be the same for the same setup.
     function setupKey(co, tal) {
-        const e = buildExport(co, null, { ...defaultToggles(), skillLevels: false, gear: true, consumables: true, equippedAbilities: true, houseRooms: true, achievements: true, guildBuffs: true, learnedAbilities: false, inventory: false, talismanInventory: false, coin: false }, tal);
+        const e = buildExport(co, null, { ...defaultToggles(), skillLevels: false, skillXp: false, gear: true, consumables: true, equippedAbilities: true, houseRooms: true, achievements: true, guildBuffs: true, learnedAbilities: false, inventory: false, talismanInventory: false, coin: false }, tal);
         const sorted = (o) => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)), trig = (h) => (h && Array.isArray(e.triggerMap[h]) ? e.triggerMap[h] : []).filter(Boolean).map((t) => [t.dependencyHrid, t.conditionHrid, t.comparatorHrid, t.value]);
         const eaten = (slots) => slots[COMBAT].map((x) => [x.itemHrid, trig(x.itemHrid)]);
         return JSON.stringify([
@@ -2764,7 +2771,7 @@
         loadTalismans: (id) => { try { return JSON.parse(GM_getValue(TALISMAN_PREFIX + id, 'null')); } catch { return null; } },
         saveTalismans: (id, v) => { try { GM_setValue(TALISMAN_PREFIX + id, JSON.stringify(v)); } catch (err) { console.error('[MWI Combat Tracker] could not save the talismans', err); } },
     });
-    const VERSION = '0.17.3'; // keep equal to @version (a test checks it)
+    const VERSION = '0.17.4'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', HELPER_MARK_KEY = 'mwicsHelperPaired', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
