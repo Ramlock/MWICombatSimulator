@@ -476,7 +476,7 @@ try {
             ['zh', 'en'].every((l) => seen[l].want.every((k) => seen[l].keys.includes(k)) && seen[l].button === seen[l].wantButton) && seen.zh.want[0] !== seen.en.want[0], JSON.stringify(seen));
     }
     check('the request carries the party, budgets, levers, zone and tier', received && received.setups.length >= 1 && received.setups.some((s) => s.name === 'Player 1' && s.player) &&
-        received.budgets['Player 1'] === 1500000 && received.maxPayback === 365 && received.levers.join() === 'equip,foods,drinks,owned,abilities,order,triggers,houses,abilitylevels,books,shrines' && !('shrineCap' in received) && received.goal === 'profit' && typeof received.options.tier === 'number' && !!received.options.zone, JSON.stringify(received)?.slice(0, 300));
+        received.budgets['Player 1'] === 1500000 && received.maxPayback === 365 && received.sure === 99 && received.levers.join() === 'equip,foods,drinks,owned,abilities,order,triggers,houses,abilitylevels,books,shrines' && !('shrineCap' in received) && received.goal === 'profit' && typeof received.options.tier === 'number' && !!received.options.zone, JSON.stringify(received)?.slice(0, 300));
     check('the request follows the window\'s zone, tier and players, not the page\'s', received.options.zone === windowZone && windowZone !== pageChoices.zone && received.options.tier === 1 && received.players.join() === 'Player 1', JSON.stringify(received.options.zone) + ' ' + JSON.stringify(received.players));
     check('the request carries the export map for the ticked players that have one, nobody else', !!received.export && Object.keys(received.export).join() === 'Player 1' && received.export['Player 1'].coin === 5, JSON.stringify(received.export)?.slice(0, 200));
     check('the request carries the market snapshot the page fetched', received?.options?.marketplace?.timestamp === 1700000000 && !!received.options.marketplace.marketData['/items/apple']);
@@ -525,7 +525,7 @@ try {
         const rec = (stage, n, leaders, key = 'Player 1:free') => ({ round: n, stage, simHours: 100 * n, coverage: 0.99, candidates: { total: 8, contending: 6, paused: 2, refuted: 0, locked: 0 }, pools: [{ key, size: 8, contending: 6, paused: 2, sortedBy: 'buyerNet', leaders }] });
         const foodsRecs = [1, 2, 3, 4, 5].map((n) => rec('foods', n, [row('a', 1000 + 20 * n, 400 - 40 * n, 8), row('b', 700 + 10 * n, 450 - 50 * n, 8), row('c', 300 + 30 * n, 500 - 60 * n, 8, { desc: 'Player 1 food: blueberry_donut -> strawberry_donut, apple_gummy -> orange_gummy (trigger kept)' }), row('d', 200, 300, 8, { status: 'paused', desc: 'Player 1 drinks: empty -> wisdom_coffee' })]));
         const screenRecs = [rec('screen', 1, [row('a', 50, 30, 8)], 'free')];
-        const canvasInk = (stage, pool) => js(`(() => { const c = document.querySelector(':is(#whatIfCharts, #whatIfMore) .whatif-chart[data-stage="${stage}"][data-pool="${pool}"] canvas'); if (!c) return -1; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n; })()`);
+        const canvasInk = (stage, pool) => js(`(() => { const c = document.querySelector('.whatif-chart[data-stage="${stage}"][data-pool="${pool}"] canvas'); if (!c) return -1; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n; })()`);
         check('chart: nothing is drawn before a round record arrives (no empty canvas)', await js(`document.querySelectorAll('#whatIfCharts canvas').length === 0`));
         savedRounds = [...foodsRecs, ...screenRecs];
         pendingRounds = [...foodsRecs, ...screenRecs];
@@ -569,11 +569,20 @@ try {
         inFlightNow = null; raceProgress = false; progressStage = 'screen';
         // With the progress rows on screen the running row alone is open; an ended one opens and closes with its button or a click on the row, its chart and its list under the running one's.
         {
-            const blocks = `[...document.querySelectorAll('#whatIfCharts .whatif-chart, #whatIfMore .whatif-chart')].map((c) => c.dataset.stage).sort().join()`, isOpen = (v) => `document.querySelector('#whatIfProgress [data-whatif-chart="foods"]')?.getAttribute('aria-expanded') === '${v}'`, moreList = `[...document.querySelectorAll('#whatIfMore [data-list-stage]')].map((e) => e.dataset.listStage + ':' + e.querySelectorAll('tr[data-cand]').length).join()`, button = `document.querySelector('#whatIfProgress [data-whatif-chart="foods"]')`;
+            const blocks = `[...document.querySelectorAll('#whatIfModal .whatif-chart')].map((c) => c.dataset.stage).sort().join()`, isOpen = (v) => `document.querySelector('#whatIfProgress [data-whatif-chart="foods"]')?.getAttribute('aria-expanded') === '${v}'`, moreList = `[...document.querySelectorAll('.whatif-chart-stage [data-list-stage]')].map((e) => e.dataset.listStage + ':' + e.querySelectorAll('tr[data-cand]').length).join()`, button = `document.querySelector('#whatIfProgress [data-whatif-chart="foods"]')`;
             chartParts = [{ kind: 'foods', index: 0, state: 'done', runsPlanned: 48, runsDone: 48, round: 5, contending: 4, paused: 2, dropped: 2, runs: 48, simHours: 500 }, { kind: 'screen', index: 0, state: 'running', runsPlanned: 48, runsDone: 12, round: 1, contending: 6, paused: 2, dropped: 0, runs: 12, simHours: 100 }];
             check('chart button: with the progress rows on screen only the running stage\'s chart stands, and the ended stage\'s row has a button that opens it', await until(`${blocks} === 'screen' && ${isOpen(false)}`), await js(blocks));
             await js(`${button}.click(), true`);
             check('chart button: a press opens that stage\'s chart, drawn, and its list, beside the running one', await until(`${blocks} === 'foods,screen' && ${isOpen(true)} && /^foods:[1-9]/.test(${moreList})`) && (await canvasInk('foods', 'Player 1:free')) > 2000, await js(blocks));
+            // Each open row has its chart and list directly under it, and a redraw of the table (every poll) leaves them, and the scroll position, as they are.
+            const part = (stage) => `document.querySelector('#whatIfProgress tr[data-whatif-row="${stage}"]')?.nextElementSibling`, whole = (stage) => `(() => { const p = ${part(stage)}; return !!p?.matches('.whatif-open-part') && !!p.querySelector('.whatif-chart[data-stage="${stage}"] canvas') && !!p.querySelector('[data-list-stage="${stage}"]'); })()`;
+            check('open rows: each has its own chart and list directly under it', await js(`${whole('foods')} && ${whole('screen')} && document.querySelectorAll('.whatif-open-part').length === 2`));
+            await js(`(() => { const body = document.querySelector('#whatIfModal .modal-body'); ${part('screen')}.scrollIntoView({ block: 'start' }); window.__kept = { top: body.scrollTop, nodes: [...document.querySelectorAll('.whatif-open-part, .whatif-open-part canvas, .whatif-open-part table')], gone: 0 }; window.__keptSee = new MutationObserver((l) => { for (const m of l) for (const n of m.removedNodes) if (n.nodeType === 1 && (n.matches('canvas, .whatif-open-part, .whatif-chart-stage') || n.querySelector('canvas'))) window.__kept.gone++; }); window.__keptSee.observe(document.getElementById('whatIfModal'), { childList: true, subtree: true }); return true; })()`);
+            chartParts = chartParts.map((p) => (p.kind === 'screen' ? { ...p, runsDone: 20, runs: 20 } : p));
+            await until(`/20/.test(document.querySelector('#whatIfProgress tr[data-whatif-row="screen"]').children[4].textContent)`);
+            await new Promise((r) => setTimeout(r, 2500));
+            const kept = await js(`(() => { window.__keptSee.disconnect(); const k = window.__kept; return { same: k.nodes.length > 4 && k.nodes.every((n) => n.isConnected), gone: k.gone, top: document.querySelector('#whatIfModal .modal-body').scrollTop - k.top }; })()`);
+            check('open rows: polls that redraw the table leave the charts, the lists and the scroll position where they are', kept.same && kept.gone === 0 && Math.abs(kept.top) <= 1, JSON.stringify(kept));
             await js(`${button}.click(), true`);
             check('chart button: a second press closes it', await until(`${blocks} === 'screen' && ${isOpen(false)} && ${moreList} === ''`), await js(blocks));
             await js(`document.querySelector('#whatIfProgress tr[data-whatif-row="foods"] .whatif-part-label b').click(), true`);
@@ -789,8 +798,8 @@ try {
     }
     // Bug: a help mark's tooltip in the stage list was cut by its cell. Each place: a row of the stage list, its last row, at the bottom of the screen.
     for (const [name, pick, scroll] of [['a row of the stage list', `document.querySelector('#whatIfProgress .whatif-part[data-kind="steps"] .whatif-help')`, 'nearest'],
-        ['the last row of the stage list', `document.querySelector('#whatIfProgress tbody tr:last-child .whatif-help')`, 'nearest'],
-        ['the last row of the stage list at the bottom of the screen', `document.querySelector('#whatIfProgress tbody tr:last-child .whatif-help')`, 'end']]) {
+        ['the last row of the stage list', `[...document.querySelectorAll('#whatIfProgress tr.whatif-part')].pop().querySelector('.whatif-help')`, 'nearest'],
+        ['the last row of the stage list at the bottom of the screen', `[...document.querySelectorAll('#whatIfProgress tr.whatif-part')].pop().querySelector('.whatif-help')`, 'end']]) {
         const r = await tipAt(pick, scroll);
         check(`the tooltip of a help mark in ${name} shows whole, inside the window, over everything, with no scrollbar added`, tipOk(r, scroll), JSON.stringify(r));
     }

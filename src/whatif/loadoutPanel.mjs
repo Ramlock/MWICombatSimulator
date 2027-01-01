@@ -2,6 +2,7 @@
 // rounds and its results table. DOM-free, as panel.mjs is: it computes no figure, every number is a field of the result or of the progress.
 // panel.mjs and this file import each other: only inside functions, so the order they load in does not matter.
 import { esc, num, plainFig, halfOf, chip, help, gainCell, paybackText, exportHolds, localizeDesc } from './panel.mjs';
+import { withRanges } from '../../tools/whatif/margin.mjs'; // the one ±
 import { byWave, goalKey, hasBuyer } from './dungeonPanel.mjs';
 import { chargeTexts } from './trigger-words.mjs';
 
@@ -62,6 +63,7 @@ const WHY = ['tied', 'better', 'noGain', 'unsettled', 'notConfirmed', 'noSeller'
 const whyNot = (r, t) => (r.party && !r.step && WHY.includes(r.notTaken) ? t('loadout.why.' + r.notTaken) : '');
 const slugOf = (hrid) => String(hrid).split('/').pop();
 export function renderLoadouts(result, t, names = null, floor = null) {
+    result = withRanges(result);
     const word = (hrid) => esc(names?.get('abilityNames', slugOf(hrid)) ?? slugOf(hrid));
     const order = (r) => [r.special ? word(r.special) : '', r.abilities.filter(Boolean).map(word).join(', ')].filter(Boolean).join(' · ');
     // What it takes that the character does not have, from the level it has now: 0 for an ability it does not know, whose first book teaches it at level 1.
@@ -75,7 +77,7 @@ export function renderLoadouts(result, t, names = null, floor = null) {
         if (r.party && r.gain === undefined) return `${first}<td colspan="5" class="whatif-dim" data-not-taken="${esc(r.notTaken)}">${esc(whyNot(r, t))}</td></tr>`;
         // Not measured: the reason in place of its figures.
         if (!r.levels) return `${first}<td colspan="5" class="whatif-dim">${t('loadout.' + r.status, { ability: r.missing ? word(r.missing) : '' })}</td></tr>`;
-        return `${first}${fresh(r)}${gainCell(r.gain, r.gainSe, t, byWave(r) ? null : floor, '', byWave(r))}<td class="num">${num(r.books)}</td><td class="num">${r.costBound === 'upper' ? '≤ ' : ''}${num(r.cost)}</td>${paysBack(r)}</tr>`;
+        return `${first}${fresh(r)}${gainCell(r.gain, r.gainPm, t, byWave(r) ? null : floor, '', byWave(r))}<td class="num">${num(r.books)}</td><td class="num">${r.costBound === 'upper' ? '≤ ' : ''}${num(r.cost)}</td>${paysBack(r)}</tr>`;
     };
     return Object.entries(result?.loadout || {}).filter(([, l]) => l.final?.length).map(([player, l]) => {
         // A party's own: the measure that ranked it (the waves while it fails the tier), else the search's goal.

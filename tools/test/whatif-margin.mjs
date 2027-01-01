@@ -67,5 +67,13 @@ for (const f of files) readFileSync(path.join(root, f), 'utf8').split('\n').forE
 check('no ± in the report or the log is written from an error itself', raw.length === 0, raw.join(', '));
 check('the check itself sees one', RAW.test('`${fmt(v)} ± ${fmt(r.gainSe)}`') && RAW.test('`± ${M(p.se)}`') && RAW.test("M(a) + ' ± ' + M(l.after.se)") && !RAW.test('`${fmt(v)} ± ${fmt(half)}`'));
 
+// The window: an error field (se, sePerUser, buyerNetSe, gainSe) is never read there, only the ± withRanges or marginOf gives for it. (payback.mjs reckons with errors and draws nothing.)
+const READS = /\.(?:se|[A-Za-z]+Se|sePerUser|[A-Za-z]+SePerUser)\b(?!\.)/, win = [];
+for (const f of [...readdirSync(path.join(root, 'src/whatif')).filter((x) => x.endsWith('.mjs') && x !== 'payback.mjs').map((x) => 'src/whatif/' + x), 'src/main.js']) {
+    readFileSync(path.join(root, f), 'utf8').split('\n').forEach((l, i) => { if (READS.test(l.replace(/\/\/ .*$/, ''))) win.push(`${f}:${i + 1}`); });
+}
+check('no file of the window reads an error itself', win.length === 0, win.join(', '));
+check('that check sees one', READS.test('pmCell(e.gain, e.sePerUser, t)') && READS.test('num(r.gainSe)') && !READS.test('num(r.gainPm)') && !READS.test('r.seeds'));
+
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

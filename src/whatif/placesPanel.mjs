@@ -1,7 +1,7 @@
 // The What-if window's runs of places, DOM-free so it is tested in Node: a run of places (tools/whatif/places.mjs, driven by the runner's places job)
 // is started from the window's own request, shown live and reopened later. The window computes no figure: every number is a field of the record
 // (`GET /api/places/<id>`), drawn by panel.mjs's helpers. Code doc: docs/codebase/whatif-window.md, "Places".
-import { chip, help, fig, esc, num, pmHtml, fit, marginText, foldLine, halfOf, whenText, cowbellsChip } from './panel.mjs';
+import { chip, help, fig, esc, num, pmHtml, fit, marginText, foldLine, halfOf, whenText, cowbellsChip, sureText } from './panel.mjs';
 import { placeKey, placeOf, TIERS, SURVIVAL_LEVERS, SEARCHED_PLACES, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit, standingLook } from './placeKey.mjs';
 import { formatNumber } from '../numberFormat.js';
 
@@ -125,7 +125,7 @@ function statusOf(k, row, rec, t, zoneName) {
     return { text: home ? t('places.st.home') : t('places.st.waiting'), cls: 'waiting' };
 }
 
-// The goal figure cell: the place's total (its closing look, ± its 99 % range); a place with no total yet shows its latest look dim, marked as a look.
+// The goal figure cell: the place's total (its closing look, ± its range at the run's level); a place with no total yet shows its latest look dim, marked as a look.
 function figureCell(row, t) {
     if (row.total) return `<td class="num">${pmHtml(row.total.value, halfOf(row.total.lo, row.total.hi))}</td>`;
     const look = row.survival?.close ?? row.second ?? row.first;
@@ -158,6 +158,7 @@ export function renderPlacesRun(status, t, zoneName, busy = false, abilityName =
         + chip(esc(t('goal.' + goal)))
         + chip(`<span class="whatif-chip-k">${esc(t('places.deathsLimit'))}</span> ${limit === null ? esc(t('places.deathsLimitNone')) : num(limit)}`, 'whatif-places-limit', esc(t('places.deathsLimitTip')))
         + (Number.isFinite(rec.allowance) ? chip(`<span class="whatif-chip-k">${esc(t('places.allowance'))}</span> ${num(rec.allowance)}`, '', esc(t('places.allowanceTip'))) : '')
+        + `<span data-sure>${chip(`<span class="whatif-chip-k">${esc(t('sure.label'))}</span> ${esc(sureText((rec.sure ?? 99) / 100))}`)}</span>`
         + (rec.cowbells === true ? cowbellsChip(t) : '')
         + `<span class="whatif-chip whatif-places-state" data-state="${esc(rec.state)}">${esc(t(rec.state === 'away' ? 'places.away' : 'stateChip.' + ({ running: 'searching', stopped: 'stopped', done: 'done', error: 'error' }[rec.state] || 'idle')))}</span></div>`; // away: the runner stopped answering (main.js whatIfPlacesOnShow)
     const parts = placesProgress(rec).map((p) => `<span class="whatif-places-part whatif-places-${p.mark}" data-part="${p.key}"><span class="whatif-part-mark">${MARK[p.mark]}</span> ${esc(t('places.part.' + p.key))} ${p.key === 'homeSearch' ? '' : num(p.done) + '/' + num(p.total)}</span>`).join('<span class="whatif-dim"> · </span>');
@@ -166,7 +167,7 @@ export function renderPlacesRun(status, t, zoneName, busy = false, abilityName =
     const error = rec.state === 'error' && rec.error ? `<div class="whatif-callout">${esc(rec.error)}</div>` : '';
     const goalHead = t('places.col.goal.' + goal);
     const cols = [t('places.col.place'), t('places.col.status'), goalHead, t('places.col.deaths'), t('places.col.changes'), t('places.col.cost'), ''];
-    const tips = [null, null, t('places.col.goalTip'), t('places.col.deathsTip'), null, t('places.col.costTip'), null];
+    const tips = [null, null, t('places.col.goalTip', { sure: sureText((rec.sure ?? 99) / 100) }), t('places.col.deathsTip'), null, t('places.col.costTip'), null];
     const th = cols.map((c, i) => `<th${i >= 2 && i <= 5 ? ' class="num"' : ''}>${esc(c)}${tips[i] ? help(esc(tips[i])) : ''}</th>`).join('');
     const dis = busy || rec.state === 'running' ? ' disabled' : '';
     const rowHtml = (k) => {

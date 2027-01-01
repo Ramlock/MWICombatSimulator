@@ -84,10 +84,10 @@ const nc = runF.result.notConfirmed.filter((x) => x.player === 'Alice' && x.kind
 check('foods: the cake fillings fail their check and are listed as not confirmed, each with what came back after it (back)', nc.length > 0 && nc.every((x) => Array.isArray(x.back)) && nc.some((x) => x.back.length > 0), JSON.stringify(nc.map((x) => [x.desc, x.back])));
 check('foods: a gummy filling the cake had put out comes back and passes: Alice gets it', !alice(runF).unchanged && items(alice(runF)).includes('/items/orange_gummy') && !items(alice(runF)).includes('/items/strawberry_cake'), JSON.stringify(alice(runF)));
 check('foods: the log names what came back and after which failed check', /foods: Alice food: .*strawberry_cake.* left out by its pick check; back in the race: Alice food: /.test(logF), logF.split('\n').filter((l) => /pick check/.test(l)).slice(0, 4).join(' | '));
-// Every round record names its race, which the chart needs to tell a stage's second race from a resumed one (src/whatif/history.mjs lastRuns).
+// Every round record of a race names its race (a part that is no race, such as the final check, has one record with none: tools/whatif/rowfigures.mjs partRecord), which the chart needs to tell a stage's second race from a resumed one (src/whatif/history.mjs lastRuns).
 const raceOf = new Map();
-for (const r of runF.rounds) raceOf.set(r.race, [...(raceOf.get(r.race) ?? []), r.round]);
-check('every round record names its race: numbers from 1 up, the rounds of each from 1 up', [...raceOf.keys()].every((n, i) => n === i + 1) && [...raceOf.values()].every((l) => l.every((x, i) => x === i + 1)), JSON.stringify([...raceOf]).slice(0, 300));
+for (const r of runF.rounds.filter((r) => !r.part)) raceOf.set(r.race, [...(raceOf.get(r.race) ?? []), r.round]);
+check('every round record of a race names it: numbers from 1 up, the rounds of each from 1 up; a part that is no race has one record', raceOf.size > 0 && runF.rounds.filter((r) => r.part).every((r, i, a) => r.round === 1 && a.findIndex((x) => x.stage === r.stage) === i) && [...raceOf.keys()].every((n, i) => n === i + 1) && [...raceOf.values()].every((l) => l.every((x, i) => x === i + 1)), JSON.stringify([...raceOf]).slice(0, 300));
 // A stop in the middle (the first round after a failed check, with candidates back in the race; the stopped result holds only the race's live best, soFar),
 // then a resume from the recorded runs: the same result.
 let stopped = false;

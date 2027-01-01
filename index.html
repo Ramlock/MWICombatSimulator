@@ -69,6 +69,14 @@
         .whatif-weak td { color: #999 !important; }
         .whatif-warn { color: #b07800; }
         .whatif-dim { color: #888; }
+        /* The "How sure" slider: a mark under the track at every stop, in line with the thumb (1rem wide) there */
+        .whatif-sure-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .5rem; margin-top: .35rem; } .whatif-sure-head .whatif-help { margin-left: -.2rem; }
+        .whatif-sure .form-range { display: block; margin: 0; }
+        .whatif-sure-marks { position: relative; height: 1.5rem; font-size: .72rem; color: #888; }
+        .whatif-sure-marks span { position: absolute; top: 0; left: calc(.5rem + (100% - 1rem) * var(--at)); transform: translateX(-50%); padding-top: .3rem; line-height: 1.2; cursor: pointer; }
+        .whatif-sure-marks span::before { content: ""; position: absolute; top: 0; left: 50%; height: .28rem; border-left: 1px solid #6c757d; }
+        .whatif-sure-marks .whatif-sure-usual { color: #dee2e6; } .whatif-sure-marks .whatif-sure-usual::before { border-left: 2px solid #adb5bd; } .whatif-sure-marks .whatif-sure-on { color: #fff; font-weight: 700; }
+        .whatif-sure-marks:has(.whatif-sure-low) { height: 2.3rem; } .whatif-sure-marks .whatif-sure-low { padding-top: 1.1rem; } .whatif-sure-marks .whatif-sure-low::before { height: 1.05rem; } /* a mark with no room beside the one before it stands a line lower */
         .whatif-table tr.whatif-rough > td { color: #888; } /* a rough figure: few runs, or none yet */
         .whatif-chart-stage { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .5rem; }
         .whatif-chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .15rem; }
@@ -233,6 +241,7 @@
         /* A fixed layout (panel.mjs PART_COL_WIDTHS): no state, badge, count, bar or text of a row moves or resizes a column. */
         .whatif-parts-table { width: 100%; table-layout: fixed; margin-bottom: 0; }
         .whatif-parts-table td, .whatif-parts-table th { overflow: hidden; }
+        .whatif-open-part td, .whatif-open-part th { overflow: visible; }
         .whatif-pct-in { display: flex; align-items: center; gap: .4em; }
         .whatif-pct-in .progress { flex: 1; min-width: 0; }
         .whatif-pct-in .num { flex: none; min-width: 2.8em; text-align: right; font-variant-numeric: tabular-nums; }
@@ -247,11 +256,12 @@
         .whatif-parts-table tr[data-whatif-row] { cursor: pointer; }
         .whatif-parts-table tr[data-whatif-row]:hover > td { background: rgba(255, 255, 255, .06); }
         /* the rows' names stand in one line, with the button (or its empty place) before them, also where a name wraps */
-        .whatif-parts-table td.whatif-part-label, .whatif-parts-table th:nth-child(2) { padding-left: 1.5rem; }
+        .whatif-parts-table td.whatif-part-label, .whatif-parts-table > thead > tr > th:nth-child(2) { padding-left: 1.5rem; }
         .whatif-row-open { background: none; border: 0; color: #adb5bd; padding: 0; margin-left: -1.25rem; width: 1.25rem; font-size: 1rem; line-height: 1; }
         .whatif-row-open[aria-expanded="true"] { color: #6ea8fe; }
         .whatif-row-open:focus-visible { outline: 2px solid #6ea8fe; border-radius: .2rem; }
-        #whatIfMore .whatif-chart-stage { border-top: 1px solid #495057; padding-top: .5rem; margin-top: .75rem; }
+        /* the chart and the list of an open row, right under it over the whole table */
+        body.dark-mode #whatIfModal .whatif-parts-table > tbody > tr.whatif-open-part > td { white-space: normal; padding: .5rem .5rem .25rem 1rem; background: transparent; box-shadow: inset 3px 0 0 #6ea8fe; }
         .whatif-parts-table td.whatif-part-btns { white-space: normal; }
         .whatif-parts-table td.whatif-part-btns .btn { display: block; margin: .1rem 0; }
         .whatif-parts-table td.whatif-part-btns .whatif-btn-slot { visibility: hidden; }
@@ -2194,6 +2204,12 @@
                                     <label for="inputWhatIfMinGain" class="col-7 col-form-label col-form-label-sm"><span data-i18n="common:whatIf.minGainPct">Smallest gain worth showing (% of the buyer's own profit per day)</span><span class="whatif-help" tabindex="0" data-whatif-tip="minGainPctTip">?</span></label>
                                     <div class="col-5"><input id="inputWhatIfMinGain" type="text" inputmode="decimal" value="" class="form-control form-control-sm"></div>
                                 </div>
+                                <!-- How sure the search must be (src/whatif/howSure.mjs fills the marks, the level and the time) -->
+                                <div id="whatIfSure" class="whatif-sure">
+                                    <div class="whatif-sure-head"><label for="inputWhatIfSure"><span data-i18n="common:whatIf.sure.label">How sure</span></label><span class="whatif-help" tabindex="0" data-whatif-tip="sure.tip">?</span><b data-sure-value>99 %</b><span class="small text-secondary" data-sure-time></span></div>
+                                    <input id="inputWhatIfSure" type="range" class="form-range">
+                                    <div class="whatif-sure-marks" aria-hidden="true"></div>
+                                </div>
                             </div>
                             <div class="whatif-sec">
                                 <div class="whatif-h" data-i18n="common:whatIf.budgets">Budget per player (coin, empty or 0 = no limit)</div>
@@ -2223,10 +2239,12 @@
                     <div id="whatIfEarlierRows"></div>
                     <div id="whatIfDiff"></div>
                     <div id="whatIfResult"></div>
-                    <div id="whatIfChips"></div>
-                    <div id="whatIfCharts"></div>
-                    <div id="whatIfRounds"></div>
-                    <!-- The other rows of Search progress that are open, each with its own chart and list -->
+                    <!-- The chart and the list of the row of Search progress on show: they stand under that row (whatIfPlaceOnShow in src/main.js), and here for a search with no rows -->
+                    <div id="whatIfAtEnd"><div id="whatIfOnShow">
+                        <div id="whatIfChips"></div>
+                        <div id="whatIfCharts"></div>
+                        <div id="whatIfRounds"></div>
+                    </div></div>
                     <div id="whatIfMore"></div>
                 </div>
             </div>

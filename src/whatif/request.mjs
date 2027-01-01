@@ -22,7 +22,7 @@ export const searchIdWith = (sha1, body, version = null) => sha1(searchText(body
 // prices or exports. The status of a search and a saved report served by /api/results/<id> carry it as `request` (from the search's stored request, on the runner and in the page alike).
 // simulatedOnly: the party's players the search was told not to search, only when there are any. tokens: 'zero' when a dungeon's tokens were counted as 0, else left out.
 const simulatedOnlyOf = (body) => (Array.isArray(body?.players) && Array.isArray(body?.setups) ? body.setups.map((s) => s?.name).filter((n) => !body.players.includes(n)) : []);
-export const requestShown = (body) => ({ goal: body?.goal ?? null, zone: body?.options?.zone ?? null, tier: body?.options?.tier ?? null, budgets: body?.budgets ?? {}, players: body?.players ?? Object.keys(body?.budgets ?? {}), levers: body?.levers ?? [], maxPayback: body?.maxPayback ?? null, ...(body?.options?.tokens === 'zero' ? { tokens: 'zero' } : {}), ...(simulatedOnlyOf(body).length ? { simulatedOnly: simulatedOnlyOf(body) } : {}) });
+export const requestShown = (body) => ({ goal: body?.goal ?? null, zone: body?.options?.zone ?? null, tier: body?.options?.tier ?? null, budgets: body?.budgets ?? {}, players: body?.players ?? Object.keys(body?.budgets ?? {}), levers: body?.levers ?? [], maxPayback: body?.maxPayback ?? null, ...(Number.isFinite(body?.sure) ? { sure: body.sure } : {}), ...(body?.options?.tokens === 'zero' ? { tokens: 'zero' } : {}), ...(simulatedOnlyOf(body).length ? { simulatedOnly: simulatedOnlyOf(body) } : {}) });
 
 // The check on a party's setups (a search's, and a run of places').
 export function checkSetups(setups) {

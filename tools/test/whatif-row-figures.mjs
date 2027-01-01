@@ -44,7 +44,7 @@ const plain = (h) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), nea
     const list = plain(renderPartRows(r, t, null, 'Final check'));
     check('part list: the set, each buyer, their margins and their runs, and the reason in words', list.includes(words.rows.set) && list.includes(t('rows.buyer', { player: 'Ann' })) && (list.match(/±/g) || []).length === 2 && /16/.test(list) && !/#\w/.test(list) && !/undefined|NaN/.test(list), list);
     const again = buildHistory([r, partRecord('confirmation', 'profit', 0.99, [{ key: 'confirmation', rows: [{ id: 'set', value: 60, error: 5, seeds: 32 }] }])]);
-    check('part history: a later record of the same part takes the earlier one\'s place', again.stages.length === 1 && again.stages[0].rounds === 1 && JSON.stringify(again).includes('60') && poolModel(again.stages[0].pools[0]).mode !== 'empty' && again.stages[0].pools[0].toBeat.length === 0, JSON.stringify(again.stages.map((s) => [s.stage, s.rounds])));
+    check('part history: a later record of the same part takes the earlier one\'s place', again.stages.length === 1 && again.stages[0].rounds === 1 && JSON.stringify(again).includes('60') && poolModel(again.stages[0].pools[0]).mode !== 'empty' && again.stages[0].pools[0].toBeat.length === 0 && poolModel(again.stages[0].pools[0]).sides === true && poolModel(again.stages[0].pools[0]).xMax === again.stages[0].pools[0].latest.length + 0.5, JSON.stringify(again.stages.map((s) => [s.stage, s.rounds])));
 }
 
 // ---- A stage whose changes all went out: the last round that had some ----
