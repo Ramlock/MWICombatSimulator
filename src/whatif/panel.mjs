@@ -1086,7 +1086,9 @@ export function changeRows(result) {
 }
 function changesBlock(result, t, shown, td) {
     if (!result.changes) return `<div class="whatif-dim small mb-2" data-changes-old>${esc(t('result.ch.old'))}</div>`;
-    const rows = changeRows(result), order = result.players || (result.setups || []).map((x) => x.name), byId = new Map(rows.filter((e) => e.id).map((e) => [e.id, e]));
+    const rows = changeRows(result);
+    if (!rows.length) return ''; // (nothing was raced or listed: a search of charms or books alone)
+    const order = result.players || (result.setups || []).map((x) => x.name), byId = new Map(rows.filter((e) => e.id).map((e) => [e.id, e]));
     const pAt = (p) => { if (p === null || p === undefined) return order.length + 1; const i = order.indexOf(p); return i < 0 ? order.length : i; };
     const figOf = (e) => (e.buyer ?? e.party)?.v ?? -Infinity;
     rows.sort((a, b) => pAt(a.player) - pAt(b.player) || String(a.player ?? '').localeCompare(String(b.player ?? '')) || CHANGE_KINDS.indexOf(changeKind(a)) - CHANGE_KINDS.indexOf(changeKind(b)) || figOf(b) - figOf(a));
@@ -1302,7 +1304,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (result.singlesNotShown > 0 && (anySingles || !running)) D.push(`<div class="small text-secondary mb-2" data-singles="not-shown">${yet ? plural(t, 'result.singlesNotShownYet', result.singlesNotShown, { n: num(result.singlesNotShown), need: num(readMin) }) : t('result.singlesNotShown', { n: num(result.singlesNotShown) })}</div>`);
     const H = { player: [t('col.player')], change: [t('col.change')], cost: [t('col.cost'), true], payback: [t('col.payback'), true] };
     const td = (html, isNum = false) => `<td${isNum ? ' class="num"' : ''}>${html}</td>`;
-    if (result.changes || running !== true) D.push(changesBlock(result, t, shown, td)); // (a running search that has read no change yet is no old result)
+    if (result.changes?.length || running !== true) D.push(changesBlock(result, t, shown, td)); // (a running search that has read no change yet is no old result)
     if (result.overBudget?.length) {
         // The list sits closed behind one toggle, as the grey singles do; the heading keeps its count.
         D.push(closedList('overBudget', 'whatIfOverBudget', result.overBudget.map((a) => `<tr>${td(esc(a.player))}${td(shown(a))}${td(costCell(a) + pathAfter(a, t), true)}</tr>`), {}, t, [H.player, H.change, H.cost]));

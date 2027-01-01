@@ -1400,6 +1400,8 @@ function flat(o, p = '') { return Object.entries(o).reduce((a, [k, v]) => (typeo
     const why = (id) => (/<td class="text-start whatif-why">([^]*?)<\/td>/.exec(list2.slice(list2.indexOf(`<td>${id}</td>`)))?.[1] ?? '').replace(/<[^>]+>/g, '');
     check('every change: the unknown-cost reason reads "unknown cost: <note>", or just "unknown cost" when the note is empty or says the same', why('ap') === 'unknown cost: no seller' && why('aq') === 'unknown cost' && why('ar') === 'unknown cost', JSON.stringify(['ap', 'aq', 'ar'].map(why)));
     const old = panel.renderResult({ ...r, changes: undefined }, t);
+    const none = panel.renderResult({ ...r, changes: [], apart: [], overBudget: [], overPayback: [], notBestInSlot: [], dominated: [], otherStyle: [] }, t);
+    check('a search that raced and listed no change (charms or books alone): no note of an old result, and no list', !/data-changes-old/.test(none) && !/id="whatIfChanges"/.test(none));
     check('an old result (no saved entries) opens with the note, and no list', /data-changes-old/.test(old) && !/id="whatIfChanges"/.test(old));
     for (const l of ['pt', 'zh']) check(`every change: the strings exist in ${l}`, ['list', 'listNote', 'old', 'figure', 'stateCol', 'current', 'at', 'why.bar', 'why.payback', 'why.beaten', 'why.tied', 'why.apart', 'why.apartBare', ...panel.CHANGE_KINDS.map((k) => 'kind.' + k), 'state.out', 'state.leader', 'state.contending', 'state.paused', 'state.refuted'].every((k) => typeof lookup(locales[l], 'result.ch.' + k) === 'string'));
 }

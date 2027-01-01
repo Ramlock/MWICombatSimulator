@@ -2185,7 +2185,7 @@ export async function main(settings, seams) {
     // report, the timing). A copy of the arrays the search still appends to; `timeOnly` is the search's own working list, never reported.
     function snapshot(result) {
         const { timeOnly, ...rest } = result;
-        return { ...rest, ...(changeLog.size ? { changes: [...changeLog.values()] } : {}), ...shownRows(result), notConfirmed: [...result.notConfirmed], overPayback: [...result.overPayback], skippedNoExport: skippedGroup() };
+        return { ...rest, changes: [...changeLog.values()], ...shownRows(result), notConfirmed: [...result.notConfirmed], overPayback: [...result.overPayback], skippedNoExport: skippedGroup() };
     }
     // The chosen changes as the report has them, one row per slot (oneperslot.mjs), and the steps as the search took them (`searchSteps`) when a row stands for more than one.
     // The step a books or loadout row names is then its row's number.

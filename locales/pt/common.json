@@ -629,7 +629,7 @@
             "leftOutCharms": "{{n}} amuletos de fora",
             "leftOutCharmsOne": "1 amuleto de fora",
             "charmsNotTaken": "Amuletos de fora",
-            "charmsNotTakenNote": "({{n}} amuletos, o melhor de cada habilidade: os níveis à frente ou atrás são os de depois de {{days}})",
+            "charmsNotTakenNote": "({{n}} amuletos. Cada habilidade mostra só o seu melhor amuleto, entre todos os tipos e níveis que você pode usar. Os níveis à frente ou atrás são os de depois de {{days}})",
             "leftOutNotBest": "{{n}} não são o melhor do slot",
             "leftOutNotBestOne": "1 não é o melhor do slot",
             "notBestInSlot": "Não é o melhor do slot",

@@ -630,7 +630,7 @@
             "leftOutCharms": "{{n}} 个护符未选用",
             "leftOutCharmsOne": "1 个护符未选用",
             "charmsNotTaken": "未选用的护符",
-            "charmsNotTakenNote": "（{{n}} 个护符，每项技能最好的一个：领先或落后的等级为 {{days}}后的数值）",
+            "charmsNotTakenNote": "（{{n}} 个护符。每项技能只显示你能佩戴的所有品阶和等级中最好的一个。领先或落后的等级为 {{days}}后的数值）",
             "leftOutNotBest": "{{n}} 项不是该栏位最佳",
             "leftOutNotBestOne": "1 项不是该栏位最佳",
             "notBestInSlot": "不是该栏位最佳",

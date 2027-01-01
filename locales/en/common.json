@@ -631,7 +631,7 @@
             "leftOutCharms": "{{n}} charms left out",
             "leftOutCharmsOne": "1 charm left out",
             "charmsNotTaken": "Charms left out",
-            "charmsNotTakenNote": "({{n}} charms, the best one of each skill: the levels ahead or behind are those after {{days}})",
+            "charmsNotTakenNote": "({{n}} charms. Each skill shows its best charm only, out of every tier and level you can wear. The levels ahead or behind are those after {{days}})",
             "leftOutNotBest": "{{n}} not best in slot",
             "leftOutNotBestOne": "1 not best in slot",
             "notBestInSlot": "Not best in slot",
