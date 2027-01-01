@@ -69,6 +69,10 @@ export function tMult(coverage, df) {
     return m;
 }
 
+// Half the width of the two-sided range of a figure with the standard error `se` at `df` degrees of freedom, null without an error or with a single run: every ± shown comes from here
+// (margin.mjs reads it for a stored record).
+export const halfWidth = (se, df, coverage) => (Number.isFinite(se) && Number.isFinite(df) && df > 0 ? tMult(coverage, df) * se : null);
+
 // The errors a multiplier stands for at `df` degrees of freedom: a number is itself, a function (level.mjs: Student's t at the search's level) is asked (no df: the limit of many runs).
 export const errorsAt = (mult, df) => (typeof mult === 'function' ? mult(df) : mult);
 
@@ -473,7 +477,7 @@ export function stampOut(cands, { round, stage, bars = new Map(), barPct, payLim
 const idOf = (e) => (e === CURRENT ? 'current' : e.id);
 export function changeEntry(c, { goal, n, coverage = 0.99, leaders = null }) {
     const e = c.est, k = e?.seeds?.length ?? c.k ?? 0;
-    const fig = (v, se, df) => (Number.isFinite(v) ? { v, pm: k >= 2 && Number.isFinite(se) ? tMult(coverage, Number.isFinite(df) ? df : k - 1) * se : null } : null);
+    const fig = (v, se, df) => (Number.isFinite(v) ? { v, pm: k >= 2 ? halfWidth(se, Number.isFinite(df) ? df : k - 1, coverage) : null } : null);
     const party = e ? fig(e.gain / n, e.se / n, e.df) : null, buyer = goal === 'profit' && e ? fig(e.net, e.netSe, e.netDf) : null;
     const cost = c.cost.cost, q = buyer ?? party;
     const payback = cost > 0 && q && q.v > 0 ? { v: cost / q.v, lo: q.pm !== null ? cost / (q.v + q.pm) : null, hi: q.pm !== null && q.v - q.pm > 0 ? cost / (q.v - q.pm) : null } : null;

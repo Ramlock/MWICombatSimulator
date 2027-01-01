@@ -23,6 +23,8 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { gameMap } from './gameData.mjs';
+import { halfWidth } from './margin.mjs'; // the one ±
+import { levelOf, SURE_USUAL } from './level.mjs';
 import { zoneOf } from './zone-arg.mjs'; // --zone checked against the game's combat zones (Git Bash path conversion undone)
 import { fileURLToPath } from 'node:url';
 
@@ -55,6 +57,7 @@ async function main() {
     const skills = cand.skills;
     const seeds = Array.from({ length: Number(arg('seeds', 32)) }, (_, i) => i + 1);
     const hours = Number(arg('hours', 150));
+    const sure = levelOf(arg('sure', SURE_USUAL)).sure; // the level of every ±, in %
     const maxH = Number(arg('max-days', 120)) * 24, lookH = Number(arg('lookahead', 60)) * 24;
     const fall = Number(arg('fall', 3)), win = Number(arg('window', 6)), lookBest = Number(arg('look-best', 3));
     const pricesFile = arg('prices', DEFAULT_PRICES);
@@ -130,7 +133,7 @@ async function main() {
         const r = spawnSync(process.execPath, [path.join(here, 'batch.mjs'), '--spec', specFile, '--out', CACHE, '--jobs', String(arg('jobs', 24))], { stdio: 'inherit' });
         if (r.status !== 0) throw new Error('batch exited ' + r.status);
     }
-    report(OUT, state, { player, names, skills, start, cand, enh, seeds, hours, maxH, lookH, fall, pricesFile, options });
+    report(OUT, state, { sure, player, names, skills, start, cand, enh, seeds, hours, maxH, lookH, fall, pricesFile, options });
 }
 
 const M = (x) => (x === undefined || x === null ? '-' : Math.abs(x) >= 1e9 ? (x / 1e9).toFixed(2) + 'B' : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : (x / 1e3).toFixed(1) + 'K');
@@ -142,31 +145,33 @@ function report(OUT, st, ctx) {
     charms.sort((a, b) => (b.peak?.gainUser ?? -Infinity) - (a.peak?.gainUser ?? -Infinity));
     const result = {
         player: ctx.player, partySize: ctx.names.length, skills: ctx.skills, start: ctx.start, baselineCharm: ctx.cand.base, enhancement: ctx.enh,
-        seeds: ctx.seeds.length, simHours: ctx.hours, maxDays: ctx.maxH / 24, lookaheadDays: ctx.lookH / 24, fall: ctx.fall, prices: path.basename(ctx.pricesFile), options: ctx.options,
+        sure: ctx.sure, seeds: ctx.seeds.length, simHours: ctx.hours, maxDays: ctx.maxH / 24, lookaheadDays: ctx.lookH / 24, fall: ctx.fall, prices: path.basename(ctx.pricesFile), options: ctx.options,
         charmProfitMismatch: st.charmProfitMismatch, runs: st.rowsCount,
         baseline: st.base.segs.map((s) => ({ t0: s.t0, t1: s.t1, lv: s.lv, up: s.up })), charms, lookahead: st.look,
     };
     writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 1));
+    const half = (se) => halfWidth(se, ctx.seeds.length - 1, ctx.sure / 100);
     const best = charms[0]?.peak;
-    const tie = (p) => best && p && p !== best && Math.abs(best.gainUser - p.gainUser) < 2 * Math.hypot(best.se, p.se);
+    const tie = (p) => best && p && p !== best && Math.abs(best.gainUser - p.gainUser) < half(Math.hypot(best.se, p.se));
+    const pm = (v, se) => { const range = half(se); return range === null ? M(v) : `${M(v)} ± ${M(range)}`; };
     const L = [];
     L.push(`# Charm what-if: ${ctx.player}`, '');
-    L.push(`Per user = party profit per day after 4% market tax / ${ctx.names.length}. Each ± is one standard error over ${ctx.seeds.length} paired seeds x ${ctx.hours} sim h. Prices: ${path.basename(ctx.pricesFile)}, held fixed. Baseline: ${ctx.cand.base.hrid.split('/')[2]} +${ctx.cand.base.level} worn the whole time. Candidates: ${ctx.cand.style.split('/')[2]} style trains ${ctx.skills.join(', ')}; each candidate is the ${ctx.enh > 0 ? '+' + ctx.enh : ''} charm of that skill.`, '');
+    L.push(`Per user = party profit per day after 4% market tax / ${ctx.names.length}. Each ± is the ${ctx.sure} % range over ${ctx.seeds.length} paired seeds x ${ctx.hours} sim h. Prices: ${path.basename(ctx.pricesFile)}, held fixed. Baseline: ${ctx.cand.base.hrid.split('/')[2]} +${ctx.cand.base.level} worn the whole time. Candidates: ${ctx.cand.style.split('/')[2]} style trains ${ctx.skills.join(', ')}; each candidate is the ${ctx.enh > 0 ? '+' + ctx.enh : ''} charm of that skill.`, '');
     L.push('| Charm | Sell at skill level | Day | Gain per day (per user) | Charm round trip | Wear-day profit (per user) | Cost per user | Payback days (per user) | Payback days (party) | Note |', '|---|---|---|---|---|---|---|---|---|---|');
     for (const c of charms) {
         const p = c.peak;
         if (!p) { L.push(`| ${c.skill} | - | - | - | ${M(c.costRound)} | - | - | - | - | no level-up measured |`); continue; }
-        const note = [p === best ? 'best' : tie(p) ? 'tie with the best (inside 2 se)' : '', c.past ? '' : `no peak by day ${ctx.maxH / 24}: still rising`, p.provisional ? 'provisional' : ''].filter(Boolean).join('; ');
-        L.push(`| ${c.skill} | ${p.level} | ${p.days.toFixed(1)} | ${M(p.gainUser)} ± ${M(p.se)} | ${M(p.costRound)} | ${M(p.wearUser)} | ${M(p.costUser)} | ${D(p.paybackUserDays)} | ${D(p.paybackPartyDays)} | ${note} |`);
+        const note = [p === best ? 'best' : tie(p) ? 'tie with the best (inside the range of their difference)' : '', c.past ? '' : `no peak by day ${ctx.maxH / 24}: still rising`, p.provisional ? 'provisional' : ''].filter(Boolean).join('; ');
+        L.push(`| ${c.skill} | ${p.level} | ${p.days.toFixed(1)} | ${pm(p.gainUser, p.se)} | ${M(p.costRound)} | ${M(p.wearUser)} | ${M(p.costUser)} | ${D(p.paybackUserDays)} | ${D(p.paybackPartyDays)} | ${note} |`);
     }
     L.push('', '## Every branch', '');
     for (const c of charms) {
         L.push(`### ${c.skill}`, '', '| Skill level | Day | Gain per day (per user) | Cost per user | Payback days (per user) |', '|---|---|---|---|---|');
-        for (const b of c.branches) L.push(`| ${b.level} | ${b.days.toFixed(1)} | ${M(b.gainUser)} ± ${M(b.se)} | ${M(b.costUser)} | ${D(b.paybackUserDays)} |`);
+        for (const b of c.branches) L.push(`| ${b.level} | ${b.days.toFixed(1)} | ${pm(b.gainUser, b.se)} | ${M(b.costUser)} | ${D(b.paybackUserDays)} |`);
         L.push('');
     }
     L.push('## Look-ahead', '', `The best branches followed ${ctx.lookH / 24} days with the baseline charm back on, against the baseline at the same time.`, '');
-    for (const l of st.look) L.push(`- ${l.skill} sold at ${l.level}: gain per day at the swap ${M(l.atSwap.mean)} ± ${M(l.atSwap.se)}, ${l.days} days later ${l.after ? M(l.after.mean) + ' ± ' + M(l.after.se) : 'not measured'}.`);
+    for (const l of st.look) L.push(`- ${l.skill} sold at ${l.level}: gain per day at the swap ${pm(l.atSwap.mean, l.atSwap.se)}, ${l.days} days later ${l.after ? pm(l.after.mean, l.after.se) : 'not measured'}.`);
     L.push('', `Check: profit is the same whichever charm is worn, on every seed run with two charms at one level vector (largest difference ${M(st.charmProfitMismatch)}).`);
     writeFileSync(path.join(OUT, 'result.md'), L.join('\n') + '\n');
     console.log(L.slice(0, 6 + charms.length).join('\n'));

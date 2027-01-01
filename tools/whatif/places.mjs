@@ -23,7 +23,7 @@
 // confirmation's runs (one run key, runkey.mjs); comparison is on that total, and its deaths decide the survival rule after a survival search.
 import { isPlanetZone } from '../../src/zones.mjs';
 import { FIGURE_MIN_SEEDS } from '../../src/whatif/figure.mjs';
-import { tMult } from './rounds.mjs';
+import { halfWidth } from './rounds.mjs';
 
 // The place key, the run's fixed values and the deaths rule live in src/whatif/placeKey.mjs, shared with the window.
 import { TIERS, SURVIVAL_LEVERS, RECORD_VERSION, SEARCHED_PLACES, hasDeathsRule, hasBestRule, hasChargeRule, standingLook, placeKey, placeOf, deathsMeasurable, deathsLimitOf, runDeathsLimit, survivalDue, overDeathsLimit } from '../../src/whatif/placeKey.mjs';
@@ -55,7 +55,7 @@ export function figureOf(cps, goal, players, coverage = COVERAGE) {
     const range = (vs) => {
         const mean = vs.reduce((a, b) => a + b, 0) / n;
         const sd = n > 1 ? Math.sqrt(vs.reduce((a, v) => a + (v - mean) ** 2, 0) / (n - 1)) : 0;
-        const se = sd / Math.sqrt(n), half = n > 1 ? tMult(coverage, n - 1) * se : Infinity;
+        const se = sd / Math.sqrt(n), half = halfWidth(se, n - 1, coverage) ?? Infinity;
         return { mean, se, lo: mean - half, hi: mean + half };
     };
     const v = range(cps.map((cp) => goalValue(cp, goal))), d = range(cps.map((cp) => cp.party.deathsPerHour / players));

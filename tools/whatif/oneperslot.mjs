@@ -59,7 +59,8 @@ export const rowOps = (row) => row.parts.flatMap((p) => p.changes.flatMap((c) =>
 export function addUp(readings) {
     const list = readings.filter(Boolean), sum = (k) => list.reduce((a, r) => a + (r[k] ?? 0), 0), root = (k) => Math.sqrt(list.reduce((a, r) => a + (r[k] ?? 0) ** 2, 0));
     const net = list.length > 0 && list.every((r) => Number.isFinite(r.buyerNet));
-    return { gain: sum('gain'), se: root('se'), ...(net ? { buyerNet: sum('buyerNet'), buyerNetSe: root('buyerNetSe') } : {}) };
+    const fewest = (k) => { const all = list.map((r) => r[k]); return all.length && all.every(Number.isFinite) ? Math.min(...all) : undefined; }; // (the range of a sum: at the fewest runs of its parts)
+    return { gain: sum('gain'), se: root('se'), df: fewest('df'), ...(net ? { buyerNet: sum('buyerNet'), buyerNetSe: root('buyerNetSe'), buyerNetDf: fewest('buyerNetDf') } : {}) };
 }
 
 // The rows as the result carries them (result.steps). `steps`: the steps as taken; `n`: the party's size; `paybackDays(cost, net)`; `readingOf(index)`: a
@@ -73,7 +74,7 @@ export function resultRows(rows, steps, { n, paybackDays, readingOf, stale, zero
         const running = { runningCost: Object.values(spent).reduce((a, x) => a + x, 0), runningSpend: { ...spent } };
         if (!stale(i)) return { ...was, ...running };
         const fresh = readingOf(i), f = fresh ?? addUp(row.parts.flatMap((p) => p.readings)), cost = changes.reduce((a, c) => a + c.cost, 0), players = [...new Set(changes.map((c) => c.player))];
-        const figures = { gain: f.gain, se: f.se, gainPerUser: f.gain / n, sePerUser: f.se / n, ...(f.buyerNet !== undefined ? { buyerNet: f.buyerNet, buyerNetSe: f.buyerNetSe } : {}) };
+        const figures = { gain: f.gain, se: f.se, df: f.df, gainPerUser: f.gain / n, sePerUser: f.se / n, ...(f.buyerNet !== undefined ? { buyerNet: f.buyerNet, buyerNetSe: f.buyerNetSe, buyerNetDf: f.buyerNetDf } : {}) };
         const marks = { ...(row.merged ? { mergedFrom: row.steps.map((s) => s + 1) } : {}), ...(fresh ? { fresh, accepted: fresh.accepted } : { accepted: true, pending: true }), ...(row.steps.some((s) => steps[s].acceptedAsIs) ? { acceptedAsIs: true } : {}) };
         const payback = f.buyerNet !== undefined ? paybackDays(cost, f.buyerNet) : null;
         if (changes.length === 1) {
@@ -83,11 +84,11 @@ export function resultRows(rows, steps, { n, paybackDays, readingOf, stale, zero
         }
         // Several changes: a set accepted together, each buyer's own net and payback, the row showing the longest (core.mjs takeStep).
         const by = (p) => fresh?.buyers?.[p] ?? addUp(row.parts.filter((x) => x.player === p).flatMap((x) => x.readings));
-        const buyers = f.buyerNet === undefined ? null : Object.fromEntries(players.map((p) => { const b = by(p), own = changes.filter((c) => c.player === p).reduce((a, c) => a + c.spend, 0); return [p, { buyerNet: b.buyerNet, buyerNetSe: b.buyerNetSe, cost: own, payback: own > 0 && b.buyerNet > 0 ? paybackDays(own, b.buyerNet) : null }]; }));
+        const buyers = f.buyerNet === undefined ? null : Object.fromEntries(players.map((p) => { const b = by(p), own = changes.filter((c) => c.player === p).reduce((a, c) => a + c.spend, 0); return [p, { buyerNet: b.buyerNet, buyerNetSe: b.buyerNetSe, buyerNetDf: b.buyerNetDf, cost: own, payback: own > 0 && b.buyerNet > 0 ? paybackDays(own, b.buyerNet) : null }]; }));
         const binding = buyers && Object.entries(buyers).reduce((a, e) => (!a || (e[1].payback ?? -1) > (a[1].payback ?? -1) ? e : a), null);
-        const mark = (r) => (r ? { gainPerUser: r.gain / n, sePerUser: r.se / n, ...(r.buyerNet !== undefined ? { buyerNet: r.buyerNet, buyerNetSe: r.buyerNetSe } : {}), seeds: r.seeds } : null);
+        const mark = (r) => (r ? { gainPerUser: r.gain / n, sePerUser: r.se / n, df: r.df, ...(r.buyerNet !== undefined ? { buyerNet: r.buyerNet, buyerNetSe: r.buyerNetSe, buyerNetDf: r.buyerNetDf } : {}), seeds: r.seeds } : null);
         return { id: changes.map((c) => c.id).sort().join(' + '), player: players.length === 1 ? players[0] : null, players, ops: changes.flatMap((c) => c.ops), desc: changes.map((c) => c.desc).join(' + '), ...figures, cost,
-            ...(binding ? { buyerNet: binding[1].buyerNet, buyerNetSe: binding[1].buyerNetSe, payer: binding[0], buyers } : {}), payback: binding ? binding[1].payback : null, kind: 'set', costPath: changes.map((c) => c.costPath).filter(Boolean).join(' + '), note: '',
+            ...(binding ? { buyerNet: binding[1].buyerNet, buyerNetSe: binding[1].buyerNetSe, buyerNetDf: binding[1].buyerNetDf, payer: binding[0], buyers } : {}), payback: binding ? binding[1].payback : null, kind: 'set', costPath: changes.map((c) => c.costPath).filter(Boolean).join(' + '), note: '',
             members: changes.map((c, j) => ({ id: c.id, desc: c.desc, player: c.player, cost: c.cost, kind: c.kind, costPath: c.costPath, note: c.note, marginal: mark(fresh?.marginals?.[j]) })), ...marks, ...running };
     });
 }

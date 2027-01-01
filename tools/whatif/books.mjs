@@ -177,8 +177,8 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
             if (perDayOf(dayOne.uses, ability) === null) { apart.push({ ...base, note: 'casts a day unknown (runs recorded before the count existed): start a new search' }); continue; }
             const row = rowOf(base, r, 1, (to) => changeAt(r.perLevel, r.knee?.from)(to));
             // levels -1: no switch (not even the first book pays back); the row keeps its figures, with no level bought.
-            rows.push(r.levels < 0 ? { ...row, to: 0, cost: 0, payback: null, books: 0, dayOne: dayOne.gain, dayOneSe: dayOne.se, ops: null }
-                : { ...row, books: nBooks(row.to), dayOne: dayOne.gain, dayOneSe: dayOne.se, ops: ops(row.to), gain: dayOne.gain + r.perLevel * (row.to - 1), gainSe: Math.hypot(dayOne.se, r.perLevelSe * (row.to - 1)) });
+            rows.push(r.levels < 0 ? { ...row, to: 0, cost: 0, payback: null, books: 0, dayOne: dayOne.gain, dayOneSe: dayOne.se, dayOneDf: dayOne.seeds - 1, ops: null }
+                : { ...row, books: nBooks(row.to), dayOne: dayOne.gain, dayOneSe: dayOne.se, dayOneDf: dayOne.seeds - 1, ops: ops(row.to), gain: dayOne.gain + r.perLevel * (row.to - 1), gainSe: Math.hypot(dayOne.se, r.perLevelSe * (row.to - 1)) });
             toCheck(rows.at(-1), { perLevel: r.perLevel, knee: r.knee ? 1 + r.knee.from : undefined, xp: (nBooks(row.to) - 1) * bookXp, perDay: perDayOf(dayOne.uses, ability), samples: perLevelAt.get(r.steps.at(-1)?.levels) ?? {} }, old);
         }
     }

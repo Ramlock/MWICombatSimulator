@@ -7,11 +7,13 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { launchChrome } from '../chrome-launcher.mjs';
+import { halfWidth } from './margin.mjs';
 
 const i = process.argv.indexOf('--dir');
 const DIR = i > 0 ? process.argv[i + 1] : null;
 if (!DIR) throw new Error('--dir required');
 const R = JSON.parse(readFileSync(path.join(DIR, 'result.json'), 'utf8'));
+const SURE = R.sure ?? 99, pm = (b) => halfWidth(b.se, R.seeds - 1, SURE / 100) ?? 0; // the one ±, at the level the result was made at
 const W = 1200, H = 700, P = { l: 90, r: 230, t: 70, b: 70 };
 const FG = '#e6e6e6', DIM = '#8a8a8a', BG = '#121212', GRID = '#2a2a2a';
 const DASH = ['', '10 6', '3 5', '14 5 3 5', '6 3'];
@@ -43,13 +45,13 @@ const charms = R.charms.filter((c) => c.branches.some((b) => b.gainUser !== unde
 function chartGain() {
     const pts = charms.map((c) => ({ c, p: c.branches.filter((b) => b.gainUser !== undefined).map((b) => ({ x: b.level - R.start.lv[c.skill], y: b.gainUser, b })) }));
     const all = pts.flatMap((q) => q.p);
-    const xs = nice(0, Math.max(...all.map((p) => p.x))), ys = nice(Math.min(0, ...all.map((p) => p.y - p.b.se)), Math.max(...all.map((p) => p.y + p.b.se)) * 1.08);
+    const xs = nice(0, Math.max(...all.map((p) => p.x))), ys = nice(Math.min(0, ...all.map((p) => p.y - pm(p.b))), Math.max(...all.map((p) => p.y + pm(p.b))) * 1.08);
     const fx = scale(0, xs.at(-1), P.l, W - P.r), fy = scale(ys[0], ys.at(-1), H - P.b, P.t);
-    let s = frame('Permanent profit gain per day if the charm is sold at that level', `Per user, against keeping the ${R.baselineCharm.hrid.split('/')[2].replace(/_/g, ' ')} +${R.baselineCharm.level} on. ± one standard error shown as a bar. Big ring: each charm's best point.`, xs, ys, fx, fy, 'Levels gained in the charm\'s own skill', 'Gain per day (per user)');
+    let s = frame('Permanent profit gain per day if the charm is sold at that level', `Per user, against keeping the ${R.baselineCharm.hrid.split('/')[2].replace(/_/g, ' ')} +${R.baselineCharm.level} on. The bar is the ${SURE} % range. Big ring: each charm's best point.`, xs, ys, fx, fy, 'Levels gained in the charm\'s own skill', 'Gain per day (per user)');
     s += `<line x1="${P.l}" x2="${W - P.r}" y1="${fy(0)}" y2="${fy(0)}" stroke="${DIM}" stroke-width="1.5"/>`;
     pts.forEach(({ c, p }, k) => {
         s += `<polyline points="${p.map((q) => fx(q.x) + ',' + fy(q.y)).join(' ')}" fill="none" stroke="${FG}" stroke-width="2.5" stroke-dasharray="${DASH[k % DASH.length]}"/>`;
-        for (const q of p) s += `<line x1="${fx(q.x)}" x2="${fx(q.x)}" y1="${fy(q.y - q.b.se)}" y2="${fy(q.y + q.b.se)}" stroke="${DIM}"/>` + marker(k, fx(q.x), fy(q.y));
+        for (const q of p) s += `<line x1="${fx(q.x)}" x2="${fx(q.x)}" y1="${fy(q.y - pm(q.b))}" y2="${fy(q.y + pm(q.b))}" stroke="${DIM}"/>` + marker(k, fx(q.x), fy(q.y));
         const pk = c.peak && p.find((q) => q.b.level === c.peak.level);
         if (pk) s += `<circle cx="${fx(pk.x)}" cy="${fy(pk.y)}" r="13" fill="none" stroke="${FG}" stroke-width="2"/>`;
         const last = p.at(-1);

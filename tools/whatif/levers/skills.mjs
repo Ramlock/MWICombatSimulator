@@ -7,6 +7,7 @@
 // Also reported: the days to reach the Intelligence level that opens the 5th ability slot, for a player below it.
 // The level timing and the experience table are charm.mjs's (levelExperienceTable.json).
 import { XP, MAX_LEVEL, toNext, candidates as charmCandidates } from '../charm-lib.mjs';
+import { marginOf, runsOf } from '../margin.mjs'; // the one ±
 
 // Experience left to the next level, typed per player: "P1:stamina=300.5K,magic=7.25M;P2:attack=1.2M".
 // Suffixes K, M, B (x1e3, 1e6, 1e9). Returns { player: { skill: experience left } }.
@@ -87,7 +88,7 @@ export function slotUnlock(setup, reqList, start, rate) {
 
 // The skill section of the optimizer's report. singles: result.singles; cands: the skill candidates screened;
 // baseCps: base checkpoints at the finalist stage; names: the party, in order; goal: 'profit' | 'exp'.
-export function skillReport({ singles, cands, setups, players, baseCps, names, left, reqList, items, styles, goal, fmt }) {
+export function skillReport({ singles, cands, setups, players, baseCps, names, left, reqList, items, styles, goal, fmt, coverage }) {
     const nUsers = names.length;
     const baseParty = baseCps.reduce((a, cp) => a + cp.party.profitAfterTaxPerDay, 0) / baseCps.length;
     const ratePerHourUser = baseParty / nUsers / 24;
@@ -100,7 +101,7 @@ export function skillReport({ singles, cands, setups, players, baseCps, names, l
             const r = byId.get(c.id), a = st[c.skill], exp = expToReach(a.lv, a.xpIn, c.delta), h = hoursAt(exp, rates[c.skill]);
             const hoursAway = 0; // levelled by combat: no time away from combat (design 4.3 item 1)
             rows.push({
-                id: c.id, player: p, skill: c.skill, from: a.lv, to: a.lv + c.delta, stage: r?.lastStage ?? null, gain: r?.gain ?? null, se: r?.se ?? null,
+                id: c.id, player: p, skill: c.skill, from: a.lv, to: a.lv + c.delta, stage: r?.lastStage ?? null, gain: r?.gain ?? null, se: r?.se ?? null, df: r?.df ?? null, runs: runsOf(r),
                 gainUser: goal === 'profit' && r ? r.gain / nUsers : null, expPerHour: rates[c.skill] ?? 0, exp, days: h === null ? null : h / 24,
                 startSource: a.source, hoursAway, foldedCost: foldTime(hoursAway, ratePerHourUser),
             });
@@ -114,7 +115,8 @@ export function skillReport({ singles, cands, setups, players, baseCps, names, l
         `Days to reach: experience still to gain / the skill's EXP per hour in the base runs (${baseCps.length} runs), held at today's rate. Start: the typed experience left to the next level, else the level's start (stated per row). Folded gold cost = hours away from combat x base profit per hour per user (${fmt(ratePerHourUser)} coin/h after tax, from the base runs); levelling by combat takes 0 hours away, so it is 0.`, '',
         `| Change | Stage | Gain (${gUnit}) |${goal === 'profit' ? ' Gain per user/day |' : ''} EXP/h | EXP to gain | Days to reach | Start | Folded gold cost |`,
         `|---|---|---|${goal === 'profit' ? '---|' : ''}---|---|---|---|---|`];
-    for (const r of rows) L.push(`| ${r.player} ${r.skill} ${r.from} -> ${r.to} | ${r.stage ?? '-'} | ${fmt(r.gain)} ± ${fmt(r.se)} |${goal === 'profit' ? ` ${fmt(r.gainUser)} |` : ''} ${fmt(r.expPerHour)} | ${fmt(r.exp)} | ${D(r.days)} | ${r.startSource} | ${fmt(r.foldedCost)} |`);
+    const gainText = (r) => { const { half } = marginOf({ se: r.se, df: r.df, seeds: r.runs }, 'se', { coverage }); return half === null ? fmt(r.gain) : `${fmt(r.gain)} ± ${fmt(half)}`; };
+    for (const r of rows) L.push(`| ${r.player} ${r.skill} ${r.from} -> ${r.to} | ${r.stage ?? '-'} | ${gainText(r)} |${goal === 'profit' ? ` ${fmt(r.gainUser)} |` : ''} ${fmt(r.expPerHour)} | ${fmt(r.exp)} | ${D(r.days)} | ${r.startSource} | ${fmt(r.foldedCost)} |`);
     L.push('', `### 5th ability slot (Intelligence ${reqList[5]})`, '');
     for (const u of unlocks) L.push(u.open ? `- ${u.player}: open (Intelligence ${u.level}).` : `- ${u.player}: Intelligence ${u.level} -> ${u.gate}, ${fmt(u.exp)} EXP at ${fmt(u.rate)} EXP/h: ${D(u.days)} days (start: ${u.source}). Its gain once filled is the abilities lever's.`);
     return { lines: L, json: { ratePerHourUser, rateLabel: 'base party profit per day after tax / party size / 24', rows, unlocks } };
