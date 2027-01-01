@@ -3,7 +3,13 @@
 // Usage: node tools/test/run-tests.mjs whatif-moopass.mjs        Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { page } from '../page-code.mjs';
+import { splitGroupImport } from '../../src/groupSelection.mjs';
+import { encodeGroup, decodeGroup } from '../../src/savedGroup.mjs';
+import { modeAfterImport, slotCharacter, withSlotCharacter } from '../../src/slotNames.mjs';
+import { pageSetups } from '../../src/whatif/panel.mjs';
 import { xpPerBase, wisdomOf, runParty } from '../whatif/engine.mjs';
 import { loadScenario, runSynthetic } from '../whatif/synthetic.mjs';
 const { mooOffer, MOOPASS } = await import('../whatif/moopass.mjs');
@@ -111,6 +117,48 @@ const stage = (worth, cost, limit = 365) => charmsForPlayer({ player: name, setu
     // A charm in the plan sends the XP elsewhere: the week is judged under it.
     const charm = (await go((s) => { s.market.marketData['/items/basic_melee_charm'] = { 0: { a: 100000, b: 90000 } }; })).result, both = of(charm, a), worn = charm.steps.find((s) => s.kind === 'charm' && s.player === a), now = (x) => x.skills.find((s) => s.skill === 'melee').perHour;
     check(worn && both.step > worn.book.step && now(both) > now(row) * 1.02 && both.payback < row.payback, 'search: after a charm in the plan the week\'s XP is the one under that charm', JSON.stringify([charm.steps.map((s) => [s.desc, s.payback]), now(both), now(row), both.payback, row.payback]));
+}
+// ---- The kind of character, from the Tracker's export text to the offer ----
+{
+    const T = createRequire(import.meta.url)('../../userscript/mwics-exporter.user.js'), scen = structuredClone(scenario), [a, b, c] = scen.players.map((p) => p.name), bag = MOOPASS.bag;
+    const levels = (p, id) => Object.entries(p.player).filter(([k]) => k.endsWith('Level')).map(([k, level]) => ({ characterID: id, skillHrid: '/skills/' + k.slice(0, -5), level }));
+    const [pa, pb, pc] = scen.players;
+    // The own character is Standard, one teammate Ironcow by the battle start, and nothing tells the other's kind. Every teammate's profile was opened.
+    const exported = (modes, inProfile = {}) => {
+        const kind = (m) => (m ? { gameMode: m } : {}), ids = [[pa, 1], [pb, 2], [pc, 3]];
+        const members = T.trimBattle({ players: ids.map(([p, id]) => ({ name: p.name, character: { id, name: p.name, ...kind(modes[p.name]) } })) });
+        const profiles = ids.slice(1).map(([p, id]) => T.trimProfile({ profile: { sharableCharacter: { name: p.name, ...kind(inProfile[p.name]) }, characterSkills: levels(p, id) } }));
+        const toggles = Object.fromEntries(T.KINDS.map((k) => [k.key, k.key === 'skillLevels']));
+        return JSON.stringify(T.buildGroupExport({ characterObj: { character: { id: 1, name: a, ...kind(modes[a]) }, characterSkills: levels(pa, 1) }, toggles, members, profiles }).group);
+    };
+    const text = exported({ [a]: 'standard', [c]: 'ironcow' }), sent = JSON.parse(text);
+    check(sent[1].gameMode === 'standard' && !('gameMode' in sent[2]) && sent[3].gameMode === 'ironcow', 'export: the kind of each character the game tells, and no field for the others', text);
+    check(JSON.parse(exported({}, { [b]: 'legacy_ironcow' }))[2].gameMode === 'legacy_ironcow', 'export: a teammate\'s kind comes from the opened profile when the battle start has none');
+    check(T.buildExport({ character: { name: a, gameMode: 'standard' } }, null, {}).gameMode === 'standard' && !('gameMode' in T.buildExport({ character: { name: a } }, null, {})), 'export: the character\'s own export has it too');
+    // The page: the import into its slots, a visit to each player's tab, the kept group, a reload.
+    const nothing = () => {}, slots = Object.fromEntries(scen.players.map((p, i) => [i + 1, JSON.stringify(p)]));
+    const p = page(['keptTriggers', 'mergePlayerImport', 'savePreviousPlayer'], { itemDetailMap: {}, importedTalismans: () => undefined, modeAfterImport, slotCharacter, EMPTY_PLAYER_DATA: '{"player":{},"triggerMap":{}}', convertLabyrinthUpgradesToExport: nothing, player: { equipment: {} }, food: [], drinks: [], triggerMap: {}, playerDataMap: {} });
+    const taken = splitGroupImport(JSON.parse(text)), imported = Object.fromEntries(Object.entries(taken.slots).map(([id, s]) => [id, p.ctx.mergePlayerImport(slots[id], JSON.stringify(s))]));
+    const kinds = (g) => JSON.stringify([1, 2, 3].map((id) => JSON.parse(g[id]).gameMode ?? null)), right = JSON.stringify(['standard', null, 'ironcow']);
+    const reloaded = decodeGroup(encodeGroup(imported));
+    check(kinds(reloaded) === right, 'page: the import, the kept group and a reload keep the kinds', kinds(reloaded));
+    for (const id of [1, 2, 3]) { p.ctx.playerDataMap[id] = imported[id]; p.ctx.savePreviousPlayer(id); }
+    check(kinds(p.ctx.playerDataMap) === right && JSON.parse(p.ctx.playerDataMap[1]).name === a, 'page: a slot saved from the screen keeps the kind and the name');
+    const slot = JSON.stringify({ name: 'Xa', gameMode: 'ironcow' }), after = (o) => [JSON.parse(withSlotCharacter(slot, o)).gameMode, JSON.parse(p.ctx.mergePlayerImport(slot, JSON.stringify(o))).gameMode];
+    const all = (o, want) => after(o).every((m) => m === want);
+    check(all({ name: 'Xa' }, 'ironcow') && all({}, 'ironcow') && all({ name: 'Xb' }, undefined) && all({ name: 'Xb', gameMode: 'standard' }, 'standard'), 'page: a Solo and a party import with no kind leave it, unless they name another character');
+    // The search, on the setups the window sends.
+    scen.players = pageSetups(scenario.players.map((s, i) => ({ name: s.name, json: reloaded[i + 1] })));
+    for (const h of Object.keys(scen.market.marketData)) if (/_charm$/.test(h)) delete scen.market.marketData[h];
+    scen.market.marketData[bag] = { 0: { a: 20000, b: 19000 } };
+    scen.budgets = Object.fromEntries(scen.players.map((x) => [x.name, 1e9]));
+    scen.model.xpPerHour = Object.fromEntries(scen.players.map((x) => [x.name, Object.fromEntries(Object.entries(xpPerBase(x)).map(([s, xp]) => [s, xp * 50000]))]));
+    for (const x of scen.players) for (const skill of Object.keys(scen.model.xpPerHour[x.name])) scen.effects.unshift({ match: { op: 'level', player: x.name, skill }, lootPerLevel: 900000, note: 'a level of each player' });
+    scen.request = { ...scen.request, levers: ['charms'], 'max-steps': 6 };
+    const r = (await runSynthetic(scen)).result, of = (n) => [...r.charms, ...r.charmsApart].find((x) => x.kind === 'moopass' && x.player === n);
+    check(of(a)?.step > 0 && !of(a).kindUnknown, 'search: Standard in the export: offered, with no mark', JSON.stringify(of(a)));
+    check(of(b)?.step > 0 && of(b).kindUnknown === true, 'search: no kind in the export: offered, marked as for Standard characters only', JSON.stringify(of(b)));
+    check(of(c)?.notTaken === 'notStandard' && !of(c).step, 'search: Ironcow in the export: left out with that reason', JSON.stringify(of(c)));
 }
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);

@@ -41,7 +41,7 @@ import { unitPrice, addDerivedPrices } from "./unitPrice.mjs";
 import { workerErrorReport, windowErrorReport } from "./errorReport.mjs";
 import { createXpChartView } from "./xpChartView.js";
 import { splitGroupImport, applyGroupSelection } from "./groupSelection.mjs";
-import { withSlotName, shownNames, uniqueSlotNames } from "./slotNames.mjs";
+import { withSlotCharacter, slotCharacter, modeAfterImport, shownNames, uniqueSlotNames } from "./slotNames.mjs";
 import { importedNames, showImportNote } from "./importNote.mjs";
 import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
 import { renameOldItems } from "./renamedItems.mjs";
@@ -5723,6 +5723,7 @@ function mergePlayerImport(priorJson, incomingJson) {
         if (key === "player" || key === "triggerMap") continue;
         merged[key] = incoming[key];
     }
+    merged.gameMode = modeAfterImport(prior, incoming); // undefined: no key in the JSON
     return JSON.stringify(merged);
 }
 
@@ -5877,8 +5878,8 @@ function applyAbilitySlots(abilities) {
 function doSoloImport() {
     let importSet = document.getElementById("inputSetSolo").value;
     importSet = JSON.parse(renameOldItems(importSet));
-    // The character's name goes with the slot (the what-if window and search show it instead of "Player N").
-    playerDataMap[currentPlayerTabId] = withSlotName(playerDataMap[currentPlayerTabId], importSet.name);
+    // The character's name goes with the slot (the what-if window and search show it instead of "Player N"), and so does its kind (gameMode).
+    playerDataMap[currentPlayerTabId] = withSlotCharacter(playerDataMap[currentPlayerTabId], importSet);
     // A kind missing from the import is unknown, never empty: it leaves what the sim already holds for it
     // (docs/proposals/what-if.md 4.4 item 2; the MWICS Exporter leaves out each kind switched off).
     const importPlayer = importSet.player ?? {};
@@ -6062,11 +6063,8 @@ function savePreviousPlayer(playerId) {
     // The talismans the import carried (not on the screen, no input): kept with the slot, absent when it has none.
     if (player.talismans) state.talismans = player.talismans;
     if (player.guildShrineLevels) state.guildShrineLevels = player.guildShrineLevels;
-    // The slot's character name (carried by an import) is not on the screen; keep what the slot held.
-    try {
-        const slotName = JSON.parse(playerDataMap[playerId] || "null")?.name;
-        if (typeof slotName === "string" && slotName) state = { name: slotName, ...state };
-    } catch (err) { /* a slot with no saved data has no name */ }
+    // The slot's character name and kind (carried by an import) are not on the screen; keep what the slot held.
+    state = { ...slotCharacter(playerDataMap[playerId]), ...state };
     try {
         playerDataMap[playerId] = JSON.stringify(state);
     } catch (err) {

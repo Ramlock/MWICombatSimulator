@@ -7,6 +7,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 ### 0.17.4 (2027-01-01)
 
 - "Import party from game" and "Copy export" also have the XP of your combat skills, so the What-if window counts a charm from where you are inside each level, not from the level's beginning. "Copy group export" never has it; "XP of each combat skill" in Settings turns it off.
+- Every export says which kind of character each player is (Standard or Ironcow), when the game shows it, so the What-if window offers MooPass only to those it helps.
 
 ### 0.17.3 (2026-12-31)
 

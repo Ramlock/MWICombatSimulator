@@ -21,6 +21,33 @@ export function withSlotName(json, name) {
     return JSON.stringify({ ...prior, name: trimmed });
 }
 
+// The kind of character an import carries (the game's gameMode: 'standard', 'ironcow', 'legacy_ironcow'), or undefined.
+const modeOf = (o) => (typeof o?.gameMode === 'string' && o.gameMode ? o.gameMode : undefined);
+
+// The kind a slot has after an import (both parsed): the import's own; with none, the slot keeps its own unless the import names another character.
+export function modeAfterImport(slot, incoming) {
+    const name = typeof incoming?.name === 'string' ? incoming.name.trim() : '';
+    return modeOf(incoming) ?? (name && name !== String(slot?.name ?? '').trim() ? undefined : modeOf(slot));
+}
+
+// The slot's JSON after a Solo import: its name and kind are the import's.
+export function withSlotCharacter(json, incoming) {
+    let prior = null;
+    try { prior = JSON.parse(json || 'null'); } catch { prior = null; }
+    const mode = modeAfterImport(prior, incoming), named = withSlotName(json, incoming?.name);
+    if (mode === modeOf(prior)) return named;
+    let slot = {};
+    try { slot = JSON.parse(named || 'null') ?? {}; } catch { slot = {}; }
+    return JSON.stringify({ ...slot, gameMode: mode });
+}
+
+// What a slot holds about its character that the screen does not show: { name, gameMode }, each only when it has one.
+export function slotCharacter(json) {
+    let slot = null;
+    try { slot = JSON.parse(json || 'null'); } catch { slot = null; }
+    return { ...(typeof slot?.name === 'string' && slot.name ? { name: slot.name } : {}), ...(modeOf(slot) ? { gameMode: modeOf(slot) } : {}) };
+}
+
 // The name each slot is known by when no other slot has the same one, else '' (none, or shared). In slot order (index 0 = slot 1).
 export function uniqueSlotNames(slotJsons) {
     const own = slotJsons.map(slotNameOf);

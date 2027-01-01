@@ -26,6 +26,7 @@ const roomsSrc = cut('function applyHouseRoomsToState', '\nfunction applyGuildBu
 const importSrc = cut('function keptTriggers', 'function doSoloImport()') + roomsSrc;
 const updateSrc = cut('function updateNextPlayer', '\nfunction showErrorModal');
 const renamedSrc = fs.readFileSync(path.join(ROOT, 'src', 'renamedItems.mjs'), 'utf8').replace(/^export /gm, '');
+const slotNamesSrc = fs.readFileSync(path.join(ROOT, 'src', 'slotNames.mjs'), 'utf8').replace(/^export /gm, '');
 const EMPTY = JSON.parse(vm.runInNewContext(emptyDecl + 'EMPTY_PLAYER_DATA'));
 
 // A made-up character; every value depends on the seed, so no two seeds share a value in any kind.
@@ -103,7 +104,7 @@ function makePage(map, { screenSave } = {}) {
     ctx.getImportedGuildBuffs = (s) => { ctx.guildSeen = s.guildCombatBuffLevels ?? s.guildBuffs; return {}; };
     ctx.savePreviousPlayer = (id) => { ctx.saved.push(id); if (screenSave) ctx.playerDataMap[id] = screenSave; };
     vm.createContext(ctx);
-    vm.runInContext([renamedSrc, emptyDecl, importSrc, updateSrc].join('\n'), ctx);
+    vm.runInContext([slotNamesSrc + renamedSrc, emptyDecl, importSrc, updateSrc].join('\n'), ctx);
     return { els, ctx, el };
 }
 const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));

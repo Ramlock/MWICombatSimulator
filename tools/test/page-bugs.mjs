@@ -136,7 +136,7 @@ await check('M6 a set from before the change leaves the talismans on screen', ()
 // ---- M8: a Solo import and the Labyrinth upgrades ----
 const soloPage = (globals = {}, missing) => page(['doSoloImport', 'keptTriggers', 'applyHouseRoomsToState', 'labyrinthUpgradeExportKeyMap', 'convertLabyrinthExportToUpgrades', 'applyLabyrinthUpgradesToState'], {
     player: { houseRooms: {}, achievements: {}, guildBuffs: {}, labyrinthUpgrades: {} }, triggerMap: {}, playerDataMap: { 1: '{}' }, currentPlayerTabId: '1', itemDetailMap: data('itemDetailMap'), houseRoomDetailMap: data('houseRoomDetailMap'), labyrinthUpgradeDetailMap: data('labyrinthUpgradeDetailMap'),
-    renameOldItems: (t) => t, withSlotName: (t) => t, fixTriggerMap: nothing, applyAbilitySlots: nothing, applyGuildBuffsToState: nothing, getImportedGuildBuffs: nothing, setPlayerShrineLevels: nothing, importedTalismans: () => undefined, setPlayerTalismans: nothing, refreshAchievementStatics: nothing, ...globals,
+    renameOldItems: (t) => t, withSlotCharacter: (t) => t, fixTriggerMap: nothing, applyAbilitySlots: nothing, applyGuildBuffsToState: nothing, getImportedGuildBuffs: nothing, setPlayerShrineLevels: nothing, importedTalismans: () => undefined, setPlayerTalismans: nothing, refreshAchievementStatics: nothing, ...globals,
 }, missing);
 const solo = (p, set) => { p.el('inputSetSolo').value = JSON.stringify(set); p.ctx.doSoloImport(); };
 const CAST = '/buff_uniques/labyrinth_upgrade_cast_speed', CAST_FIELD = `[data-labyrinth-upgrade-hrid="${CAST}"]`;
@@ -220,7 +220,7 @@ for (const carried of [['food'], ['drinks'], ['abilities'], ['food', 'drinks'], 
     const sorted = (m) => Object.fromEntries(Object.entries(m).sort());
     await check(`M12 an import of ${carried.join(' and ')}: a Solo import and a party import keep the triggers of the kinds it leaves out, and only those`, () => {
         const p = soloPage({ triggerMap: structuredClone(had) }); solo(p, structuredClone(importSet));
-        const g = page(['keptTriggers', 'mergePlayerImport'], { itemDetailMap: data('itemDetailMap'), importedTalismans: () => undefined, EMPTY_PLAYER_DATA: '{"player":{},"triggerMap":{}}' });
+        const g = page(['keptTriggers', 'mergePlayerImport'], { itemDetailMap: data('itemDetailMap'), importedTalismans: () => undefined, modeAfterImport: nothing, EMPTY_PLAYER_DATA: '{"player":{},"triggerMap":{}}' });
         const party = JSON.parse(g.ctx.mergePlayerImport(JSON.stringify({ player: {}, triggerMap: had }), JSON.stringify(importSet))).triggerMap;
         return [same(sorted(p.ctx.triggerMap), expected) && same(sorted(party), expected), { solo: Object.keys(p.ctx.triggerMap), party: Object.keys(party), expected: Object.keys(expected) }];
     });

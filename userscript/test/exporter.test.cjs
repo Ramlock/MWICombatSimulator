@@ -111,7 +111,7 @@ for (const k of KINDS) {
 // The stub page starts with PRIOR values everywhere, as if another character was loaded before.
 const mainSrc = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
 // The slice starts at applyAbilitySlots (the helper doSoloImport calls, just above it). doSoloImport also keeps the character's name in the
-// current slot (playerDataMap, currentPlayerTabId, withSlotName): the stub page gets the same, with withSlotName taken from src/slotNames.mjs
+// current slot (playerDataMap, currentPlayerTabId, withSlotCharacter): the stub page gets the same, with withSlotCharacter taken from src/slotNames.mjs
 // (its text, `export` removed), as the real page imports it.
 const start = mainSrc.indexOf('function applyAbilitySlots');
 const end = mainSrc.indexOf('\nfunction savePreviousPlayer');

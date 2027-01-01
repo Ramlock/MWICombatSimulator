@@ -184,6 +184,8 @@
 
         const name = characterObj.character?.name;
         if (name) out.name = name;
+        // The character's kind (the game's gameMode: standard, ironcow, legacy_ironcow), shown to everyone in the game, so like the name it has no switch. None told: no field.
+        if (characterObj.character?.gameMode) out.gameMode = characterObj.character.gameMode;
 
         // New keys, not read by today's import (docs/codebase/game-data-fields.md, "The export").
         // The XP each combat skill has now (its total): how far into its level it is. A skill the game gives no number for is left out; none at all: no field.
@@ -223,6 +225,7 @@
         return (msg && msg.players || []).filter((p) => p && p.isPlayer !== false).map((p) => ({
             id: p.character?.id ?? null,
             name: p.name || p.character?.name || '',
+            ...(p.character?.gameMode ? { gameMode: p.character.gameMode } : {}),
             abilities: (p.combatAbilities || []).filter((a) => a?.abilityHrid).map((a) => ({ abilityHrid: a.abilityHrid, level: a.level || 1 })),
             consumables: (p.combatConsumables || []).filter((c) => c?.itemHrid).map((c) => c.itemHrid),
         }));
@@ -246,6 +249,7 @@
         const name = p.sharableCharacter?.name || '';
         if (id == null && !name) return null;
         const out = { id, name, t: Date.now() };
+        if (p.sharableCharacter?.gameMode) out.gameMode = p.sharableCharacter.gameMode;
         if (Array.isArray(p.characterSkills)) {
             out.skills = {};
             for (const s of p.characterSkills) {
@@ -339,6 +343,8 @@
                 // Guild buffs: the teammate's own levels, when their profile was opened (a profile cached before 0.7.0 has none).
                 if (on.guildBuffs && prof?.guildBuffLevelMap) { out.guildCombatBuffLevels = profileGuildLevels(prof.guildBuffLevelMap, client); have.push('guildBuffs'); guild = 'profile'; }
                 if (r.name || prof?.name) out.name = r.name || prof.name;
+                const mode = r.unit?.gameMode || prof?.gameMode; // the battle start names it, and so does the profile
+                if (mode) out.gameMode = mode;
                 if (prof && Number.isFinite(prof.t)) {
                     seen = prof.t;
                     out.profileSeen = new Date(seen).toISOString();
