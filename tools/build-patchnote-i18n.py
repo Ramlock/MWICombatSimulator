@@ -8,7 +8,8 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = json.load(open(os.path.join(root, 'patchNote.json'), encoding='utf-8'))
 
 ZH = {
-    "2027-01-03": [
+    "2027-01-01": [
+        "假设分析：搜索可能在两项同样好的改动之间无限进行；现在会选取较好的一项并继续",
         "假设分析：浏览器尚未允许运行器时，顶部显示“连接”按钮；搜索地点会自动连接",
         "假设分析：搜索进行时组合列表保持显示；最佳食物和饮料只显示明确的改动",
         "假设分析：从游戏导入队伍时，你的预算以你当前持有的金币为初始值（需要 Combat Tracker 0.17.3）",
@@ -371,6 +372,7 @@ EN = [
 
 PT = [
     [
+        "E se: uma busca podia ficar presa para sempre entre duas mudanças igualmente boas; agora ela escolhe a melhor e continua",
         "E se: um botão Conectar no topo enquanto o navegador ainda precisa permitir o executor, e a busca de locais conecta sozinha",
         "E se: a lista de combinações fica à vista durante a busca, e Melhores comidas e bebidas mostram só mudanças claras",
         "E se: o seu orçamento começa nas Moedas que você tem quando você importa o grupo do jogo (precisa do Combat Tracker 0.17.3)",

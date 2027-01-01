@@ -2469,12 +2469,12 @@ async function main(settings, seams) {
         // reading "running" and drops the buttons however long the pick checks take. A stage that stops (return null) is not ended: it stays the part that was running, drawn halted.
         let front = []; // the leaders at the last decision, best first in each pool: their runs are asked for first (roundReqs); none before round 1's decision
         let prevLive = [], prevTakes = new Map(); // the leaders of the last finished round and what its Accept would take (what a press before the next round finishes returns)
-        let together = null, groupsOut = null, togetherKey = null; // a set accepted together this round (togetherOf), or its budget groups: the race's end
+        let together = null, groupsOut = null, togetherKey = null, closeTo = null; // a set accepted together this round (togetherOf), or its budget groups: the race's end
         const endStage = (leaders, accepted, bySkip = false, best = []) => {
             onEnd?.(); // the report takes the end mark (result.endedByUser) at once, not after the pick checks that follow
             Object.assign(progress, stageCtx(), { stageEnded: stage }, bySkip ? { stageSkipped: true } : {});
             report();
-            return { locked: byPlayer ? lockedBy : lockedBy.get('*') ?? null, leaders, accepted, set: together, groups: groupsOut, togetherKey, best, skipped: bySkip };
+            return { locked: byPlayer ? lockedBy : lockedBy.get('*') ?? null, leaders, accepted, set: together, groups: groupsOut, togetherKey, closeTo, best, skipped: bySkip };
         };
         // A failed pick check (rounds.mjs reopen): the changes of the failed one's pool that only it had put out come back into the race, judged on the
         // estimates as they stand (`limits`: the players' bars and tie widths of the round, barsOf()); the log names them and the failed check, and onBack
@@ -2706,9 +2706,13 @@ async function main(settings, seams) {
             // budgets (`left`: what each player has left) goes on as its fitting groups (budgetGroups); one group left wins at once.
             if (!several && !byPlayer && lockRule !== 'reading' && !lockedBy.has('*')) {
                 const tg = (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.togetherOf)(standing, { goal, mult: pauseMult, rounds: stageRound, clear: sure, levelOf: levelAt(base), failed: failedSets });
-                const groups = tg && tg.set.length > 1 && left ? (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.budgetGroups)(tg.set, { left, gainOf: (c) => (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.rankedOf)(c.est, goal)?.q ?? 0 }) : [];
-                const set = !tg ? null : !groups.length ? tg.set : groups.length === 1 ? groups[0] : null;
-                if (tg) console.log(`  ${stage}: ${set ? `accepted together: ${set.map((c) => c.desc).join(' + ')}` : `the set does not fit the budgets: ${groups.length} groups race`}${tg.slotLosers.length ? ` (same slot, left: ${tg.slotLosers.map((c) => c.desc).join(', ')})` : ''}`);
+                const groups = tg && !tg.barred && tg.set.length > 1 && left ? (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.budgetGroups)(tg.set, { left, gainOf: (c) => (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.rankedOf)(c.est, goal)?.q ?? 0 }) : [];
+                // A barred set (its check failed on this base, or it holds a trigger change): the race can neither take it nor separate its changes, so the first by the lock's own order is the pick, alone.
+                // Every one of them is clear (togetherOf), and the pick check on fresh seeds follows as for any pick; the others are candidates of the next step, on top of it.
+                const first = tg?.barred ? [...tg.set].sort(rank)[0] : null;
+                if (first) closeTo = tg.set.filter((c) => c !== first).map((c) => c.desc);
+                const set = !tg ? null : first ? [first] : !groups.length ? tg.set : groups.length === 1 ? groups[0] : null;
+                if (tg) console.log(`  ${stage}: ${first ? `too close to rank, and not to be taken together: ${first.desc} goes first, before ${closeTo.join(', ')}` : set ? `accepted together: ${set.map((c) => c.desc).join(' + ')}` : `the set does not fit the budgets: ${groups.length} groups race`}${tg.slotLosers.length ? ` (same slot, left: ${tg.slotLosers.map((c) => c.desc).join(', ')})` : ''}`);
                 if (tg) togetherKey = (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.setKey)(tg.set);
                 if (set && set.length === 1) lockedBy.set('*', set[0]);
                 else if (set) together = set;
@@ -3165,7 +3169,7 @@ async function main(settings, seams) {
         };
         let step = 0;
         const REBUILT = new Set(['equip', 'owned', 'house', 'shrine', 'order']);
-        const takeStep = async (members, fresh, asIs, marginals, orig = members[0]) => {
+        const takeStep = async (members, fresh, asIs, marginals, orig = members[0], closeTo = null) => {
             checkOff(); // the pick is taken: its row is done
             for (const m of members) { spent = (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_20__.pay)(spent, m); purchases = (0,_prices_mjs__WEBPACK_IMPORTED_MODULE_1__.bookPurchases)(purchases, m); }
             taken.push({ by: goal, ops: setOps(members), under: baseOps, purchases, members: members.map((m) => memberOf(m, members.length > 1 ? marginals?.get(m) ?? estReading(m) : fresh ?? estReading(m))) });
@@ -3179,7 +3183,7 @@ async function main(settings, seams) {
                 // `accepted` is the pick check's reading, the one that decided: the search's own few seeds may have read the same change as not accepted.
                 // A books or switch row: its gain is the buyer's (the stage measures no party gain), its payback the row's own; versus: the race pick's payback it beat.
                 const book = best.book || best.loadout ? { ...(best.loadout?.party ? {} : { gainPerUser: null, sePerUser: null }), ...(best.book ? { book: best.book } : { loadout: best.loadout }), versus: Number.isFinite(best.versus) ? best.versus : null } : {};
-                result.steps.push({ ...row(best), ...(asIs ? { acceptedAsIs: true } : fresh ? { fresh, accepted: fresh.accepted } : { fresh }), kind: best.kind, owner: best.owner, ...book, ...running });
+                result.steps.push({ ...row(best), ...(asIs ? { acceptedAsIs: true } : fresh ? { fresh, accepted: fresh.accepted } : { fresh }), ...(closeTo ? { closeTo } : {}), kind: best.kind, owner: best.owner, ...book, ...running });
                 console.log(`step ${step + 1}: ${best.desc}, gain ${fmt(best.est.gain)} ± ${fmt(best.est.se)}, cost ${fmt(best.cost.cost)}`);
             } else {
                 const cost = members.reduce((a, m) => a + m.cost.cost, 0), n = setups0.length, ps = [...new Set(members.map((m) => m.player))];
@@ -3351,7 +3355,7 @@ async function main(settings, seams) {
             });
             if (picked === null) return stop(result);
             if (!picked.best) continue; // not confirmed: it left the race, the race goes on without it
-            await takeStep([picked.best], picked.fresh, asIs, null, picked.orig);
+            await takeStep([picked.best], picked.fresh, asIs, null, picked.orig, res.closeTo);
         }
         // Every books or switch row the plan did not take says why (result.books[].notTaken; a taken one has its step): unsettled (no level
         // settled in, some may pay back: the range), noPayback (no level pays back inside the limit), slotTaken (another change to the same
@@ -3638,7 +3642,7 @@ async function main(settings, seams) {
         const rows = shownRows(result).steps;
         L.push('## Changes, in order', '','| # | Change | Party gain per user | Buyer\'s gain per day | Cost | Payback | Running cost | Cost path |', '|---|---|---|---|---|---|---|---|');
         rows.forEach((s, i) => {
-            L.push(`| ${i + 1} | ${s.desc}${s.mergedFrom?.length > 1 ? ` (one purchase: steps ${s.mergedFrom.join(', ')} of the search)` : ''}${s.acceptedAsIs ? ' (accepted as is)' : ''}${s.members ? ' (accepted together)' : ''}${s.book || s.loadout ? ` (${s.book ? 'books' : 'ability loadout'}: before the race's pick${s.versus != null ? `, ${paybackWords(s.versus)}` : ''})` : ''} | ${s.book || s.loadout ? '-' : gainMd(s.gainPerUser, s.sePerUser)} | ${buyerMd(s)} | ${s.costBound === 'upper' ? '≤ ' : ''}${fmt(s.cost)} | ${paybackMd(s)} | ${fmt(s.runningCost)} | ${pathMd(s)} |`);
+            L.push(`| ${i + 1} | ${s.desc}${s.mergedFrom?.length > 1 ? ` (one purchase: steps ${s.mergedFrom.join(', ')} of the search)` : ''}${s.acceptedAsIs ? ' (accepted as is)' : ''}${s.closeTo ? ` (too close to rank with ${s.closeTo.join(', ')}: the better one first)` : ''}${s.members ? ' (accepted together)' : ''}${s.book || s.loadout ? ` (${s.book ? 'books' : 'ability loadout'}: before the race's pick${s.versus != null ? `, ${paybackWords(s.versus)}` : ''})` : ''} | ${s.book || s.loadout ? '-' : gainMd(s.gainPerUser, s.sePerUser)} | ${buyerMd(s)} | ${s.costBound === 'upper' ? '≤ ' : ''}${fmt(s.cost)} | ${paybackMd(s)} | ${fmt(s.runningCost)} | ${pathMd(s)} |`);
             // A set accepted together: one indented line per member, with its own gain (the set against the set without it, same seeds).
             for (const m of s.members || []) L.push(`|  | ↳ ${m.desc} (own gain ${m.marginal ? gainMd(m.marginal.gainPerUser, m.marginal.sePerUser) : '—'}) |  |  | ${fmt(m.cost)} |  |  |  |`);
             // A set of two or more buyers: one line per buyer, his own net and payback on his own cost (the row shows the longest, s.payer's).
@@ -5558,7 +5562,7 @@ function resultRows(rows, steps, { n, paybackDays, readingOf, stale, zero }) {
         if (!stale(i)) return { ...was, ...running };
         const fresh = readingOf(i), f = fresh ?? addUp(row.parts.flatMap((p) => p.readings)), cost = changes.reduce((a, c) => a + c.cost, 0), players = [...new Set(changes.map((c) => c.player))];
         const figures = { gain: f.gain, se: f.se, gainPerUser: f.gain / n, sePerUser: f.se / n, ...(f.buyerNet !== undefined ? { buyerNet: f.buyerNet, buyerNetSe: f.buyerNetSe } : {}) };
-        const marks = { ...(row.merged ? { mergedFrom: row.steps.map((s) => s + 1) } : {}), ...(fresh ? { fresh, accepted: fresh.accepted } : { accepted: true, pending: true }), ...(row.steps.some((s) => steps[s].acceptedAsIs) ? { acceptedAsIs: true } : {}) };
+        const marks = { ...(row.merged ? { mergedFrom: row.steps.map((s) => s + 1) } : {}), ...(fresh ? { fresh, accepted: fresh.accepted } : { accepted: true, pending: true }), ...(row.steps.some((s) => steps[s].acceptedAsIs) ? { acceptedAsIs: true } : {}), ...((close) => (close.length ? { closeTo: close } : {}))([...new Set(row.steps.flatMap((s) => steps[s].closeTo ?? []))]) };
         const payback = f.buyerNet !== undefined ? paybackDays(cost, f.buyerNet) : null;
         if (changes.length === 1) {
             // The buyer's split of a single row (core.mjs row): the party's loot per player, and what the change does to the buyer's own supplies.
@@ -6382,10 +6386,12 @@ function reopen(cands, failed, opts) {
 // coin); (3) the search cannot decide: for every pair of one pool (the race compares changes only inside a pool: a free and a paid change never separate,
 // so such a pair counts as undecided) the rounds the race still needs to separate them, in its own unit (per coin, bounds() at `mult` errors) and
 // uncapped, are more than the `rounds` it has run; equal means never separate. A set whose member ids are in `failed` (its check failed in this race) is
-// not offered again. `levelOf(c)` -> { item, level } or null: the item a change puts in its slot and its level.
-// A trigger change counts as not clear: its pick is refined before its check, which a set does not do.
+// not offered again: it comes back marked `barred`, and the race takes its best change alone (the others stay candidates of the next step). Going on would never end: the changes
+// cannot be separated, those of two players are never tied, and the set is not to be had. `levelOf(c)` -> { item, level } or null: the item a change puts in its slot and its level.
+// A trigger change is never in a set: its pick is refined before its check, which a set does not do. Where one stands among changes of two players that the race cannot separate, they
+// come back `barred` at once.
 // Pure: estimates and the caller's cached readings only, so a replay of the stored runs takes the same decision.
-// Returns null (the race goes on as today) or { set: the changes in id order, slotLosers: the changes dropped by the slot rule }. A set of one is the slot
+// Returns null (the race goes on as today) or { set: the changes in id order, slotLosers: the changes dropped by the slot rule, barred: true for a set that failed or cannot be one }. A set of one is the slot
 // rule leaving one change: it is that pool's pick, as a lone lock is.
 const setKey = (list) => list.map((c) => c.id).sort().join(' + ');
 const overlaps = (a, b) => a.groups?.some((g) => b.groups?.includes(g));
@@ -6405,8 +6411,11 @@ function undecided(a, b, { goal, mult, rounds }) {
 }
 function togetherOf(pools, { goal, mult, rounds, clear, levelOf, failed = new Set() }) {
     const standing = pools.flatMap((p) => p.changes);
-    if (standing.length < 2 || !standing.every((c) => c.kind !== 'trigger' && clear(c))) return null; // a trigger change is never in a set: while one stands, the race goes on as today
+    if (standing.length < 2 || !standing.every(clear)) return null;
     let set = [...standing].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const cannotDecide = (list) => list.every((a, i) => list.slice(i + 1).every((b) => undecided(a, b, { goal, mult, rounds })));
+    // A trigger change is never in a set. Of one player the race goes on until the tie rule ends it; changes of two players are never tied, so there the best goes first, as for a barred set.
+    if (standing.some((c) => c.kind === 'trigger')) return new Set(standing.map((c) => c.player)).size > 1 && cannotDecide(set) ? { set, slotLosers: [], barred: true } : null;
     const slotLosers = [];
     for (let again = true; again;) {
         again = false;
@@ -6417,8 +6426,8 @@ function togetherOf(pools, { goal, mult, rounds, clear, levelOf, failed = new Se
         }
     }
     if (set.length >= 2) {
-        for (let i = 0; i < set.length; i++) for (let j = i + 1; j < set.length; j++) if (!undecided(set[i], set[j], { goal, mult, rounds })) return null;
-        if (failed.has(setKey(set))) return null;
+        if (!cannotDecide(set)) return null;
+        if (failed.has(setKey(set))) return { set, slotLosers, barred: true };
     }
     return { set, slotLosers };
 }
@@ -6672,9 +6681,9 @@ function rangeOf(reading, { z, goal, n = 1 }) {
 
 // Measures at `block` seeds, then more while the verdict says so. Returns { passed, fresh, ending } or null when `measure` returns null
 // (a stop or the time limit ended its runs); `ending` is 'pass', one of LEFT_OUT_ENDINGS, or 'slow'. `maxPayback` (days, 0 or none = no limit) with the pick's `cost`: a pick whose fresh
-// reading pays back in more than that many days (cost over the fresh buyer's gain) fails like any other (overPaybackLimit).
-async function checkPick(measure, { z, goal, block = SURE_BLOCK, max = SURE_MAX, cost, maxPayback }) {
-    for (let k = block; ; k += block) {
+// reading pays back in more than that many days (cost over the fresh buyer's gain) fails like any other (overPaybackLimit). `from`: the seeds of the first look.
+async function checkPick(measure, { z, goal, block = SURE_BLOCK, max = SURE_MAX, from = block, cost, maxPayback }) {
+    for (let k = from; ; k += block) {
         const fresh = await measure(k);
         if (fresh === null) return null;
         const v = verdict(fresh, k, { z, goal, max });
@@ -6730,7 +6739,8 @@ async function confirmFillings(players, pool, baseOps, check, onFail, isOk = (c)
 // member left out once on the same seeds. `measure(variant, against, k)` is the reading of base + every `variant` member's ops against base + every
 // `against` member's ops on k fresh seeds per arm (`against` empty: against the base), its accept rule per buyer (each player who buys a member in
 // variant and not in against: acceptBoth at z and the payback limit on his own cost), its deciding figure the weakest buyer's; null on a stop.
-// m's marginal is the set against "set minus m", paired on the same seeds, under the same verdict at the set's seeds; a member whose marginal fails
+// m's marginal is the set against "set minus m", paired on the same seeds, by the same checkPick from the set's seeds on: one not decided there gets more seeds up to `max`,
+// as a change checked alone does (read at the set's seeds only, "not decided yet" counted as failed, and two good changes barred their own set). A member whose marginal fails
 // leaves the set (it is not refuted). One leaving: the reduced set is "set minus m", whose runs the leave-out already made, checked from them (no new
 // run). Two or more leaving: the reduced set gets one more checkPick. Returns { passed, ending, set, fresh, marginals: Map member -> reading, left: [members] }
 // (`ending`: the set's check's; when every member left, the last member's marginal's),
@@ -6739,18 +6749,19 @@ async function checkSet(members, measure, { z, goal, block = SURE_BLOCK, max = S
     const whole = await checkPick((k) => measure(members, [], k), { z, goal, block, max, cost: 0, maxPayback: 0 });
     if (whole === null) return null;
     if (!whole.passed) return { passed: false, ending: whole.ending, set: members, fresh: whole.fresh, marginals: new Map(), left: [] };
-    const k = whole.fresh.seeds, marginals = new Map(), left = [];
+    const k = whole.fresh.seeds, marginals = new Map(), left = [], more = { z, goal, block, max, from: k, cost: 0, maxPayback: 0 };
+    let ending = whole.ending;
     for (const m of members) {
-        const r = await measure(members, members.filter((x) => x !== m), k);
+        const r = await checkPick((kk) => measure(members, members.filter((x) => x !== m), kk), more);
         if (r === null) return null;
-        marginals.set(m, r);
-        if (verdict(r, k, { z, goal, max: k }) !== 'pass') left.push(m);
+        marginals.set(m, r.fresh);
+        if (!r.passed) { left.push(m); ending = r.ending; }
     }
     if (!left.length) return { passed: true, ending: 'pass', set: members, fresh: whole.fresh, marginals, left };
     const rest = members.filter((m) => !left.includes(m));
-    if (!rest.length) return { passed: false, ending: verdict(marginals.get(members[members.length - 1]), k, { z, goal, max: k }), set: members, fresh: whole.fresh, marginals, left };
+    if (!rest.length) return { passed: false, ending, set: members, fresh: whole.fresh, marginals, left };
     const again = left.length === 1
-        ? await checkPick((kk) => measure(rest, [], kk), { z, goal, block: k, max: k, cost: 0, maxPayback: 0 })
+        ? await checkPick((kk) => measure(rest, [], kk), more)
         : await checkPick((kk) => measure(rest, [], kk), { z, goal, block, max, cost: 0, maxPayback: 0 });
     if (again === null) return null;
     return { passed: again.passed, ending: again.ending, set: rest, fresh: again.fresh, marginals, left };
@@ -6795,4 +6806,4 @@ function zoneOf(value, known = COMBAT_ZONES) {
 /***/ })
 
 }]);
-//# sourceMappingURL=src_whatif_pageApi_mjs.856684ea.js.map
+//# sourceMappingURL=src_whatif_pageApi_mjs.79c85a40.js.map
