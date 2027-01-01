@@ -106,13 +106,33 @@ const stopLinear = (factor, room) => (p, knee) => Math.max(0, Math.min(room, kne
     check(r9.mark === 'notEven' && r9.knee?.to <= 20 && hrs(r9).startsWith('10@16x75 20@16x75') && !/x150/.test(hrs(r9)), 'loop: with no precision left, a failed pair counts as a knee at once', hrs(r9));
 }
 
+// ---- A gain that seems to stop is looked past before it is believed ----
+{
+    const stairs = (L) => (L <= 12 ? L : Math.max(12, L - 20)); // nothing between +12 and +32, then on
+    const shaped = (shape, sigma, salt) => { const s = synth({ perLevel: 0, sigma, salt }); return async (levels, k) => { const m = await s.measure(levels, k), add = 30e3 * shape(levels); return { ...m, gain: m.gain + add, samples: Object.fromEntries(Object.entries(m.samples).map(([i, x]) => [i, x + add])) }; }; };
+    const opts = { room: 150, stopAt: stopLinear(60 / 30e3, 150), reach: (levels) => levels + 20 };
+    const steps = { ...opts, measure: shaped(stairs, 5e3, 41) }, before = await measureLadder({ ...steps, reach: null }), after = await measureLadder(steps);
+    check(before.mark === 'notEven' && before.levels <= 13 && before.stop === null, 'look: without it a gain in steps reads as one that stops (the case this is for)', JSON.stringify([before.knee, before.levels]));
+    check(after.stop === 'false' && !after.knee && after.mark === 'even' && after.stoppedAt === before.knee.from && after.levels > 20 && after.measuredTo >= 2 * before.knee.to && after.levels <= after.measuredTo, 'look: more gain far past the stop: no stop, and the levels go on, never past a measured one', JSON.stringify([after.levels, after.upTo, after.measuredTo, runsOf(after)]));
+    const far = after.steps.at(-1);
+    check(after.perLevel === far.gain / far.levels && far.levels === after.measuredTo, 'look: a level is then worth the gain of the furthest state over all its levels');
+    const flat = { ...opts, measure: shaped((L) => Math.min(L, 25), 5e3, 47) }, f0 = await measureLadder({ ...flat, reach: null }), f1 = await measureLadder(flat);
+    check(f1.stop === 'real' && f1.levels === f0.levels && JSON.stringify(f1.knee) === JSON.stringify(f0.knee) && f1.runs.length === f0.runs.length + 1 && f1.measuredTo === f0.measuredTo, 'look: a real stop at +25 stays one, at the same place, for one state more', JSON.stringify([f1.knee, f1.levels, runsOf(f1)]));
+    const calm = { ...opts, measure: shaped((L) => Math.min(L, 8), 5e3, 45), stopAt: () => 3 }, c = await measureLadder({ ...calm, schedule: [{ k: 16, h: 75 }] }), all = await measureLadder({ ...calm, schedule: [{ k: 16, h: 75 }], lookAlways: true });
+    check(c.knee && c.stop === null && all.stop === 'real' && all.runs.length > c.runs.length && runsOf(all).startsWith(runsOf(c)), 'look: none where the recommendation is the same with the stop and without it, unless asked for', JSON.stringify([runsOf(c), c.knee, runsOf(all)]));
+    const late = { ...opts, measure: shaped((L) => Math.max(0, L - 10), 5e3, 43) }, l = await measureLadder(late);
+    check(l.stop === 'false' && l.levels > 20, 'look: a first step on a flat part, with the gain coming after it, is no stop either', JSON.stringify([l.perLevel, l.levels, runsOf(l)]));
+    let n = 0;
+    check(await measureLadder({ ...flat, measure: async (...a) => (++n > f0.runs.length ? null : flat.measure(...a)) }) === null, 'look: runs stopped during it end the loop');
+}
+
 // ---- Section 9.1 point 7: a noisy even gain, a clear even one, one that flattens; with books priced and payback() deciding ----
 // "If it works", over 300 noise draws each (one draw is one search): the settled-in levels pass the stop the true gain gives in almost
 // no draw (an even gain) and never by more than the noise can tell apart (a flattening one: the knee is located only to within margin
 // errors over the gain per level); every flattening one is marked not even. The share of even gains marked not even (a pair failing on
 // noise alone; a failed pair counts only once it fails again at the next precision) is printed, and only guarded against getting worse.
 // The guards are the rates over 2000 draws (salts 1000 to 2999) with some headroom: past the true stop about 1%, the range reaching it
-// about 97%, not even about 7.5%; a flattening gain passes its knee in about 31% of draws, by at most 3 levels (the knee is placed only
+// about 97%, not even about 7.5% without the look past a stop (about 2% with it); a flattening gain passes its knee in about 31% of draws, by at most 3 levels (the knee is placed only
 // as closely as the noise allows; docs/codebase/payback.md).
 {
     const from = 50, xpNow = XP[from - 1] + 1000, perDay = 50, bookXp = 500, DRAWS = 300;
@@ -125,13 +145,14 @@ const stopLinear = (factor, room) => (p, knee) => Math.max(0, Math.min(room, kne
         ['flattening (knee at +25)', { perLevel: 28.8e3, knee: 25, sigma: 229e3 }, 4e4],
     ];
     for (const [name, spec, unitCost] of cases) {
-        const stopAt = stopFn(shape(unitCost), 365), truth = stopAt(spec.perLevel, spec.knee ?? null);
-        const t = { notEven: 0, unconfirmed: 0, over: 0, overBy: 0, reach: 0, bigger: 0, states: 0 };
+        const sh = shape(unitCost), reach = (levels) => levelAt(sh.xpAfter(from + levels) + perDay * 365, XP) - from;
+        const stopAt = stopFn(sh, 365), truth = stopAt(spec.perLevel, spec.knee ?? null);
+        const t = { notEven: 0, unconfirmed: 0, over: 0, overBy: 0, reach: 0, bigger: 0, states: 0, falseStop: 0 };
         for (let salt = 100; salt < 100 + DRAWS; salt++) {
-            const r = await measureLadder({ room: TOP - from, measure: synth({ ...spec, salt }).measure, stopAt });
+            const r = await measureLadder({ room: TOP - from, measure: synth({ ...spec, salt }).measure, stopAt, reach });
             if (salt === 100) console.log(`  ${name}, one draw: ${JSON.stringify({ runs: runsOf(r), mark: r.mark, knee: r.knee, levels: r.levels, upTo: r.upTo, truth })}`);
             t.notEven += r.mark === 'notEven'; t.unconfirmed += r.mark !== 'notEven' && r.pairs.some((q) => q.confirmed === false); t.over += r.levels > truth; t.overBy = Math.max(t.overBy, r.levels - truth);
-            t.reach += r.upTo >= truth || r.upTo === r.measuredTo; t.bigger += r.runs.some((x) => x.levels > 20) || (r.knee && r.knee.to <= 20) || r.pairs.some((q) => q.confirmed === false && q.to <= 20) || (r.stops.low === r.stops.high && r.stops.centre <= 20); t.states += r.runs.length;
+            t.reach += r.upTo >= truth || r.upTo === r.measuredTo; t.bigger += r.runs.some((x) => x.levels > 20) || (r.knee && r.knee.to <= 20) || r.pairs.some((q) => q.confirmed === false && q.to <= 20) || (r.stops.low === r.stops.high && r.stops.centre <= 20); t.states += r.runs.length; t.falseStop += r.stop === 'false';
         }
         console.log(`  ${name}: ${JSON.stringify({ ...t, states: +(t.states / DRAWS).toFixed(1), truth })} of ${DRAWS}`);
         if (!spec.knee) {
@@ -139,7 +160,7 @@ const stopLinear = (factor, room) => (p, knee) => Math.max(0, Math.min(room, kne
             check(t.notEven <= DRAWS * 0.12, `9.1: ${name}: marked not even on noise alone in ${t.notEven} of ${DRAWS} (guard: at most 12%)`);
         }
         if (name.startsWith('noisy')) check(t.bigger === DRAWS, `9.1: ${name}: a bigger step is measured to narrow the range in every draw whose +10 and +20 pass and leave levels unsettled`);
-        if (spec.knee) check(t.notEven + t.unconfirmed === DRAWS && t.over <= DRAWS * 0.36 && t.overBy <= 3, `9.1: ${name}: not even in every draw (${t.notEven}) but those whose failed pair could not change the recommendation (${t.unconfirmed}, not measured again, no knee); the settled-in levels pass the knee in at most 36% of draws (${t.over}), by at most 3 levels (${t.overBy})`);
+        if (spec.knee) check(t.notEven + t.unconfirmed + t.falseStop === DRAWS && t.falseStop <= DRAWS * 0.03 && t.over <= DRAWS * 0.36 && t.overBy <= 3, `9.1: ${name}: not even in every draw (${t.notEven}) but those whose failed pair could not change the recommendation (${t.unconfirmed}, not measured again, no knee) and at most 3% that the look past the stop took for no stop (${t.falseStop}); the settled-in levels pass the knee in at most 36% of draws (${t.over}), by at most 3 levels (${t.overBy})`);
     }
 }
 

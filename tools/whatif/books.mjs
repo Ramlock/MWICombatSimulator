@@ -7,7 +7,7 @@
 // One player at a time; the held abilities first (a switch gives up the held ability of its slot, whose gain per level it needs), then
 // the switches. Every state runs on the pick check's seeds (one block at a time up to the ceiling), so the loop's differences are paired.
 // The rows carry no figure of their own: the payback is payback() of the change at the recommended level, at the centre gain per level.
-import { payback, abilityClock, HORIZON_DAYS } from '../../src/whatif/payback.mjs';
+import { payback, abilityClock, levelOn, HORIZON_DAYS } from '../../src/whatif/payback.mjs';
 import { measureLadder, booksChangeAt, switchChangeAt, stopOf, precisions } from './ladder.mjs';
 import { BOOK_OF, XP, MAX_LEVEL, xpAt, xpOfLearned, booksNeeded, slotOpen } from './levers/houses.mjs';
 import { errorsAt } from './rounds.mjs';
@@ -25,6 +25,9 @@ const meetsReq = (setup, req = []) => req.every((r) => (setup.player[short(r.ski
 // count existed): an unknown count is never read as zero (casting would then never raise the ability, and every lead would look longer than it is). An ability
 // the list does not name was never cast: 0.
 export const perDayOf = (uses, hrid) => (uses ? abilityClock(0, uses[hrid] ?? 0).perDay : null);
+
+// The level an ability has after `limit` days with this XP and this much more a day: how far a look past a seeming stop goes (ladder.mjs `reach`).
+const levelBy = (xp, perDay, limit) => levelOn({ xp, perDay: perDay || 0 }, limit, XP);
 
 // A state's reading as the ladder takes it, from its samples by seed.
 function stateOf(levels, s) {
@@ -70,6 +73,7 @@ export async function abilityLadder({ ability, from, xp, unit, perDay, limit, sc
     const changeAt = (p, knee) => booksChangeAt({ ...shape, perLevel: p, knee: knee == null ? undefined : from + knee });
     const r = await measureLadder({
         room: MAX_LEVEL - from, schedule, margin, stopAt: (p, knee) => stopOf({ from, changeAt: changeAt(p, knee), limit, table: XP }).level - from,
+        reach: (levels) => levelBy(shape.xpAfter(from + levels), perDay, limit) - from,
         measure: async (levels, k, h) => {
             const s = await measure(levels, k, h);
             if (s === null) return null;
@@ -102,7 +106,7 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
             ...base, from, to, upTo: from + r.upTo, measuredTo: from + r.measuredTo,
             cost: at ? at.cost : 0, payback: at ? payback(at, { table: XP }) : null,
             perLevel: r.perLevel, perLevelSe: r.perLevelSe, perLevelLow: r.perLevelLow, perLevelHigh: r.perLevelHigh, mark: r.mark,
-            knee: r.knee ? { from: from + r.knee.from, to: from + r.knee.to } : null, seeds: r.seeds, hours: r.hours, states: r.runs.length,
+            knee: r.knee ? { from: from + r.knee.from, to: from + r.knee.to } : null, seeds: r.seeds, hours: r.hours, states: r.runs.length, ...(r.stop ? { stop: r.stop } : {}),
         };
     };
 
@@ -172,7 +176,8 @@ export async function booksForPlayer({ player, setup, learned, buy, limit, measu
                 const gain = dayOne.gain + { low: -1, centre: 0, high: 1 }[end] * errorsAt(margin, dayOne.seeds - 1) * dayOne.se;
                 return stopOf({ from: 0, changeAt: changeAt(p, knee, gain), limit: lim, table: XP }).level - 1;
             };
-            const r = await measureLadder({ room: MAX_LEVEL - 1, measure: toLadder(samplesOf), stopAt, schedule, margin });
+            const r = await measureLadder({ room: MAX_LEVEL - 1, measure: toLadder(samplesOf), stopAt, schedule, margin,
+                reach: (levels) => levelBy((nBooks(1 + Math.max(0, levels)) - 1) * bookXp, perDayOf(dayOne.uses, ability), lim) - 1 });
             if (r === null) return null;
             if (perDayOf(dayOne.uses, ability) === null) { apart.push({ ...base, note: 'casts a day unknown (runs recorded before the count existed): start a new search' }); continue; }
             const row = rowOf(base, r, 1, (to) => changeAt(r.perLevel, r.knee?.from)(to));

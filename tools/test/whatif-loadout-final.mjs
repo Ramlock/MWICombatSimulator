@@ -166,12 +166,12 @@ const noise = (text) => { let h = 2166136261; for (const c of text) h = Math.imu
     const best = SETS.map((s, i) => ({ id: String(i), special: A('speed_aura'), abilities: s.map(A), triggers: {}, ops: ['speed_aura', ...s].map((a, index) => ({ op: 'ability', player: 'Sword', index, ability: A(a), level: 30 })) }));
     // One pair of readings in twenty looks uneven by noise alone, at any length, and one such at 150 hours would confirm the planted one: this salt has none there.
     const SALT = 1;
-    // planted: at 75 hours a run with Precision at level 21 reads as one at level 11, so its gain seems to stop there; the longer runs read it right.
+    // planted: at 75 hours a run with Precision at level 21 or above reads as one at level 11, so its gain seems to stop there, in the look past the stop too; the longer runs read it right.
     const check2 = async ({ planted = false, amount = 100, salt = SALT, schedule = precisions({ firstHours: 75, fullHours: 300 }) }) => {
         const runs = [];
         const measure = async (ops, k, h) => {
             runs.push({ last: ops.some((o) => o.ability === A('scratch')), set: String(SETS.findIndex((s) => s.every((a) => ops.some((o) => o.ability === A(a))))), k, h, id: JSON.stringify([ops, k, h]) });
-            const level = (o) => (planted && h === 75 && o.ability === A('precision') && o.level === 21 ? 11 : o.level);
+            const level = (o) => (planted && h === 75 && o.ability === A('precision') && o.level >= 21 ? 11 : o.level);
             const day = ops[0].op === 'abilityLevel' ? GOOD[HELD[ops[0].index]].per * ops[0].delta : ops.reduce((t, o) => t + at(GOOD[name(o.ability)], level(o)), 0) - now;
             return { uses, samples: Object.fromEntries(Array.from({ length: k }, (_, s) => [s + 1, day / N + amount * Math.sqrt(75 / h) * noise(JSON.stringify([salt, ops, h, s]))])) };
         };
@@ -192,7 +192,7 @@ const noise = (text) => { let h = 2166136261; for (const c of text) h = Math.imu
     check(!pick(noisy)?.quick, 'two passes: the one to recommend is never a quick reading');
     // One precision at a time: with these noises the second loadout is read past the first precision and left before the last, with no run beyond the one it was left at.
     const steps = precisions({ firstHours: 75, fullHours: 300 }), between = [];
-    for (const [amount, salt] of [[3500, 1], [2000, 3], [4500, 3]]) {
+    for (const [amount, salt] of [[3500, 1], [3500, 3], [4500, 3]]) {
         const x = await check2({ amount, salt }), r = x.rows.find((y) => y.id === '1'), end = steps[r.depth - 1], its = x.runs.filter((y) => y.set === r.id);
         between.push({ depth: r.depth, ok: r.quick && r.depth > 1 && r.depth < steps.length && its.some(past) && !its.some((y) => y.k > end.k || y.h > end.h) && !pick(x).quick });
     }
