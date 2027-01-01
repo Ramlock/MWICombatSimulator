@@ -6,7 +6,7 @@
 //          [--utc-offset -3] [--seeds 24] [--hours 24] [--prices <marketplace.json> | default: fetched live once per run]
 //          [--helper-logs <folder of helper-YYYY-MM-DD.log> --check-day <day | default: yesterday>]
 //
-// Prediction: the party of the newest group export taken at or before the day's end (the Tracker's recorded exports, else the
+// Prediction: the party of the newest group export taken at or before the day's end whose loadouts fit the day's fight (pickExport; the Tracker's recorded exports, else the
 // export files; a day with none before it uses the earliest and is marked), in the day's main fight (zone, tier, party
 // size; the most hours among the fights the simulator can run), with the day's recorded community drop buff; tools/whatif/batch.mjs runs --seeds runs of --hours sim hours on every
 // core; value = mean of the seeds' profit per day, margin = 2.576 sd / sqrt(seeds).
@@ -172,7 +172,11 @@ async function main() {
         const rd = R.recordedDay(rec, day, value, cost, bounds, runs);
         const comdrop = R.communityDropLevel(rec, day, bounds);
         const fight = { zone: rd.zone, tier: rd.tier };
-        const exp = R.pickExport(exportsAll, day, rd.n, bounds);
+        // Slot -> setup: by ability set (tools/attribution/attribution-core.mjs matchSlots).
+        const win = rd.lastWindow;
+        const slotsOf = (setups) => matchSlots({ players: win.players.map((p) => ({ slot: p.slot, stats: { abilities: p.abilities } })) },
+            setups.map((s) => ({ base: { abilities: (s.abilities || []).filter(Boolean).map((a) => ({ hrid: a.abilityHrid })) } })));
+        const exp = R.pickExport(exportsAll, day, rd.n, bounds, (e) => Object.keys(slotsOf(e.party.setups)).length);
         if (!exp) { log(label, `no export of a ${rd.n}-player party: skipped`); continue; }
         const names = exp.party.names;
         log(label, `engine ${pin.commit.slice(0, 8)}, ${rd.zone.split('/').pop()} T${rd.tier} ${rd.n}p, ${rd.hours.toFixed(1)} h, ${rd.encounters} fights; export ${exp.source} ${new Date(exp.t).toISOString()}; community drop level ${comdrop.toFixed(2)}`);
@@ -180,10 +184,7 @@ async function main() {
         const rules = await killRules(engine, { setups: exp.party.setups, zone: fight.zone, tier: fight.tier, comdrop, prices, hours: HOURS });
         const meanLoot = rd.blocks.map((b) => lootValueOfKills(engine, rules, b.kills, names, P)); // per block, per setup
 
-        // Slot -> setup: by ability set (tools/attribution/attribution-core.mjs matchSlots).
-        const win = rd.lastWindow;
-        const party = exp.party.setups.map((s) => ({ base: { abilities: (s.abilities || []).filter(Boolean).map((a) => ({ hrid: a.abilityHrid })) } }));
-        const slotTo = matchSlots({ players: win.players.map((p) => ({ slot: p.slot, stats: { abilities: p.abilities } })) }, party);
+        const slotTo = slotsOf(exp.party.setups);
         const flags = [];
         if (exp.newerThanDay) flags.push('setup newer than the day');
         if (pin.from && exp.t < Date.parse(pin.from)) flags.push('setup from before the patch');

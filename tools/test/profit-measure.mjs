@@ -47,6 +47,9 @@ check('the newest export at or before the day end is used', R.pickExport(exps, '
 check('a day before every export takes the earliest, marked newer', R.pickExport(exps, '2026-12-01').newerThanDay === true);
 const solo = R.partyFromExport({ 1: A, selected: [1] });
 const exps2 = [{ t: s - 30 * H, party: p1 }, { t: s - 5 * H, party: solo }];
+const fits = (e) => e.fit, loadouts = [{ t: s - 200 * H, party: p1, fit: 2 }, { t: s + 2 * H, party: p1, fit: 2 }, { t: s + 3 * H, party: p2, fit: 2 }, { t: s + 9 * H, party: p1, fit: 1 }, { t: s + 40 * H, party: p1, fit: 2 }];
+check('loadouts changed for another fight later that day: the newest export that fits the fight is used', R.pickExport(loadouts, '2026-12-10', 2, undefined, fits).t === s + 3 * H);
+check('an export of over a week ago is not used for its fit, nor one from after the day', R.pickExport(loadouts.filter((e) => e.fit === 1 || e.t < s || e.t > s + 24 * H), '2026-12-10', 2, undefined, fits).t === s + 9 * H);
 check('an export of another party size is passed over', R.pickExport(exps2, '2026-12-10', 2).t === s - 30 * H && R.pickExport(exps2, '2026-12-10', 1).t === s - 5 * H);
 
 // One day of recording: two fights, the longer is the day's; per block and per slot values.
