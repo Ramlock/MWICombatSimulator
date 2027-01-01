@@ -348,6 +348,7 @@
         "noLevers": "Marque pelo menos uma coisa para buscar.",
         "sameNames": "Dois jogadores têm o mesmo nome; renomeie uma aba antes.",
         "alreadyRunning": "Uma busca já está rodando; mostrando ela.",
+        "startsAfresh": "Esta busca foi feita por uma versão anterior do simulador, então ela recomeça do início.",
         "runnerError": "O executor recusou o pedido.",
         "runnerGone": "O executor não responde. Ele ainda está aberto?",
         "otherTab": "Uma busca já está rodando em outra aba desta página. Pare-a lá ou espere terminar.",

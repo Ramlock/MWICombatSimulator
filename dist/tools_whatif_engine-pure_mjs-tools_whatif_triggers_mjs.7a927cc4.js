@@ -345,6 +345,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   measureAbility: () => (/* binding */ measureAbility),
 /* harmony export */   measureNeed: () => (/* binding */ measureNeed),
 /* harmony export */   metrics: () => (/* binding */ metrics),
+/* harmony export */   priceCheckpoint: () => (/* binding */ priceCheckpoint),
 /* harmony export */   rareTableItems: () => (/* binding */ rareTableItems),
 /* harmony export */   runParty: () => (/* binding */ runParty),
 /* harmony export */   seedRandom: () => (/* binding */ seedRandom),
@@ -547,7 +548,7 @@ function dungeonRun(hrid, tier, prices, typed = {}) {
     return run;
 }
 
-// Per-player and party metrics from one snapshot. Consumables at ask (500 when no ask), as the panel.
+// Per-player and party metrics from one snapshot: what the run did (countSnapshot), then its money (priceCheckpoint).
 // typed: { itemHrid: price } for drops the price list does not know (src/typedDropPrices.mjs); such a drop is worth its
 // typed price (taxed after tax like any sale), or 0 with none. profitWithoutUnpricedPerDay leaves those drops out.
 // rareAfterTaxPerDay: the after-tax value of the rare-table drops alone (already inside profitAfterTaxPerDay).
@@ -555,19 +556,50 @@ function dungeonRun(hrid, tier, prices, typed = {}) {
 // completed runs over the time the ended runs took (the last run's start), so the run still going neither counts nor thins the rate. Its checkpoint
 // also has keysPerDay and tokenValuePerDay (after tax) per player and party, and `dungeon` (runs, failed share, mean wave reached, one run's value).
 function metrics(snap, names, prices, typed = {}) {
+    return priceCheckpoint(countSnapshot(snap, names), prices, typed);
+}
+
+// What one snapshot did, with no money in it: the rates that need no price, and `loot`, all that a price is put on: per player the expected drops
+// ({ itemHrid: amount }, in the order they are summed; none in a dungeon, whose drops and keys are its completed runs', worked out at the prices asked: which chests are worth
+// their key is a matter of price) and the food and drinks used, and the items of the rare drop tables among the drops.
+function countSnapshot(snap, names) {
     const simHours = snap.simulatedTime / ONE_HOUR;
     const hoursForRates = (snap.lastEncounterFinishTime > 0 ? snap.lastEncounterFinishTime : snap.simulatedTime) / ONE_HOUR;
-    const perDay = (v) => v / simHours * 24;
-    const players = {};
-    const d = snap.dungeon, run = d ? dungeonRun(d.hrid, snap.difficultyTier, prices, typed) : null;
-    const completedPerHour = d && d.runTime > 0 ? d.completed / (d.runTime / ONE_HOUR) : 0, runs = completedPerHour * simHours; // the runs the whole time is worth
-    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, profitWithoutUnpricedPerDay: 0, rareAfterTaxPerDay: 0, expPerHour: 0, deathsPerHour: 0, ...(run ? { keysPerDay: 0, tokenValuePerDay: 0 } : {}) };
-    const rare = run ? new Set() : rareTableItems(Object.keys(snap.deaths).filter((h) => !/^player\d+$/.test(h)));
+    const d = snap.dungeon, ended = d ? d.completed + d.failed : 0;
+    const players = {}, loot = { ...(d ? { dungeon: { hrid: d.hrid, tier: snap.difficultyTier } } : {}), rare: [], players: {} }, seen = new Set();
+    const rare = d ? new Set() : rareTableItems(Object.keys(snap.deaths).filter((h) => !/^player\d+$/.test(h)));
     names.forEach((name, i) => {
-        const ph = 'player' + (i + 1);
+        const ph = 'player' + (i + 1), drops = d ? new Map() : (0,_src_combatsimulator_lootPricing_js__WEBPACK_IMPORTED_MODULE_10__.expectedDrops)(snap, ph);
+        for (const hrid of drops.keys()) if (rare.has(hrid)) seen.add(hrid);
+        loot.players[name] = { drops: Object.fromEntries(drops), used: { ...snap.consumablesUsed[ph] } };
+        const xp = Object.values(snap.experienceGained[ph] || {}).reduce((a, b) => a + b, 0);
+        players[name] = {
+            expPerHour: xp / simHours,
+            expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
+            deathsPerHour: (snap.deaths[ph] || 0) / simHours,
+            // Casts per day of each ability (hrid -> casts / day), the level clock's uses per day (src/whatif/payback.mjs).
+            abilityUsesPerDay: Object.fromEntries(Object.entries(snap.abilityUses?.[ph] || {}).map(([k, v]) => [k, v / simHours * 24])),
+        };
+    });
+    loot.rare = [...seen];
+    return {
+        simHours, encounters: snap.encounters, encountersPerHour: snap.encounters / hoursForRates, players, loot,
+        ...(d ? { dungeon: { completed: d.completed, failed: d.failed, failedShare: ended ? d.failed / ended : null, wave: ended ? d.waves / ended : null, lastWave: d.lastWave, completedPerHour: d.runTime > 0 ? d.completed / (d.runTime / ONE_HOUR) : 0 } } : {}),
+    };
+}
+
+// A checkpoint at these prices: the one function that puts money on a run, a new one or a stored one (fights read no price, so a stored run is worth
+// at any day's prices what a new run would be, to the last digit). The money it came with, if any, is not read. Consumables at ask (500 when no ask), as the panel.
+function priceCheckpoint(cp, prices, typed = {}) {
+    if (!cp.loot) throw new Error('a run without its drops cannot be priced (stored before runs kept them)');
+    const { simHours, loot } = cp, perDay = (v) => v / simHours * 24, rare = new Set(loot.rare);
+    const run = loot.dungeon ? dungeonRun(loot.dungeon.hrid, loot.dungeon.tier, prices, typed) : null, runs = run ? cp.dungeon.completedPerHour * simHours : 0; // the runs the whole time is worth
+    const keys = run ? run.keysCost * runs : 0, runDrops = run ? [...run.drops].map(([h, n]) => [h, n * runs]) : null;
+    const players = {};
+    const party = { incomePerDay: 0, consumablesPerDay: 0, profitPerDay: 0, profitAfterTaxPerDay: 0, profitWithoutUnpricedPerDay: 0, rareAfterTaxPerDay: 0, expPerHour: 0, deathsPerHour: 0, ...(run ? { keysPerDay: 0, tokenValuePerDay: 0 } : {}) };
+    for (const [name, { drops, used }] of Object.entries(loot.players)) {
         let pre = 0, post = 0, cons = 0, typedPre = 0, rarePost = 0, tokenPost = 0;
-        const keys = run ? run.keysCost * runs : 0;
-        const priced = (0,_src_typedDropPrices_mjs__WEBPACK_IMPORTED_MODULE_12__.priceDrops)(run ? new Map([...run.drops].map(([h, n]) => [h, n * runs])) : (0,_src_combatsimulator_lootPricing_js__WEBPACK_IMPORTED_MODULE_10__.expectedDrops)(snap, ph), prices, run ? run.typed : typed, (hrid) => dropValue(prices, hrid).pre);
+        const priced = (0,_src_typedDropPrices_mjs__WEBPACK_IMPORTED_MODULE_12__.priceDrops)(runDrops ?? Object.entries(drops), prices, run ? run.typed : typed, (hrid) => dropValue(prices, hrid).pre);
         for (const r of priced.rows) {
             if (run?.isToken(r.itemHrid)) tokenPost += r.price * (1 - _prices_mjs__WEBPACK_IMPORTED_MODULE_19__.MARKET_TAX) * r.amount;
             if (r.unpriced) { typedPre += r.price * r.amount; pre += r.price * r.amount; post += r.price * (1 - _prices_mjs__WEBPACK_IMPORTED_MODULE_19__.MARKET_TAX) * r.amount; continue; }
@@ -575,9 +607,9 @@ function metrics(snap, names, prices, typed = {}) {
             if (rare.has(r.itemHrid)) rarePost += v.post * r.amount;
         }
         const unpricedDropsPerHour = Object.fromEntries(priced.unpriced.map((r) => [r.itemHrid, r.amount / simHours]));
-        for (const [hrid, n] of Object.entries(snap.consumablesUsed[ph] || {})) cons += consumableCost(prices, hrid) * n;
-        const xp = Object.values(snap.experienceGained[ph] || {}).reduce((a, b) => a + b, 0);
+        for (const [hrid, n] of Object.entries(used)) cons += consumableCost(prices, hrid) * n;
         const p = {
+            ...cp.players[name],
             incomePerDay: perDay(pre),
             consumablesPerDay: perDay(cons),
             profitPerDay: perDay(pre - keys - cons),
@@ -585,21 +617,12 @@ function metrics(snap, names, prices, typed = {}) {
             profitWithoutUnpricedPerDay: perDay(pre - typedPre - keys - cons),
             rareAfterTaxPerDay: perDay(rarePost),
             unpricedDropsPerHour,
-            expPerHour: xp / simHours,
-            expPerHourBySkill: Object.fromEntries(Object.entries(snap.experienceGained[ph] || {}).map(([k, v]) => [k, v / simHours])),
-            deathsPerHour: (snap.deaths[ph] || 0) / simHours,
             ...(run ? { keysPerDay: perDay(keys), tokenValuePerDay: perDay(tokenPost) } : {}),
-            // Casts per day of each ability (hrid -> casts / day), the level clock's uses per day (src/whatif/payback.mjs).
-            abilityUsesPerDay: Object.fromEntries(Object.entries(snap.abilityUses?.[ph] || {}).map(([k, v]) => [k, perDay(v)])),
         };
         players[name] = p;
         for (const k of Object.keys(party)) party[k] += p[k]; // expPerHourBySkill and unpricedDropsPerHour stay per player
-    });
-    const ended = d ? d.completed + d.failed : 0;
-    return {
-        simHours, encounters: snap.encounters, encountersPerHour: snap.encounters / hoursForRates, players, party,
-        ...(run ? { dungeon: { completed: d.completed, failed: d.failed, failedShare: ended ? d.failed / ended : null, wave: ended ? d.waves / ended : null, lastWave: d.lastWave, completedPerHour, perRun: run.perRun } } : {}),
-    };
+    }
+    return { ...cp, players, party, ...(run ? { dungeon: { ...cp.dungeon, perRun: run.perRun } } : {}) };
 }
 
 // The DTOs the UI builds from the setups, with the level-gap debuff (tools/calibration/run.mjs:62-68).
@@ -1722,4 +1745,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/shop_items/acrobats_ribbon":{"hrid"
 /***/ })
 
 }]);
-//# sourceMappingURL=tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs.509c4279.js.map
+//# sourceMappingURL=tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs.7a927cc4.js.map

@@ -178,7 +178,7 @@ const server = http.createServer((req, res) => {
     const m = url.pathname.match(/^\/api\/search\/([^/]+)(\/stop)?$/);
     if (m && search && m[1] === search.id) {
         // As the real runner: Stop answers at once ({ stopping }) and the search reads stopped a moment later (the optimizer's exit, stopDelay ms); Resume answers { resumed }.
-        if (m[2] && req.method === 'POST') { if (search.state === 'running') { setTimeout(() => { search.state = 'stopped'; }, stopDelay); return send(res, 200, { id: search.id, stopping: true }); } search.state = 'running'; return send(res, 200, { id: search.id, resumed: true }); }
+        if (m[2] && req.method === 'POST') { if (search.state === 'running') { setTimeout(() => { search.state = 'stopped'; }, stopDelay); return send(res, 200, { id: search.id, stopping: true }); } search.state = 'running'; search.id = renewAs ?? search.id; return send(res, 200, { id: search.id, resumed: true }); }
         if (search.state === 'running' && failNext) search.state = 'error';
         if (search.state === 'running' && ++polls >= 3 && !holdRunning) search.state = 'done';
         const since = Number(url.searchParams.get('since')) || 0;
@@ -206,6 +206,7 @@ const otherRequest = { goal: 'profit', zone: '/actions/combat/golem_cave', tier:
 const stoppedReport = () => ({ ...result, confirmation: undefined, incomplete: true, stoppedBy: 'stop request', round: roundRec(5, 6, 400, 1600) });
 let holdRunning = true;
 let failNext = false;
+let renewAs = null; // a resume answers this id: the search is from another version of the simulation, so the host starts it afresh under its own
 const stopDelay = 300; // the fake optimizer's exit after a stop
 let chartParts = null; // the progress' parts for the chart buttons' check (null: none)
 let raceProgress = false; // true: the progress message of a race stage in a late round (round 12, 10 ruled out), the long label and counters of the real run
@@ -1288,6 +1289,18 @@ try {
     holdRunning = true;
     await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
     check('a failed search: Resume goes on with the same search, no new one posted, and reads Stop', await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Stop'`) && search === failedSearch && search.state === 'running' && received === receivedFailed, await js(readButton));
+    // A search of an earlier version: the resume answers another id. The window says it starts from 0, still once polls have come; the next Resume clears it.
+    {
+        const AFRESH = 'This search was made by an earlier version of the simulator, so it starts again from the beginning.', said = `document.getElementById('whatIfMessage').textContent`, label = `document.getElementById('buttonWhatIfSearch').textContent`, id = search.id;
+        const resume = async () => { search.state = 'error'; if (!(await until(label + " === 'Resume'"))) return false; await js(`document.getElementById('buttonWhatIfSearch').click(), true`); return until(label + " === 'Stop'"); };
+        renewAs = 'search-renewed';
+        const began = await resume(), from = polls;
+        while (polls < from + 2 && await js(label + " === 'Stop'")) await new Promise((r) => setTimeout(r, 100));
+        check('Resume on a search of an earlier version: the window says it starts again from the beginning, still after two more polls', began && polls >= from + 2 && (await js(said)) === AFRESH, await js(said));
+        renewAs = null;
+        check('the next Resume, under the same id, clears that line', await resume() && (await js(said)) === '', await js(said));
+        search.id = id;
+    }
     holdRunning = false;
     search.state = 'done';
     // Kept across page loads: a reload, the page's player ticked again, the window opened.
@@ -1349,6 +1362,7 @@ try {
 // ---- Runs of places (the tick Places): their own fake runner (the runner's /api/places interface, docs/codebase/whatif-places.md), its own page ----
 // The record is built from the page's own planets (the picker's list), synthetic figures only. With --shots: the block mid-run and done, at 1920 and 1366 wide.
 {
+    let renewed = null; // as renewAs above, for a run of places
     let planets = [], rec = null, placesPosted = null, anywayPosted = null, stopsPosted = 0, searchPosted = 0, openFetched = null, holdSearch = false, searchBody = null, down = false, others = false;
     const fig = (value, half, d, dHalf = 0) => ({ value, se: half / 2.6, lo: value - half, hi: value + half, n: 16, deathsPerPlayerHour: d, deathsLo: d - dHalf, deathsHi: d + dHalf });
     const k = (i, tier) => planets[i] + '#' + tier;
@@ -1369,7 +1383,7 @@ try {
     };
     const body = (req) => new Promise((r) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => r(d ? JSON.parse(d) : null)); });
     const fake = http.createServer(async (req, res) => {
-        const url = new URL(req.url, 'http://x'), p = url.pathname;
+        const url = new URL(req.url, 'http://x'), p = url.pathname.replace('/places-renewed', '/places-1');
         if (down && p.startsWith('/api/')) return req.socket.destroy(); // the runner was closed
         if (p === '/api/version') return send(res, 200, TEST_VERSION);
         if (p === '/api/search' && req.method === 'POST') { searchBody = await body(req); searchPosted++; return send(res, 409, { error: 'a run of places is running', places: 'places-1' }); }
@@ -1377,7 +1391,7 @@ try {
         if (p === '/api/places') return send(res, 200, rec ? [{ id: rec.id, state: rec.state, goal: rec.goal, home: rec.home, updated: rec.updated }, ...(others ? [{ id: 'places-2', state: 'done', goal: 'profit', home: k(0, 3), updated: '2026-01-02T08:00:00Z' }] : [])] : []);
         if (p === '/api/places/places-2') return send(res, 200, { ...buildRec('done'), id: 'places-2' });
         if (p === '/api/places/places-1') return send(res, 200, rec);
-        if (p === '/api/places/places-1/stop') { stopsPosted++; if (rec.state === 'running') { setTimeout(() => { rec = { ...rec, state: 'stopped', step: null, live: null }; }, 300); return send(res, 200, { id: 'places-1', stopping: true }); } rec = buildRec('running'); return send(res, 200, { id: 'places-1', resumed: true }); }
+        if (p === '/api/places/places-1/stop') { stopsPosted++; if (rec.state === 'running') { setTimeout(() => { rec = { ...rec, state: 'stopped', step: null, live: null }; }, 300); return send(res, 200, { id: 'places-1', stopping: true }); } rec = buildRec('running'); return send(res, 200, { id: renewed ?? 'places-1', resumed: true }); }
         if (p === '/api/places/places-1/anyway') { anywayPosted = await body(req); return rec.state === 'running' ? send(res, 409, { error: 'running: stop it first, or wait for it to end', busy: true }) : send(res, 200, { id: 'places-1' }); }
         if (p.startsWith('/api/search/')) return send(res, 200, { state: 'stopped', progress: {} });
         if (p === '/api/results') return send(res, 200, others ? [{ id: 'search-9', players: ['Player 1'], goal: 'profit', finished: '2026-01-02T09:00:00Z' }] : []);
@@ -1538,6 +1552,14 @@ try {
         placesPosted = null;
         await js(`document.getElementById('buttonWhatIfSearch').click(), true`);
         check('places: Resume on it goes on with the same run, no new one posted', await until(`document.getElementById('buttonWhatIfSearch').textContent === 'Stop'`) && stopsPosted === 3 && placesPosted === null, String(stopsPosted));
+        // A run of an earlier version: as a search of one. Resumed as the run the list holds, it says nothing.
+        const again = async () => { rec = { ...buildRec('running'), state: 'error', error: 'x', step: null, live: null }; if (!(await until(`${label} === 'Resume'`))) return false; await js(`document.getElementById('buttonWhatIfSearch').click(), true`); return until(`${label} === 'Stop'`); };
+        renewed = 'places-renewed';
+        const begun = await again();
+        await new Promise((r) => setTimeout(r, 2500)); // over two polls
+        check('places: Resume on a run of an earlier version: the window says it starts again from the beginning, still after the next polls', begun && (await msg()) === 'This search was made by an earlier version of the simulator, so it starts again from the beginning.', await msg());
+        renewed = null;
+        check('places: the next Resume clears that line, and none is shown for a run the list holds', await again() && (await msg()) === '', await msg());
         // Done: Apply sets the changes and the window's and page's Zone and Tier; Open shows the place's search; Search anyway goes through.
         rec = buildRec('done');
         check('places: the done run reads Done and offers Start again', await until(`document.querySelector('#whatIfPlacesRun .whatif-places-state')?.dataset.state === 'done' && document.getElementById('buttonWhatIfSearch').textContent === 'Start'`));

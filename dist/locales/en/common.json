@@ -348,6 +348,7 @@
         "noLevers": "Tick at least one thing to search.",
         "sameNames": "Two players have the same name; rename one tab first.",
         "alreadyRunning": "A search is already running; showing it.",
+        "startsAfresh": "This search was made by an earlier version of the simulator, so it starts again from the beginning.",
         "runnerError": "The runner refused the request.",
         "runnerGone": "The runner does not answer. Is it still running?",
         "otherTab": "A search is already running in another tab of this page. Stop it there, or wait for it to end.",

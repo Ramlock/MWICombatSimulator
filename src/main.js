@@ -4972,6 +4972,10 @@ async function whatIfPostSearch() {
 // A search that runs already, started by another tab or before a reload: the window follows it. Its settings are not this window's, so a stop of it offers Start.
 function whatIfFollow(id, host) { whatIf.sentKey = null; whatIfMessage(whatIfSaid('alreadyRunning')); whatIfWatch(id, host); }
 
+// A resume answered with another id: the search (or run of places) is from before a change of the simulation, so none of its runs count and it starts from 0. Not
+// said when that other one is in "Earlier searches": it was resumed so before, and goes on from its own runs.
+const whatIfAfresh = (id, was) => !!id && id !== was && !whatIf.earlier.some((r) => r.id === id);
+
 async function whatIfStopOrResume() {
     if (!whatIf.searchId || whatIf.pending) return;
     const resuming = whatIfHalted(whatIf.state);
@@ -4987,7 +4991,9 @@ async function whatIfStopOrResume() {
         // A resume is a new optimizer process: its report is asked for again from version 0 (the runner may have been restarted since the stop).
         if (resuming) whatIf.partialVersion = 0;
         // The resumed search's id is the host's word: a search from before a change of the simulation starts afresh under its own.
+        const afresh = resuming && whatIfAfresh(body.id, whatIf.searchId);
         if (resuming || !whatIf.watch) whatIfWatch(body.id ?? whatIf.searchId, whatIf.host);
+        if (afresh) whatIfMessage(whatIfSaid('startsAfresh')); // it stays until the next Start or Resume: no poll clears it
         whatIfPollSoon();
     } catch (err) { failed(whatIfGone(whatIf.host)); }
 }
@@ -5222,13 +5228,16 @@ async function whatIfPlacesStopOrResume() {
     const p = whatIf.pl;
     if (!p.id || p.pending) return;
     const resuming = whatIfHalted(p.status?.state);
+    if (resuming) whatIfMessage('');
     p.pending = resuming ? 'starting' : 'stopping'; whatIfDrawSearchButton(); whatIfDrawPlacesRun();
     const failed = (message) => { p.pending = null; whatIfDrawSearchButton(); whatIfDrawPlacesRun(); if (message) whatIfMessage(message); };
     try {
         if (whatIf.view === 'connect' && !(await whatIfConnectFirst())) { failed(); return; }
         const { ok, body } = await whatIfRequest('runner', PLACES_API.stop(p.id, resuming ? 'run' : 'stop'), { method: 'POST' });
         if (!ok) { failed(whatIfPlacesRefusal(body)); return; }
+        const afresh = resuming && whatIfAfresh(body.id, p.id);
         whatIfPlacesFollow(body.id ?? p.id); // a run from before a change of the simulation resumes as a new one
+        if (afresh) whatIfMessage(whatIfSaid('startsAfresh'));
     } catch (err) { failed(whatIfSaid('runnerGone')); }
 }
 

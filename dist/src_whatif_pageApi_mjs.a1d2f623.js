@@ -304,7 +304,7 @@ __webpack_require__.r(__webpack_exports__);
 
 
 
-// The price snapshot's name in the run keys and in the tasks' options: the page has no file, so the key names the snapshot by its content.
+// The price snapshot's name in the result: the page has no file, so its content names it (the run keys hold no price).
 const pricesKeyOf = (marketplace) => 'snapshot:' + (0,_sha1_mjs__WEBPACK_IMPORTED_MODULE_6__.sha1)(JSON.stringify(marketplace)).slice(0, 12);
 
 // A failure as the window reads it: its text, and storeFull when the browser had no room to store more (the window has its own words for that).
@@ -339,7 +339,7 @@ function createPageBreather(everyMs = 12) {
 
 // The core's settings and data for a request (the runner's buildArgs and the optimizer's loadNodeData, without the files).
 // simVersion: the version of the simulation this page was built with (webpack.config.js), in the run keys as the runner's.
-function pageSettings(body, jobs, simVersion = "b238d23d71c3") {
+function pageSettings(body, jobs, simVersion = "941a006c8362") {
     (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.checkRequest)(body);
     const market = body.options?.marketplace;
     if (body.options?.prices != null) throw new Error('options.prices: the page search takes options.marketplace');
@@ -361,13 +361,14 @@ function createPageSearch(opts = {}) {
     const lockName = LOCK + ':' + (opts.dbName ?? '');
     let running = null, starting = false, seq = 0; // seq: one counter for the partial and round versions, as the runner's
     const storeOf = (id) => { if (!stores.has(id)) stores.set(id, (0,_idbStore_mjs__WEBPACK_IMPORTED_MODULE_9__.createIdbStore)(id, idb)); return stores.get(id); };
-    const idOf = (body) => (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.searchIdWith)(_sha1_mjs__WEBPACK_IMPORTED_MODULE_6__.sha1, body, "b238d23d71c3");
+    const idOf = (body) => (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.searchIdWith)(_sha1_mjs__WEBPACK_IMPORTED_MODULE_6__.sha1, body, "941a006c8362");
 
     async function launch(id, body, free) {
         const store = await storeOf(id), hasPartial = (await store.readAux('partial.json')) !== null;
         const rounds = (await store.readAux('rounds.json')) ?? []; // what the runs before this one stored
         const { settings, data } = pageSettings(body, size);
         const pool = (0,_pagePool_mjs__WEBPACK_IMPORTED_MODULE_8__.createPagePool)({ setups: data.setups, market: data.market, rules: (0,_combatsimulator_dataSet_js__WEBPACK_IMPORTED_MODULE_4__.currentRules)() }, { size, ...(opts.makeWorker ? { makeWorker: opts.makeWorker } : {}) });
+        const table = (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.buildPrices)(data.market, { cowbells: settings.flags.cowbells === true }); // the money of every run, stored or new
         const breather = createPageBreather(), stop = { requested: false, done: false, breathe: breather.breathe }, writes = [], unstored = new Set(); // unstored: the files whose latest write failed
         const write = (name, value) => { writes.push(store.writeAux(name, value).then(() => { unstored.delete(name); }, () => { unstored.add(name); })); };
         const s = { state: 'running', progress: { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null }, error: null, request: (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.requestShown)(body), rounds: [], stop, pool };
@@ -395,7 +396,7 @@ function createPageSearch(opts = {}) {
         // A call runs in a worker, so the core's breathe stays here (a function does not cross to a worker, and the main thread is free meanwhile); a call the
         // Stop ended goes through it, which ends the search there as a stop.
         const call = (fn) => async ({ breathe, ...o }) => { try { return await pool.call(fn, o); } catch (e) { if (e.name === 'stopped') await breathe?.(); throw e; } };
-        const sim = { probeRun: call('probeRun'), measureNeed: call('measureNeed'), measureAbility: call('measureAbility'), zoneMonsters: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.zoneMonsters, buildDtos: (setups, o) => (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.buildDtos)(setups, o), xpPerBase: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.xpPerBase, wisdomOf: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.wisdomOf, runValue: (zone, tier, { cowbells }) => (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.dungeonRun)(zone, tier, (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.buildPrices)(data.market, { cowbells })).perRun };
+        const sim = { probeRun: call('probeRun'), measureNeed: call('measureNeed'), measureAbility: call('measureAbility'), zoneMonsters: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.zoneMonsters, buildDtos: (setups, o) => (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.buildDtos)(setups, o), priceRun: (cp) => (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.priceCheckpoint)(cp, table), xpPerBase: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.xpPerBase, wisdomOf: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.wisdomOf, runValue: (zone, tier, { cowbells }) => (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.dungeonRun)(zone, tier, (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.buildPrices)(data.market, { cowbells })).perRun };
         const seams = { data, store: watched, pool, sink, stop, hash: _sha1_mjs__WEBPACK_IMPORTED_MODULE_6__.sha1, sim };
         write('running.json', true);
         write('saved.json', new Date().toISOString());
@@ -1678,7 +1679,7 @@ __webpack_require__.r(__webpack_exports__);
 // This file imports no fs, process, os or child_process, so any shell can drive it. A shell hands it:
 //   settings  { flags, argsText, jobs, pricesFile, pricesKey, setupsDir, simVersion }: the flags as data (options.mjs; the flags are listed in optimize.mjs),
 //             the command line for the report, the run processes to use, the price snapshot's name (opaque; the run processes read it) and
-//             its name inside the run keys, the setups folder name (opaque, passed to the run processes), the version of the simulation the runs are made with
+//             its name in the result, the setups folder name (opaque, passed to the run processes), the version of the simulation the runs are made with
 //             (simversion.cjs, in the run keys and in the result; null when a scenario answers the runs)
 //   seams     { data, store, pool, sink, stop, hash, sim }:
 //     data   { setups, market, pricesTimestamp, exportData, userTrig }: the party, the price snapshot, the exporter JSON, the user's trigger candidates
@@ -1688,8 +1689,9 @@ __webpack_require__.r(__webpack_exports__);
 //     sink   progress(p), partial(snapshot), round(r), stopped(snapshot, { replay }) (replay: this call made no run of its own, so a report already there says more and stays), final(snapshot, markdown) -> where the markdown went
 //     stop   { requested, done }: requested is true once the user asked to stop; done is 'accept' or 'skip' once he pressed one of the two stage buttons (the race stage running now ends at once, its runs in flight ended: Accept with its pick taken as it is; Skip with a pool that has no lock left unchanged); press(mode) is the core's (set by main()): the shell calls it on a press, never sets done itself; breathe(), optional, lets the shell's messages in (a 'stop' is only read between two pieces of work): the core awaits it inside its long work
 //     hash   sha1 hex of a text (the run keys)
-//     sim    { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, runValue }: the engine's own functions (probeRun: the trigger counter's run, tools/whatif/probe.mjs; it
-//            answers only plain numbers, so a page worker can run it); the core awaits every call that simulates (zoneMonsters and runValue run none and answer at once); runValue(zone, tier, { cowbells }): one finished dungeon run's value at the search's prices (dungeonRun's perRun, engine-pure.mjs; asked for a dungeon only); enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
+//     sim    { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, priceRun, runValue }: the engine's own functions (priceRun(checkpoint): a run's checkpoint with its
+//            money at this search's prices, engine-pure.mjs priceCheckpoint; probeRun: the trigger counter's run, tools/whatif/probe.mjs; it
+//            answers only plain numbers, so a page worker can run it); the core awaits every call that simulates (zoneMonsters, priceRun and runValue run none and answer at once); runValue(zone, tier, { cowbells }): one finished dungeon run's value at the search's prices (dungeonRun's perRun, engine-pure.mjs; asked for a dungeon only); enhanceBar, optional, replaces bestinslot.mjs's (a synthetic scenario with enhanceAny)
 // Resolves with { stopped } (stopped: the search ended early, every finished run is in the store, the same call resumes).
 
 
@@ -1745,7 +1747,7 @@ const itemDetailMap = (0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_46__.gameMap)('i
 
 async function main(settings, seams) {
     const { data, store: runStore, pool: runPool, sink: outSink, stop: stopSignal, hash, sim } = seams;
-    const { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, xpPerBase, wisdomOf, enhanceBar: barOf = _bestinslot_mjs__WEBPACK_IMPORTED_MODULE_25__.enhanceBar } = sim;
+    const { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, priceRun, xpPerBase, wisdomOf, enhanceBar: barOf = _bestinslot_mjs__WEBPACK_IMPORTED_MODULE_25__.enhanceBar } = sim;
     const arg = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_42__.makeArg)(settings.flags);
     // A press of a stage button (the shell calls stop.press(mode) on the runner's { done } message): stop.done takes the mode, and a race batch that
     // runs now has its runs in flight ended at once (dropRuns, set by ensure() while such a batch runs: the pool's drop()).
@@ -1880,17 +1882,22 @@ async function main(settings, seams) {
     // --cache-from a.jsonl,b.jsonl: earlier runs.jsonl files read as well (never written), so a new search reuses
     // another search's runs of the same setups without copying them.
     const stageRuns = (0,_stageruns_mjs__WEBPACK_IMPORTED_MODULE_30__.createStageRuns)();
+    let noDrops = 0; // the stored runs left out because they hold no drops (put)
     for await (const r of runStore.load()) { put(r); stageRuns.load(r.key + '#' + r.seed, r); if (r.shared) show(r.key, r.seed); }
+    if (noDrops) console.log(`${noDrops} stored runs hold no drops (made before runs kept them) and cannot be priced: they are not read, and what this search needs of them is run again`);
     // The runs the record held when this process started (a resume's runs kept from before the stop): ensure() counts the ones a batch asks for (progress.runsKept).
     const fromRecord = new Set(cache.keys());
     // A resumed search's elapsed time goes on from where it stopped: the time the search's folder recorded (its last progress.json) plus this process's own.
     const elapsedBefore = Number((await runStore.readAux?.('progress.json'))?.elapsedSeconds) || 0;
+    // A run's checkpoint as the search reads it: its money at this search's prices, whatever it was made at (the drops stay in the store).
+    function valued(raw) { const { loot, ...cp } = priceRun(raw); return asRead(cp); }
     function put(r) {
         const id = r.key + '#' + r.seed;
         const prev = cache.get(id);
         if (dungeon && r.checkpoints.some((cp) => cp.dungeon?.wave === undefined)) return; // a dungeon run stored before its waves were counted, or before runs were valued (its profit then counted the monsters' loot)
+        if (settings.simVersion && r.checkpoints.some((cp) => !cp.loot)) { noDrops++; return; } // stored before runs kept their drops: it cannot be priced, so it is made again, never read at its old money
         const byHours = {};
-        for (const cp of r.checkpoints) byHours[Math.round(cp.simHours)] = asRead(cp);
+        for (const cp of r.checkpoints) byHours[Math.round(cp.simHours)] = valued(cp);
         // Two records of one id are the same run at two lengths: the longer one counts, with the checkpoints of both. A record an earlier version made at
         // other stage hours is longer than a run asked for now, and may lack its checkpoint.
         const { wallSeconds, hours } = prev && prev.hours >= r.hours ? prev : r;
@@ -1904,13 +1911,13 @@ async function main(settings, seams) {
     function askFor(reqs) {
         for (const r of reqs) { const key = keyOf(r.ops), id = key + '#' + r.seed; asked.add(id); if (cache.has(id)) show(key, r.seed); }
     }
-    // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
-    const keyOptions = (0,_runkey_mjs__WEBPACK_IMPORTED_MODULE_43__.keyOptionsOf)(options, settings.pricesKey, _gameData_mjs__WEBPACK_IMPORTED_MODULE_46__.RULES, settings.simVersion); // a test-rules run never matches a live one (runkey.mjs)
+    // No price stands in the key: put() prices every run, stored or new, at this search's prices (runkey.mjs).
+    const keyOptions = (0,_runkey_mjs__WEBPACK_IMPORTED_MODULE_43__.keyOptionsOf)(options, _gameData_mjs__WEBPACK_IMPORTED_MODULE_46__.RULES, settings.simVersion); // a test-rules run never matches a live one (runkey.mjs)
     // The snapshot's own time (marketplace.json timestamp, seconds) and where it came from, for result.json (not in the key).
     // "committed": a file of tools/calibration (the repo's saved snapshot); "snapshot": any other file, such as the one the
     // runner saves from the window's request.
     const pricesStamp = data.pricesTimestamp;
-    const pricesMeta = { pricesTimestamp: Number.isFinite(pricesStamp) ? pricesStamp : null, pricesSource: keyOptions.prices.startsWith('tools/calibration/') ? 'committed' : 'snapshot' };
+    const pricesMeta = { pricesTimestamp: Number.isFinite(pricesStamp) ? pricesStamp : null, pricesSource: settings.pricesKey.startsWith('tools/calibration/') ? 'committed' : 'snapshot' };
     const keys = new Map(); // the ops as text -> their run key: a round asks for the key of every seed it reads, and the rounds ahead ask again
     // The one run key (runkey.mjs): the places look keys its runs the same way.
     const keyOf = (ops) => { const s = JSON.stringify(ops); let k = keys.get(s); if (k === undefined) keys.set(s, k = (0,_runkey_mjs__WEBPACK_IMPORTED_MODULE_43__.runKey)(hash, setups0, ops, keyOptions)); return k; };
@@ -2458,7 +2465,7 @@ async function main(settings, seams) {
             const t1 = Date.now();
             const res = await probeRun({ ...options, setups: setupsB, seed, checkpoints: [probeH], breathe, players });
             const cached = cache.get(key + '#' + seed)?.byHours[probeH];
-            if (cached && JSON.stringify(cached) !== JSON.stringify(asRead(res.checkpoints[0]))) throw new Error(`probe changed the run of seed ${seed}: the counter must only observe`);
+            if (cached && JSON.stringify(cached) !== JSON.stringify(valued(res.checkpoints[0]))) throw new Error(`probe changed the run of seed ${seed}: the counter must only observe`);
             console.log(`probe seed ${seed} ${probeH} h: ${((Date.now() - t1) / 1000).toFixed(0)} s, ${cached ? 'equal to the cached plain run' : 'no cached plain run to compare'}`);
             stores.push(res.probe);
         }
@@ -3135,7 +3142,7 @@ async function main(settings, seams) {
     let planRows = null; // the rows of the result as the steps stand, once the steps can come
     let searchResult = null; // the report search() builds, for a stop that comes inside its long work (breathe)
     async function search() {
-        const result = { args: settings.argsText, goal, errorRule, baseMult, z: zMany, ...(level.sure !== null ? { sure: level.sure } : {}), stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: _prices_mjs__WEBPACK_IMPORTED_MODULE_1__.TAX_LABEL, players, partySize: setups0.length, options: { ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(dungeon ? { tokens } : {}), ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: _sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK, maxSeeds: checkMax, firstSeed: sureOffset + 1, minGainPct } };
+        const result = { args: settings.argsText, goal, errorRule, baseMult, z: zMany, ...(level.sure !== null ? { sure: level.sure } : {}), stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: _prices_mjs__WEBPACK_IMPORTED_MODULE_1__.TAX_LABEL, players, partySize: setups0.length, options: { ...options, prices: settings.pricesKey, ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(dungeon ? { tokens } : {}), ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: _sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK, maxSeeds: checkMax, firstSeed: sureOffset + 1, minGainPct } };
         notConfirmedList = result.notConfirmed;
         searchResult = result;
         result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, nearRuns, lookRuns: look.runs, lookHours: look.hours, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
@@ -3383,7 +3390,7 @@ async function main(settings, seams) {
         // Monotone levers first (3.2 item 1), then the rest; screen then halving.
         cands.sort((a, b) => (b.monotone - a.monotone));
         result.candidates = cands.length;
-        result.candidateList = cands.map((c) => ({ id: c.id, desc: c.desc, cost: c.cost.cost, path: c.cost.path, note: c.cost.note || "", ...(c.cost.split ? { shrineSplit: c.cost.split } : {}) }));
+        result.candidateList = cands.map((c) => ({ id: c.id, player: c.player, kind: c.kind, ops: c.ops, desc: c.desc, cost: c.cost.cost, path: c.cost.path, note: c.cost.note || "", ...(c.cost.split ? { shrineSplit: c.cost.split } : {}) }));
         publish(result); // snapshot 3: the candidates are priced (over-budget list, unknown costs, skipped swaps, the count)
         console.log(`${nOf(cands.length, 'candidate')} within budget, ${result.overBudget.length} priced over budget and ${result.apart.length} with unknown cost listed apart; ${nOf(dominated.length, 'swap')} skipped (no better on any stat), ${nOf(otherStyle.length, 'swap')} skipped (only another style's bonuses)`);
 
@@ -6745,17 +6752,17 @@ __webpack_require__.r(__webpack_exports__);
 
 
 // The options a run is made with, in the key's own order (comdrop, comexp, tier, zone, prices): a run process reads them as they are. MooPass is
-// among them only when it is on, so every run stored without it keeps its key. So are the seals (src/whatif/seals.mjs) and cowbells (the page's setting: a loose Cowbell counts as Coin): a stored run keeps its profit and not
-// its drops, so a run with them on must never match one with them off.
+// among them only when it is on, so every run stored without it keeps its key. So are the seals (src/whatif/seals.mjs) and cowbells (the page's setting: a loose Cowbell counts as Coin).
 const runOptions = ({ comdrop, comexp, moopass, seals, tier, zone, cowbells }, prices) => ({ comdrop, comexp, tier, zone, prices, ...(moopass ? { moopass: true } : {}), ...(seals ? { seals } : {}), ...(cowbells === true ? { cowbells: true } : {}) });
 
-// The options inside the key: the prices file relative to the checkout (so runs cached in one worktree match in another), the version
+// The options inside the key: all but the prices and the cowbells, which change what a run is worth and not its fights. A stored run keeps its drops and what
+// was used (engine-pure.mjs `loot`), and every reader puts today's money on it (priceCheckpoint), so one run serves every price list. Then the version
 // of the combat rules and game data (a run from before a patch never matches one after it), the version of the simulation's own code (simversion.cjs: a run
 // never matches one of another version; null, a synthetic run, whose figures come from its scenario, has none), and the rules set when it is test (a test-rules
 // run never matches a live one, also while both sets are the same: the next test patch makes them differ).
-function keyOptionsOf(options, pricesKey, rules, simVersion) {
+function keyOptionsOf({ prices, cowbells, ...fight }, rules, simVersion) {
     if (simVersion === undefined) throw new Error('run key: the version of the simulation is missing (simversion.cjs; null for a synthetic run)');
-    return { ...options, prices: pricesKey, rulesVersion: _src_combatsimulator_rulesSetting_mjs__WEBPACK_IMPORTED_MODULE_1__.RULES_VERSION, ...(simVersion === null ? {} : { simVersion }), ...(rules === 'test' ? { rules: 'test' } : {}) };
+    return { ...fight, rulesVersion: _src_combatsimulator_rulesSetting_mjs__WEBPACK_IMPORTED_MODULE_1__.RULES_VERSION, ...(simVersion === null ? {} : { simVersion }), ...(rules === 'test' ? { rules: 'test' } : {}) };
 }
 
 // The key of the party `setups` with `ops` applied, under `keyOptions`; `hash` is the sha1 hex of a text.
@@ -6935,4 +6942,4 @@ function zoneOf(value, known = COMBAT_ZONES) {
 /***/ })
 
 }]);
-//# sourceMappingURL=src_whatif_pageApi_mjs.da0adb3d.js.map
+//# sourceMappingURL=src_whatif_pageApi_mjs.a1d2f623.js.map

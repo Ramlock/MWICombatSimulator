@@ -954,7 +954,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"/items/bag_of_10_cowbells":[{"itemHr
 /******/ 		// This function allow to reference async chunks and sibling chunks for the entrypoint
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"aa78c838","src_simSetup_js-src_combatsimulator_data_combatStyleDetailMap_json":"58fd9d81","tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs":"509c4279"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"aa78c838","src_simSetup_js-src_combatsimulator_data_combatStyleDetailMap_json":"58fd9d81","tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs":"7a927cc4"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -1065,4 +1065,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/items/bag_of_10_cowbells":[{"itemHr
 /******/ 	
 /******/ })()
 ;
-//# sourceMappingURL=src_combatsimulator_lootPricing_js-src_importGuildBuffs_js-src_typedDropPrices_mjs-src_unitPr-c288a1.ae277e09.js.map
+//# sourceMappingURL=src_combatsimulator_lootPricing_js-src_importGuildBuffs_js-src_typedDropPrices_mjs-src_unitPr-c288a1.a702941e.js.map

@@ -9964,7 +9964,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"source":"the game client (main chunk
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"0":"aa037ae0","1":"67802f36","2":"aeaaa190","4":"0bf8a484","vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"aa78c838","tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs":"509c4279","src_whatif_pageApi_mjs":"da0adb3d","src_multiWorker_js-_004d1":"76136300","src_multiWorker_js-_004d2":"76136300","src_multiWorker_js-_004d3":"76136300","src_multiWorker_js-_004d0":"76136300","src_multiWorker_js-_004d4":"76136300","src_combatsimulator_lootPricing_js-src_importGuildBuffs_js-src_typedDropPrices_mjs-src_unitPr-c288a1":"ae277e09"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"0":"aa037ae0","1":"67802f36","2":"aeaaa190","4":"0bf8a484","vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"aa78c838","tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs":"7a927cc4","src_whatif_pageApi_mjs":"a1d2f623","src_multiWorker_js-_004d1":"76136300","src_multiWorker_js-_004d2":"76136300","src_multiWorker_js-_004d3":"76136300","src_multiWorker_js-_004d0":"76136300","src_multiWorker_js-_004d4":"76136300","src_combatsimulator_lootPricing_js-src_importGuildBuffs_js-src_typedDropPrices_mjs-src_unitPr-c288a1":"a702941e"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -15202,6 +15202,10 @@ async function whatIfPostSearch() {
 // A search that runs already, started by another tab or before a reload: the window follows it. Its settings are not this window's, so a stop of it offers Start.
 function whatIfFollow(id, host) { whatIf.sentKey = null; whatIfMessage(whatIfSaid('alreadyRunning')); whatIfWatch(id, host); }
 
+// A resume answered with another id: the search (or run of places) is from before a change of the simulation, so none of its runs count and it starts from 0. Not
+// said when that other one is in "Earlier searches": it was resumed so before, and goes on from its own runs.
+const whatIfAfresh = (id, was) => !!id && id !== was && !whatIf.earlier.some((r) => r.id === id);
+
 async function whatIfStopOrResume() {
     if (!whatIf.searchId || whatIf.pending) return;
     const resuming = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_55__.halted)(whatIf.state);
@@ -15217,7 +15221,9 @@ async function whatIfStopOrResume() {
         // A resume is a new optimizer process: its report is asked for again from version 0 (the runner may have been restarted since the stop).
         if (resuming) whatIf.partialVersion = 0;
         // The resumed search's id is the host's word: a search from before a change of the simulation starts afresh under its own.
+        const afresh = resuming && whatIfAfresh(body.id, whatIf.searchId);
         if (resuming || !whatIf.watch) whatIfWatch(body.id ?? whatIf.searchId, whatIf.host);
+        if (afresh) whatIfMessage(whatIfSaid('startsAfresh')); // it stays until the next Start or Resume: no poll clears it
         whatIfPollSoon();
     } catch (err) { failed(whatIfGone(whatIf.host)); }
 }
@@ -15452,13 +15458,16 @@ async function whatIfPlacesStopOrResume() {
     const p = whatIf.pl;
     if (!p.id || p.pending) return;
     const resuming = (0,_whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_55__.halted)(p.status?.state);
+    if (resuming) whatIfMessage('');
     p.pending = resuming ? 'starting' : 'stopping'; whatIfDrawSearchButton(); whatIfDrawPlacesRun();
     const failed = (message) => { p.pending = null; whatIfDrawSearchButton(); whatIfDrawPlacesRun(); if (message) whatIfMessage(message); };
     try {
         if (whatIf.view === 'connect' && !(await whatIfConnectFirst())) { failed(); return; }
         const { ok, body } = await whatIfRequest('runner', _whatif_placesPanel_mjs__WEBPACK_IMPORTED_MODULE_55__.PLACES_API.stop(p.id, resuming ? 'run' : 'stop'), { method: 'POST' });
         if (!ok) { failed(whatIfPlacesRefusal(body)); return; }
+        const afresh = resuming && whatIfAfresh(body.id, p.id);
         whatIfPlacesFollow(body.id ?? p.id); // a run from before a change of the simulation resumes as a new one
+        if (afresh) whatIfMessage(whatIfSaid('startsAfresh'));
     } catch (err) { failed(whatIfSaid('runnerGone')); }
 }
 
@@ -17023,4 +17032,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.3daeb852.js.map
+//# sourceMappingURL=bundle.58960a4c.js.map
