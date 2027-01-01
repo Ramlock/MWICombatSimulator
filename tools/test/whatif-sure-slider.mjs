@@ -14,25 +14,30 @@ let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
 const same = (name, a, b) => check(name, JSON.stringify(a) === JSON.stringify(b), `${JSON.stringify(a)}, wanted ${JSON.stringify(b)}`);
 
-same('the stops', S.SURE_STOPS, [90, 95, 98, 99, 99.5, 99.9, 99.99, 99.999]);
+check('the stops go from 95 to 99.999 %, each surer than the one before, with 99 among them', S.SURE_STOPS[0] === 95 && S.SURE_STOPS.at(-1) === 99.999 && S.SURE_STOPS.includes(99) && S.SURE_STOPS.every((l, i, a) => i === 0 || l > a[i - 1]));
+same('the written marks', S.SURE_MARKS, [95, 99, 99.9, 99.99, 99.999]);
+check('every mark is a stop', S.SURE_MARKS.every((l) => S.SURE_STOPS.includes(l)));
 check('99 % is the usual level, and takes the time every other is told against', S.SURE_USUAL === 99 && S.timeOf(99) === 1);
 check('the search knows every stop', S.SURE_STOPS.every((l) => { try { return Math.abs(levelOf(l).coverage * 100 - l) < 1e-9; } catch { return false; } }));
-check('a surer stop takes longer', S.SURE_TIMES.every(([, x], i, a) => i === 0 || x > a[i - 1][1]));
-check('the ends are the ends', S.placeOf(90) === 0 && S.placeOf(99.999) === 100);
+check('a surer stop takes longer', S.SURE_STOPS.every((l, i, a) => i === 0 || S.timeOf(l) > S.timeOf(a[i - 1])));
+check('a measured level has its own time; one between two has one between theirs, by its nines (99.968 % is half way from 99.9 to 99.99 in them)', S.SURE_TIMES.every(([l, x]) => S.timeOf(l) === x) && Math.abs(S.timeOf(100 - 10 ** -1.5) - (S.timeOf(99.99) + S.timeOf(99.9)) / 2) < 1e-9 && S.timeOf(90) === null);
+check('the ends are the ends', S.placeOf(95) === 0 && S.placeOf(99.999) === 100);
 check('equal steps are equal time: the way between two stops over the difference of their times is the same everywhere', (() => {
-    const per = S.SURE_TIMES.slice(1).map(([l, x], i) => (S.placeOf(l) - S.placeOf(S.SURE_TIMES[i][0])) / (x - S.SURE_TIMES[i][1]));
+    const per = S.SURE_STOPS.slice(1).map((l, i) => (S.placeOf(l) - S.placeOf(S.SURE_STOPS[i])) / (S.timeOf(l) - S.timeOf(S.SURE_STOPS[i])));
     return per.every((p) => Math.abs(p - per[0]) < 1e-9);
 })());
+check('the way between two stops is never over an eighth of the slider, and never too small to hit (2 %)', S.SURE_STOPS.slice(1).every((l, i) => { const d = S.placeOf(l) - S.placeOf(S.SURE_STOPS[i]); return d > 2 && d < 12.5; }));
 check('every stop is found at its own place, and near it', S.SURE_STOPS.every((l, i) => S.stopAt(S.placeOf(l)) === l && (i === 0 || S.stopAt(S.placeOf(l) - 0.2 * (S.placeOf(l) - S.placeOf(S.SURE_STOPS[i - 1]))) === l)));
-same('arrows and Page keys go one stop, Home and End to the ends, the ends hold', [[99, 'ArrowRight'], [99, 'ArrowUp'], [99, 'PageUp'], [99, 'ArrowLeft'], [99, 'ArrowDown'], [99, 'PageDown'], [99, 'Home'], [99, 'End'], [90, 'ArrowLeft'], [99.999, 'ArrowRight'], [99, 'Tab']].map(([l, k]) => S.stopByKey(l, k)), [99.5, 99.5, 99.5, 98, 98, 98, 90, 99.999, 90, 99.999, null]);
+same('arrows and Page keys go one stop, Home and End to the ends, the ends hold', [[99, 'ArrowRight'], [99, 'ArrowUp'], [99, 'PageUp'], [99, 'ArrowLeft'], [99, 'ArrowDown'], [99, 'PageDown'], [99, 'Home'], [99, 'End'], [95, 'ArrowLeft'], [99.999, 'ArrowRight'], [99, 'Tab']].map(([l, k]) => S.stopByKey(l, k)), [99.5, 99.5, 99.5, 98.5, 98.5, 98.5, 95, 99.999, 95, 99.999, null]);
 
 const locales = Object.fromEntries(['en', 'pt', 'zh'].map((l) => [l, JSON.parse(read(`locales/${l}/common.json`)).whatIf]));
 const tOf = (l) => (key, p = {}) => { const s = key.split('.').reduce((o, k) => o?.[k], locales[l]); return typeof s === 'string' ? s.replace(/\{\{(\w+)\}\}/g, (_, k) => String(p[k])) : '#' + key; };
 for (const l of ['en', 'pt', 'zh']) {
     const words = S.SURE_STOPS.map((s) => S.sureTimeText(s, tOf(l)));
-    check(`${l}: every stop has its words, 99 % as the usual one`, words.every((w) => w && !/[#{]/.test(w)) && words[3] === locales[l].sure.usual && new Set(words).size >= 6, words.join(' | '));
+    check(`${l}: every stop has its words, 99 % as the usual one`, words.every((w) => w && !/[#{]/.test(w)) && words[S.SURE_STOPS.indexOf(99)] === locales[l].sure.usual && new Set(words).size >= 6, words.join(' | '));
     check(`${l}: every text of the setting, with the fields of the English one`, Object.keys(locales.en.sure).every((k) => typeof locales[l].sure[k] === 'string' && (l === 'en' || locales[l].sure[k] !== locales.en.sure[k]) && String((locales[l].sure[k].match(/\{\{\w+\}\}/g) ?? []).sort()) === String((locales.en.sure[k].match(/\{\{\w+\}\}/g) ?? []).sort())));
 }
+check('a shorter search is told in steps of 5 %, one within a twentieth as about as long', S.sureTimeText(95, tOf('en')) === 'about 10 % shorter than at 99 %' && S.sureTimeText(98.5, tOf('en')) === 'about 5 % shorter than at 99 %' && S.sureTimeText(99.5, tOf('en')) === 'about as long as at 99 %');
 check('the time is told with one decimal', S.sureTimeText(99.999, tOf('en')) === `about ${Number(S.timeOf(99.999).toFixed(1))} times as long as at 99 %`);
 
 // ---- The request ----

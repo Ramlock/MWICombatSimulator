@@ -66,6 +66,21 @@ The fixed stages (screen at 1 seed, halvings at growing seeds and hours, `cutPoo
   - **No `--sure`:** the levels every search had before it (`BEFORE`: 99 % shown, out at 3 errors, advised at 2 whatever the runs, limits 8 / 64 / 16), so an old command line, a page that does not know the level and a stored search that goes on decide as they did. `--z`, `--pause-mult`, `--coverage`, `--near-runs` and `--confirm-seeds` win over the level's own value.
   - **The result says it:** `result.sure` (none without `--sure`), `result.z` (the multiplier at very many runs), `result.rounds`, `result.pickCheck.maxSeeds`, and the report's line under its title. A fresh reading carries `df` and `buyerNetDf`.
   - **One ± (`tools/whatif/margin.mjs`):** every ± of the report (`result.md`, the skill levels, the charm report), of the log and of a round record is the range of its figure at the level, by Student's t at the runs that figure has: `halfWidth(se, df, coverage)`, never one standard error. A result keeps the plain errors (`se`, `sePerUser`, `buyerNetSe`, `gainSe`, `dayOneSe`) and, beside each, its degrees of freedom (`DF_OF`: `df`, `buyerNetDf`, `gainDf`, `dayOneDf`); `marginOf(record, field, { coverage, within })` turns a pair into the ±. "No change" in the report means the range reaches 0. An older result has no degrees of freedom: the range is worked out from the runs it names (a count, a list of seeds, its stage `8x300`, or those of the record it belongs to), and where nothing names them `oneError` is true, so whoever shows the figure says that its ± is one error. Figures added up are read at the fewest runs among them. Test: `tools/test/whatif-margin.mjs`, which also fails when a ± is written from an error field.
+  - **What a level costs and brings:** whole searches of 300 made-up parties (three players, steps on head, body and legs, known true gains), the same parties at every level, at most 20 steps, no payback limit; each ± is at 99 %. Runs, not seconds; the slider's times are this table.
+
+    | Level | Runs, times those at 99 % | Gain of the whole plan against 99 %, in points of the most there is |
+    | --- | --- | --- |
+    | none (`BEFORE`) | 0.976 ± 0.022 | -0.17 ± 0.21 |
+    | 90 % | 0.917 ± 0.021 | -0.21 ± 0.24 |
+    | 95 % | 0.913 ± 0.022 | 0.06 ± 0.18 |
+    | 98 % | 0.933 ± 0.018 | 0.04 ± 0.15 |
+    | 99 % | 1 | 0 |
+    | 99.5 % | 1.023 ± 0.021 | 0.12 ± 0.16 |
+    | 99.9 % | 1.243 ± 0.031 | 0.05 ± 0.16 |
+    | 99.99 % | 1.531 ± 0.038 | 0.21 ± 0.17 |
+    | 99.999 % | 1.813 ± 0.046 | 0.21 ± 0.18 |
+
+    A low level saves little: a change it rules out early comes back in a later race, and the plan takes more steps (7.4 at 95 %, 6.6 at 99 %). Measure it with the step limit a real search has: `tools/test/synthetic/scenario.json` stops after 4 steps, which cuts the less sure searches off before they get there and makes them look worse than they are.
   - **How often a level loses the best change:** `node tools/whatif/measure-sure.mjs` runs whole searches on made-up parties whose best change is known.
 - **Options (all named, with the default value; the levels and limits are the ones without `--sure`):** `--unit-hours` 50, `--first-seeds` 2 (at least 2 under the unpaired rule; 1 is refused), `--round-seeds` 1, `--leaders` 10, `--pause-mult` 3, `--coverage` 0.99, `--reading-step` 2, `--reading-min` 8, `--lock-rule` both, `--ahead` 4 (command line only), `--leaders-first` 1 (command line only; 0 = the order the changes were built in), `--near-runs` 8, `--max-rounds` 0, `--confirm-seeds` 16, `--confirm-hours` 300. `--stages` and `--keep` (the old fixed stages) are still accepted by the runner and the command line and are ignored.
 - **Kept as it was:** the chain guard, the pick check and its progress row, the trigger refinement, the final confirmation, `result.json` shape (`rounds` records the options, `round` the last record). The progress parts show one `screen` row for a race (no `halving` rows).
