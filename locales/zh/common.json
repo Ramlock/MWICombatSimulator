@@ -271,7 +271,7 @@
         "noCoinHeld": "Tracker：未持有金币",
         "levers": "搜索范围",
         "lever": {
-            "charms": {"name":"护符","desc":"换成另一个护符，或提升当前护符的等级：按其经验逐日带来的等级判断，只选能回本的"},
+            "charms": {"name":"护符","desc":"换成另一个护符，或提升当前护符的等级：按其经验逐日带来的等级判断，只选能回本的。此选项还会考虑一周的哞卡，仅当其额外经验能回本时"},
             "places": {
                 "name": "地点",
                 "desc": "一次覆盖多个星球和等级的运行：先对每个勾选的地点看一眼，在最好的地点（主地点）做完整搜索，然后在该结果之上对其他地点看第二眼：只搜索其中最好的 {{n}} 个，且仅当其仍可能胜出时。其余地点保留看一眼的数值和“仍然搜索”按钮。它在运行器中运行，关闭此窗口后仍会继续。"
@@ -419,7 +419,7 @@
             "stageSkipTip": "立即结束本阶段；已在进行的运行会被停止，其计算作废。已锁定的组保留其选择，其余保持不变。",
             "skippedNoPick": "未运行：没有选出任何更改。",
             "keptRuns": "本轮 {{total}} 次运行中有 {{kept}} 次沿用停止前的结果", "keptRunsOne": "本轮 {{total}} 次运行中有 {{kept}} 次沿用停止前的结果", "leftOutGoesOn": "核对未通过，已剔除，搜索继续：", "leftOutEnded": "核对未通过，已剔除：", "unsureGoesOn": "太小，无法判断，搜索继续：", "unsureEnded": "太小，无法判断：", "leftOutPlain": "核对未通过，已剔除", "lastLook": "最后复查：再次测量 {{n}} 个跨级更多的房屋或神龛升级", "lastLookOne": "最后复查：再次测量 {{n}} 个跨级更多的房屋或神龛升级", "backInRace": "{{n}} 个候选重新参与竞争", "backInRaceOne": "{{n}} 个候选重新参与竞争", "leftOutTip": "{{change}}：{{ending}}，基于新的运行（每侧 {{seeds}} 次）。每位用户的共享战利品收益 {{gain}}；买家收益 {{buyer}}。",
-            "skippedNoStep": "未运行：没有接受任何步骤。",
+            "skippedNoStep": "未运行：没有接受任何配置改动。",
             "nothingToTry": "这里没有可尝试的改动。",
             "skippedPast": "未运行：搜索已跳过它。",
             "runsOf": "{{done}} / {{total}} 次运行",
@@ -627,10 +627,10 @@
             "leftOutPaybackOne": "1 项超过回本期限",
             "leftOutBudget": "{{n}} 项超出预算",
             "leftOutBudgetOne": "1 项超出预算",
-            "leftOutCharms": "{{n}} 个护符未选用",
-            "leftOutCharmsOne": "1 个护符未选用",
-            "charmsNotTaken": "未选用的护符",
-            "charmsNotTakenNote": "（{{n}} 个护符。每项技能只显示你能佩戴的所有品阶和等级中最好的一个。领先或落后的等级为 {{days}}后的数值）",
+            "leftOutCharms": "{{n}} 个护符或哞卡未选用",
+            "leftOutCharmsOne": "1 个护符或哞卡未选用",
+            "charmsNotTaken": "未选用的护符和哞卡",
+            "charmsNotTakenNote": "（共 {{n}} 项。每项技能只显示你能佩戴的所有品阶和等级中最好的一个。领先或落后的等级为 {{days}}后的数值；哞卡为一周结束当天的数值）",
             "leftOutNotBest": "{{n}} 项不是该栏位最佳",
             "leftOutNotBestOne": "1 项不是该栏位最佳",
             "notBestInSlot": "不是该栏位最佳",
@@ -720,7 +720,7 @@
             "stepTip": "技能组合：先于竞争的选择购买（该选择的回本时间为 {{versus}}）。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。",
             "stepTipAlone": "技能组合：竞争中没有回本更快的改动，因此购买。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。"
         },
-        "charms": {"skillTip":"每级每天 {{gain}}（{{low}} 至 {{high}}）","stepTip":"护符在购买当天没有收益：收益来自其经验带来的等级。显示的是 {{days}}后相对当前护符领先或落后的等级。","stepRange":"回本日是在这些等级上用新的运行测得的：介于 {{low}} 与 {{high}} 之间。","never":"永不","levelStart":"每项技能都从当前等级的起点开始计算。","mean":"平均","meanTip":"{{days}}内按护符带来的等级计算的每日平均收益：购买当天为零，随等级提升而增加。","notInTotal":"护符不计入以上收益：其收益来自之后带来的等级。下方每个护符的行中有其收益和回本时间。","reason":{"noGain":"收益不高于现在","noGainTip":"在 {{days}}内，它带来的等级的收益不高于你现在的装备带来的等级。","better":"另一个收益更高","betterTip":"它能回本，但另一个护符在 {{days}}内收益更高。","noPayback":"回本太慢","noPaybackTip":"它带来的等级在 {{days}}内不足以抵偿其成本或失去的等级。","unsettled":"不确定","unsettledTip":"在新的运行中，其收益不够确定。","overBudget":"超出预算","overBudgetTip":"成本高于该玩家剩余的预算。","stepLimit":"步数上限","stepLimitTip":"计划已先达到最多步数。","slotTaken":"栏位已占用","slotTakenTip":"已购买另一个护符。"}},
+        "charms": {"skillTip":"每级每天 {{gain}}（{{low}} 至 {{high}}）","stepTip":"护符在购买当天没有收益：收益来自其经验带来的等级。显示的是 {{days}}后相对当前护符领先或落后的等级。","stepRange":"回本日是在这些等级上用新的运行测得的：介于 {{low}} 与 {{high}} 之间。","never":"永不","levelStart":"每项技能都从当前等级的起点开始计算。","mean":"平均","meanTip":"{{days}}内按护符带来的等级计算的每日平均收益：购买当天为零，随等级提升而增加。","notInTotal":"护符和哞卡不计入以上收益：其收益来自之后带来的等级。下方各自的行中有其收益和回本时间。","reason":{"noGain":"收益不高于现在","noGainTip":"在 {{days}}内，它带来的等级的收益不高于你现在的装备带来的等级。","better":"另一个收益更高","betterTip":"它能回本，但另一个护符在 {{days}}内收益更高。","noPayback":"回本太慢","noPaybackTip":"它带来的等级在 {{days}}内不足以抵偿其成本或失去的等级。","unsettled":"不确定","unsettledTip":"在新的运行中，其收益不够确定。","overBudget":"超出预算","overBudgetTip":"成本高于该玩家剩余的预算。","stepLimit":"步数上限","stepLimitTip":"计划已先达到最多步数。","slotTaken":"栏位已占用","slotTakenTip":"已购买另一个护符。","noSeller":"无人出售牛铃袋","noSellerTip":"市场上无人出售牛铃袋 (10个)，因此一周没有价格。","notStandard":"仅限标准角色","notStandardTip":"哞卡的经验加成只对标准角色有效，而该角色属于其他类型。"},"moo":{"week":"{{name}}：一周","standardOnly":"仅限标准角色","standardOnlyTip":"哞卡的经验加成只对标准角色有效。本次搜索不知道该角色的类型。","stepTip":"一周的哞卡，用 25 个牛铃袋 (10个) 按市场价购买。购买当天没有收益：7 天内每项战斗技能获得稍多的经验，这些经验会保留，因此之后的每一级都会稍早到来。收益按 {{days}}累计。显示的数值是一周结束当天每项技能领先多少，以一级的几分之几表示。不计算施放技能获得的经验。","noPaybackTip":"提前到来的等级在 {{days}}内不足以抵偿这一周的成本。"}},
         "books": { "notEven": "收益在 {{from}} 到 {{to}} 级之间停止", "notEvenTip": "不均匀：到 {{from}} 级为止每级带来的收益大致相同，收益在 {{from}} 到 {{to}} 级之间某处停止；不会购买超过 {{from}} 级的部分。", "assumed": "假定均匀", "assumedTip": "收益与其误差大小相当，因此“每级收益相同”的检验不可能失败：只能假定。", "upTo": "最多 {{n}}", "upToTip": "购买的等级是按测得收益的下限也能回本的等级；按其上限可达到 {{n}} 级。", "stepTip": "技能书：先于竞争的选择购买（该选择的回本时间为 {{versus}}）。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。", "stepTipAlone": "技能书：竞争中没有回本更快的改动，因此购买。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。", "reason": { "unsettled": "不确定", "unsettledTip": "没有任何一级确定能回本：测得收益的区间仍未定。", "noPayback": "回本太慢", "noPaybackTip": "没有任何一级能在 {{days}}内回本。", "slotTaken": "栏位已占用", "slotTakenTip": "这个技能或其栏位已购买了另一项改动。", "overBudget": "超出预算", "overBudgetTip": "成本高于该玩家剩余的预算。", "stepLimit": "步数上限", "stepLimitTip": "计划已先达到最多步数。", "castsUnknown": "未测量", "castsUnknownTip": "每天施放次数未知（在开始计数之前记录的运行），因此未测量其等级。" } },
         "col": {
             "player": "玩家",

@@ -483,8 +483,10 @@ const bookMarks = (b, t) => (!b ? '' : [
     b.mark === 'assumed' ? chip(esc(t('books.assumed')), '', esc(t('books.assumedTip'))) : '',
     b.upTo > b.to ? chip(esc(t('books.upTo', { n: b.upTo })), '', esc(t('books.upToTip', { n: b.upTo }))) : '',
 ].filter(Boolean).map((h) => ' ' + h).join(''));
-// A charm row's marks: for each skill it moves, the whole levels ahead (or behind) by the end of the days looked at, what one is worth a day on hover.
-const charmMarks = (r, t, names) => (r.skills || []).filter((s) => s.ahead).map((s) => ' ' + chip(esc(`${names?.get('skillNames', s.skill) ?? s.skill} ${s.ahead > 0 ? '+' : '−'}${Math.abs(s.ahead)}`), '', plainOf(fill(t, 'charms.skillTip', { gain: num(s.perLevel), low: num(s.low), high: num(s.high) })))).join('');
+// A charm row's marks: for each skill it moves, the whole levels ahead (or behind) by the end of the days looked at, what one is worth a day on hover. A week of MooPass is
+// ahead by a part of a level only; its row also says who the buff is for when nothing told the search what kind of character this is (kindUnknown).
+const aheadText = (s) => String(Number.isInteger(s.ahead) ? Math.abs(s.ahead) : Number(Math.abs(s.ahead).toPrecision(2)));
+const charmMarks = (r, t, names) => (r.kindUnknown ? ' ' + chip(esc(t('charms.moo.standardOnly')), 'whatif-chip-warn', esc(t('charms.moo.standardOnlyTip'))) : '') + (r.skills || []).filter((s) => s.ahead).map((s) => ' ' + chip(esc(`${names?.get('skillNames', s.skill) ?? s.skill} ${s.ahead > 0 ? '+' : '−'}${aheadText(s)}`), '', plainOf(fill(t, 'charms.skillTip', { gain: num(s.perLevel), low: num(s.low), high: num(s.high) })))).join('');
 const fig = (k, v) => `<span class="whatif-fig"><span class="whatif-fig-k">${esc(k)}</span> <span class="whatif-fig-v">${v}</span></span>`;
 const arrowOne = (html) => html.replace(/^(.*?)\s*(?:-&gt;|→)\s*(.*)$/, '<span class="whatif-from">$1</span><span class="whatif-arrow">→</span><span class="whatif-to">$2</span>');
 const ARROW = /-&gt;|→/g;
@@ -777,6 +779,7 @@ export function localizeDesc(desc, names, players = [], dropPlayer = null) {
     const skip = lead ? lead.length + 1 : 0;
     if (!names) return head + text.slice(skip);
     const rest = text.slice(skip);
+    if (/^MooPass \d+ days$/.test(rest)) return head + (names.words?.mooWeek ?? rest); // a week of MooPass (tools/whatif/moopass.mjs)
     const room = names.rooms.find(([en]) => rest.startsWith(en + ' '));
     if (room) return head + room[1] + rest.slice(room[0].length);
     // A food or drinks filling ("food: a -> b (trigger kept), empty -> c (trigger copied from a)", foodfill.mjs / drinkfill.mjs): the game's
@@ -1177,18 +1180,20 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // the race's pick, whose payback it beat: s.versus) and that it was measured once against the start, not on top of the steps before it.
         // An ability loadout's step (s.loadout) was bought the same way.
         // A charm's step (kind 'charm'): the levels it brings, and on hover how its payback day was measured.
-        const charmStep = (s) => charmMarks(s.book, t, names) + help(esc(t('charms.stepTip', { days: limitText }) + (Number.isFinite(s.book.paybackLow) && s.payback > 0 ? ' ' + t('charms.stepRange', { low: paybackText(s.book.paybackLow, t, true), high: Number.isFinite(s.book.paybackHigh) ? paybackText(s.book.paybackHigh, t, true) : t('charms.never') }) : '') + (s.book.levelStart ? ' ' + t('charms.levelStart') : '')));
+        const charmStep = (s) => charmMarks(s.book, t, names) + help(esc(t(s.kind === 'moopass' ? 'charms.moo.stepTip' : 'charms.stepTip', { days: limitText }) + (Number.isFinite(s.book.paybackLow) && s.payback > 0 ? ' ' + t('charms.stepRange', { low: paybackText(s.book.paybackLow, t, true), high: Number.isFinite(s.book.paybackHigh) ? paybackText(s.book.paybackHigh, t, true) : t('charms.never') }) : '') + (s.book.levelStart ? ' ' + t('charms.levelStart') : '')));
         // Its gain: the mean a day over the days looked at, from the same check (on the day bought it is 0), marked as a mean. Its payback is the check's own.
         const charmGains = (s) => { const days = s.book.limit, pm = Number.isFinite(s.book.sumErr) ? s.book.sumErr / days : null; return '<td class="num">—</td>' + gainCell(s.book.sum / days, pm, t, null, ` <span class="whatif-dim" data-charm-mean title="${esc(t('charms.meanTip', { days: limitText }))}">${esc(t('charms.mean'))}</span>`); };
-        const bookStep = (s) => (s.kind === 'charm' && s.book ? charmStep(s) : s.book || s.loadout ? bookMarks(s.book, t) + help(esc(t((s.book ? 'books.' : 'loadout.') + (s.versus != null ? 'stepTip' : 'stepTipAlone'), { versus: paybackText(s.versus, t, true) }))) : '');
+        const onlyXp = (s) => s.kind === 'charm' || s.kind === 'moopass'; // a change that earns by the levels its XP brings, nothing on the day bought
+        const bookStep = (s) => (onlyXp(s) && s.book ? charmStep(s) : s.book || s.loadout ? bookMarks(s.book, t) + help(esc(t((s.book ? 'books.' : 'loadout.') + (s.versus != null ? 'stepTip' : 'stepTipAlone'), { versus: paybackText(s.versus, t, true) }))) : '');
         // One purchase per slot: a row that took several steps of the search says which, and that its gain is their sum until it is measured again.
         const mergedNote = (s) => (s.mergedFrom?.length > 1 ? help(esc(t('result.mergedTip', { steps: s.mergedFrom.join(', ') }) + (s.pending ? ' ' + t('result.pendingTip') : ''))) : s.pending ? help(esc(t('result.pendingTip'))) : '');
         const stepRow = (s, i) => {
             const cls = s.soFar ? ` class="whatif-so-far${s.rough ? ' whatif-rough' : ''}" data-so-far` : s.accepted === false ? ' class="whatif-weak"' : '';
             const end = s.soFar ? `<td>${chip(esc(t('result.soFar')), 'whatif-st-running', esc(t('result.soFarRowTip')))}</td>`
+                : s.kind === 'moopass' ? '<td></td>' // (it changes nothing in a setup: nothing to apply)
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
             const num1 = `<td>${s.soFar ? '' : i + 1}</td>`, marks = `${s.acceptedAsIs ? asIsMark(t) : ''}${closeMark(s, t)}${bookStep(s)}${mergedNote(s)}`;
-            const charm = s.kind === 'charm' && Number.isFinite(s.book?.sum) && s.book.limit > 0;
+            const charm = onlyXp(s) && Number.isFinite(s.book?.sum) && s.book.limit > 0;
             const gains = charm ? charmGains(s) : s.rough ? roughCell(roughFig(s.gainPerUser, s.pmPerUser) + waveUnit(s, t)) + roughCell(goalExp || byWave(s) ? '—' : roughFig(s.buyerNet, s.buyerNetPm)) : gainCells(s, goalExp, t, floor, true);
             const runs = stepCells(result, s, t);
             const pays = charm ? `<td class="num">${paybackCell(s, t)}</td>` : s.rough ? roughCell(paybackCell(s, t)) : paybackTd(s, goalExp, t, true, floor);
@@ -1239,7 +1244,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
                 return `<tr><td>${esc(p)}</td>${gainCell(b.gain, b.pm, t, floor)}<td class="num${free ? ' whatif-free' : ''}">${payback}</td><td class="small">${supplyNote(c, p, t, c.pmPerUser, floor)}</td></tr>`;
             }).join('');
             L.push(`<table class="table table-sm whatif-table whatif-confirm" data-confirm="players"><thead><tr><th>${esc(t('col.player'))}</th><th class="num">${esc(t('result.gainPerDay'))}</th><th class="num">${esc(t('result.paysBackIn'))}</th><th></th></tr></thead><tbody>${body}</tbody></table>` +
-                ((result.steps || []).some((s) => s.kind === 'charm') ? `<div class="mb-1 small whatif-dim" data-charms-apart>${esc(t('charms.notInTotal'))}</div>` : ''));
+                ((result.steps || []).some((s) => s.kind === 'charm' || s.kind === 'moopass') ? `<div class="mb-1 small whatif-dim" data-charms-apart>${esc(t('charms.notInTotal'))}</div>` : ''));
         }
         else if (!goalExp && !waves) L.push(`<div class="mb-1 small whatif-dim">${esc(t('result.oldSplit'))}</div>`);
     }
@@ -1320,7 +1325,8 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         D.push(closedList('booksNotTaken', 'whatIfBooksNotTaken', booksNotTaken.map((r) => `<tr>${td(esc(r.player))}${td(shown(r) + bookMarks(r, t))}${td(r.cost > 0 ? costCell(r) : '—', true)}${td(paybackCell({ ...r, cost: r.cost > 0 ? r.cost : null }, t), true)}${td(why(r))}</tr>`), {}, t, [H.player, H.change, H.cost, H.payback, [t('result.endingCol')]]));
     }
     if (charmsNotTaken.length) {
-        const why = (r) => `<span data-not-taken="${esc(r.notTaken)}">${chip(esc(t('charms.reason.' + r.notTaken)), '', esc(t('charms.reason.' + r.notTaken + 'Tip', { days: limitText })))}</span>`;
+        const tipOf = (r) => (r.kind === 'moopass' && r.notTaken === 'noPayback' ? 'charms.moo.noPaybackTip' : 'charms.reason.' + r.notTaken + 'Tip');
+        const why = (r) => `<span data-not-taken="${esc(r.notTaken)}">${chip(esc(t('charms.reason.' + r.notTaken)), '', esc(t(tipOf(r), { days: limitText })))}</span>`;
         D.push(closedList('charmsNotTaken', 'whatIfCharmsNotTaken', charmsNotTaken.map((r) => `<tr>${td(esc(r.player))}${td(shown(r) + charmMarks(r, t, names))}${td(r.cost > 0 ? costCell(r) : '—', true)}${td(r.payback === null ? '—' : paybackText(r.payback, t), true)}${td(why(r))}</tr>`), { days: limitText }, t, [H.player, H.change, H.cost, H.payback, [t('result.endingCol')]]));
     }
     if (result.notBestInSlot?.length) {

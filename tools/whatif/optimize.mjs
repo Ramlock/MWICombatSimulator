@@ -88,7 +88,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { readParty } from './variants.mjs';
-import { DEFAULT_PRICES, root, measureNeed, measureAbility, zoneMonsters, probeRun, buildDtos, xpPerBase, dungeonRun, loadPrices } from './engine.mjs'; // registers the loader hooks: the core is imported after it
+import { DEFAULT_PRICES, root, measureNeed, measureAbility, zoneMonsters, probeRun, buildDtos, xpPerBase, wisdomOf, dungeonRun, loadPrices } from './engine.mjs'; // registers the loader hooks: the core is imported after it
 import { parseFlags, makeArg } from './options.mjs';
 import { loadNodeData, createNodeStore, createNodePool, createCountingPool, createNodeSink, createBreather, listenToRunner, sha1 } from './node-shell.mjs';
 const { main } = await import('./core.mjs');
@@ -124,7 +124,7 @@ const seams = {
     store: createNodeStore(OUT, arg('cache-from', null)),
     pool, stop, hash: sha1,
     sink: createNodeSink(OUT),
-    sim: scenario ? syntheticSim({ probeRun, measureNeed, zoneMonsters, buildDtos, xpPerBase, runValue }, scenario) : { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, xpPerBase, runValue },
+    sim: scenario ? syntheticSim({ probeRun, measureNeed, zoneMonsters, buildDtos, xpPerBase, wisdomOf, runValue }, scenario) : { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, xpPerBase, wisdomOf, runValue },
 };
 const outcome = await main(settings, seams);
 console.log(pool.summary());
