@@ -47,6 +47,7 @@ import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
 import { renameOldItems } from "./renamedItems.mjs";
 import { setupInRules } from "./setupInRules.mjs";
 import { parseMinGain, MIN_GAIN_PCT as WHATIF_MIN_GAIN_PCT } from './whatif/minGain.mjs';
+import { makeSure as whatIfMakeSure } from './whatif/howSure.mjs';
 import { LEVERS as WHATIF_LEVERS, API as WHATIF_API, pageSetups as whatIfPageSetups, searchRequest as whatIfSearchRequest, settingsKey as whatIfSettingsKey, applyToSlots as whatIfApplyToSlots, opsFor as whatIfOpsFor, diffSetups as whatIfDiffSetups, renderProgress as whatIfRenderProgress, renderRounds as whatIfRenderRounds, partOnShow as whatIfPartOnShow, ownStage as whatIfOwnStage, roundOnShow as whatIfRoundOnShow, partStage as whatIfPartStage, rowLabel as whatIfRowLabel, renderNoRound as whatIfRenderNoRound, renderRoundChips as whatIfRenderRoundChips, renderResult as whatIfRenderResult, soFarSteps as whatIfSoFarSteps, namesFrom as whatIfNamesFrom, renderDiff as whatIfRenderDiff, parseExport as whatIfParseExport, exportStatus as whatIfExportStatus, exportKey as whatIfExportKey, EXPORT_LEVERS as WHATIF_EXPORT_LEVERS, exportLeverView as whatIfExportLeverView, exportHolds as whatIfExportHolds, noAbilityList as whatIfNoAbilityList, SEARCH_OFF_KEY as WHATIF_SEARCH_OFF_KEY, parseSearchOff as whatIfParseSearchOff, searchOffText as whatIfSearchOffText, pollDelay as whatIfPollDelay, FAST_FOR_MS as WHATIF_FAST_FOR_MS, slotHasData as whatIfSlotHasData, shrineLevelsFromSlots as whatIfShrineLevelsFromSlots, openTicks as whatIfOpenTicks, budgetDefault as whatIfBudgetDefault, noCoinHeld as whatIfNoCoinHeld, stageLabel as whatIfStageLabel, localizeDesc as whatIfLocalizeDesc } from "./whatif/panel.mjs";
 import { buildHistory as whatIfBuildHistory, listRound as whatIfListRound } from "./whatif/history.mjs";
 import { renderPartRows as whatIfRenderPartRows, partRowText as whatIfPartRowText } from "./whatif/partRows.mjs";
@@ -4609,7 +4610,7 @@ function whatIfNames() {
 // The "so far" rows of a running report (panel soFarSteps): from the latest round record and the stage the progress names; none for a report put on show
 // from "Earlier searches", a stopped one or a finished one. The key tells a poll whether they changed (the report is redrawn only then).
 function whatIfSoFarOf(result, running) { return running === true && !whatIf.resultLoaded ? whatIfSoFarSteps(whatIf.round, whatIf.status?.progress, result?.searchSteps ?? result?.steps) : []; }
-function whatIfSoFarKey(rows) { return JSON.stringify(rows.map((r) => [r.desc, r.gainPerUser, r.sePerUser, r.buyerNet, r.buyerNetSe])); }
+function whatIfSoFarKey(rows) { return JSON.stringify(rows.map((r) => [r.desc, r.gainPerUser, r.pmPerUser, r.buyerNet, r.buyerNetPm])); }
 function whatIfShowResult(result, running = false, loaded = false) {
     const box = document.getElementById('whatIfResult');
     const open = running && whatIf.resultRunning ? [...box.querySelectorAll('.whatif-more:not([hidden])')].map((e) => e.id) : [];
@@ -4653,7 +4654,7 @@ function whatIfShowSetup() {
     const s = req ?? { goal: document.getElementById('selectWhatIfGoal').value, zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value,
         budgets: Object.fromEntries(budgetInputs.map((i) => [i.dataset.player, whatIfBudgetValue(i)])), players: budgetInputs.map((i) => i.dataset.player),
         simulatedOnly: whatIfSlots(true).map((p) => p.name).filter((n) => whatIfSearchOff().has(n)),
-        maxPayback: Number(document.getElementById('inputWhatIfMaxPayback').value), levers: whatIfTicked(), tokens: whatIfTokensPicked() };
+        maxPayback: Number(document.getElementById('inputWhatIfMaxPayback').value), levers: whatIfTicked(), sure: whatIf.sure.get(), tokens: whatIfTokensPicked() };
     const tierText = (v) => (v === null || v === undefined || v === '' ? '—' : [...document.getElementById('selectWhatIfTier').options].find((o) => o.value === String(v))?.textContent ?? 'T' + v);
     document.getElementById('whatIfSummaryChips').replaceChildren(
         // Goal and zone names come from the locale, not from the selects' text: on a language change this runs before the page relabels the selects.
@@ -4663,11 +4664,13 @@ function whatIfShowSetup() {
         ...(s.players || []).map((p) => chip(p, s.budgets?.[p] ? formatNumber(s.budgets[p]) : whatIfT('budgetPlaceholder'))),
         ...(s.simulatedOnly || []).map((p) => chip(p, whatIfT('simulatedOnly'))),
         chip(whatIfT('paybackChip'), s.maxPayback > 0 ? whatIfT('days', { n: s.maxPayback }) : whatIfT('budgetPlaceholder')),
+        ...(Number.isFinite(s.sure) ? [chip(whatIfT('sure.label'), s.sure + ' %')] : []),
         chip(whatIfT('levers'), (s.levers || []).map((id) => whatIfT('lever.' + id + '.name')).join(', ')));
 }
 
 // The help marks the page's own markup carries (data-whatif-tip = a locale key): their sentence, in the current language.
 function whatIfTips() {
+    whatIf.sure.draw(); // the time beside the slider, in the same language
     for (const e of document.querySelectorAll('#whatIfModal [data-whatif-tip]')) e.dataset.tip = whatIfT(e.dataset.whatifTip);
 }
 
@@ -4933,7 +4936,7 @@ function whatIfReadSettings(mark, at = whatIfAt()) {
     const names = slots.map((s) => s.name);
     if (new Set(names).size !== names.length) return { message: whatIfSaid('sameNames') };
     const { comDrop, comExp, mooPass, personalBuffs } = getSimExtra(); // the community buffs, MooPass and the seals the page's own simulation runs with
-    return { params: { slots, players: searched.map((s) => s.name), goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct,
+    return { params: { slots, players: searched.map((s) => s.name), goal: document.getElementById('selectWhatIfGoal').value, budgets, levers, exports, maxPayback, shrineCap, minGainPct, sure: whatIf.sure.get(),
         zone: document.getElementById('selectWhatIfZone').value, tier: document.getElementById('selectWhatIfTier').value, rules: currentRules(), comDrop, comExp, mooPass, seals: sealsOf(slots, (player) => personalBuffHrids(personalBuffs, player)), cowbells: countCowbells(), tokens: whatIfTokensPicked() } };
 }
 
@@ -5472,6 +5475,7 @@ function initWhatIf() {
     whatIfInitRunnerPanes();
     whatIfShowButton();
     { const g = document.getElementById('inputWhatIfMinGain'); if (g.value === '') g.value = String(WHATIF_MIN_GAIN_PCT); } // the default lives in minGain.mjs only
+    whatIf.sure = whatIfMakeSure(document.getElementById('whatIfSure'), whatIfT); // 99 % until it is moved (howSure.mjs)
     whatIfAttachTips(document.getElementById('whatIfModal')); // every help mark of the window: one tooltip over everything (tip.mjs)
     // Strings are read when the window opens (the button shows only once they are loaded: whatIfShowButton).
     document.getElementById('whatIfModal').addEventListener('show.bs.modal', () => {

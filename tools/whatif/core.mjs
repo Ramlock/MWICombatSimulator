@@ -246,7 +246,7 @@ export async function main(settings, seams) {
     // ---- Progress (delivery design section 3): the stage, candidates left, runs of the current batch, seconds per run
     // measured, and the batch's time left from the measured core-seconds per sim hour. The batch is one stage (the
     // screen, a halving, a greedy step, the confirmation); later stages are not in etaSeconds (etaScope: 'stage').
-    const progress = { stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null, etaScope: 'stage', elapsedSeconds: 0 };
+    const progress = { coverage, stage: 'start', candidatesLeft: null, runsDone: 0, runsPlanned: 0, secondsPerRun: null, etaSeconds: null, etaScope: 'stage', elapsedSeconds: 0 };
     let batch = { hoursLeft: 0, wall: 0, done: 0 };
     // The runs of the pick checks, counted as distinct runs (a run is one arm on one seed; a run counted once is never counted again, a
     // cached run is done when it is counted): planned never drops and done never exceeds it. Shown as the part "Confirming the picks".

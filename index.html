@@ -69,6 +69,13 @@
         .whatif-weak td { color: #999 !important; }
         .whatif-warn { color: #b07800; }
         .whatif-dim { color: #888; }
+        /* The "How sure" slider: a mark under the track at every stop, in line with the thumb (1rem wide) there */
+        .whatif-sure-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .5rem; margin-top: .35rem; } .whatif-sure-head .whatif-help { margin-left: -.2rem; }
+        .whatif-sure .form-range { display: block; margin: 0; }
+        .whatif-sure-marks { position: relative; height: 1.5rem; font-size: .72rem; color: #888; }
+        .whatif-sure-marks span { position: absolute; top: 0; left: calc(.5rem + (100% - 1rem) * var(--at)); transform: translateX(-50%); padding-top: .3rem; line-height: 1.2; cursor: pointer; }
+        .whatif-sure-marks span::before { content: ""; position: absolute; top: 0; left: 50%; height: .28rem; border-left: 1px solid #6c757d; }
+        .whatif-sure-marks .whatif-sure-usual { color: #dee2e6; } .whatif-sure-marks .whatif-sure-usual::before { border-left: 2px solid #adb5bd; } .whatif-sure-marks .whatif-sure-on { color: #fff; font-weight: 700; }
         .whatif-table tr.whatif-rough > td { color: #888; } /* a rough figure: few runs, or none yet */
         .whatif-chart-stage { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .5rem; }
         .whatif-chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .15rem; }
@@ -2195,6 +2202,12 @@
                                 <div class="row g-1">
                                     <label for="inputWhatIfMinGain" class="col-7 col-form-label col-form-label-sm"><span data-i18n="common:whatIf.minGainPct">Smallest gain worth showing (% of the buyer's own profit per day)</span><span class="whatif-help" tabindex="0" data-whatif-tip="minGainPctTip">?</span></label>
                                     <div class="col-5"><input id="inputWhatIfMinGain" type="text" inputmode="decimal" value="" class="form-control form-control-sm"></div>
+                                </div>
+                                <!-- How sure the search must be (src/whatif/howSure.mjs fills the marks, the level and the time) -->
+                                <div id="whatIfSure" class="whatif-sure">
+                                    <div class="whatif-sure-head"><label for="inputWhatIfSure"><span data-i18n="common:whatIf.sure.label">How sure</span></label><span class="whatif-help" tabindex="0" data-whatif-tip="sure.tip">?</span><b data-sure-value>99 %</b><span class="small text-secondary" data-sure-time></span></div>
+                                    <input id="inputWhatIfSure" type="range" class="form-range">
+                                    <div class="whatif-sure-marks" aria-hidden="true"></div>
                                 </div>
                             </div>
                             <div class="whatif-sec">

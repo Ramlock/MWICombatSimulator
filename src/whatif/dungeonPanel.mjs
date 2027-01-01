@@ -53,7 +53,7 @@ export function dungeonChips(result, t, names = null) {
     const one = (key, k, v, tip, cls = '') => `<span data-dungeon="${key}">${chip(`<span class="whatif-chip-k">${esc(k)}</span> ${v}`, cls, esc(tip))}</span>`;
     const coin = (f) => { const p = perPlayer(f, n); return p ? plainFig(p.v, p.pm) : '—'; };
     const base = zero ? d.profitTokensZeroPerDay : d.profitPerDay, other = zero ? d.profitPerDay : d.profitTokensZeroPerDay;
-    const range = t('dungeon.rangeTip', { pct: Math.round((d.coverage ?? 0.99) * 100), hours: Math.round(d.simHours) });
+    const range = t('dungeon.rangeTip', { pct: Number((100 * (d.coverage ?? 0.99)).toFixed(4)), hours: Math.round(d.simHours) });
     const trades = Object.entries(d.perRun.tokens ?? {}).map(([h, x]) => (x.trade ? t('dungeon.trade', { token: itemName(names)(h), item: itemName(names)(x.trade.itemHrid), count: x.trade.count }) : t('dungeon.noTrade', { token: itemName(names)(h) })));
     return [
         one('profit', t('result.baseProfit'), coin(base), t(zero ? 'dungeon.profitZeroTip' : 'dungeon.profitTip') + ' ' + range),

@@ -11,6 +11,7 @@ import { isMarketplace } from '../marketplace.mjs';
 import { guildLevels } from '../guildLevels.mjs';
 import { paybackDays, paybackUnit, HORIZON_DAYS } from './payback.mjs';
 import { FIGURE_MIN_SEEDS, figureSeeds, hasFigure, isRough } from './figure.mjs';
+import { marginOf, withRanges, coverageOf } from '../../tools/whatif/margin.mjs'; // the one ±
 import { LOADOUT_BOX_TICKED, isLoadoutStage, isLoadoutPart, loadoutStageLabel, partLabel, partTip, partBits, partButtonTips, loadoutText, renderLoadoutRounds, renderLoadouts } from './loadoutPanel.mjs'; // the ability loadout search's blocks
 import { hasBuyer, isDungeonGoal, goalKey, goalOf, byWave, runsHtml, dungeonChips, failingBlock, runLine, stepHead, stepCells, refusedBlock } from './dungeonPanel.mjs'; // a dungeon's parts of the result
 
@@ -50,18 +51,20 @@ export const API = {
     rounds: (id) => '/api/results/' + encodeURIComponent(id) + '/rounds',
 };
 
+// A level as it is written everywhere: "99.9 %" from 0.999.
+export const sureText = (coverage) => Number((coverage * 100).toFixed(4)) + ' %';
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? numberHtml(v) : '—');
 const plainNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? formatNumber(v) : '—'); // a number as plain text, for a title attribute (no markup)
 const upper = (row) => row?.costBound === 'upper';
-// A figure is read as "no change" (a player is not used to error margins) when it is strictly inside one error, or smaller than
+// A figure is read as "no change" (a player is not used to error margins) when its range reaches past 0 (strictly inside its ±), or smaller than
 // `floor` (the size floor: result.basePerUser / 10000, worked out once in renderResult and passed down; null = no floor). The word
 // replaces the value and its error, so they never show on different scales; the real value ("+288K ± 242K") is its hover title.
-// Exactly one error shows the number. This is the one helper for the rule: every place that shows a value with its error goes through it.
-const isNoChange = (v, se, floor) => Number.isFinite(v) && ((Number.isFinite(se) && Math.abs(v) < se) || (Number.isFinite(floor) && Math.abs(v) < floor));
+// Exactly its ± shows the number. Every ± here is the range at the search's level, by the runs the figure has (tools/whatif/margin.mjs withRanges, the one place), never one error. This is the one helper for the rule: every place that shows a value with its error goes through it.
+const isNoChange = (v, half, floor) => Number.isFinite(v) && ((Number.isFinite(half) && Math.abs(v) < half) || (Number.isFinite(floor) && Math.abs(v) < floor));
 const signedPlain = (v) => (v > 0 ? '+' : '') + formatNumber(v);
-const realValue = (v, se) => signedPlain(v) + (Number.isFinite(se) ? ' ± ' + formatNumber(se) : '');
-const noChange = (v, se, t) => `<span title="${esc(realValue(v, se))}">${esc(t('result.noChange'))}</span>`;
+const realValue = (v, half) => signedPlain(v) + (Number.isFinite(half) ? ' ± ' + formatNumber(half) : '');
+const noChange = (v, half, t) => `<span title="${esc(realValue(v, half))}">${esc(t('result.noChange'))}</span>`;
 // Precision follows the error: a figure is written with no digit finer than its ± supports (the ± itself to its leading two digits), so a
 // figure never reads "-2,118 ± 337k". `half`: the ± (the error, or half a range, which is symmetric: a t range around the figure). The one
 // helper every figure with an error goes through, in the rounds table, the Best tables and the Each change alone table.
@@ -73,12 +76,12 @@ export function fit(v, half) {
 // A margin to its leading two digits, rounded up: beside a figure that is written in full (-5,000), 17,033 reads 18,000.
 const fitUp = (half) => { const f = fit(half, half); return f >= half ? f : f + 10 ** (Math.floor(Math.log10(half)) - 1); };
 // The margin (±) beside a figure is written in the figure's own unit and decimals as it is displayed (`shown`, after fit), rounded UP from the
-// raw error `raw` (a margin is never written smaller than it is): 2,293k ± 7,500 reads "2,293k ± 8k", 303k ± 300 reads "303k ± 1k". A margin of 0
+// raw error `raw` (a margin is never written smaller than it is), to two digits at most: 2,293k ± 7,500 reads "2,293k ± 8k", 303k ± 300 reads "303k ± 1k", -6,100 ± 3,996 reads "-6,100 ± 4,000". A margin of 0
 // or none has no unit to round up in: it reads as the plain number. The one helper every ± in the window goes through (html and plain text);
 // the hover titles keep the full figures. The html span carries its unit (data-scale) so the ISO toggle and the column pass keep it.
 const marginOptions = (shown) => { const u = unitOf(shown); return { scale: u.base, decimals: u.decimals }; };
-const marginHtml = (shown, raw) => (raw > 0 ? numberHtml(raw, '', marginOptions(shown)) : num(raw));
-export const marginText = (shown, raw) => (raw > 0 ? formatNumber(raw, { ...marginOptions(shown), up: true }) : formatNumber(raw));
+const marginHtml = (shown, raw) => (raw > 0 ? numberHtml(fitUp(raw), '', marginOptions(shown)) : num(raw));
+export const marginText = (shown, raw) => (raw > 0 ? formatNumber(fitUp(raw), { ...marginOptions(shown), up: true }) : formatNumber(raw));
 // Half the width of a range [low, high] (the ± of a t range), null without one.
 export const halfOf = (low, high) => (Number.isFinite(low) && Number.isFinite(high) ? (high - low) / 2 : null);
 // The parts of "<figure> ± <error>": { main, err, zero }. A figure whose range reaches 0 (|v| <= ±) reads "≈ 0"; no error known (one run): the
@@ -107,21 +110,21 @@ function figCell(html, t, seeds = null) {
 export const pmCell = (v, half, t, seeds = null) => figCell(pm(v, half), t, seeds);
 // A rough figure (figure.mjs isRough): the number and its ± as they are, never "≈ 0" (nearly every range reaches 0 that early), with no gain or loss colour; its row is greyed (whatif-rough).
 export const plainFig = (v, half) => roughFig(v, half); // the same for a figure that is no gain (dungeonPanel.mjs)
-const roughFig = (v, half) => (!Number.isFinite(v) ? '—' : half > 0 ? num(fit(v, half)) + ' ± ' + marginHtml(fit(v, half), fitUp(half)) : num(v));
+const roughFig = (v, half) => (!Number.isFinite(v) ? '—' : half > 0 ? num(fit(v, half)) + ' ± ' + marginHtml(fit(v, half), half) : num(v));
 const roughCell = (html) => `<td class="num">${html}</td>`;
-// One figure in a line of text: "no change", or "<value> ± <error>".
-const figure = (v, se, t, floor, waves = false) => (isNoChange(v, se, floor) ? noChange(v, se, t) : waves ? runsHtml({ v, pm: se }) : num(fit(v, se)) + ' ± ' + marginHtml(fit(v, se), se));
+// One figure in a line of text: "no change", or "<value> ± <range>" (the value alone with no range known: one run).
+const figure = (v, half, t, floor, waves = false) => (isNoChange(v, half, floor) ? noChange(v, half, t) : waves ? runsHtml({ v, pm: half }) : num(fit(v, half)) + (Number.isFinite(half) ? ' ± ' + marginHtml(fit(v, half), half) : ''));
 // One cell for a gain and its error, "<value> ± <error>": "no change" (the real value as title) when it reads as no change.
 // unit: the word after it ('' for none). waves: a gain in waves, written with the decimals its error has (5.00 ± 0.03; a Coin figure's own decimals would make it 5 ± 1).
-function gainCell(v, se, t, floor, unit = '', waves = false) {
-    if (isNoChange(v, se, floor)) return `<td class="num whatif-dim" title="${esc(realValue(v, se))}">${esc(t('result.noChange'))}</td>`;
+function gainCell(v, half, t, floor, unit = '', waves = false) {
+    if (isNoChange(v, half, floor)) return `<td class="num whatif-dim" title="${esc(realValue(v, half))}">${esc(t('result.noChange'))}</td>`;
     // A gain is green and a loss red (its minus sign says it too); the error after it is dim.
-    return `<td class="num ${v < 0 ? 'whatif-loss' : 'whatif-gain'}">${waves ? runsHtml({ v, pm: se }).replace(/ ± (.*)$/, '<span class="whatif-pm"> ± $1</span>') : num(fit(v, se)) + (Number.isFinite(se) ? '<span class="whatif-pm"> ± ' + marginHtml(fit(v, se), se) + '</span>' : '')}${unit}</td>`;
+    return `<td class="num ${v < 0 ? 'whatif-loss' : 'whatif-gain'}">${waves ? runsHtml({ v, pm: half }).replace(/ ± (.*)$/, '<span class="whatif-pm"> ± $1</span>') : num(fit(v, half)) + (Number.isFinite(half) ? '<span class="whatif-pm"> ± ' + marginHtml(fit(v, half), half) + '</span>' : '')}${unit}</td>`;
 }
 // What the waves ranked is in waves, which stand beside other rows' Coin: the word goes with the figure, and the Coin floor of "no change" does not apply.
 const waveUnit = (row, t) => (byWave(row) ? ' ' + esc(t('dungeon.waves')) : '');
 // A chosen change or filling shows its fresh reading (the optimizer's pick check: the same change measured again on fresh seeds
-// against what was chosen before it) in place of the search's own: [value, error] of a pair of fields from `fresh` when it has both,
+// against what was chosen before it) in place of the search's own: [value, ±] of a pair of fields (withRanges) from `fresh` when it has both,
 // else from `row` (an older result with no fresh reading, and a row that has none). Output only: every figure is a field.
 const reading = (fresh, row, valueKey, errorKey) => (Number.isFinite(fresh?.[valueKey]) && Number.isFinite(fresh?.[errorKey]) ? [fresh[valueKey], fresh[errorKey]] : [row[valueKey], row[errorKey]]);
 
@@ -194,7 +197,7 @@ export function noAbilityList(searched, tick) {
 // seals: the seals ticked on the page (seals.mjs sealsOf), sent only when at least one is.
 // tokens: how a dungeon's tokens are counted, sent only when they count as 0 ('zero').
 export const COMMUNITY_LEVEL = 20;
-export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass, seals, cowbells, tokens }) {
+export function searchBody({ slots, players, goal, budgets, levers, zone, tier, marketplace, exports, maxPayback, shrineCap, minGainPct, rules, comDrop, comExp, mooPass, seals, cowbells, tokens, sure }) {
     const setups = pageSetups(slots);
     const options = {};
     if (zone) options.zone = zone;
@@ -221,6 +224,8 @@ export function searchBody({ slots, players, goal, budgets, levers, zone, tier, 
     // The smallest gain worth showing, in % of the buyer's own profit per day (src/whatif/minGain.mjs): sent as --min-gain-pct, the default too:
     // an older runner has another default of its own.
     if (Number.isFinite(minGainPct)) body.minGainPct = minGainPct;
+    // How sure the search must be, in % (src/whatif/howSure.mjs): always sent, 99 when the slider is untouched; a search with none keeps the levels from before it (tools/whatif/level.mjs).
+    if (Number.isFinite(sure)) body.sure = sure;
     // The guild's shrine levels, only with Shrines ticked (--shrine-cap): { <shrine slug>: level } for the filled fields (a shrine left empty =
     // the game's maximum, sent as nothing); a plain number (the older single field) stays one level for every shrine.
     const caps = shrineCapBody(shrineCap);
@@ -498,7 +503,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
     // A change a row names (the winner under check, one its check left out): the result's own wording (localizeDesc: the game's names in the page's
     // language), its player first.
     const whatHtml = (w) => (w ? `${w.player ? chip(esc(w.player)) + ' ' : ''}${arrowed(esc(localizeDesc(w.desc, names, w.player ? [w.player] : [], w.player)))}` : '');
-    const pm = (v, se) => (Number.isFinite(v) ? num(fit(v, se)) + ' ± ' + marginHtml(fit(v, se), se) : '—');
+    const coverage = Number.isFinite(p.coverage) ? p.coverage : undefined, pm = (v, f, key) => { const { half } = marginOf(f, key, { coverage }); return Number.isFinite(v) ? num(fit(v, half)) + (half === null ? '' : ' ± ' + marginHtml(fit(v, half), half)) : '—'; };
     // The search's own state decides what is drawn as running: a search that is stopped, done or failed has no part that runs, whatever the
     // last progress record says (the part that was running when it stopped is drawn halted, with the figures it had).
     const live = status.state === 'running';
@@ -560,7 +565,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         const opener = rowOpener(r, label, charts, t);
         // Stopped before it had a figure to open on.
         if (cls === 'halted' && charts && !opener) bits.push(`<span class="whatif-part-runs" data-no-chart>${esc(t('rows.halted'))}</span>`);
-        const failTip = failed.map((f) => plainOf(t('progress.leftOutTip', { change: whatHtml(f), ending: f.ending ? endingText(f, t, f.goal) : esc(t('progress.leftOutPlain')), gain: pm(f.gainPerUser, f.sePerUser), buyer: pm(f.buyerNet, f.buyerNetSe), seeds: num(f.seeds) }))).join('\n');
+        const failTip = failed.map((f) => plainOf(t('progress.leftOutTip', { change: whatHtml(f), ending: f.ending ? endingText(f, t, f.goal) : esc(t('progress.leftOutPlain')), gain: pm(f.gainPerUser, f, 'sePerUser'), buyer: pm(f.buyerNet, f, 'buyerNetSe'), seeds: num(f.seeds) }))).join('\n');
         const detail = bits.length ? `<td class="whatif-part-detail"><div class="whatif-part-detail-in" title="${esc(bits.map(plainOf).join(' · '))}">${bits.join('')}</div>${help(esc(failTip))}</td>` : '<td class="whatif-part-detail"></td>';
         return `<tr class="whatif-part whatif-part-${cls}${rounded ? ' whatif-part-race' : ''}" data-kind="${esc(r.kind)}" data-state="${cls}"${opener ? ` data-whatif-row="${esc(partStage(r))}"` : ''}><td class="whatif-part-mark">${mark}</td><td class="whatif-part-label">${opener}<b>${esc(label)}</b>${help(esc(labelTip))}</td><td>${st}</td>${round}${runs}${cell(r.simHours)}${cell(over ? null : rounded ? r.contending : left)}${cell(over ? null : r.paused)}${cell(r.dropped)}${pctCell}${detail}<td class="whatif-part-btns">${race ? stageButtons(t, r.acceptable, partKey(r), pressed, stopping, isLoadoutPart(r) ? partButtonTips(r) : undefined) : ''}</td></tr>${opener && charts.opened.includes(partStage(r)) ? openPart(partStage(r)) : ''}`;
     }).join('');
@@ -621,7 +626,7 @@ export function renderRounds(round, t, names = null, hours = null) {
             fig(t('rounds.paused'), `<span data-rounds="paused">${num(c.paused)}</span>`) + help(esc(t('rounds.pausedTip'))),
             // The leaders this race's check left out, by ending (round.candidates.leftOut), each count only when above 0.
             ...[['loss', 'outLoss'], ['small', 'outSmall'], ['unsure', 'outUnsure']].filter(([e]) => c.leftOut?.[e] > 0).map(([e, k]) => `<span data-rounds="out-${e}">${fig(t('rounds.' + k), num(c.leftOut[e]))}</span>` + help(esc(t('rounds.outTip')))),
-            fig(t('rounds.coverageK'), `${Math.round((round.coverage ?? 0) * 100)}%`),
+            fig(t('rounds.coverageK'), sureText(round.coverage ?? 0)),
         ]),
     ].join('');
     if (isLoadoutStage(round.stage)) return renderLoadoutRounds(round, t, names, head);
@@ -789,11 +794,11 @@ export function localizeDesc(desc, names, players = [], dropPlayer = null) {
 
 // The split of a player's confirmed gain: his share of the party's loot gain plus the food and drink he saved (or spent more on).
 // `c.ownSuppliesByPlayer[p]` is the change in his own supplies spend (below 0 = saved); an older result has neither field: no note.
-// The loot share is the party's gain per user: when that reads as no change (inside its error `se`, or under `floor`) the note says so too.
-const supplyNote = (c, p, t, se, floor) => {
+// The loot share is the party's gain per user: when that reads as no change (inside its ± `half`, or under `floor`) the note says so too.
+const supplyNote = (c, p, t, half, floor) => {
     const loot = c?.sharedGainPerUser, own = c?.ownSuppliesByPlayer?.[p];
     if (!Number.isFinite(loot) || !Number.isFinite(own)) return '';
-    return help(esc(String(t(own <= 0 ? 'result.playerSplitSaved' : 'result.playerSplitMore', { loot: isNoChange(loot, se, floor) ? t('result.noChange') + ' (' + realValue(loot, se) + ')' : num(loot), amount: num(Math.abs(own)) })).replace(/<[^>]+>/g, '')));
+    return help(esc(String(t(own <= 0 ? 'result.playerSplitSaved' : 'result.playerSplitMore', { loot: isNoChange(loot, half, floor) ? t('result.noChange') + ' (' + realValue(loot, half) + ')' : num(loot), amount: num(Math.abs(own)) })).replace(/<[^>]+>/g, '')));
 };
 // A cost cell: "≤" when the cost is only an upper bound.
 const costCell = (row) => (upper(row) ? '≤ ' : '') + num(row.cost);
@@ -830,9 +835,9 @@ const paybackCell = (row, t, gain = null, floor = null) => {
 const hasSplit = (row) => Number.isFinite(row?.sharedGainPerUser);
 // withFresh: a chosen change, whose row shows its fresh reading.
 function gainCells(row, goalExp, t, floor, withFresh = false) {
-    const f = withFresh ? row.fresh : null, [gain, gainSe] = reading(f, row, 'gainPerUser', 'sePerUser'), [net, netSe] = reading(row.members ? null : f, row, 'buyerNet', 'buyerNetSe'); // a set: the buyer its payback is (row.payer), never the fresh reading's weakest
-    if (byWave(row)) return gainCell(gain, gainSe, t, null, waveUnit(row, t), true) + '<td class="num">—</td>';
-    return gainCell(gain, gainSe, t, floor) + (!goalExp && Number.isFinite(net) ? gainCell(net, netSe, t, floor) : '<td class="num">—</td>');
+    const f = withFresh ? row.fresh : null, [gain, gainPm] = reading(f, row, 'gainPerUser', 'pmPerUser'), [net, netPm] = reading(row.members ? null : f, row, 'buyerNet', 'buyerNetPm'); // a set: the buyer its payback is (row.payer), never the fresh reading's weakest
+    if (byWave(row)) return gainCell(gain, gainPm, t, null, waveUnit(row, t), true) + '<td class="num">—</td>';
+    return gainCell(gain, gainPm, t, floor) + (!goalExp && Number.isFinite(net) ? gainCell(net, netPm, t, floor) : '<td class="num">—</td>');
 }
 // A shrine change's split (the row's shrineSplit, tools/whatif/levers/shrines.mjs): the Guild Tokens its levels require, and its Guild Credits
 // either bought as market items (Coin) or paid with spare tokens (how many). Html: the figures are numberHtml, as in the other figure texts (i18next does not escape).
@@ -875,7 +880,7 @@ const isTimeOnly = (s) => s.timeOnly === true || /^time/.test(String(s.costPath
 const buyerPayback = (row, goalExp, t, withFresh = false, floor = null) => {
     const f = withFresh ? row.fresh : null;
     const days = withFresh && !goalExp && !row.members ? paybackDays(row.cost, row.fresh?.buyerNet) : null; // a set carries its own payback (its payer's)
-    const net = reading(row.members ? null : f, row, 'buyerNet', 'buyerNetSe'), party = reading(f, row, 'gainPerUser', 'sePerUser');
+    const net = reading(row.members ? null : f, row, 'buyerNet', 'buyerNetPm'), party = reading(f, row, 'gainPerUser', 'pmPerUser');
     if (days !== null) return paybackCell({ payback: days, costBound: row.costBound, cost: row.cost }, t, net, floor);
     if (goalExp || !hasSplit(row)) return paybackCell(row, t, !goalExp && Number.isFinite(net[0]) ? net : party, floor);
     return paybackCell({ payback: row.paybackOwn, costBound: row.costBound, cost: row.cost }, t, net, floor);
@@ -919,6 +924,7 @@ const endedText = (t, n, skip) => skip ? t('result.endedByUserDuring', { n: n + 
 // The mark of a pick the user took with "Accept current winner": taken as it is, with no check on fresh runs (result.steps[] / result.best[kind][p] acceptedAsIs).
 const asIsMark = (t) => `<br><span class="whatif-dim small" data-accepted-as-is>${esc(t('result.acceptedAsIs'))}</span>`;
 export function bestBlock(result, t, names = null, running = false, floor = null) {
+    result = withRanges(result);
     const best = result?.best;
     if (!best) return '';
     const readingMin = result.rounds?.readingMin ?? 8;
@@ -953,12 +959,12 @@ export function bestBlock(result, t, names = null, running = false, floor = null
             else if (e.soFar) {
                 nums = pmCell(e.gainPerUser, halfOf(e.low, e.high), t, e.readingSeeds) + pmCell(e.buyerNet, halfOf(e.netLow, e.netHigh), t, e.readingSeeds);
             } else {
-                const [gain, gainSe] = reading(e.fresh, e, 'gainPerUser', 'sePerUser'), [net, netSe] = reading(e.fresh, e, 'buyerNet', 'buyerNetSe');
+                const [gain, gainPm] = reading(e.fresh, e, 'gainPerUser', 'pmPerUser'), [net, netPm] = reading(e.fresh, e, 'buyerNet', 'buyerNetPm');
                 const seeds = e.fresh?.seeds ?? e.readingSeeds;
-                nums = pmCell(gain, gainSe, t, seeds) + (Number.isFinite(net) ? pmCell(net, netSe, t, seeds) : '<td class="num">—</td>');
+                nums = pmCell(gain, gainPm, t, seeds) + (Number.isFinite(net) ? pmCell(net, netPm, t, seeds) : '<td class="num">—</td>');
                 // The two parts of the split add up to the buyer's gain beside them, so with a fresh reading both come from it (the search's own supplies figure is from other runs).
                 const own = Number.isFinite(e.fresh?.gainPerUser) && Number.isFinite(e.fresh?.buyerNet) ? e.fresh.gainPerUser - e.fresh.buyerNet : e.ownSuppliesPerDay;
-                if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: own } }, p, t, gainSe, floor);
+                if (Number.isFinite(net)) note = supplyNote({ sharedGainPerUser: gain, ownSuppliesByPlayer: { [p]: own } }, p, t, gainPm, floor);
             }
             return `<tr><td>${esc(p)}${e.acceptedAsIs ? asIsMark(t) : ''}</td>${cells}${nums}<td class="small">${note}</td></tr>`;
         });
@@ -1005,7 +1011,7 @@ function endingText(a, t, goal) {
 // The same as a chip with its tooltip (the result's "Why" column); an older result with no ending shows a dash.
 function endingChip(a, result, t) {
     if (!a.ending) return '—';
-    const tip = t('result.ending.' + a.ending + 'Tip', { z: num(result.z), pct: num(result.pickCheck?.minGainPct), seeds: num(a.fresh?.seeds) });
+    const tip = t('result.ending.' + a.ending + (a.ending === 'loss' && Number.isFinite(result.sure) ? 'TipSure' : 'Tip'), { sure: sureText(coverageOf(result)), z: num(result.z), pct: num(result.pickCheck?.minGainPct), seeds: num(a.fresh?.seeds) });
     return `<span data-ending="${esc(a.ending)}">${chip(endingText(a, t, goalOf(a, result)), '', esc(plainOf(tip)))}</span>`;
 }
 // A closed list: its fold line and the items (html of <li>s) hidden behind it. The over-budget, pays-back-too-slowly, left-out, not-confirmed and
@@ -1048,7 +1054,7 @@ export function soFarSteps(round, progress, steps = []) {
     return round.pools.flatMap((p) => p.leaders || [])
         .filter((l) => l.status !== 'refuted' && l.status !== 'near' && hasFigure(l) && Number(l.reading) > 0 && !taken.has(l.desc))
         .sort((a, b) => (Number(isRough(a)) - Number(isRough(b))) || (b.reading - a.reading))
-        .map((l) => ({ ...(isRough(l) ? { rough: true } : {}), player: l.player, desc: l.desc, gainPerUser: l.reading, sePerUser: halfOf(l.low, l.high), buyerNet: l.buyerNet, buyerNetSe: halfOf(l.netLow, l.netHigh), cost: l.cost, payback: l.payback, soFar: true, ...(byWave(round) ? { rankedBy: 'wave' } : {}) }));
+        .map((l) => ({ ...(isRough(l) ? { rough: true } : {}), player: l.player, desc: l.desc, gainPerUser: l.reading, pmPerUser: halfOf(l.low, l.high), buyerNet: l.buyerNet, buyerNetPm: halfOf(l.netLow, l.netHigh), cost: l.cost, payback: l.payback, soFar: true, ...(byWave(round) ? { rankedBy: 'wave' } : {}) }));
 }
 // soFar: the "so far" rows (soFarSteps), drawn under the chosen changes while the search runs.
 // ---- Every change, its last figure and why it went out (result.changes, saved by the search each round: rounds.mjs changeEntry) ----
@@ -1099,8 +1105,17 @@ function changesBlock(result, t, shown, td) {
     return closedList('ch.list', 'whatIfChanges', out, { n: rows.length }, t, head);
 }
 
+// How sure the result is: the level its search was made with; a search from before the setting names the two it used. And, for an older result that does not say how many runs some
+// figure rests on, that its ± is one plain error.
+const sureChips = (result, t) => {
+    if (!result.rounds && !result.oneError) return [];
+    const shown = sureText(coverageOf(result)), own = Number.isFinite(result.sure);
+    return [...(result.rounds ? [`<span data-sure>${chip(`<span class="whatif-chip-k">${esc(t('sure.label'))}</span> ${esc(shown)}`, '', esc(t(own ? 'sure.resultTip' : 'sure.oldTip', { sure: shown, z: formatNumber(result.z ?? 2) })))}</span>`] : []),
+        ...(result.oneError ? [`<span data-one-error>${chip(esc(t('sure.oneError')), 'whatif-chip-warn', esc(t('sure.oneErrorTip')))}</span>`] : [])];
+};
 export function renderResult(result, t, now = Date.now(), names = null, running = false, soFar = [], rows = false) {
     if (!result) return '';
+    result = withRanges(result);
     const L = [];
     // The top line: the running (or stopped) mark and the base profit share one row of chips, which wraps only when the width runs out; with no
     // answer drawn (a report still running, or a result with no confirmation) the left-out and stale-prices chips join it (topChips, below).
@@ -1114,6 +1129,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     if (inDungeon.length) topChips.push(...inDungeon);
     else if (base !== null) topChips.push(chip(`<span class="whatif-chip-k">${esc(t('result.baseProfit'))}</span> ${num(base)}`, '', esc(t('result.baseProfitTip'))));
     if (result.options?.cowbells === true) topChips.push(cowbellsChip(t));
+    if (!running || topChips.length > 1) topChips.push(...sureChips(result, t));
     const topAt = L.length;
     if (losesAtBase(result)) L.push(`<div class="mb-2 whatif-warn whatif-callout">${esc(t('result.baseLoses'))}</div>`);
     const prices = pricesLine(result, t, now);
@@ -1157,7 +1173,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
             const end = s.soFar ? `<td>${chip(esc(t('result.soFar')), 'whatif-st-running', esc(t('result.soFarRowTip')))}</td>`
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
             const num1 = `<td>${s.soFar ? '' : i + 1}</td>`, marks = `${s.acceptedAsIs ? asIsMark(t) : ''}${bookStep(s)}${mergedNote(s)}`;
-            const gains = s.rough ? roughCell(roughFig(s.gainPerUser, s.sePerUser) + waveUnit(s, t)) + roughCell(goalExp || byWave(s) ? '—' : roughFig(s.buyerNet, s.buyerNetSe)) : gainCells(s, goalExp, t, floor, true);
+            const gains = s.rough ? roughCell(roughFig(s.gainPerUser, s.pmPerUser) + waveUnit(s, t)) + roughCell(goalExp || byWave(s) ? '—' : roughFig(s.buyerNet, s.buyerNetPm)) : gainCells(s, goalExp, t, floor, true);
             const runs = stepCells(result, s, t);
             const pays = s.rough ? roughCell(paybackCell(s, t)) : paybackTd(s, goalExp, t, true, floor);
             if (Array.isArray(s.members) && s.members.length > 1) return setRows(s, { cls, num1, marks, gains: gains + runs, pays, end });
@@ -1167,7 +1183,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // sum on hover); what is the whole set's (its number, gains, payback and button) stands once beside the lines. On hover of a change: each member's own gain
         // (its marginal) and each buyer's payback.
         const setRows = (s, { cls, num1, marks, gains, pays, end }) => {
-            const tip = esc([t('result.setMarginals'), ...s.members.map((m) => `${localizeDesc(m.desc, names, [m.player, ...known], m.player)}: ${m.marginal ? `${plainNum(m.marginal.gainPerUser)} ± ${plainNum(m.marginal.sePerUser)}` : '—'}`),
+            const tip = esc([t('result.setMarginals'), ...s.members.map((m) => `${localizeDesc(m.desc, names, [m.player, ...known], m.player)}: ${m.marginal ? (Number.isFinite(m.marginal.pmPerUser) ? `${plainNum(fit(m.marginal.gainPerUser, m.marginal.pmPerUser))} ± ${marginText(fit(m.marginal.gainPerUser, m.marginal.pmPerUser), m.marginal.pmPerUser)}` : plainNum(m.marginal.gainPerUser)) : '—'}`),
                 ...(s.buyers && Object.keys(s.buyers).length > 1 ? Object.entries(s.buyers).map(([p, b]) => t('result.setBuyer', { who: p, net: plainNum(b.buyerNet), days: paybackText(b.payback, t, true) })) : [])].join(String.fromCharCode(10)));
             const who = [...new Set(s.members.map((m) => m.player))], of = who.map((p) => s.members.filter((m) => m.player === p)), n = s.members.length;
             const over = (html, rows) => (rows > 1 ? html.replace(/<td/g, `<td rowspan="${rows}"`) : html);
@@ -1195,16 +1211,16 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // With the per-player lines the party payback is dropped (each line has its own buyer's payback); an older result keeps it.
         const perPlayer = !goalExp && !!c.buyerByPlayer, waves = result.rankedBy?.result === 'wave'; // waves: the party still fails its tier with the changes, so the gain is how much further it gets
         const bound = (result.steps || []).some(upper) ? 'upper' : undefined;
-        if (!perPlayer) L.push(`<div class="mb-2">${esc(t(waves ? 'dungeon.confirmedWaves' : goalExp ? 'result.confirmed' : 'result.confirmedParty'))}: <b>${figure(c.gainPerUser, c.sePerUser, t, waves ? null : floor, waves)}</b> ${esc(t(waves ? 'dungeon.waves' : result.goal === 'runs' ? 'result.perHour' : 'result.perUserDay'))}, ` +
-            `${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}, ${esc(t('col.payback'))} ${paybackCell({ payback: confirmedPayback(c.payback), costBound: bound, cost: c.cost }, t, [c.gainPerUser, c.sePerUser], floor)}</div>`);
+        if (!perPlayer) L.push(`<div class="mb-2">${esc(t(waves ? 'dungeon.confirmedWaves' : goalExp ? 'result.confirmed' : 'result.confirmedParty'))}: <b>${figure(c.gainPerUser, c.pmPerUser, t, waves ? null : floor, waves)}</b> ${esc(t(waves ? 'dungeon.waves' : result.goal === 'runs' ? 'result.perHour' : 'result.perUserDay'))}, ` +
+            `${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}, ${esc(t('col.payback'))} ${paybackCell({ payback: confirmedPayback(c.payback), costBound: bound, cost: c.cost }, t, [c.gainPerUser, c.pmPerUser], floor)}</div>`);
         if (perPlayer) {
             // One table: Player, the buyer's gain per day and its error, the days he takes to pay back (a player who bought nothing, his running
             // spend exactly 0, has nothing to pay back: the free wording, not a dash), then the split note.
-            const party = `<tr data-confirm-row="party"><td>${esc(t('result.confirmedPartyRow'))}</td>${gainCell(c.gainPerUser, c.sePerUser, t, floor)}<td class="num">—</td><td class="small">${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}</td></tr>`;
+            const party = `<tr data-confirm-row="party"><td>${esc(t('result.confirmedPartyRow'))}</td>${gainCell(c.gainPerUser, c.pmPerUser, t, floor)}<td class="num">—</td><td class="small">${esc(t('col.cost'))} ${costCell({ cost: c.cost, costBound: bound })}</td></tr>`;
             const body = party + Object.entries(c.buyerByPlayer).map(([p, b]) => {
                 const free = c.runningSpend?.[p] === 0;
-                const payback = free ? esc(t('result.noCost')) : paybackCell({ payback: confirmedPayback(b.payback), costBound: bound }, t, [b.gain, b.se], floor);
-                return `<tr><td>${esc(p)}</td>${gainCell(b.gain, b.se, t, floor)}<td class="num${free ? ' whatif-free' : ''}">${payback}</td><td class="small">${supplyNote(c, p, t, c.sePerUser, floor)}</td></tr>`;
+                const payback = free ? esc(t('result.noCost')) : paybackCell({ payback: confirmedPayback(b.payback), costBound: bound }, t, [b.gain, b.pm], floor);
+                return `<tr><td>${esc(p)}</td>${gainCell(b.gain, b.pm, t, floor)}<td class="num${free ? ' whatif-free' : ''}">${payback}</td><td class="small">${supplyNote(c, p, t, c.pmPerUser, floor)}</td></tr>`;
             }).join('');
             L.push(`<table class="table table-sm whatif-table whatif-confirm" data-confirm="players"><thead><tr><th>${esc(t('col.player'))}</th><th class="num">${esc(t('result.gainPerDay'))}</th><th class="num">${esc(t('result.paysBackIn'))}</th><th></th></tr></thead><tbody>${body}</tbody></table>`);
         }
@@ -1298,8 +1314,8 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
             // Where it was left out: a greedy step, or the foods or the drinks stage (the optimizer's `kind`).
             // HTML: the step's figure is num() markup, so the two plain strings are escaped here and the whole goes into the chip as it is.
             const at = a.kind === 'food' ? esc(t('result.notConfirmedAtFood')) : a.kind === 'drink' ? esc(t('result.notConfirmedAtDrink')) : t('result.notConfirmedAtStep', { step: num(a.step) });
-            const buyer = Number.isFinite(f.buyerNet) && !goalExp && !byWave(a) ? figure(f.buyerNet, f.buyerNetSe, t, floor) : '—';
-            return `<tr>${td(esc(a.player))}${td(shown(a))}${td(chip(at, '', esc(t('result.' + key + 'Tip'))))}${td(why)}${td(figure(f.gainPerUser, f.sePerUser, t, byWave(a) ? null : floor, byWave(a)) + waveUnit(a, t), true)}${td(buyer, true)}</tr>`;
+            const buyer = Number.isFinite(f.buyerNet) && !goalExp && !byWave(a) ? figure(f.buyerNet, f.buyerNetPm, t, floor) : '—';
+            return `<tr>${td(esc(a.player))}${td(shown(a))}${td(chip(at, '', esc(t('result.' + key + 'Tip'))))}${td(why)}${td(figure(f.gainPerUser, f.pmPerUser, t, byWave(a) ? null : floor, byWave(a)) + waveUnit(a, t), true)}${td(buyer, true)}</tr>`;
         };
         const ncHead = [H.player, H.change, [t('progress.col.stage')], [t('result.endingCol')], [t(goalKey('col.partyGain', result.goal)), true], [t('col.buyerGain'), true]];
         // A change its check could not tell (ending 'unsure') was not refuted: it is listed apart, never with the loss and too-small ones.
