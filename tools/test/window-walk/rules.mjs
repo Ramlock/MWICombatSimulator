@@ -29,8 +29,8 @@ export function walkInPage(texts, sampleMs) {
     const openers = () => { const own = $$('#whatIfEarlierRows tr.whatif-part').filter(shown); return own.length ? own : shown(at('whatIfBack')) ? [] : rowEls(); };
     const opener = (tr) => $('[data-whatif-chart]', tr), expanded = (tr) => opener(tr)?.getAttribute('aria-expanded') === 'true', plain = (stage) => String(stage).replace(/ groups$/, '');
     const rowBut = (stage) => openers().map(opener).find((b) => b?.dataset.whatifChart === stage);
-    const blocks = (stage) => $$('#whatIfCharts .whatif-chart-stage, #whatIfMore .whatif-chart-stage').filter((e) => shown(e) && (stage === undefined || plain(e.dataset.stage) === stage));
-    const lists = (stage) => $$('#whatIfRounds [data-list-stage], #whatIfMore [data-list-stage]').filter((e) => shown(e) && (stage === undefined || e.dataset.listStage === stage));
+    const blocks = (stage) => $$('.whatif-chart-stage', modal()).filter((e) => shown(e) && (stage === undefined || plain(e.dataset.stage) === stage));
+    const lists = (stage) => $$('#whatIfRounds [data-list-stage], .whatif-chart-stage [data-list-stage]').filter((e) => shown(e) && (stage === undefined || e.dataset.listStage === stage));
     // A picture with something in it, or the words that say why its changes are not drawn (beside the switch to the figure that draws them).
     const drawn = (e) => $$('canvas', e).some((c) => shown(c) && window.Chart?.getChart(c)?.data.datasets.length > 0) || ($$('.whatif-chart-switch', e).some(shown) && $$('.whatif-chart-note', e).some((n) => shown(n) && /\d/.test(text(n))));
     // A part of which nothing could be measured (loadouts no one sells) says so in place of the picture; its list has the reasons.
@@ -60,6 +60,27 @@ export function walkInPage(texts, sampleMs) {
                 if (what === 'list' && list.filter((s) => s === stage).length > 1) tell(`the list of "${stage}" is on show twice`);
             }
             for (const stage of open) if (!opened(stage)) empty(`the row "${stage}" is open and shows no ${blocks(stage).some(drawn) ? 'list' : 'chart'}`);
+        },
+        // What an open row shows stands in the table directly after it, over the whole width, and a closed row has nothing there.
+        under(tell) {
+            const rows = openers(), say = lasts('under', 1000, tell);
+            for (const tr of rows) {
+                const stage = opener(tr)?.dataset.whatifChart, next = tr.nextElementSibling, part = next?.matches('.whatif-open-part') ? next : null;
+                if (!expanded(tr)) { if (part) say(`"${stage ?? tr.dataset.kind}" is closed and a part stands under its row`); continue; }
+                if (!part) { say(`"${stage}" is open and no part stands directly after its row`); continue; }
+                const out = [...blocks(stage), ...lists(stage)].filter((e) => !part.contains(e)).length, strange = [...blocks(), ...lists()].filter((e) => part.contains(e) && ![...blocks(stage), ...lists(stage)].includes(e)).length;
+                if (out || strange) say(`under "${stage}" ${out} of its own charts and lists are missing and ${strange} are of another row`);
+                const gap = part.getBoundingClientRect().top - tr.getBoundingClientRect().bottom, width = part.getBoundingClientRect().width - tr.getBoundingClientRect().width;
+                if (Math.abs(gap) > 2 || Math.abs(width) > 2) say(`the part of "${stage}" is ${Math.round(gap)} px from its row and ${Math.round(width)} px wider`);
+            }
+        },
+        // A row without rounds has its figures side by side, with no round axis.
+        sides(tell) {
+            const say = lasts('sides', 1000, tell);
+            for (const e of blocks().filter((x) => /^(base|confirmation|loadout party)/.test(x.dataset.stage))) for (const c of $$('canvas', e).filter(shown)) {
+                const x = globalThis.Chart?.getChart(c)?.options.scales.x;
+                if (x?.title.display) say(`the chart of "${e.dataset.stage}" has a round axis`);
+            }
         },
         // A row that ran opens its chart and list, or says in words why there are none; one that has not run opens nothing.
         opens(tell) {

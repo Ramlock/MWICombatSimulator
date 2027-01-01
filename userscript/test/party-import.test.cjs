@@ -103,7 +103,7 @@ function makePage(map, { screenSave } = {}) {
     ctx.getImportedGuildBuffs = (s) => { ctx.guildSeen = s.guildCombatBuffLevels ?? s.guildBuffs; return {}; };
     ctx.savePreviousPlayer = (id) => { ctx.saved.push(id); if (screenSave) ctx.playerDataMap[id] = screenSave; };
     vm.createContext(ctx);
-    vm.runInContext(renamedSrc + emptyDecl + importSrc + updateSrc, ctx);
+    vm.runInContext([renamedSrc, emptyDecl, importSrc, updateSrc].join('\n'), ctx);
     return { els, ctx, el };
 }
 const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));

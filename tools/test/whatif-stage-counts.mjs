@@ -30,7 +30,7 @@ async function search(name, sc, extra = { 'max-steps': 0 }, stopAt = (rec) => re
         await runSynthetic(sc, extra, {
             onRound: (rec, stop) => {
                 seq++;
-                if (rec.provisional) return;
+                if (rec.provisional || rec.part) return; // a part that is no race (the setup as it is, the final check) has no candidates to count
                 const c = rec.candidates;
                 rows.push({ kind: 'record', seq, stage: rec.stage, round: rec.round, total: c.total, contending: c.contending, paused: c.paused, dropped: c.refuted + c.out, near: c.near, refuted: c.refuted, out: c.out, locked: c.locked, pools: rec.pools.map((q) => ({ key: q.key, contending: q.contending, paused: q.paused })) });
                 if (stopAt(rec)) stop.requested = true;
