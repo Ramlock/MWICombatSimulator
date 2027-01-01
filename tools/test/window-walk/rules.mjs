@@ -177,9 +177,10 @@ export function walkInPage(texts, sampleMs) {
             const chip = $('#whatIfChips [data-round-chip="out"] b'), stage = $$('#whatIfCharts .whatif-chart-stage').filter(shown).pop()?.dataset.stage.replace(/ groups$/, '');
             if (!['stopped', 'done'].includes(state()) || !shown(chip) || !stage) return;
             const tr = rowEls().find((x) => stageOfRow(rowOf(x)) === stage);
-            // The chips are the last finished round's; a stage ended or stopped inside a round has ruled out more since.
+            // The chips are the last finished round's; a stage ended or stopped inside a round has ruled out more since, or fewer when a winner its check left out (the row names it)
+            // gave back the changes that only it had put out.
             const [ruled, said] = [tr?.children[8], chip].map((e) => Number(text(e)) || 0), inside = ['ended', 'halted', 'rounds'].includes(tr && phaseOf(tr)); // (a run of places: its search's row is asked for a moment after the badge)
-            if (tr && (inside ? said > ruled : said !== ruled)) say(`the chips over the chart of "${stage}" say ${text(chip)} ruled out, its row ${text(tr.children[8]) || 0}`);
+            if (tr && (inside ? said > ruled && !$('[data-left-out]', tr) : said !== ruled)) say(`the chips over the chart of "${stage}" say ${text(chip)} ruled out, its row ${text(tr.children[8]) || 0}`);
         },
         // The runs of a part never fall, whatever a stop, a resume or a reload does.
         runsFall(say) {
