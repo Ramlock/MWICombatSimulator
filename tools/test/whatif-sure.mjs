@@ -185,6 +185,13 @@ check('optimizer: the final confirmation block is unchanged (original base, seed
     let s5 = stub({ 'a+b|base': pass, 'a+b|b': pass, 'a+b|a': pass });
     r = await checkSet([A, B], s5.measure, { z, goal });
     check('set: every marginal passing keeps the whole set, each member\'s marginal reading kept', r.passed && key(r.set) === 'a+b' && r.marginals.size === 2 && r.marginals.get(A).buyerNet === 300);
+    // A member's own gain not decided at the set's seeds is measured on more of them, as a change checked alone is; before, it counted as failed there.
+    const unsure = { ...reading(1.5, 0), accepted: false }, asked = [];
+    r = await checkSet([A, B], async (v, ag, k) => { asked.push(key(v) + '|' + key(ag) + '#' + k); return { ...(ag.length && k < 48 ? unsure : pass), seeds: k }; }, { z, goal });
+    check('set: a member not decided at the set\'s seeds gets more seeds (16, 32, 48), and the whole set is kept once it passes', r.passed && key(r.set) === 'a+b' && asked.join() === 'a+b|base#16,a+b|b#16,a+b|b#32,a+b|b#48,a+b|a#16,a+b|a#32,a+b|a#48', asked.join());
+    asked.length = 0;
+    r = await checkSet([A, B], async (v, ag, k) => { asked.push(k); return { ...(ag.length ? unsure : pass), seeds: k }; }, { z, goal });
+    check('set: members never decided stop at the check\'s limit (64), and the set fails as unsure', !r.passed && r.ending === 'unsure' && r.left.length === 2 && Math.max(...asked) === 64, asked.join());
 }
 
 process.exit(failed ? 1 : 0);
