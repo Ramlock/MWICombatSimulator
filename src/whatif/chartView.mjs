@@ -60,8 +60,8 @@ const levelsPlugin = {
     },
 };
 
-// A caption for a figure with its range (the tooltip text): the page's number writer `format`.
-const tipOf = (t, format, round, value, low, high) => (Number.isFinite(low) && Number.isFinite(high)
+// A caption for a figure with its range (the tooltip text): the page's number writer `format`. `round`: null for a figure of a row without rounds.
+const tipOf = (t, format, round, value, low, high) => (round === null ? format(value) + (Number.isFinite(low) && Number.isFinite(high) ? ` [${format(low)}, ${format(high)}]` : '') : Number.isFinite(low) && Number.isFinite(high)
     ? t('chart.tipFigure', { value: format(value), low: format(low), high: format(high), round }) : t('chart.tipFigureOne', { value: format(value), round }));
 
 // The player's limit as levels: one amber dashed line with its value; in a pool of several players whose limits differ, one at the lowest and one at the highest, named once.
@@ -92,7 +92,7 @@ export function datasetsOf(model, { t, format, labelOf, layout }) {
         out.push({
             type: 'line', id: c.id, column: true, color: c.color, label: labelOf({ id: c.id, label: c.desc, player: c.player }), data: [{ x: layout.xs[i], y: c.value }], showLine: false, pointRadius: c.rough || c.near ? 4 : 3, pointHoverRadius: 5, pointHitRadius: 8, pointBorderWidth: c.rough ? 1.5 : c.near ? 2 : 1,
             borderColor: color, backgroundColor: color, pointBorderColor: c.near ? withAlpha(AMBER, dim ? 0.25 : 1) : color, pointBackgroundColor: c.rough ? BACK : color, errorBars: [Number.isFinite(c.low) && Number.isFinite(high) ? { low: c.low, high } : null], errorBarStyle: { color, width: 1.5, cap: 3, ...(c.rough ? { hollow: BACK, arrows: true } : {}) },
-            tips: [tipOf(t, format, model.latestRound, c.value, c.low, c.openHigh ? NaN : c.high)],
+            tips: [tipOf(t, format, model.sides ? null : model.latestRound, c.value, c.low, c.openHigh ? NaN : c.high)],
         });
     });
     return out;
@@ -145,7 +145,7 @@ export function createChartHost(container, opts) {
                 interaction: { mode: 'nearest', intersect: true },
                 layout: { padding: { right: 6 } },
                 plugins: { legend: { display: false }, tooltip: { callbacks: { title: (items) => items[0]?.dataset.label ?? '', label: (item) => item.dataset.tips?.[item.dataIndex] ?? '' } } },
-                scales: { x: { type: 'linear', ...darkAxis({ title: t('chart.round') }), ticks: { color: THEME.text, precision: 0, callback: (v) => (Number.isInteger(v) && v <= (block.xMax ?? Infinity) ? v : '') } }, y: darkAxis({}) },
+                scales: { x: { type: 'linear', ...darkAxis({ title: t('chart.round') }), ticks: { color: THEME.text, precision: 0, callback: (v) => (block.names ? block.names[v - 1] ?? '' : Number.isInteger(v) && v <= (block.xMax ?? Infinity) ? v : '') } }, y: darkAxis({}) },
                 onHover: (event, els) => {
                     const id = els.length ? block.chart.data.datasets[els[0].datasetIndex]?.id ?? null : null;
                     event.native?.target && (event.native.target.style.cursor = id ? 'pointer' : 'default');
@@ -179,7 +179,7 @@ export function createChartHost(container, opts) {
         block.xMax = model.xMax; // read by the x axis' tick labels (also while the chart is being built)
         if (!block.chart) build(block);
         const payback = model.better === 'lower', format = payback ? opts.formatPayback : opts.format; // a paid pool's figures are paybacks (days)
-        const chart = block.chart, plotPx = Math.max((box.clientWidth || 800) - 70, 200), layout = columnLayout(model.column.length, plotPx, model.xMin, model.xMax);
+        const chart = block.chart, plotPx = Math.max((box.clientWidth || 800) - 70, 200), sides = !!model.sides, layout = sides ? { xs: model.column.map((_, i) => i + 1), sepX: NaN, xEnd: model.xMax } : columnLayout(model.column.length, plotPx, model.xMin, model.xMax);
         const colored = model.column.filter((c) => Number.isFinite(c.value)).length;
         chart.$view = {
             xMax: model.xMax, sepX: colored ? layout.sepX : NaN, pulse: new Set(model.column.filter((c) => c.pulse).map((c) => c.id)),
@@ -189,10 +189,14 @@ export function createChartHost(container, opts) {
                 ...limitLevels(model.limit, t, format),
             ],
         };
+        // Under each figure of a row without rounds: its name, then the figure with its range, rounded for show (the tooltip has it whole).
+        const short = (v) => format(Number(v.toPrecision(3)));
+        block.names = sides ? model.column.map((c) => [labelOf({ id: c.id, label: c.desc, player: c.player }), ...(Number.isFinite(c.value) ? [short(c.value) + (Number.isFinite(c.low) && Number.isFinite(c.high) ? ` [${short(c.low)}, ${short(c.high)}]` : '')] : [])]) : null;
         chart.data.datasets = datasetsOf(model, { t, format, labelOf, layout });
         const x = chart.options.scales.x, y = chart.options.scales.y;
         x.min = model.xMin; x.max = colored ? layout.xEnd : model.xMax;
-        x.title = { display: true, text: t('chart.round'), color: THEME.text }; // renewed on every draw, as the y title is: a language change redraws the chart
+        x.title = { display: !pool.part, text: t('chart.round'), color: THEME.text }; // renewed on every draw, as the y title is: a language change redraws the chart
+        x.afterBuildTicks = pool.part ? (axis) => { axis.ticks = (block.names ?? []).map((_, i) => ({ value: i + 1 })); } : undefined; x.ticks.autoSkip = !pool.part;
         x.ticks.stepSize = Math.max(1, Math.ceil((model.xMax - model.xMin) / 12)); x.ticks.includeBounds = false; // a tick per round (or every few), none at the column's odd end
         const title = (payback ? t('chart.paybackUp', { col: t('rounds.col.payback') }) : t({ buyerNet: 'col.buyerGain', behind: 'rows.behind', gain: 'rows.gain', figure: 'rows.figure' }[model.col] ?? 'col.partyGain'));
         const next = { min: model.axis.min, max: model.axis.max };
@@ -252,9 +256,9 @@ export function createChartHost(container, opts) {
     }
 
     return {
-        // history: buildHistory's result. ctx: { running (the stage name that runs now, or null), ended (stage name -> true when the stage has ended), flying (candidate ids with a run in flight), endedByUser (result.endedByUser), show (stage name -> whether its chart is on screen, shownCharts; left out: all), around (stage name -> { before, after }, nodes drawn over and under its charts, after may be left out; left out: none) }.
+        // history: buildHistory's result. ctx: { running (the stage name that runs now, or null), ended (stage name -> true when the stage has ended), flying (candidate ids with a run in flight), endedByUser (result.endedByUser), show (stage name -> whether its chart is on screen, shownCharts; left out: all), place (stage name -> the element its charts stand in, or null for the container; left out: the container), around (stage name -> { before, after }, nodes drawn over and under its charts, after may be left out; left out: none) }.
         update(history, ctx = {}) {
-            const flying = new Set(ctx.flying || []), wanted = new Set(), order = [];
+            const flying = new Set(ctx.flying || []), wanted = new Set(), homes = new Map([[container, []]]);
             const rows = history.stages.map((s) => ({ ...s, note: null }));
             // A stage the user ended before its first round finished has no rounds: its note stands where its chart would, no canvas.
             for (const [stage, n] of Object.entries(ctx.endedByUser || {})) if (n === 0 && !rows.some((s) => s.stage === stage)) rows.push({ stage, pools: [], rounds: 0, firstLook: false, note: t('chart.noRounds', { stage: opts.stageLabel(stage) }) });
@@ -266,7 +270,9 @@ export function createChartHost(container, opts) {
                 head.replaceChildren(); const b = document.createElement('b'); b.textContent = opts.stageLabel(s.stage); head.append(b);
                 if (!s.part) head.append(' · ' + (s.rounds ? t(s.rounds === 1 ? 'chart.roundsOne' : 'chart.rounds', { n: s.rounds }) : '') + (running ? (s.rounds ? ' · ' : '') + t('chart.running') : ''));
                 if (s.note) { head.textContent = s.note; head.className = 'whatif-chart-stagehead small whatif-dim'; } else head.className = 'whatif-chart-stagehead small';
-                wanted.add(s.stage); order.push(stageEl);
+                wanted.add(s.stage);
+                const home = ctx.place?.(s.stage) ?? container;
+                homes.set(home, [...(homes.get(home) ?? []), stageEl]);
                 const around = ctx.around?.(s.stage); // { before, after }: the row's chips and its list, for a row whose list stands with its chart
                 const kids = [head, ...(around ? [around.before] : [])];
                 for (const pool of s.pools) {
@@ -282,7 +288,7 @@ export function createChartHost(container, opts) {
                 if (around?.after) kids.push(around.after);
                 setChildren(stageEl, kids);
             }
-            setChildren(container, order);
+            for (const [home, els] of homes) setChildren(home, els);
             for (const [stage, el] of [...stages]) if (!wanted.has(stage)) { el.remove(); stages.delete(stage); }
             for (const block of [...blocks.values()]) if (!wanted.has(block.id)) dropBlock(block);
         },

@@ -74,7 +74,7 @@ export function columnLayout(count, plotPx, xMin, xMax) {
 }
 
 // One pool's chart. `opts.hover`: the candidate id under the mouse (its line is isolated and gets a band), `opts.flying`: the ids of the candidates with a run in flight.
-// mode: 'empty' (no leader has a figure: nothing to draw, or the bare frame at EMPTY_AXIS while figures are still to come), 'bars' (only the right-edge column: no line has two points yet, the first look and the first rounds) or 'lines'.
+// mode: 'empty' (no leader has a figure: nothing to draw, or the bare frame at EMPTY_AXIS while figures are still to come), 'bars' (only the right-edge column: no line has two points yet, the first look and the first rounds; `sides`: the figures of a row without rounds, side by side) or 'lines'.
 // datasets: one per line, the worst drawn first so the best are on top: { id, label, data: [{ x: round, y }], color, width, dim (another line is hovered), out (not among the
 //   latest leaders: grey and dashed), dashTo (per point: the segment into it is dashed: an aside or a gap), band: [null | { low, high }] (only for the top lines and the hovered one, and never at a rough figure) }.
 // column: the latest round's leaders in the table's order: { id, rank, prev, color, value, low, high, openHigh, aside, rough (a hollow mark), near (stopped at the run limit: an outlined mark), pulse }.
@@ -87,6 +87,8 @@ export function poolModel(pool, opts = {}) {
     base.xMin = first; base.xMax = last > first ? last : first + 1;
     const lineOf = new Map(pool.lines.map((l) => [l.id, l]));
     base.column = pool.latest.map((l) => ({ id: l.id, desc: lineOf.get(l.id)?.desc ?? null, player: lineOf.get(l.id)?.player ?? pool.player, rank: l.rank, prev: l.prev, color: l.aside || l.rough ? GREY : rankColor(l.rank, total), value: l.value, low: l.low, high: l.high, openHigh: l.openHigh, aside: l.aside, rough: !!l.rough, near: !!l.near, pulse: flying.has(l.id) }));
+    // A row without rounds: its figures side by side, each at its own place (1, 2, ...) under its name.
+    if (pool.part) return { ...base, mode: 'bars', sides: true, xMin: 0.5, xMax: total + 0.5 };
     const drawn = pool.lines.filter((l) => l.points.length > 1 || l.inLatest);
     const lines = drawn.some((l) => l.points.length > 1);
     const order = [...drawn].sort((a, b) => (a.inLatest === b.inLatest ? (b.rank ?? 0) - (a.rank ?? 0) : a.inLatest ? 1 : -1));

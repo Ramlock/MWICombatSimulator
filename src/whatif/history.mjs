@@ -60,7 +60,7 @@ function pointOf(row, round, cols) {
     return { round, value, low: Number.isFinite(low) ? low : null, high: Number.isFinite(high) ? high : null, openHigh, seeds: figureSeeds(row) ?? null, aside: row.status === 'paused', rough: isRough(row) };
 }
 
-// stages: [{ stage, rounds, pools: [{ key, player, kind, col, paid, noPayback, better, limit, lines, toBeat, latest, latestRound }] }]
+// stages: [{ stage, rounds, pools: [{ key, player, kind, col, paid, noPayback, better, limit, lines, toBeat, latest, latestRound, part (of a row without rounds: its figures side by side) }] }]
 //   lines: one per candidate that was among the pool's leaders in some round: { id, desc, player, points: [{ round, value, low, high, openHigh, seeds, aside, rough }],
 //          rank (1-based in the latest round, null when not among its leaders), inLatest, lastRound }; the points are the rounds where the candidate had a figure.
 //   col: the column drawn; paid: the table is sorted by payback, so `paidCol` picked it (the ranks stay the table's); noPayback: the latest leaders with a figure and no payback, on a payback chart.
@@ -76,7 +76,7 @@ export function buildHistory(records, { firstLook = null, paidCol = PAID_COLS[0]
         const keys = [];
         for (const r of recs) for (const p of r.pools) if (!keys.includes(p.key)) keys.push(p.key);
         const last = recs[recs.length - 1];
-        return { stage, ...(last.part ? { part: true } : {}), rounds: last.round, firstRound: recs[0].round, lastRound: last.round, firstLook: false, pools: keys.map((key) => poolHistory(key, recs, paidCol, stage !== running)) };
+        return { stage, ...(last.part ? { part: true } : {}), rounds: last.round, firstRound: recs[0].round, lastRound: last.round, firstLook: false, pools: keys.map((key) => ({ ...poolHistory(key, recs, paidCol, stage !== running), ...(last.part ? { part: true } : {}) })) };
     });
     if (firstLook && firstLook.provisional === true && typeof firstLook.stage === 'string' && Array.isArray(firstLook.pools) && !stages.some((s) => s.stage === firstLook.stage)) {
         stages.push({ stage: firstLook.stage, rounds: 0, firstRound: firstLook.round, lastRound: 0, firstLook: true, pools: firstLook.pools.map((p) => poolHistory(p.key, [{ ...firstLook, provisional: false }], paidCol)) });
