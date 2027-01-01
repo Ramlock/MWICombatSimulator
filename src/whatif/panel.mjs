@@ -476,12 +476,13 @@ export function rowLabel(r, t) {
 // parts, each "a -> b" and joined by ", " like a shrine row's all five, splits each part, so no raw "->" is left).
 const chip = (html, cls = '', tip = '') => `<span class="whatif-chip${cls ? ' ' + cls : ''}"${tip ? ` title="${tip}"` : ''}>${html}</span>`;
 const help = (tip) => (tip ? `<span class="whatif-help" tabindex="0" data-tip="${tip}">?</span>` : '');
-// A books or switch row's marks (its `book`: mark, knee, to, upTo; docs/codebase/payback.md): "not even" with the knee's levels, "evenness
-// assumed", and "up to N" when the gain's range leaves levels unsettled. Html, each mark a chip after the change (empty for any other row).
+// A books or switch row's marks (its `book`: mark, knee, to, upTo, byBudget; docs/codebase/payback.md): "not even" with the knee's levels, "evenness
+// assumed", "held by the budget" when it stops at fewer levels than its gain is worth, and "up to N" when the gain's range leaves levels unsettled. Html, each mark a chip after the change (empty for any other row).
 const bookMarks = (b, t) => (!b ? '' : [
     b.mark === 'notEven' && b.knee ? chip(esc(t('books.notEven', { from: b.knee.from, to: b.knee.to })), 'whatif-chip-warn', esc(t('books.notEvenTip', { from: b.knee.from, to: b.knee.to }))) : '',
     b.mark === 'assumed' ? chip(esc(t('books.assumed')), '', esc(t('books.assumedTip'))) : '',
-    b.upTo > b.to ? chip(esc(t('books.upTo', { n: b.upTo })), '', esc(t('books.upToTip', { n: b.upTo }))) : '',
+    b.byBudget ? chip(esc(t('books.byBudget')), 'whatif-chip-warn', esc(t('books.byBudgetTip', { n: b.byBudget, to: b.to }))) : '',
+    b.upTo > (b.byBudget ?? b.to) ? chip(esc(t('books.upTo', { n: b.upTo })), '', esc(t('books.upToTip', { n: b.upTo }))) : '',
 ].filter(Boolean).map((h) => ' ' + h).join(''));
 // A charm row's marks: for each skill it moves, the whole levels ahead (or behind) by the end of the days looked at, what one is worth a day on hover. A week of MooPass is
 // ahead by a part of a level only; its row also says who the buff is for when nothing told the search what kind of character this is (kindUnknown).

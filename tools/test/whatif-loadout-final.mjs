@@ -4,11 +4,13 @@
 // limit, a character with no list of learned abilities, books bought before the loadout, stop and resume. Made-up players only.
 // Usage: node tools/test/run-tests.mjs whatif-loadout-final.mjs        Exit code 0 on pass, 1 on fail.
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
+import { readFileSync } from 'node:fs';
 import { scenarioOf, search, PARTY, SLASH, SPECIALS, A, name, createCheck, say } from './synthetic/loadout-scenario.mjs';
 import { breakEven, worthIt, leadDays, payback } from '../../src/whatif/payback.mjs';
 import { bestOf, batched, finalCheck } from '../whatif/loadoutfinal.mjs';
+import { optionsOf, stepsOf } from '../whatif/loadoutparty.mjs';
 import { precisions } from '../whatif/ladder.mjs';
-import { BOOK_OF, XP, ownedAbilities } from '../whatif/levers/houses.mjs';
+import { BOOK_OF, XP, ownedAbilities, booksChange } from '../whatif/levers/houses.mjs';
 import { renderResult } from '../../src/whatif/panel.mjs';
 
 const { check, end } = createCheck();
@@ -113,6 +115,12 @@ const GOOD = WORTH({ precision: { day1: 20000, per: 6000 }, maim: { day1: 10000,
     // A budget under one book (0 is no limit): no book can be bought, and a loadout that needs one says so. A payback limit shorter than the best one's: it is not bought.
     const poor = (await search(sc, { ...TINY, budgets: 'Sword=1000', maxSteps: 2 })).result, px = poor.loadout.Sword.final;
     check(!poor.steps.some((x) => x.cost > 0) && px.some((x) => x.notTaken === 'overBudget') && px.every((x) => x.cost === 0 || !x.step), 'a budget under one book: a loadout that takes books is over the budget', px.map(plain).join(' '));
+    // A budget of a part of the best one's books: a loadout is bought at the levels it pays for, and every figure is that of those levels.
+    const some = Math.round(got.cost * 0.4), part = (await search(sc, { ...TINY, budgets: 'Sword=' + some, maxSteps: 2 })).result, pf = part.loadout.Sword.final, pb = pf.find((x) => x.step);
+    const wrongs = pf.filter((x) => x.levels && !x.levels.some((l) => l.knee)).map((x) => [x, truth(GOOD, known, x)]).filter(([x, t]) => x.books !== t.books || x.cost !== t.cost || !near(x.gain, t.gain, 200));
+    check(pb && pb.cost > 0 && pb.cost <= some && pb.levels.some((l) => l.byBudget > l.to) && !wrongs.length, 'a budget under the best one\'s books: it is bought at the levels the budget pays for, with their figures', pf.map(plain).join(' '));
+    check(renderResult(part, (key) => key).includes('books.byBudget') && !html.includes('books.byBudget'), 'the window says the budget held the levels, and only then');
+    check(['en', 'pt', 'zh'].every((l) => ['{{what}}', '{{to}}', '{{n}}'].every((x) => JSON.parse(readFileSync(new URL(`../../locales/${l}/common.json`, import.meta.url), 'utf8')).whatIf.loadout.byBudgetTip?.includes(x))), 'its tip is there in en, pt and zh');
     const short = (await search(sc, { ...TINY, ...rich, maxSteps: 2, maxPayback: Math.max(1, Math.floor(got.payback / 3)) })).result;
     check(short.loadout.Sword.final.every((x) => !x.step || x.payback <= got.payback / 3), 'a payback limit: no loadout that takes longer is bought', short.loadout.Sword.final.map(plain).join(' '));
     // No list of learned abilities: the same search, every unknown ability counted from no level, its price an upper figure.
@@ -218,8 +226,25 @@ const noise = (text) => { let h = 2166136261; for (const c of text) h = Math.imu
         });
         const off = rows.map((x) => [x, truth(GOOD, known, x, { price })]).filter(([x, t]) => x.books !== t.books || x.price.cost !== t.cost || !near(x.gain, t.gain, 200) || !(t.back === null ? x.payback === null : near(x.payback, t.back, 0.03 * t.back + 0.1)));
         check(rows.length === SETS.length && !off.length, `rows against the simulation, ${title}`, off.slice(0, 2).map(([x, t]) => brief(x) + ' ' + JSON.stringify([x.books, x.price.cost, x.gain, x.payback, t])).join(' | '));
+        // Fewer levels later, for what a step of the plan has left: no run, the same figures as the simulation's, and the row as measured when the budget reaches it.
+        const own = ownedAbilities(setup, Object.entries(known).map(([a, level]) => ({ abilityHrid: A(a), level, experience: XP[level - 1] }))), costOf = (loadout) => booksChange(setup.abilities, loadout, own, () => price).cost, fewer = rows.filter((x) => x.status === 'in' && x.price.cost > 0).map((x) => [x, x.within((l) => costOf(l) <= x.price.cost / 2)]).filter(([, y]) => y);
+        const bad = fewer.filter(([x, y]) => { const t = truth(GOOD, known, y, { price }); return y === x || y.price.cost > x.price.cost / 2 || y.books !== t.books || y.price.cost !== t.cost || !near(y.gain, t.gain, 300) || !y.levels.some((l) => l.byBudget) || x.within(() => true) !== x; });
+        check((fewer.length || price > 1e5) && !bad.length && rows.filter((x) => x.within).every((x) => x.within((l) => costOf(l) < 0) === null), `fewer levels for a smaller budget, against the simulation, ${title} (${fewer.length})`, bad.slice(0, 2).map(([, y]) => brief(y)).join(' | '));
         say('  ', rows.map((x) => [x.id, x.status, x.levels.map((l) => l.to).join('/'), x.price.cost, Math.round(x.gain), x.payback?.toFixed(1)].join(' ')).join('; '));
     }
+}
+
+// ---- A dungeon's new abilities (loadoutparty.mjs stepsOf): their levels stop where the budget does ----
+{
+    const { sc } = partyOf(GOOD), setup = sc.players[0], own = ownedAbilities(setup, HELD.map((a) => ({ abilityHrid: A(a), level: 30, experience: XP[29] })));
+    const best = [{ id: '0', special: A('speed_aura'), abilities: ['berserk', 'cleave', 'precision', 'maim'].map(A), triggers: {}, ops: ['speed_aura', 'berserk', 'cleave', 'precision', 'maim'].map((a, index) => ({ op: 'ability', player: 'Sword', index, ability: A(a), level: 30 })) }];
+    const go = async (budget) => {
+        const rules = { owned: own, listed: true, buy: () => PRICE, affordable: (c) => c.cost <= budget }, options = { Sword: optionsOf(setup, best, { level: 30, ...rules }) }, choice = { Sword: options.Sword.find((o) => o.kind === 'own') };
+        const value = (ops, p, k, h) => Object.fromEntries(Array.from({ length: k }, (_, i) => [i + 1, ops.reduce((t, o) => t + at(GOOD[name(o.ability)], o.level), 0) / N + 10 * noise(JSON.stringify([ops, h, i]))]));
+        return (await stepsOf({ players: ['Sword'], setups: [setup], options, choice, level: { Sword: 30 }, rules: { Sword: rules }, run: async () => true, value, uses: () => Object.fromEntries(Object.keys(GOOD).map((a) => [A(a), CASTS])), limit: () => 1825 })).Sword;
+    };
+    const all = await go(Infinity), part = await go(all.price.cost * 0.4);
+    check(all.usable && !all.levels.some((l) => l.byBudget) && part.usable && part.price.cost <= all.price.cost * 0.4 && part.price.cost > all.price.cost * 0.3 && part.levels.filter((l) => l.byBudget).every((l) => l.to < l.byBudget && l.byBudget === all.levels.find((x) => x.ability === l.ability).to) && part.levels.some((l) => l.byBudget), 'a dungeon: the new abilities get the levels the budget pays for', JSON.stringify([all, part].map((x) => [x.price.cost, x.levels.map((l) => [name(l.ability), l.to, l.byBudget])])));
 }
 
 // ---- finalCheck alone: runs with no casts a day, and an ability nothing sells ----

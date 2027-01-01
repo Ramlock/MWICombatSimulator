@@ -36,7 +36,7 @@ import { MOOPASS, mooOffer } from './moopass.mjs'; // a week of MooPass, judged 
 import { charmsForPlayer, skillXpNow, charmCands, confirmCharm } from './charms.mjs'; // the charms stage: another charm, judged by the levels it brings
 import { searchLoadout, KEEP, MAX_RUNS, TANK_SETS, MEASURE } from './loadoutsearch.mjs'; // the loadout stage: whole ability sets
 import { searchParty, partyCheck, stepsOf, partyRows, optionsOf, LOOK as PARTY_LOOK, FILL_KEEP, RACE_HOURS, PARTY_KEEP, PARTY_SCHEDULE } from './loadoutparty.mjs'; // a dungeon's: the whole party, its auras first
-import { finalCheck, confirmRow, loadoutNow, soonestFirst, batched, rowOf as loadoutRowOf } from './loadoutfinal.mjs'; // its best ones at the character's real levels, with books
+import { finalCheck, confirmRow, loadoutNow, rowsWithin, soonestFirst, batched, rowOf as loadoutRowOf } from './loadoutfinal.mjs'; // its best ones at the character's real levels, with books
 import { precisions } from './ladder.mjs';
 import { shrineCands, parseSteps as parseShrineSteps, parseCap as parseShrineCap } from './levers/shrines.mjs'; // guild shrines
 import { parseBudgetList, resolveBudgets, zeroSpend, affordable, pay, spendOf, NO_LIMIT_TEXT } from './budgets.mjs';
@@ -1597,6 +1597,7 @@ export async function main(settings, seams) {
         // grows. Its rows go to result.loadout[<player>].final, and the merge below buys the best of them as one step.
         result.books = []; result.booksApart = [];
         const bookChecks = new Map(); // a books row -> its change as confirmRow takes it, and `confirm`
+        const bookWithin = new Map(); // a books row -> (canPay(cost)) => the row and its check at the levels that budget pays for (books.mjs `within`)
         const loadoutPlans = new Map(); // player -> { rows, shown (the rows as the result has them), owned, held, xpNow, undone, step }
         if (booksOn && goal === 'profit') { // (books pay by profit only: a party that still fails has none to pay them with)
             const startOps = onParty, setupsB = applyOps(setups0, startOps), n = setups0.length;
@@ -1629,6 +1630,7 @@ export async function main(settings, seams) {
                 for (const r of rows) console.log(`books: ${bookRowText(r)}`);
                 const confirmWith = (floor) => (row) => confirmRow(row, { measure: measureBy((state) => runStates([state], null, buySeeds), buySeeds), limit: payLimit, floor, block: SURE_BLOCK, max: checkMax, hours: fin.h, margin: z });
                 for (const [r, check] of got.checks) bookChecks.set(r, Object.assign(check, { confirm: confirmWith(0) })); // (floor 0: books have no "too small to matter" rule)
+                for (const [r, fit] of got.within) bookWithin.set(r, fit);
                 if (finalOn && result.loadout[p].best.length) {
                     const setup = setupsB.find((x) => x.name === p), owned = ownedAbilities(setups0.find((x) => x.name === p), learned), first = precisions({ firstHours: booksFirstH, fullHours: fin.h })[0];
                     const floor = barsFrom(sureSeeds(first.k).map((s) => cpOf(startOps, s, first.h)), { players: [p], n, goal, metric, fraction: minGainPct / 100 }).get(p);
@@ -1769,10 +1771,12 @@ export async function main(settings, seams) {
         // payback is measured on top of the plan so far, a row's against the baseline, and only a row's settled-in levels are bought. A row
         // whose levels do not pay back inside the Payback limit (or the 5-year horizon) is never taken.
         const horizon = askedLimit; // the user's limit, or the 5-year horizon
-        const bookPool = result.books.filter((r) => r.ops && r.payback != null && r.payback <= horizon).map((r) => ({
+        const bookPick = (r) => ({
             id: `${r.kind}:${r.player}:${r.slot}:${short(r.ability)}:${r.to}`, kind: r.kind === 'switch' ? 'switch' : 'books', player: r.player, ops: r.ops, groups: [`${r.player}:ability${r.slot}`], monotone: false,
             desc: bookDesc(r), cost: { cost: r.cost, known: true, path: '', ...(r.costBound ? { costBound: r.costBound } : {}) },
-            est: { gain: r.gain, se: r.gainSe, df: r.seeds - 1, net: r.gain, netSe: r.gainSe, netDf: r.seeds - 1, payback: r.payback, accepted: true, stage: 'books' }, book: r }));
+            est: { gain: r.gain, se: r.gainSe, df: r.seeds - 1, net: r.gain, netSe: r.gainSe, netDf: r.seeds - 1, payback: r.payback, accepted: true, stage: 'books' }, book: r });
+        const bookPool = result.books.filter((r) => r.ops && r.payback != null && r.payback <= horizon).map(bookPick);
+        const bookAt = (b, at) => ({ ops: b.book.ops.map((o) => ({ ...o, index: at })), groups: [`${b.player}:ability${at}`] }); // the slot its ability is in now
         // (a charm's row goes the same way: measured once against the baseline, checked on fresh seeds, bought when its payback is the shortest)
         const ONLY_XP = new Set(['charm', 'moopass']); // no gain on the day bought: their gain comes with the levels
         const xpPick = (r, id) => ({ id: `${r.player}:${id}`, kind: r.kind, player: r.player, slot: r.slot, ops: r.ops, groups: [`${r.player}:${r.slot}`], monotone: false, desc: r.desc, cost: { cost: r.cost, known: true, path: r.path, note: r.note },
@@ -1783,8 +1787,17 @@ export async function main(settings, seams) {
         const mooFits = (r) => { if (r.payback !== null) delete r.notTaken; else r.notTaken = 'noPayback'; };
         result.charms.filter((r) => r.kind === 'moopass').forEach(mooFits);
         bookPool.push(...result.charms.map((r) => (r.kind === 'moopass' ? mooPick(r) : charmPick(r))));
-        // A charm the budget left no longer pays for gives its place to the best one that fits, by the gains already measured.
-        const fitCharms = () => {
+        // What the budget left no longer pays for gives its place to the best that fits, by the gains already measured: a charm to another charm, books to fewer levels of the same
+        // ability (and back to more, should a later step free Coin). Books of which nothing fits stay as they were, too dear to be offered.
+        const fitRows = () => {
+            for (const b of bookPool.filter((x) => bookWithin.has(x.book) && !x.book.step && !x.book.notTaken)) {
+                const within = bookWithin.get(b.book), { row, check } = within((cost) => affordable({ player: b.player, cost: { cost } }, budgets, spent)) ?? within(() => true);
+                if (row.to === b.book.to) continue;
+                delete b.book.byBudget; delete b.book.gainDf;
+                Object.assign(b.book, row, { desc: bookDesc(row) });
+                Object.assign(bookChecks.get(b.book), check, { confirmed: false });
+                Object.assign(b, bookPick(b.book), b.at === undefined ? {} : bookAt(b, b.at));
+            }
             for (const b of bookPool.filter((x) => x.kind === 'charm' && !x.book.step && !x.book.notTaken && !affordable(x, budgets, spent))) {
                 b.book.notTaken = 'overBudget';
                 const r = charmAgain.get(b.player)((cost) => affordable({ player: b.player, cost: { cost } }, budgets, spent));
@@ -1798,8 +1811,12 @@ export async function main(settings, seams) {
         const loadoutRow = (p, setupsNow) => {
             const plan = loadoutPlans.get(p);
             if (!plan || plan.step) return null;
-            const taken = aurasBeside(p, setupsNow);
-            const now = loadoutNow(plan.rows, { owned: plan.owned, buy: bookPrice, limit: horizon, abilities: setupsNow.find((s) => s.name === p).abilities, xpNow: plan.xpNow, undone: plan.undone, taken, affordable: (cost) => affordable({ player: p, cost }, budgets, spent) });
+            const taken = aurasBeside(p, setupsNow), abilities = setupsNow.find((s) => s.name === p).abilities;
+            // (each at the levels the budget left pays for)
+            rowsWithin(plan.rows, (loadout) => affordable({ player: p, cost: booksChange(abilities, loadout, plan.owned, bookPrice) }, budgets, spent)).forEach((r, i) => {
+                if (r !== plan.rows[i]) { plan.rows[i] = r; Object.assign(plan.shown[i], loadoutRowOf(p, r)); }
+            });
+            const now = loadoutNow(plan.rows, { owned: plan.owned, buy: bookPrice, limit: horizon, abilities, xpNow: plan.xpNow, undone: plan.undone, taken, affordable: (cost) => affordable({ player: p, cost }, budgets, spent) });
             if (!now) return null;
             const gain = now.row.gain - plan.undone, shown = plan.shown[plan.rows.indexOf(now.row)];
             return { id: `${now.row.id}@${now.row.levels.map((l) => l.to).join(',')}`, kind: 'loadout', player: p, ops: now.row.ops, monotone: false, desc: loadoutDesc(shown), cost: now.cost, loadout: shown,
@@ -1807,11 +1824,12 @@ export async function main(settings, seams) {
         };
         // The book rows and the loadouts the plan can still buy, the shortest payback first.
         const openRows = () => {
-            fitCharms();
+            fitRows();
             const setupsNow = loadoutPlans.size ? applyOps(setups0, baseOps) : [];
             return [...bookPool.filter((b) => !b.book.step && !b.book.notTaken && affordable(b, budgets, spent)), ...[...loadoutPlans.keys()].map((p) => loadoutRow(p, setupsNow)).filter(Boolean)].sort((a, b) => a.est.payback - b.est.payback);
         };
         const nextRow = () => openRows()[0] ?? null;
+        fitRows();
         // The rows not yet taken that their player's budget can pay, as rows of the race's paid pool (status 'books'): the rounds table and its chart
         // list them by payback beside the race's own changes, the order the merge buys in. Display only: the race reads none of them. Their figure is
         // the buyer's gain on the day bought (measured once, not run again), its range the errors of the check; no party figure (the books stage measures the buyer's).
@@ -1913,7 +1931,7 @@ export async function main(settings, seams) {
                 if (b.book.step || b.book.notTaken || b.kind === 'charm') continue;
                 const at = bookSlotNow(b.book, setupsNow.find((x) => x.name === b.player).abilities);
                 if (at === null) b.book.notTaken = 'slotTaken';
-                else { b.ops = b.book.ops.map((o) => ({ ...o, index: at })); b.groups = [`${b.player}:ability${at}`]; }
+                else Object.assign(b, { at }, bookAt(b, at));
             }
             // What the step means for the checked loadouts of the characters it changed: a loadout is in the plan (the book rows of its abilities are closed: it has their
             // levels); books on a held ability are in it (its XP, and a loadout that keeps it pays only the rest); any other change to an ability, its slot or its trigger
@@ -2069,6 +2087,7 @@ export async function main(settings, seams) {
             if (!picked.best) continue; // not confirmed: it left the race, the race goes on without it
             await takeStep([picked.best], picked.fresh, asIs, null, picked.orig, res.closeTo);
         }
+        fitRows(); // (on what the last step left)
         // Every books or switch row the plan did not take says why (result.books[].notTaken; a taken one has its step): unsettled (no level
         // settled in, some may pay back: the range), noPayback (no level pays back inside the limit), slotTaken (another change to the same
         // ability slot or ability was bought), overBudget (its player's budget left was too small), stepLimit (the plan ended at --max-steps).
@@ -2236,7 +2255,8 @@ export async function main(settings, seams) {
     const endedMd = (n, skip) => (skip ? `ended by you during round ${n + 1}, its finished runs kept` : `ended by you after round ${n}`); // result.endedByUser: the rounds the stage finished; a Skip ends the round in flight
     const abilityName = (h) => short(h).replaceAll('_', ' ');
     const bookChangeText = (r) => (r.kind === 'switch' ? `ability ${r.slot + 1}: ${r.was ? `${abilityName(r.was.ability)} ${r.was.level}` : 'empty'} -> learn ${abilityName(r.ability)}${r.dayOne != null ? ` (day one ${pmText(r.dayOne, r, 'dayOneSe')})` : ''}` : `${abilityName(r.ability)} ${r.from}`);
-    const bookLevelsText = (r) => (r.kind === 'switch' && !(r.to >= 1) ? 'no switch' : r.to === r.from && r.kind !== 'switch' ? 'none' : `${r.kind === 'switch' ? `learn to ${r.to}` : `to ${r.to}`}${r.upTo > r.to ? `, up to ${r.upTo}` : ''}`);
+    const budgetText = (r) => (r.byBudget ? `, held to ${r.to} by the budget (the gain alone: ${r.byBudget})` : '');
+    const bookLevelsText = (r) => (r.kind === 'switch' && !(r.to >= 1) ? 'no switch' : r.to === r.from && r.kind !== 'switch' ? 'none' : `${r.kind === 'switch' ? `learn to ${r.to}` : `to ${r.to}`}${budgetText(r)}${r.upTo > (r.byBudget ?? r.to) ? `, up to ${r.upTo}` : ''}`);
     const bookMarkText = (r) => (r.mark === 'notEven' ? `not even: the gain stops between ${r.knee.from} and ${r.knee.to}` : r.mark === 'assumed' ? 'evenness assumed' : r.mark === 'even' ? 'even' : '-');
     // A books row's desc (every row of result.books and result.booksApart carries it; the merge's steps too): the abilities by their slugs, so the
     // window words them in the page's language (panel.mjs localizeDesc). A held ability "<p> <ability> <from> -> <to>" ("<p> <ability> <from>" when
@@ -2246,7 +2266,7 @@ export async function main(settings, seams) {
         : `${r.player} ${short(r.ability)}${r.from != null ? ` ${r.from}` : ''}${r.to > r.from ? ` -> ${r.to}` : ''}`);
     // A checked loadout's desc and its line in the log: the special and the other abilities in cast order, each with its level.
     const loadoutDesc = (r) => `${r.player} loadout ${[r.special, ...r.abilities].filter(Boolean).map((h) => `${short(h)} ${r.levels.find((l) => l.ability === h).to}`).join(', ')}${chargeNote(r)}`;
-    const loadoutRowText = (r) => (r.levels ? `${loadoutDesc(r)}: gain on the day bought ${pmText(r.gain, r, 'gainSe')}, ${r.books} books, cost ${fmt(r.cost)}, ${backWords(r.payback)}, ${r.status}${r.quick ? ', quick check' : ''}` : `${r.id}: ${r.status}`);
+    const loadoutRowText = (r) => (r.levels ? `${loadoutDesc(r)}: gain on the day bought ${pmText(r.gain, r, 'gainSe')}, ${r.books} books${r.levels.some((l) => l.byBudget) ? ' (held by the budget)' : ''}, cost ${fmt(r.cost)}, ${backWords(r.payback)}, ${r.status}${r.quick ? ', quick check' : ''}` : `${r.id}: ${r.status}`);
     const backWords = (days) => (days === null ? 'does not pay back' : days === 0 ? 'better today' : `pays back in ${paybackWords(days)}`);
     const NOT_TAKEN_MD = { unsettled: 'not taken: no level settled in', noPayback: 'not taken: no level pays back in time', slotTaken: 'not taken: another change to this ability was bought', overBudget: 'not taken: over the budget left', stepLimit: 'not taken: the plan reached its step limit',
         small: 'not taken: too small a gain to matter', better: 'not taken: another loadout is better', aura: 'not taken: another member brings its aura', noSeller: 'not checked: nothing sells a book it needs', castsUnknown: 'not checked: casts a day unknown', tied: 'not taken: as good as the chosen one, as far as this check can tell', noGain: 'not taken: no gain shown', notConfirmed: 'not taken: its gain did not hold on fresh runs' };

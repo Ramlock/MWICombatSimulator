@@ -4,7 +4,7 @@
 import './heavyrun-guard.mjs';   // first, before any other import: runs only through the test loop (docs/codebase/test-loop.md)
 import levelTable from '../whatif/levelExperienceTable.json' with { type: 'json' };
 import { payback, evenness, levelAt, HORIZON_DAYS } from '../../src/whatif/payback.mjs';
-import { measureLadder, firstSteps, booksChangeAt, switchChangeAt, stopOf, precisions } from '../whatif/ladder.mjs';
+import { measureLadder, firstSteps, booksChangeAt, switchChangeAt, stopOf, precisions, levelsWithin } from '../whatif/ladder.mjs';
 
 const XP = levelTable.table, TOP = XP.length;
 let fails = 0;
@@ -181,6 +181,16 @@ const stopLinear = (factor, room) => (p, knee) => Math.max(0, Math.min(room, kne
     check(one.level === 1 && one.cost === price, 'free level: levels that earn nothing are still not bought (a switch worth its first book alone stops at level 1)', JSON.stringify(one));
     const change = (gains) => (L) => ({ cost: 100, gain: gains[L], leads: [] }), end = (gains) => stopOf({ from: 0, changeAt: change(gains), limit, table: XP.slice(0, 3) }).level;
     check(end([0, 50, 50, 60]) === 3 && end([0, 50, 49, 60]) === 1, 'free level: taken when it loses no Coin, not taken when it does');
+}
+
+// ---- Fewer levels for a budget (levelsWithin) ----
+{
+    const part = (from, to, perLevel, unit) => ({ from, to, perLevel, costAt: (l) => unit * (l - from) ** 2 }), pays = (parts, coin) => (at) => parts.reduce((t, p, i) => t + p.costAt(at[i]), 0) <= coin;
+    const one = [part(10, 56, 9, 1)], two = [part(1, 20, 10, 1), part(1, 20, 5, 1)], go = (parts, coin) => levelsWithin(parts, pays(parts, coin));
+    check(go(one, 1e9).join() === '56' && go(one, 100).join() === '20' && go(one, 0).join() === '10' && levelsWithin(one, () => false) === null, 'budget: one ability goes to the highest level that fits; all of it when the budget reaches, null when nothing does');
+    // Two abilities against every pair of levels: what the rule gives is within one level's worth of the best pair.
+    const off = []; for (let coin = 0; coin <= 800; coin += 25) { const at = go(two, coin), worth = (l) => 10 * (l[0] - 1) + 5 * (l[1] - 1); let best = 0; for (let a = 1; a <= 20; a++) for (let b = 1; b <= 20; b++) if (pays(two, coin)([a, b])) best = Math.max(best, worth([a, b])); if (!pays(two, coin)(at) || worth(at) < best - 10) off.push([coin, at, best]); }
+    check(!off.length, 'budget: two abilities: the levels kept are worth, within one level, the most any pair that fits is', JSON.stringify(off.slice(0, 3)));
 }
 
 console.log(fails ? `${fails} FAILED` : 'all passed');

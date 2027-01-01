@@ -49,6 +49,24 @@ export const switchChangeAt = ({ dayOne, costAt, xpAfter, newPerDay, newPerLevel
 // `from` today's level (0 for a switch: not held), changeAt(level), the experience table. The whole level and its stoppingLevel record.
 export const stopOf = ({ from, changeAt, limit, table }) => stoppingLevel({ from, changeAt, limit, measuredTo: Infinity, table });
 
+// The levels to buy when the budget does not reach the ones worth buying, by the gains already measured: one rule for a books row, a switch and a loadout's abilities.
+// parts: [{ from, to, perLevel, costAt(level) }], one per ability (to: the level worth buying); fits(levels): whether the budget pays for them together. Returns the
+// levels, `to` itself when the budget reaches it, or null when nothing fits. One level at a time leaves, the one that gives least for its Coin; then whatever still
+// fits comes back, the one that gives most for its Coin first. One ability alone: the highest level that fits.
+export function levelsWithin(parts, fits) {
+    const at = parts.map((p) => p.to), worth = (i, level) => parts[i].perLevel / (parts[i].costAt(level) - parts[i].costAt(level - 1));
+    while (!fits(at)) {
+        const open = at.map((_, i) => i).filter((i) => at[i] > parts[i].from);
+        if (!open.length) return null;
+        at[open.reduce((a, i) => (worth(i, at[i]) < worth(a, at[a]) ? i : a))]--;
+    }
+    for (;;) {
+        const open = at.map((_, i) => i).filter((i) => at[i] < parts[i].to && fits(at.map((l, j) => (j === i ? l + 1 : l))));
+        if (!open.length) return at;
+        at[open.reduce((a, i) => (worth(i, at[i] + 1) > worth(a, at[a] + 1) ? i : a))]++;
+    }
+}
+
 export const FIRST_STEPS = [10, 20];
 export const MAX_STATES = 24; // a guard only: doublings to 200, a knee's halvings and the precisions stay under it
 

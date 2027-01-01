@@ -121,6 +121,17 @@ const flags = { levers: 'equip', 'max-up': 1, 'max-steps': 2 };
     check('books: scratch levels, then the body, then a learned ability in the slot of scratch', result.steps.length === 3 && a.book && a.cost > 0 && /\+4 -> \+5$/.test(b.desc) && /-> crippling_slash 5$/.test(c.desc), say);
     check('books: then the scratch books are no longer paid for', near(c?.cost, -a?.cost) && near(a?.cost, 10_000 * c?.insteadOf?.[0].books) && c?.insteadOf?.[0].item === '/items/scratch', `${say} ${JSON.stringify(c?.insteadOf)}`);
     check('books: the player has spent the body alone, step by step and in the end', near(c?.runningSpend.Alice, 1_660_000 - sellOwned) && near(result.confirmation?.cost, 1_660_000 - sellOwned), `${c?.runningSpend.Alice} ${result.confirmation?.cost}`);
+    // The budget against the books (issue #5053): scratch with no stop is worth level 56 (33.87M). bodyLoot: what the body is worth a day.
+    const pool = (budget, bodyLoot, levers) => runSynthetic({ ...s, budgets: { Alice: budget }, effects: one([{ match: { op: 'abilityLevel', player: 'Alice', index: 1 }, lootPerLevel: 9000 }, { match: body, loot: bodyLoot }], base.market).effects }, { ...flags, levers, slots: 'body', 'max-steps': 3 });
+    const costTo = (level) => price(A('scratch', 10), A('scratch', level)).cost, upTo = (coin) => { let l = 10; while (costTo(l + 1) <= coin) l++; return l; };
+    const free = (await pool(0, 60_000, 'abilitylevels')).result.books[0], held10 = await pool(1_700_000, 60_000, 'abilitylevels'), h = held10.result.books[0], hs = held10.result.steps[0];
+    check('budget: with no limit the books go as far as their gain says, far over 1.7M', free.to === 56 && free.step === 1 && free.cost > 30e6 && !free.byBudget, JSON.stringify(free));
+    check('budget: on 1.7M the books are bought up to the highest level it pays for', h.step === 1 && h.to === upTo(1_700_000) && near(h.cost, costTo(h.to)) && h.byBudget === 56 && near(hs.cost, h.cost) && hs.ops[0].delta === h.to - 10 && h.desc.endsWith(` -> ${h.to}`), JSON.stringify(h));
+    check('budget: its gain and payback are those of the levels bought, and the report says what held them', Math.abs(h.gain - 9000 * (h.to - 10)) < 5 * h.gainSe + 1 && h.payback < free.payback && hs.payback === h.payback && held10.markdown.includes(`held to ${h.to} by the budget (the gain alone: 56)`), JSON.stringify([h.gain, h.gainSe, h.payback, free.payback]));
+    const none = (await pool(30_000, 60_000, 'abilitylevels')).result;
+    check('budget: not one level fits: nothing is bought, the row stays at its full level and says over budget', !none.steps.length && none.books[0].to === 56 && !none.books[0].byBudget && none.books[0].notTaken === 'overBudget', JSON.stringify(none.books[0]));
+    const after = (await pool(1_700_000, 3_000_000, 'equip,abilitylevels')).result, first = after.steps[0], second = after.steps.find((x) => x.book), left = 1_700_000 - (first?.runningSpend.Alice ?? 0);
+    check('budget: an earlier step spent a part of it: the books go as far as the rest pays for', first && !first.book && second && left < 1_700_000 && second.book.to === upTo(left) && second.book.byBudget === 56 && second.runningSpend.Alice <= 1_700_000, JSON.stringify(after.steps.map((x) => [x.desc, x.cost, x.runningSpend])));
     check('books: the report names the books no longer bought', /instead of \d+ x scratch, no longer bought/.test(markdown));
 }
 console.log(failed ? `${failed} FAILED` : 'all passed');
