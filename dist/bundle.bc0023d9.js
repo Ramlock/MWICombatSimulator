@@ -8706,7 +8706,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"source":"the game client (main chunk
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"0":"9361236f","1":"1fab8198","2":"39ca4a69","4":"7bf43639","vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"e9b80d57","tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs":"16ed9fb2","src_whatif_pageApi_mjs":"79c85a40","src_multiWorker_js-_004d1":"272d2bc8","src_multiWorker_js-_004d2":"272d2bc8","src_multiWorker_js-_004d3":"272d2bc8","src_multiWorker_js-_004d0":"272d2bc8","src_multiWorker_js-_004d4":"272d2bc8","src_combatsimulator_lootPricing_js-src_importGuildBuffs_js-src_typedDropPrices_mjs-src_unitPr-c288a1":"b1637e48"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"0":"9361236f","1":"1fab8198","2":"39ca4a69","4":"7bf43639","vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"e9b80d57","tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs":"16ed9fb2","src_whatif_pageApi_mjs":"2a2d021a","src_multiWorker_js-_004d1":"272d2bc8","src_multiWorker_js-_004d2":"272d2bc8","src_multiWorker_js-_004d3":"272d2bc8","src_multiWorker_js-_004d0":"272d2bc8","src_multiWorker_js-_004d4":"272d2bc8","src_combatsimulator_lootPricing_js-src_importGuildBuffs_js-src_typedDropPrices_mjs-src_unitPr-c288a1":"b1637e48"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -15641,4 +15641,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.33150c3e.js.map
+//# sourceMappingURL=bundle.bc0023d9.js.map
