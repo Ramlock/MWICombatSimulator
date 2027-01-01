@@ -31,6 +31,7 @@ ZH = {
         "假设分析：搜索进度的每一行都可以打开自己的图表和列表，包括技能组合和最终检验",
         "假设分析：每个房屋房间和公会神龛现在各占一行，从你现有的等级直接到找到的最佳等级，并且会尝试所有等级",
         "假设分析：两项几乎相同的改动现在能更早判定为打平，搜索因此更快结束（需要新版运行器）",
+        "Combat Tracker 0.18：生命与法力有了独立页面，显示其花费与节省的金币；重新开始战斗时会自动开始新的统计",
     ],
     "2027-01-01": [
         "假设分析：搜索可能在两项同样好的改动之间无限进行；现在会选取较好的一项并继续",
@@ -418,6 +419,7 @@ PT = [
         "E se: cada linha do Progresso da busca abre seu próprio gráfico e sua própria lista, incluindo loadouts e checagens finais",
         "E se: cada sala da casa e cada santuário da guilda agora é uma só linha, do nível que você tem até o melhor encontrado, e todos os níveis são testados",
         "E se: duas mudanças quase iguais agora são reconhecidas como empatadas bem mais cedo, então a busca termina antes (precisa do executor novo)",
+        "Combat Tracker 0.18: vida e mana têm uma aba própria, com as moedas que custam e poupam, e uma nova sessão começa sozinha quando você reinicia o combate",
     ],
     [
         "E se: uma busca podia ficar presa para sempre entre duas mudanças igualmente boas; agora ela escolhe a melhor e continua",

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MWI Combat Tracker
 // @namespace    https://github.com/Ramlock/MWICombatSimulator
-// @version      0.17.4
+// @version      0.18.0
 // @description  Combat recorder and read-only export for the MWICS combat simulator: your character (setup JSON, learned abilities, inventory, Coin) and a combat recorder (loot, damage, healing, buffs per party slot) that can append to a file through a local helper. Sends nothing to the game or to any server (it reads the game's public market price file); the only place it can send to is a helper on 127.0.0.1 that you give a token. Presses nothing in the game.
 // @author       Ramlock
 // @license      CC-BY-NC-SA-4.0
@@ -427,9 +427,12 @@
         const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
         if (String(hrid).startsWith('/actions/labyrinth')) return { zone: null, tier: null, kind: 'labyrinth', status, source, t: ctx.now };
         if (!String(hrid).startsWith('/actions/combat/')) return { zone: null, tier: null, kind: 'idle', status, source, t: ctx.now };
-        const dungeon = ctx.clientObj?.actionDetailMap?.[hrid]?.category === '/action_categories/combat/dungeons';
-        return { zone: hrid, tier: num(tier), kind: dungeon ? 'dungeon' : 'combat', status, source, t: ctx.now };
+        return { zone: hrid, tier: num(tier), kind: isDungeon(hrid, ctx.clientObj) ? 'dungeon' : 'combat', status, source, t: ctx.now };
     }
+    function isDungeon(hrid, clientObj) { return clientObj?.actionDetailMap?.[hrid]?.category === '/action_categories/combat/dungeons'; }
+    // A place (placeText) where another combatStartTime does not say that combat was stopped: every room of the Labyrinth has its own, and whether a new run
+    // of a dungeon has is not known (if it has, each run would end the damage panel's session).
+    function manyStarts(place, clientObj) { return place === 'labyrinth' || isDungeon(String(place).split(' T')[0], clientObj); }
 
     // The group as the simulator's paste box takes it: the slots, plus `selected` and `fight` as top-level keys beside them (never inside a
     // slot). Without a fight the key is left out; without slots there is nothing to copy.
@@ -1785,7 +1788,7 @@
     // - A battle the game sends again (a reconnect: the same battleId and combatStartTime) is the same fight, which goes on. The time away counts like
     //   the wait between two fights, for at most IDLE_MS.
     // - A session is the fights since the zone or the party changed, since the button, or (auto) since combat was stopped and started again: the game then sends
-    //   another combatStartTime (run), which a reconnect or a page reload does not change. Not in the Labyrinth, where every room has its own. A session saved by 0.17.4 or older has no run and takes the next one it sees. It is saved per character at the end of each fight,
+    //   another combatStartTime (run), which a reconnect or a page reload does not change. Not in the Labyrinth or a dungeon (manyStarts). A session saved by 0.17.4 or older has no run and takes the next one it sees. It is saved per character at the end of each fight,
     //   so it goes on after a page reload; the fight a reload breaks off is not in it, except when the script itself reloads the page (stop). It keeps the
     //   last battle closed into it (closed): when the game sends that one again after the reload, its damage and time go on and it stays one fight.
     const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, POINTS: 60, STEP: 3000, NAMES: 24, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
@@ -1809,7 +1812,7 @@
     // - late: in the fight, true when the page read it late; in the session, how many such fights it holds.
     // - What is saved has a bound: POINTS points, and NAMES names in each list (the damage of any further one goes to the name '', shown as "Others").
     // deps: place() = the fight's zone and tier as a text, null when not known; load(id) / save(id, session or null) = the saved session of a character;
-    // loadLast / saveLast = the same for the one that ended; auto() = true when a stop and start of combat ends the session; self() = the character of the page;
+    // loadLast / saveLast = the same for the one that ended; auto() = true when a stop and start of combat ends the session; manyStarts(place) = true where another combatStartTime is no stop; self() = the character of the page;
     // abilities() = the game's ability data, null while it cannot be read (then no part is claimed for anyone).
     function createDamageModel(deps) {
         let cur = null, last = null, session = null, selfId = null, credit = null, ended = null; // ended: { id, s }, the session that ended last
@@ -1938,7 +1941,7 @@
                 selfId = self;
                 const run = msg.combatStartTime ? String(msg.combatStartTime) : null;
                 if (session && !session.players) session.players = session.party === party ? players.map((p) => [p.id, p.name]) : undefined;
-                if (session && (session.party !== party || (place && session.place && place !== session.place) || (!!run && !!session.run && run !== session.run && (place || session.place) !== 'labyrinth' && !!deps.auto && deps.auto()))) end();
+                if (session && (session.party !== party || (place && session.place && place !== session.place) || (!!run && !!session.run && run !== session.run && !(deps.manyStarts && deps.manyStarts(place || session.place)) && !!deps.auto && deps.auto()))) end();
                 if (!session) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, gain: {}, gainFrom: 0, ate: {}, ateFrom: 0, food: [], under: {}, named: 1, line: { step: PANEL.STEP, pts: [] } };
                 if (!session.place) session.place = place;
                 if (run) session.run = run;
@@ -2895,7 +2898,7 @@
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, createDamageModel, createBuffCredit, createGameClock, CLOCK, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, sourceLines, keptSplit, foodPrices, gainLines, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, applySetupMessage, SETUP_TYPES, setupKey, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
+        module.exports = { serverOf, serverKey, talismanLines, talismansForSim, talismanInventory, HEALED_NOTE, TRACE_FIELDS, mergeSnapIndex, snapLabel, SNAP_KEEP, mergeProfiles, mergeRecorded, capRecorded, mergeSent, encKey, PANEL, PANEL_LABELS, panelLabels, manyStarts, createDamageModel, createBuffCredit, createGameClock, CLOCK, CREDIT, sortDamageRows, compactNumber, niceStep, timeStep, plainName, helpTable, sourceLines, keptSplit, foodPrices, gainLines, createStatModel, wornOf, wear, createItemModel, ITEMS, furyStacks, furyMean, curseStacks, applyItemUpdates, applySetupMessage, SETUP_TYPES, setupKey, attributeBonuses, createOrderSplit, ATTR, createHitLog, unpackHits, filterHits, bytesToB64, b64ToBytes, buildExport, groupNotice, ageText, fightStartOf, abilityKey, selfGroup, buildGroupExport, checkGroupSnapshot, applyActionsUpdate, currentFight, groupWithSelection, applySelectionDom, SNAP_MAX_AGE_MS, trimBattle, trimProfile, PROFILE_MAX, KINDS, defaultToggles, createRecorder, createSink, SINK, gameData, REC, REC_TYPES, guardRequest, REQUEST_WATCHDOG_MS, simImportLabel, SIM_IMPORT_LABELS };
         return;
     }
 
@@ -2922,7 +2925,7 @@
         loadTalismans: (id) => { try { return JSON.parse(GM_getValue(TALISMAN_PREFIX + id, 'null')); } catch { return null; } },
         saveTalismans: (id, v) => { try { GM_setValue(TALISMAN_PREFIX + id, JSON.stringify(v)); } catch (err) { console.error('[MWI Combat Tracker] could not save the talismans', err); } },
     });
-    const VERSION = '0.17.4'; // keep equal to @version (a test checks it)
+    const VERSION = '0.18.0'; // keep equal to @version (a test checks it)
     const HELPER_URL_KEY = 'mwicsHelperUrl', HELPER_TOKEN_KEY = 'mwicsHelperToken', HELPER_MARK_KEY = 'mwicsHelperPaired', SENT_KEY = serverKey('mwicsSinkSent', SERVER), DEFAULT_HELPER_URL = 'http://127.0.0.1:47631';
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
@@ -3610,7 +3613,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     function createPageDamage() {
         const load = (prefix) => (id) => { try { return JSON.parse(GM_getValue(prefix + id, 'null')); } catch { return null; } }, save = (prefix) => (id, s) => GM_setValue(prefix + id, s ? JSON.stringify(s) : '');
         return createDamageModel({
-            place: placeText, self: () => recorder.state.selfId, auto: () => !!recToggles.autoSession,
+            place: placeText, self: () => recorder.state.selfId, auto: () => !!recToggles.autoSession, manyStarts: (place) => manyStarts(place, clientData()),
             load: load(PANEL_SESSION_PREFIX), save: save(PANEL_SESSION_PREFIX), loadLast: load(PANEL_LAST_PREFIX), saveLast: save(PANEL_LAST_PREFIX),
             abilities: () => { const c = clientData(); return (c && c.abilityDetailMap) || null; },
         });

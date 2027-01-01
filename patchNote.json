@@ -25,7 +25,8 @@
             "What-if: ability books are no longer cut short where their gain only seems to stop, and books over your budget are offered up to the level it pays for (needs the new runner)",
             "What-if: every row of Search progress opens its own chart and list, loadouts and final checks included",
             "What-if: house rooms and guild shrines are now one row each, from the level you have to the best one found, and every level is tried",
-            "What-if: two nearly equal changes are now recognised as tied much sooner, so a search ends earlier (needs the new runner)"
+            "What-if: two nearly equal changes are now recognised as tied much sooner, so a search ends earlier (needs the new runner)",
+            "Combat Tracker 0.18: health and mana have their own view with the Coin they cost and save, and a new session starts by itself when you restart combat"
         ]
     },
     "2027-01-01":

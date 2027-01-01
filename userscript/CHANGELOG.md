@@ -4,7 +4,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 
 ## MWI Combat Tracker (`mwics-exporter.user.js`; called MWICS Exporter up to 0.4.1)
 
-### next
+### 0.18.0 (2027-01-01)
 
 - Damage panel: "Origin not known" now shows only for an ability that two members of the party have and nobody was seen to cast. Before, a buff or debuff that only one member has could stand there too, beside that member's own line. A session already under way is put right at the first fight after the page is loaded.
 - Damage panel: a debuff an enemy puts on a player no longer counts as the help of a teammate who has the same ability.
@@ -12,7 +12,7 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 - "Where it comes from": a coffee has its full name, so Ultra Magic Coffee is no longer called Magic Coffee.
 - "Health and mana" is a view of its own beside "By ability" and "Where it comes from", and its figures are in HP/s and MP/s.
 - "Health and mana" shows Coin a day: what the food you ate cost, and what your regeneration, heals and life steal saved you, at the price of the food you wear. The prices are the asks of the game's public market file, which the script now reads from the game's own site. It sends nothing with that, and needs no new permission.
-- Damage panel: the session starts over by itself when combat was stopped and started again. The rooms of the Labyrinth stay one session. "Start a new session in the damage panel" in Settings turns it off.
+- Damage panel: the session starts over by itself when combat was stopped and started again. The rooms of the Labyrinth stay one session, and so do the runs of a dungeon. "Start a new session in the damage panel" in Settings turns it off.
 - Damage panel: the session that ended stays readable as "Last session" until the next one ends, also after the page is loaded again. Before, "New session" threw it away.
 
 ### 0.17.4 (2027-01-01)

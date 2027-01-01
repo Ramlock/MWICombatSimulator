@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'mwics-exporter.user.js'), 'utf8');
 const mod = { exports: {} };
 vm.runInNewContext(SRC, { module: mod, console });
-const { createRecorder, createDamageModel, sortDamageRows, panelLabels, PANEL_LABELS, PANEL, REC, createHitLog, compactNumber, niceStep, timeStep, plainName, helpTable } = mod.exports;
+const { createRecorder, manyStarts, createDamageModel, sortDamageRows, panelLabels, PANEL_LABELS, PANEL, REC, createHitLog, compactNumber, niceStep, timeStep, plainName, helpTable } = mod.exports;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const BIG = 1e12;
@@ -17,12 +17,13 @@ const unit = (o) => ({ currentHitpoints: 1000, maxHitpoints: 1000, currentManapo
 const battle = (id, ids, hp, extra) => ({ type: 'new_battle', battleId: id, combatStartTime: 'run', players: ids.map((c) => unit({ character: { id: c, name: 'P' + c } })), monsters: [{ ...unit({ currentHitpoints: hp || BIG, maxHitpoints: hp || BIG }), hrid: '/monsters/m' }], ...extra });
 
 // A recorder with a model watching it, driven by game messages. hit(slot, dmg) is one action of that player that takes dmg from the monster (0 = a miss).
+const CLIENT = { actionDetailMap: { 'zone-a': { category: '/action_categories/combat/zones' }, 'dungeon-a': { category: '/action_categories/combat/dungeons' } } };
 function rig(o) {
     o = o || {};
     const store = o.store || {}, r = createRecorder({});
     const place = { v: o.place === undefined ? 'zone-a' : o.place };
     const m = createDamageModel({ place: () => place.v, load: (id) => store[id], save: (id, s) => { store[id] = s === null ? null : plain(s); },
-        self: () => r.state.selfId, auto: () => x.auto, loadLast: (id) => store['last' + id], saveLast: (id, s) => { store['last' + id] = s === null ? null : plain(s); } });
+        self: () => r.state.selfId, auto: () => x.auto, manyStarts: (p) => manyStarts(p, CLIENT), loadLast: (id) => store['last' + id], saveLast: (id, s) => { store['last' + id] = s === null ? null : plain(s); } });
     if (o.watch !== false) r.watch(m.watch);
     const s = { t: o.t || 1700000000000, id: 0, hp: 0, atk: [], dmg: 0 };
     const x = {
@@ -222,11 +223,13 @@ await test('combat stopped and started again: a new session by itself, and the o
     go(x, 'run 2', 1); const held = plain(x.store[1]); delete held.run; const o = rig({ auto: true, store: { 1: held }, t: x.s.t }); go(o, 'run 9', 1); assert.equal(o.view('session').total, held.dealt[1] + 1, 'saved by an older version: it goes on'); go(o, 'run 10', 1); assert.equal(o.view('session').total, 1);
 });
 
-await test('the Labyrinth: each room has its own start of combat and the rooms stay one session; going there and back to the same zone ends one each time', () => {
+await test('the Labyrinth and dungeons: each room has its own start of combat, a run may have, and they stay one session; going there and back to the same zone ends one each time', () => {
     const go = (x, run, dmg) => { x.wait(3000); x.fight([1, 2], 0, { combatStartTime: run }); x.wait(1000); x.hit(0, dmg); }, now = (x) => [x.view('session').total, x.view('session').fights];
     const x = rig({ auto: true }); x.place.v = 'labyrinth';
     go(x, 'room 1', 1); go(x, 'room 2', 10); go(x, 'room 3', 100); assert.deepEqual(now(x), [111, 3]); assert.equal(x.m.hasLast(), false);
     x.place.v = null; go(x, 'room 4', 1000); assert.deepEqual(now(x), [1111, 4], 'the place is not known for a moment');
+    const d = rig({ auto: true }); d.place.v = 'dungeon-a T1'; go(d, 'run 1', 1); go(d, 'run 2', 10); assert.deepEqual(now(d), [11, 2], 'the runs of a dungeon too'); assert.equal(d.m.hasLast(), false);
+    d.place.v = 'dungeon-a T2'; go(d, 'run 3', 5); assert.deepEqual([now(d), d.view('last').total], [[5, 1], 11], 'another tier ends it');
     const y = rig({ auto: true }); y.place.v = 'zone-a'; go(y, 'run', 5); go(y, 'run', 6);
     y.place.v = 'labyrinth'; go(y, 'room 1', 20); assert.equal(y.view('last').total, 11, 'the zone ends at the place change'); go(y, 'room 2', 30); assert.deepEqual(now(y), [50, 2]); assert.equal(y.view('last').total, 11);
     y.place.v = 'zone-a'; go(y, 'run 2', 7); assert.deepEqual(now(y), [7, 1]); assert.deepEqual([y.view('last').total, y.view('last').fights], [50, 2], 'the whole Labyrinth, not its last room');
