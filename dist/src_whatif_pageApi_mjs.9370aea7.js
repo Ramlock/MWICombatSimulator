@@ -339,7 +339,7 @@ function createPageBreather(everyMs = 12) {
 
 // The core's settings and data for a request (the runner's buildArgs and the optimizer's loadNodeData, without the files).
 // simVersion: the version of the simulation this page was built with (webpack.config.js), in the run keys as the runner's.
-function pageSettings(body, jobs, simVersion = "941a006c8362") {
+function pageSettings(body, jobs, simVersion = "1e0a36a3e75b") {
     (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.checkRequest)(body);
     const market = body.options?.marketplace;
     if (body.options?.prices != null) throw new Error('options.prices: the page search takes options.marketplace');
@@ -361,7 +361,7 @@ function createPageSearch(opts = {}) {
     const lockName = LOCK + ':' + (opts.dbName ?? '');
     let running = null, starting = false, seq = 0; // seq: one counter for the partial and round versions, as the runner's
     const storeOf = (id) => { if (!stores.has(id)) stores.set(id, (0,_idbStore_mjs__WEBPACK_IMPORTED_MODULE_9__.createIdbStore)(id, idb)); return stores.get(id); };
-    const idOf = (body) => (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.searchIdWith)(_sha1_mjs__WEBPACK_IMPORTED_MODULE_6__.sha1, body, "941a006c8362");
+    const idOf = (body) => (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.searchIdWith)(_sha1_mjs__WEBPACK_IMPORTED_MODULE_6__.sha1, body, "1e0a36a3e75b");
 
     async function launch(id, body, free) {
         const store = await storeOf(id), hasPartial = (await store.readAux('partial.json')) !== null;
@@ -1404,7 +1404,7 @@ function chooseCharm(list) {
 }
 
 // ---- The candidates ----
-// Every charm the player can wear for a skill of the combat style (`skills`), at each level the market sells and as owned, but the worn one and its lower levels:
+// Every charm the player can wear for a skill of the combat style (`skills`), at each level the market sells (a Trainee charm: +0, from the shop) and as owned, but the worn one and its lower levels:
 // [{ item, level, skill, cost, path, note, owned }], price(item, level): { cost, known, path, note }, per as below. Of charms that train one skill, only those that no
 // other at the same price or less gives more XP than.
 function charmCands({ setup, skills, items, levelsOf, price, per, owned = [] }) {
@@ -6942,4 +6942,4 @@ function zoneOf(value, known = COMBAT_ZONES) {
 /***/ })
 
 }]);
-//# sourceMappingURL=src_whatif_pageApi_mjs.e2774f45.js.map
+//# sourceMappingURL=src_whatif_pageApi_mjs.9370aea7.js.map

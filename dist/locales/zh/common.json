@@ -790,6 +790,8 @@
         "price": {
             "buy": "购买",
             "buySellOld": "购买，卖出旧装备",
+            "shop": "在商店购买",
+            "shopSellOld": "在商店购买，卖出旧装备",
             "loadout": "配装调整",
             "loadoutUsed": "配装调整；消耗按买价计入开销",
             "owned": "已拥有",

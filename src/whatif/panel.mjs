@@ -856,7 +856,7 @@ export const shrineSplitText = (sp, t) => t('shrine.split', { tokens: num(sp.tok
 // priced over budget, pays back too slowly). From the core's fields (tools/whatif/core.mjs priceFields): costPath and note. A cost path or note this table does not know shows as the core wrote it (an older result).
 // The upper-bound caveat is left out (the "≤" on the cost and the footnote carry it). priceHow is the path, priceNotes its notes; pricePath is
 // both as one plain text, "<path> (<notes>)" ('' when the row has no path).
-const PATH_KEYS = { market: 'buy', buy: 'buy', 'buy, sell old': 'buySellOld', 'loadout tweak': 'loadout', 'loadout tweak, used x buy price in expenses': 'loadoutUsed', owned: 'owned', learned: 'learned', 'house upgrade': 'house', books: 'books' };
+const PATH_KEYS = { market: 'buy', buy: 'buy', 'buy, sell old': 'buySellOld', shop: 'shop', 'shop, sell old': 'shopSellOld', 'loadout tweak': 'loadout', 'loadout tweak, used x buy price in expenses': 'loadoutUsed', owned: 'owned', learned: 'learned', 'house upgrade': 'house', books: 'books' };
 const NOTE_KEYS = { 'old item has no buyer, kept, not counted': 'noteNoBuyer' };
 function priceHow(s, t) {
     const path = String(s?.costPath || '');

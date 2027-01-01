@@ -35,7 +35,7 @@ export function chooseCharm(list) {
 }
 
 // ---- The candidates ----
-// Every charm the player can wear for a skill of the combat style (`skills`), at each level the market sells and as owned, but the worn one and its lower levels:
+// Every charm the player can wear for a skill of the combat style (`skills`), at each level the market sells (a Trainee charm: +0, from the shop) and as owned, but the worn one and its lower levels:
 // [{ item, level, skill, cost, path, note, owned }], price(item, level): { cost, known, path, note }, per as below. Of charms that train one skill, only those that no
 // other at the same price or less gives more XP than.
 export function charmCands({ setup, skills, items, levelsOf, price, per, owned = [] }) {

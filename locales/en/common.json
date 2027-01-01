@@ -791,6 +791,8 @@
         "price": {
             "buy": "buy",
             "buySellOld": "buy, sell old",
+            "shop": "buy in the shop",
+            "shopSellOld": "buy in the shop, sell old",
             "loadout": "loadout change",
             "loadoutUsed": "loadout change; what it uses is counted at the buy price",
             "owned": "already owned",

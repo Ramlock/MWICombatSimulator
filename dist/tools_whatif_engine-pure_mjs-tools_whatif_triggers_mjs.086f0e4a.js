@@ -914,11 +914,13 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   MARKET_TAX: () => (/* binding */ MARKET_TAX),
 /* harmony export */   MAX_ENHANCEMENT: () => (/* binding */ MAX_ENHANCEMENT),
 /* harmony export */   TAX_LABEL: () => (/* binding */ TAX_LABEL),
+/* harmony export */   TRAINEE_CHARM_COIN: () => (/* binding */ TRAINEE_CHARM_COIN),
 /* harmony export */   bookPurchases: () => (/* binding */ bookPurchases),
 /* harmony export */   dropValueOf: () => (/* binding */ dropValueOf),
 /* harmony export */   highestFree: () => (/* binding */ highestFree),
 /* harmony export */   makePricer: () => (/* binding */ makePricer),
 /* harmony export */   ownedInstead: () => (/* binding */ ownedInstead),
+/* harmony export */   shopPrice: () => (/* binding */ shopPrice),
 /* harmony export */   slotPrice: () => (/* binding */ slotPrice),
 /* harmony export */   swapLevelsOf: () => (/* binding */ swapLevelsOf),
 /* harmony export */   upgradeLevels: () => (/* binding */ upgradeLevels)
@@ -927,6 +929,7 @@ __webpack_require__.r(__webpack_exports__);
 // Gold cost of equipment changes, from the per-level market entries, with 4% market tax on every sale (design
 // docs/proposals/what-if.md 1.1, 2.3).
 // - Buy +N: the +N ask. A +N with no ask is "no seller", never priced from the bid.
+// - Buy +0 of an item the game's own shop sells (shopPrice): the shop's fixed price, or the +0 ask when that is lower.
 // - Sell +M: the +M bid less 4% tax. No bid means "no buyer": the old item is kept and its value is not counted.
 // - Upgrade own +M to +N: buy +N and sell +M.
 // - The Philosopher's Mirror is not priced, for now: it comes back if self-enhancing is
@@ -954,12 +957,18 @@ function dropValueOf(prices, hrid, lootMap) {
 
 // loadMarket (the file read) is in node-shell.mjs: this file has no file access, so the search core can use it in any shell.
 
+// The Coin price of an item in the game's General Shop, always in stock and always +0; null: not sold there for Coin. Only the Trainee charms: they cannot be
+// traded, so the market never lists one. The shop's other equipment (the 5,000 Coin starting weapons) is on the market at about that price.
+const TRAINEE_CHARM_COIN = 250000;
+const shopPrice = (hrid) => (/^\/items\/trainee_[a-z]+_charm$/.test(hrid) ? TRAINEE_CHARM_COIN : null);
+
 function makePricer(market) {
     const entry = (hrid, lvl) => market[hrid]?.[String(lvl)];
 
-    // { cost, path: 'market' }; cost Infinity = no seller.
+    // { cost, path: 'market' | 'shop' }; cost Infinity = no seller.
     function buy(hrid, lvl) {
-        const ask = entry(hrid, lvl)?.a;
+        const ask = entry(hrid, lvl)?.a, shop = Number(lvl) === 0 ? shopPrice(hrid) : null;
+        if (shop !== null && !(ask > 0 && ask < shop)) return { cost: shop, path: 'shop' };
         return { cost: ask > 0 ? ask : Infinity, path: 'market' };
     }
 
@@ -977,7 +986,7 @@ function makePricer(market) {
     // Own `fromHrid` +from -> buy `toHrid` +to, sell the old. fromHrid null: an empty slot, nothing to sell (cost = the buy price).
     function swap(fromHrid, from, toHrid, to) {
         const b = buy(toHrid, to), s = fromHrid ? sell(fromHrid, from) : { value: 0 };
-        return finish({ cost: b.cost - s.value, path: fromHrid ? 'buy, sell old' : 'buy', noBuyer: !!s.noBuyer }, to);
+        return finish({ cost: b.cost - s.value, path: (b.path === 'shop' ? 'shop' : 'buy') + (fromHrid ? ', sell old' : ''), noBuyer: !!s.noBuyer }, to);
     }
 
     function finish(r, to) {
@@ -987,10 +996,10 @@ function makePricer(market) {
         return out;
     }
 
-    // The levels 0 to MAX_ENHANCEMENT of an item that the market lists with a seller (an ask), lowest first: the levels that have a price.
+    // The levels 0 to MAX_ENHANCEMENT of an item that have a price, lowest first: those the market lists with a seller (an ask), and +0 of what the shop sells.
     function listedLevels(hrid) {
         const out = [];
-        for (let l = 0; l <= MAX_ENHANCEMENT; l++) if (entry(hrid, l)?.a > 0) out.push(l);
+        for (let l = 0; l <= MAX_ENHANCEMENT; l++) if (Number.isFinite(buy(hrid, l).cost)) out.push(l);
         return out;
     }
 
@@ -1745,4 +1754,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/shop_items/acrobats_ribbon":{"hrid"
 /***/ })
 
 }]);
-//# sourceMappingURL=tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs.1e5eb0ad.js.map
+//# sourceMappingURL=tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs.086f0e4a.js.map

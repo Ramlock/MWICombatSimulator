@@ -789,6 +789,8 @@
         "price": {
             "buy": "Comprar",
             "buySellOld": "Comprar, vender o antigo",
+            "shop": "Comprar na loja",
+            "shopSellOld": "Comprar na loja, vender o antigo",
             "loadout": "Alterar o Loadout",
             "loadoutUsed": "Alterar o Loadout; o que ele usa conta pelo preço de compra",
             "owned": "já possui",

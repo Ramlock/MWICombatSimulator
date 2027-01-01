@@ -9,6 +9,7 @@ import { loadScenario, runSynthetic } from '../whatif/synthetic.mjs';
 const { charmsForPlayer, skillXpNow, charmCands, chooseCharm, ratesUnder, confirmCharm } = await import('../whatif/charms.mjs');
 const { applyOps } = await import('../../src/whatif/applyOps.mjs');
 const { gameMap } = await import('../whatif/gameData.mjs');
+const { makePricer, TRAINEE_CHARM_COIN } = await import('../whatif/prices.mjs');
 const { XP } = await import('../whatif/charm-lib.mjs');
 
 const here = path.dirname(fileURLToPath(import.meta.url)), items = gameMap('itemDetailMap');
@@ -53,6 +54,16 @@ check(!charmCands({ setup, skills, items, per, levelsOf: () => [0, 5], price: ()
 {
     const own = charmCands({ setup, skills, items, per, levelsOf: () => [], price, owned: [{ itemHrid: '/items/basic_melee_charm', enhancementLevel: 4 }, { itemHrid: '/items/expert_melee_charm' }] });
     check(own.length === 1 && own[0].cost === 0 && own[0].owned && own[0].level === 4, 'candidates: an owned charm costs nothing; one the player cannot wear is left out');
+}
+// ---- The shop's Trainee charms: never on the market, 250,000 Coin at +0 ----
+{
+    const T = '/items/trainee_melee_charm', worn = { '/items/advanced_stamina_charm': { 0: { a: 20e6, b: 10e6 } }, '/items/basic_melee_charm': { 0: { a: 3e6, b: 2e6 } } }, none = makePricer(worn);
+    const a = none.buy(T, 0), b = none.swap('/items/advanced_stamina_charm', 0, T, 0), c = none.swap(null, 0, T, 0);
+    check(TRAINEE_CHARM_COIN === 250000 && a.cost === 250000 && a.path === 'shop' && b.known && b.cost === 250000 - 9.6e6 && b.path === 'shop, sell old' && c.path === 'shop' && JSON.stringify(none.listedLevels(T)) === '[0]', 'shop: a Trainee charm has the shop\'s price, and its path says so', JSON.stringify([a, b, c]));
+    check(!Number.isFinite(none.buy(T, 1).cost) && !Number.isFinite(none.buy('/items/advanced_melee_charm', 0).cost) && !none.listedLevels('/items/advanced_melee_charm').length, 'shop: only +0, and no other charm');
+    check(makePricer({ [T]: { 0: { a: 90000, b: 1 } } }).buy(T, 0).cost === 90000 && makePricer({ [T]: { 0: { a: 400000, b: 1 } } }).buy(T, 0).cost === 250000, 'shop: the lower of the shop and the market');
+    const got = charmCands({ setup, skills, items, per, levelsOf: none.listedLevels, price: (item, level) => none.swap('/items/advanced_stamina_charm', 0, item, level) });
+    check(skills.every((s) => got.some((x) => x.item === `/items/trainee_${s}_charm` && x.level === 0 && x.path === 'shop, sell old')) && got.some((x) => x.item === '/items/basic_melee_charm'), 'candidates: the Trainee charm of every skill is there, beside the dearer ones', JSON.stringify(got.map((x) => x.item)));
 }
 const START_XPH = 20000 * 3, total = Object.values(per(null)).reduce((a, x) => a + x, 0), ratesNow = Object.fromEntries(Object.entries(per(null)).map(([s, x]) => [s, x / total * START_XPH]));
 const gauss = (i, salt) => { const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453, y = Math.sin(i * 269.5 + salt * 183.3) * 24634.6345; return Math.sqrt(-2 * Math.log(Math.max(1e-9, x - Math.floor(x)))) * Math.cos(2 * Math.PI * (y - Math.floor(y))); };
@@ -142,15 +153,22 @@ const bestBy = (worth, days, knee) => cands.map((c) => ({ c, sum: sumOf(c, worth
     check(r.charmsApart.some((x) => x.player === b && ['noGain', 'noPayback'].includes(x.notTaken)) && /## Charms/.test(run.markdown) && run.markdown.includes('melee_charm'), 'search: the others are listed with their reason, in result.md too');
     // The first player's budget pays for the recommended charm or for a quicker change, not for both: the charm gives its place to one that fits.
     const tight = structuredClone(scen), at = tight.effects.find((e) => e.match.skill === 'melee');
-    tight.players = tight.players.map((p) => withCharm(p, ['basic_stamina_charm', 0]));
-    at.lootPerLevel = 90000;
+    // (the charm worn is the shop's own of that skill, which is always for sale and would be the best buy of all from any other)
+    tight.players = tight.players.map((p) => withCharm(p, ['trainee_melee_charm', 0]));
+    at.lootPerLevel = 600000;
+    for (const x of Object.values(tight.market.marketData['/items/crimson_plate_body'])) { x.a *= 0.15; x.b *= 0.15; }
     tight.effects.unshift({ match: { op: 'level', player: a, skill: 'attack' }, lootPerLevel: 5000, note: 'attack of the first player' });
     delete tight.market.marketData['/items/advanced_melee_charm'];
-    tight.market.marketData['/items/basic_melee_charm'] = { 5: { a: 15e6, b: 2.5e6 } };
+    tight.market.marketData['/items/basic_melee_charm'] = { 0: { a: 3e6, b: 2.5e6 }, 5: { a: 9e6, b: 2.5e6 } };
     const wide = (await runSynthetic(tight)).result, first = wide.charms.find((x) => x.player === a), before = wide.steps.slice(0, first.step - 1).some((s) => (s.players ?? [s.player]).includes(a));
     tight.budgets = { ...tight.budgets, [a]: first.cost + 1000 };
     const t = (await runSynthetic(tight)).result, mine = t.charms.filter((x) => x.player === a), left = tight.budgets[a] - t.steps.reduce((x, s) => x + (s.player === a ? s.cost : 0), 0);
     check(before && mine.length === 2 && mine[0].notTaken === 'overBudget' && mine[1].step > 0 && mine[1].cost < mine[0].cost && left >= 0 && !t.charmsApart.some((x) => x.player === a && x.item === mine[1].item && x.level === mine[1].level), 'search: a charm the budget left cannot pay gives its place to the best one that fits', JSON.stringify([wide.steps.map((s) => [s.desc, s.cost, s.payback]), t.steps.map((s) => [s.desc, s.cost, s.payback]), mine.map((x) => [x.desc, x.cost, x.step, x.notTaken])]));
+    // No other charm of that skill is on the market: the shop's is bought.
+    const shop = structuredClone(scen);
+    for (const x of ['advanced', 'basic']) delete shop.market.marketData[`/items/${x}_melee_charm`];
+    const fromShop = (await runSynthetic(shop)).result.steps.find((s) => s.kind === 'charm');
+    check(fromShop?.player === a && /trainee_melee_charm \+0$/.test(fromShop.desc) && fromShop.costPath === 'shop, sell old' && fromShop.cost === 250000 - 18e6 * 0.96, 'search: a Trainee charm is bought at the shop\'s price', JSON.stringify(fromShop && [fromShop.desc, fromShop.cost, fromShop.costPath]));
     const off = await runSynthetic({ ...scen, request: { ...scen.request, levers: ['equip'] } });
     check(!off.result.charms.length && !off.result.steps.some((s) => /charm/.test(s.desc)) && !off.result.candidateList.some((x) => /charm/.test(x.id)), 'search: without the charms lever no charm is looked at');
     const again = await runSynthetic(scen, {}, { records: run.records, aux: run.aux });
