@@ -339,7 +339,7 @@ function createPageBreather(everyMs = 12) {
 
 // The core's settings and data for a request (the runner's buildArgs and the optimizer's loadNodeData, without the files).
 // simVersion: the version of the simulation this page was built with (webpack.config.js), in the run keys as the runner's.
-function pageSettings(body, jobs, simVersion = "99f325535d69") {
+function pageSettings(body, jobs, simVersion = "b238d23d71c3") {
     (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.checkRequest)(body);
     const market = body.options?.marketplace;
     if (body.options?.prices != null) throw new Error('options.prices: the page search takes options.marketplace');
@@ -361,7 +361,7 @@ function createPageSearch(opts = {}) {
     const lockName = LOCK + ':' + (opts.dbName ?? '');
     let running = null, starting = false, seq = 0; // seq: one counter for the partial and round versions, as the runner's
     const storeOf = (id) => { if (!stores.has(id)) stores.set(id, (0,_idbStore_mjs__WEBPACK_IMPORTED_MODULE_9__.createIdbStore)(id, idb)); return stores.get(id); };
-    const idOf = (body) => (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.searchIdWith)(_sha1_mjs__WEBPACK_IMPORTED_MODULE_6__.sha1, body, "99f325535d69");
+    const idOf = (body) => (0,_request_mjs__WEBPACK_IMPORTED_MODULE_7__.searchIdWith)(_sha1_mjs__WEBPACK_IMPORTED_MODULE_6__.sha1, body, "b238d23d71c3");
 
     async function launch(id, body, free) {
         const store = await storeOf(id), hasPartial = (await store.readAux('partial.json')) !== null;
@@ -395,7 +395,7 @@ function createPageSearch(opts = {}) {
         // A call runs in a worker, so the core's breathe stays here (a function does not cross to a worker, and the main thread is free meanwhile); a call the
         // Stop ended goes through it, which ends the search there as a stop.
         const call = (fn) => async ({ breathe, ...o }) => { try { return await pool.call(fn, o); } catch (e) { if (e.name === 'stopped') await breathe?.(); throw e; } };
-        const sim = { probeRun: call('probeRun'), measureNeed: call('measureNeed'), measureAbility: call('measureAbility'), zoneMonsters: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.zoneMonsters, buildDtos: (setups, o) => (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.buildDtos)(setups, o), xpPerBase: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.xpPerBase, runValue: (zone, tier, { cowbells }) => (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.dungeonRun)(zone, tier, (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.buildPrices)(data.market, { cowbells })).perRun };
+        const sim = { probeRun: call('probeRun'), measureNeed: call('measureNeed'), measureAbility: call('measureAbility'), zoneMonsters: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.zoneMonsters, buildDtos: (setups, o) => (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.buildDtos)(setups, o), xpPerBase: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.xpPerBase, wisdomOf: _tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.wisdomOf, runValue: (zone, tier, { cowbells }) => (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.dungeonRun)(zone, tier, (0,_tools_whatif_engine_pure_mjs__WEBPACK_IMPORTED_MODULE_2__.buildPrices)(data.market, { cowbells })).perRun };
         const seams = { data, store: watched, pool, sink, stop, hash: _sha1_mjs__WEBPACK_IMPORTED_MODULE_6__.sha1, sim };
         write('running.json', true);
         write('saved.json', new Date().toISOString());
@@ -894,6 +894,9 @@ const meetsReq = (setup, req = []) => req.every((r) => (setup.player[short(r.ski
 // the list does not name was never cast: 0.
 const perDayOf = (uses, hrid) => (uses ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_0__.abilityClock)(0, uses[hrid] ?? 0).perDay : null);
 
+// The level an ability has after `limit` days with this XP and this much more a day: how far a look past a seeming stop goes (ladder.mjs `reach`).
+const levelBy = (xp, perDay, limit) => (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_0__.levelOn)({ xp, perDay: perDay || 0 }, limit, _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_2__.XP);
+
 // A state's reading as the ladder takes it, from its samples by seed.
 function stateOf(levels, s) {
     const v = Object.values(s.samples), m = v.reduce((a, x) => a + x, 0) / v.length, sd = Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, v.length - 1));
@@ -911,8 +914,9 @@ function stateOf(levels, s) {
 //   null when a run lacks them), or null when a stop ended the runs. ops: [] reads the start itself (samples all 0).
 // - firstHours, fullHours: the hours of the first block and of the pick check (ladder.mjs precisions)
 // - switches: build the switch rows too (false: the books on held abilities only)
-// Returns null on a stop, else { rows, apart, held, checks }: checks: Map(row with levels to buy -> the same change as confirmRow takes it: the gain on the day bought with the
-// levels in it, what casting adds after them, and the growth given up); rows (each judged by the loop), apart (not judged, with the reason) and held, what each held ability gives and
+// Returns null on a stop, else { rows, apart, held, checks, within }: checks: Map(row with levels to buy -> the same change as confirmRow takes it: the gain on the day bought with the
+// levels in it, what casting adds after them, and the growth given up); within: Map(row with levels to buy -> (canPay(cost)) => { row, check } at the highest level the budget pays for that
+// pays back, from the gains already measured (no run): the row itself when it pays for all of it, null when nothing fits; row.byBudget: the level the gain alone would take it to); rows (each judged by the loop), apart (not judged, with the reason) and held, what each held ability gives and
 // how fast it grows, by slot (the switches and the loadouts' final check give these up): { slot, ability, xp, perDay, perLevel, knee, samples, last, bookXp }.
 // - margin: the errors at each end of a range (level.mjs errorsAt); max: the most seeds of a check (none: ladder.mjs precisions' own)
 // - gainsOfAll: measure a held ability nothing sells a book for too (its level still grows by casting); it is listed apart all the same
@@ -938,6 +942,7 @@ async function abilityLadder({ ability, from, xp, unit, perDay, limit, schedule,
     const changeAt = (p, knee) => (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_1__.booksChangeAt)({ ...shape, perLevel: p, knee: knee == null ? undefined : from + knee });
     const r = await (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_1__.measureLadder)({
         room: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_2__.MAX_LEVEL - from, schedule, margin, stopAt: (p, knee) => (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_1__.stopOf)({ from, changeAt: changeAt(p, knee), limit, table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_2__.XP }).level - from,
+        reach: (levels) => levelBy(shape.xpAfter(from + levels), perDay, limit) - from,
         measure: async (levels, k, h) => {
             const s = await measure(levels, k, h);
             if (s === null) return null;
@@ -954,23 +959,35 @@ async function abilityLadder({ ability, from, xp, unit, perDay, limit, schedule,
 
 async function booksForPlayer({ player, setup, learned, buy, limit, measure, firstHours, fullHours, switches = true, gainsOfAll = false, margin = 2, max = undefined }) {
     const schedule = (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_1__.precisions)({ firstHours, fullHours, max });
-    const lim = limit > 0 ? limit : _src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_0__.HORIZON_DAYS, rows = [], apart = [], held = {}, checks = new Map();
+    const lim = limit > 0 ? limit : _src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_0__.HORIZON_DAYS, rows = [], apart = [], held = {}, checks = new Map(), within = new Map();
     const start = await measure([], schedule[0].k, schedule[0].h);
     if (start === null) return null;
-    const result = () => ({ rows, apart, held: Object.values(held), checks });
-    const toCheck = (row, slope, gone) => { if (row.ops) checks.set(row, { ops: row.ops, price: { cost: row.cost }, slopes: [slope], held: gone ? [gone] : [] }); };
+    const result = () => ({ rows, apart, held: Object.values(held), checks, within });
+    // A row at the levels the gain is worth, and at fewer when the budget asks for it. rowAt(level): the row that buys up to there; slopeAt(level): what casting adds after that.
+    const offer = (rowAt, costAt, slopeAt, { from, to }, gone) => {
+        const full = rowAt(to), checkOf = (row, level) => ({ ops: row.ops, price: { cost: row.cost }, slopes: [slopeAt(level)], held: gone ? [gone] : [] });
+        rows.push(full);
+        if (!full.ops) return;
+        checks.set(full, checkOf(full, to));
+        within.set(full, (canPay) => {
+            const at = (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_1__.levelsWithin)([{ from, to, perLevel: full.perLevel, costAt }], ([level]) => level <= from || canPay(costAt(level)))?.[0];
+            if (!(at > from)) return null;
+            const row = at === to ? rowAt(to) : { ...rowAt(at), byBudget: to };
+            return row.payback !== null && row.payback <= lim ? { row, check: checkOf(row, at) } : null;
+        });
+    };
     const usesNow = start.uses;
     const toLadder = (samplesOf) => async (levels, k, h) => {
         const s = await samplesOf(levels, k, h);
         return s === null ? null : stateOf(levels, s);
     };
-    const rowOf = (base, r, from, changeAtCentre) => {
-        const to = from + r.levels, at = r.levels > 0 || base.kind === 'switch' && r.levels >= 0 ? changeAtCentre(to) : null;
+    const rowOf = (base, r, from, changeAtCentre, levels = r.levels) => {
+        const to = from + levels, at = levels > 0 || base.kind === 'switch' && levels >= 0 ? changeAtCentre(to) : null;
         return {
             ...base, from, to, upTo: from + r.upTo, measuredTo: from + r.measuredTo,
             cost: at ? at.cost : 0, payback: at ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_0__.payback)(at, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_2__.XP }) : null,
             perLevel: r.perLevel, perLevelSe: r.perLevelSe, perLevelLow: r.perLevelLow, perLevelHigh: r.perLevelHigh, mark: r.mark,
-            knee: r.knee ? { from: from + r.knee.from, to: from + r.knee.to } : null, seeds: r.seeds, hours: r.hours, states: r.runs.length,
+            knee: r.knee ? { from: from + r.knee.from, to: from + r.knee.to } : null, seeds: r.seeds, hours: r.hours, states: r.runs.length, ...(r.stop ? { stop: r.stop } : {}),
         };
     };
 
@@ -992,9 +1009,8 @@ async function booksForPlayer({ player, setup, learned, buy, limit, measure, fir
         held[i] = { slot: i, ability, xp: xpNow, perDay, perLevel: r.perLevel, knee: ladder.knee, samples: ladder.samples, hours: r.hours, last: ladder.last, bookXp: ladder.bookXp };
         if (!sold) continue;
         // ops, gain: the change at the recommended level (what the plan buys when the row is taken) and its gain a day on the day bought.
-        rows.push({ ...rowOf(base, r, L0, changeAt), books: nBooks(L0 + r.levels), ...(ex ? {} : { costBound: 'upper' }),
-            ops: r.levels > 0 ? ops(r.levels) : null, gain: r.perLevel * r.levels, gainSe: r.perLevelSe * r.levels });
-        toCheck(rows.at(-1), { perLevel: r.perLevel, knee: ladder.knee, xp: ladder.xpAfter(L0 + r.levels), perDay, samples: ladder.samples }, held[i]);
+        const rowAt = (level) => { const n = level - L0; return { ...rowOf(base, r, L0, changeAt, n), books: nBooks(level), ...(ex ? {} : { costBound: 'upper' }), ops: n > 0 ? ops(n) : null, gain: r.perLevel * n, gainSe: r.perLevelSe * n }; };
+        offer(rowAt, (level) => changeAt(level).cost, (level) => ({ perLevel: r.perLevel, knee: ladder.knee, xp: ladder.xpAfter(level), perDay, samples: ladder.samples }), { from: L0, to: L0 + r.levels }, held[i]);
     }
     if (!switches || !learned) return result();
 
@@ -1040,14 +1056,17 @@ async function booksForPlayer({ player, setup, learned, buy, limit, measure, fir
                 const gain = dayOne.gain + { low: -1, centre: 0, high: 1 }[end] * (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_3__.errorsAt)(margin, dayOne.seeds - 1) * dayOne.se;
                 return (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_1__.stopOf)({ from: 0, changeAt: changeAt(p, knee, gain), limit: lim, table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_2__.XP }).level - 1;
             };
-            const r = await (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_1__.measureLadder)({ room: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_2__.MAX_LEVEL - 1, measure: toLadder(samplesOf), stopAt, schedule, margin });
+            const r = await (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_1__.measureLadder)({ room: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_2__.MAX_LEVEL - 1, measure: toLadder(samplesOf), stopAt, schedule, margin,
+                reach: (levels) => levelBy((nBooks(1 + Math.max(0, levels)) - 1) * bookXp, perDayOf(dayOne.uses, ability), lim) - 1 });
             if (r === null) return null;
             if (perDayOf(dayOne.uses, ability) === null) { apart.push({ ...base, note: 'casts a day unknown (runs recorded before the count existed): start a new search' }); continue; }
-            const row = rowOf(base, r, 1, (to) => changeAt(r.perLevel, r.knee?.from)(to));
-            // levels -1: no switch (not even the first book pays back); the row keeps its figures, with no level bought.
-            rows.push(r.levels < 0 ? { ...row, to: 0, cost: 0, payback: null, books: 0, dayOne: dayOne.gain, dayOneSe: dayOne.se, dayOneDf: dayOne.seeds - 1, ops: null }
-                : { ...row, books: nBooks(row.to), dayOne: dayOne.gain, dayOneSe: dayOne.se, dayOneDf: dayOne.seeds - 1, ops: ops(row.to), gain: dayOne.gain + r.perLevel * (row.to - 1), gainSe: Math.hypot(dayOne.se, r.perLevelSe * (row.to - 1)) });
-            toCheck(rows.at(-1), { perLevel: r.perLevel, knee: r.knee ? 1 + r.knee.from : undefined, xp: (nBooks(row.to) - 1) * bookXp, perDay: perDayOf(dayOne.uses, ability), samples: perLevelAt.get(r.steps.at(-1)?.levels) ?? {} }, old);
+            // (level 0: no switch, not even the first book pays back; the row keeps its figures, with no level bought.)
+            const one = dayOne, rowAt = (level) => {
+                const row = { ...rowOf(base, r, 1, (to) => changeAt(r.perLevel, r.knee?.from, one.gain)(to), level - 1) }, day = { dayOne: one.gain, dayOneSe: one.se, dayOneDf: one.seeds - 1 };
+                return level < 1 ? { ...row, to: 0, cost: 0, payback: null, books: 0, ...day, ops: null }
+                    : { ...row, books: nBooks(level), ...day, ops: ops(level), gain: one.gain + r.perLevel * (level - 1), gainSe: Math.hypot(one.se, r.perLevelSe * (level - 1)) };
+            };
+            offer(rowAt, (level) => unit * nBooks(level), (level) => ({ perLevel: r.perLevel, knee: r.knee ? 1 + r.knee.from : undefined, xp: (nBooks(level) - 1) * bookXp, perDay: perDayOf(one.uses, ability), samples: perLevelAt.get(r.steps.at(-1)?.levels) ?? {} }), { from: 0, to: 1 + r.levels }, old);
         }
     }
     return result();
@@ -1346,6 +1365,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ../../src/whatif/payback.mjs */ "./src/whatif/payback.mjs");
 /* harmony import */ var _ladder_mjs__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./ladder.mjs */ "./tools/whatif/ladder.mjs");
 /* harmony import */ var _rounds_mjs__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./rounds.mjs */ "./tools/whatif/rounds.mjs");
+/* harmony import */ var _moopass_mjs__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./moopass.mjs */ "./tools/whatif/moopass.mjs");
 // The charms stage of the what-if search: another charm, or a higher level of the worn one, judged by the break-even rule (payback.mjs; the private design's
 // sections 1 to 3 and 9.1; docs/codebase/payback.md). A sister of the books stage (books.mjs). Pure decisions: the core gives it the runs (`measure`).
 //
@@ -1355,6 +1375,7 @@ __webpack_require__.r(__webpack_exports__);
 // - Gain per level: measured once per skill, not once per charm, by the measuring loop of the books (ladder.mjs), which runs more only where the choice between
 //   two charms, or between a charm and none, hangs on it.
 // - The pick is measured for real before it enters the plan, at the levels it gives against the worn charm's, on fresh seeds (confirmCharm): its payback day comes from there.
+
 
 
 
@@ -1424,15 +1445,17 @@ function skillXpNow(setup, skillXp) {
 
 // opts: player, setup (at the start), cands (charmCands), per (above), xpNow { <skill>: XP } or null (the start of each level), limit (days), firstHours, fullHours,
 // margin, max (as booksForPlayer), affordable(cost),
+// moo: a week of MooPass is on offer to this player ({ cost, wisdom }, moopass.mjs), or null: the skills' gains are then measured as far as its payback hangs on them too,
 // measure(ops, k, h): a Promise of { samples: { seed: gain a day against the start }, xp: { <skill>: XP an hour } (means) }, null on a stop.
 // Resolves to null on a stop, else { row, others, gains, again }:
 // - row: the charm to buy (null: none), with `check` for confirmCharm kept apart from it
 // - again(affordable): { row, check } chosen once more among those that fit, from the gains already measured (no runs), when the budget left no longer pays for `row`; null: none fits
+// - moo(charm): the week of MooPass as { row, check } from the gains measured, with the XP this charm ({ item, level }; null: the worn one) brings; null when none is on offer or no skill trains
 // - others: one row per skill, its best charm that is not taken, with `notTaken` (better, noGain, noPayback, overBudget)
-// - gains: by skill { perLevel, low, high, mark, knee, stop ('real' or 'false': a gain that seemed to stop, by the look past it), seeds, hours, states, xp, perHour }: what a level of it is worth a day (any other change that brings XP reads it)
-async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit, measure, firstHours, fullHours, margin = 2, max = undefined, affordable = () => true }) {
-    const none = { row: null, check: null, again: () => null, others: [], gains: {} };
-    if (!cands.length) return none;
+// - gains: by skill { perLevel, low, high, mark, knee, stop ('real' or 'false': a gain that seemed to stop, by the look past it; none: no stop, or no choice hangs on it), seeds, hours, states, xp, perHour }: what a level of it is worth a day (any other change that brings XP reads it)
+async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit, measure, firstHours, fullHours, margin = 2, max = undefined, affordable = () => true, moo = null }) {
+    const none = { row: null, check: null, again: () => null, moo: () => null, others: [], gains: {} };
+    if (!cands.length && !moo) return none;
     const schedule = (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_2__.precisions)({ firstHours, fullHours, max }), start = await measure([], schedule[0].k, schedule[0].h);
     if (start === null) return null;
     const nowPer = per(null), now = start.xp, level = (s) => Number(setup.player[s + 'Level']), xp = {}, then = new Map(cands.map((c) => [c, ratesUnder(now, nowPer, per(c))]));
@@ -1445,7 +1468,14 @@ async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit,
         if (!memo.has(key)) memo.set(key, (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.leadDays)(charmChange({ cost: c.cost, now, then: then.get(c), xp, gains: { [s]: { perLevel: 1, knee } } }), { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }).at(-1)?.levelDays[0] ?? 0);
         return memo.get(key);
     };
-    const skills = all.filter((s) => level(s) < _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.MAX_LEVEL && cands.some((c) => daysOf(c, s) !== 0)); // (a skill no charm moves by a whole level is not measured)
+    // The same of a week of MooPass, under the worn charm (null) or another.
+    const mooDays = (c, s, knee) => {
+        const key = `moo|${c ? cands.indexOf(c) : ''}|${s}|${knee ?? ''}`;
+        if (!memo.has(key)) memo.set(key, (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.leadDays)((0,_moopass_mjs__WEBPACK_IMPORTED_MODULE_4__.mooChange)({ cost: moo.cost, rates: c ? then.get(c) : now, xp, gains: { [s]: { perLevel: 1, knee } }, wisdom: moo.wisdom }), { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }).at(-1)?.levelDays[0] ?? 0);
+        return memo.get(key);
+    };
+    const mooPays = (g, c) => !!moo && skills.reduce((a, s) => a + g[s].perLevel * mooDays(c, s, g[s].knee), 0) > moo.cost;
+    const skills = all.filter((s) => level(s) < _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.MAX_LEVEL && (cands.some((c) => daysOf(c, s) !== 0) || (moo && mooDays(null, s) > 0))); // (a skill no charm moves by a whole level is not measured)
     if (!skills.length) return none;
     const gains = {};
     const judged = (g) => cands.map((c) => ({ c, cost: c.cost, sum: skills.reduce((a, s) => a + g[s].perLevel * daysOf(c, s, g[s].knee), 0) }));
@@ -1453,36 +1483,28 @@ async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit,
     const reach = (c, s) => (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.levelOn)((0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.skillClock)(xp[s], (c ? then.get(c) : now)[s] ?? 0), limit, _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP) - level(s);
 
     const measureSkill = async (s, others, was) => {
-        const at = new Map(), from = level(s), dayOf = (c) => (c ? daysOf(c, s) : 0), order = [...new Set([null, ...cands].map(dayOf))].sort((a, b) => a - b);
+        const from = level(s), dayOf = (c) => (c ? daysOf(c, s) : 0), order = [...new Set([null, ...cands].map(dayOf))].sort((a, b) => a - b);
         // How far the recommendation carries this skill, at this gain per level: the level it reaches by the limit, and the charm's place by the levels it brings
         // (a part of a level, so another charm that reaches the same level is another answer). The more a level is worth, the further the best charm takes it.
         const stopAt = (p, knee) => {
             if (!others) return 0;
             const g = { ...others, [s]: { perLevel: p, knee: knee == null ? undefined : from + knee } }, best = choose(g), held = was && judged(g).find((x) => x.c === was);
             const same = best && held && paysBack(held) && (held.sum - held.cost) >= (1 - SAME_CHOICE) * (best.sum - best.cost), c = same ? was : best?.c ?? null;
-            return Math.max(0, reach(c, s)) + order.indexOf(dayOf(c)) / 1000;
+            return Math.max(0, reach(c, s)) + order.indexOf(dayOf(c)) / 1000 + (mooPays(g, c) ? 0.0005 : 0);
         };
         const r = await (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_2__.measureLadder)({
             room: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.MAX_LEVEL - from, schedule: others ? schedule : schedule.slice(0, 1), margin, even: EVEN, stopAt,
+            // (the first pass knows nothing of the other skills yet, so it looks past every stop)
+            reach: () => Math.max(...[null, ...cands].map((c) => reach(c, s))), lookAlways: !others,
             measure: async (levels, k, h) => {
                 const got = await measure([{ op: 'level', player, skill: s, delta: levels }], k, h);
                 if (got === null) return null;
                 const v = Object.values(got.samples);
-                at.set(levels, got.samples);
                 return { levels, gain: mean(v), se: errorOf(v), samples: got.samples };
             },
         });
         if (r === null) return null;
-        const last = r.steps.at(-1).levels, top = Math.min(_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.MAX_LEVEL - from, Math.max(0, ...[null, ...cands].map((c) => reach(c, s)))), stop = r.knee && top > r.knee.from ? at.get(r.knee.from) : null;
-        // The gain seems to stop: believed only after one look past it, at the level a charm takes the skill to by the limit. Gains come in steps, and two steps apart read as a
-        // stop. More gain there than at the stop, by more than the error of the two: no stop, and a level is worth that gain over those levels.
-        if (stop) {
-            const got = await measure([{ op: 'level', player, skill: s, delta: top }], r.seeds, r.hours);
-            if (got === null) return null;
-            const seeds = Object.keys(got.samples).filter((x) => x in stop), more = seeds.map((x) => got.samples[x] - stop[x]), past = seeds.map((x) => got.samples[x] / top), e = (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_3__.errorsAt)(margin, seeds.length - 1);
-            if (mean(more) > e * errorOf(more)) return { perLevel: mean(past), low: mean(past) - e * errorOf(past), high: mean(past) + e * errorOf(past), mark: 'even', stop: 'false', stopAt: from + r.knee.from, last: top, seeds: r.seeds, hours: r.hours, states: r.runs.length + 1 };
-        }
-        return { perLevel: r.perLevel, low: r.perLevelLow, high: r.perLevelHigh, mark: r.mark, knee: r.knee ? from + r.knee.from : undefined, kneeTo: r.knee ? from + r.knee.to : undefined, last, seeds: r.seeds, hours: r.hours, states: r.runs.length + (stop ? 1 : 0), ...(r.knee ? { stop: 'real' } : {}) };
+        return { perLevel: r.perLevel, low: r.perLevelLow, high: r.perLevelHigh, mark: r.mark, knee: r.knee ? from + r.knee.from : undefined, kneeTo: r.knee ? from + r.knee.to : undefined, last: r.steps.at(-1).levels, seeds: r.seeds, hours: r.hours, states: r.runs.length, ...(r.stop ? { stop: r.stop } : {}), ...(r.stop === 'false' ? { stopAt: from + r.stoppedAt } : {}) };
     };
     const passOf = async (others, was) => {
         const got = await Promise.all(skills.map((s) => measureSkill(s, others, was)));
@@ -1491,11 +1513,11 @@ async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit,
         return true;
     };
     if (!await passOf(null, null)) return null;
-    for (let i = 0, was = choose(gains)?.c ?? null; i < PASSES; i++) {
+    for (let i = 0, was = choose(gains)?.c ?? null, pays = mooPays(gains, was); i < PASSES; i++) {
         if (!await passOf({ ...gains }, was)) return null;
-        const next = choose(gains)?.c ?? null;
-        if (next === was) break;
-        was = next;
+        const next = choose(gains)?.c ?? null, pay = mooPays(gains, next);
+        if (next === was && pay === pays) break;
+        was = next; pays = pay;
     }
 
     const list = judged(gains), best = choose(gains);
@@ -1528,7 +1550,11 @@ async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit,
         if (top) others.push({ ...rowOf(top), notTaken: top.sum <= 0 ? 'noGain' : !paysBack(top) ? 'noPayback' : !affordable(top.cost) ? 'overBudget' : 'better' });
     }
     others.sort((a, b) => b.net - a.net);
-    return { row, check, again, others, gains: Object.fromEntries(skills.map((s) => [s, { ...gains[s], xp: xp[s], perHour: now[s] ?? 0 }])) };
+    const mooOf = (charm) => {
+        const c = charm && cands.find((x) => x.item === charm.item && x.level === charm.level);
+        return moo && (0,_moopass_mjs__WEBPACK_IMPORTED_MODULE_4__.mooRow)({ player, cost: moo.cost, wisdom: moo.wisdom, rates: c ? then.get(c) : now, xp, gains: Object.fromEntries(skills.map((s) => [s, gains[s]])), limit, all, level: Object.fromEntries(all.map((s) => [s, level(s)])), levelStart: !xpNow });
+    };
+    return { row, check, again, moo: mooOf, others, gains: Object.fromEntries(skills.map((s) => [s, { ...gains[s], xp: xp[s], perHour: now[s] ?? 0 }])) };
 }
 
 // The days a charm is checked on: three up to its payback, where the day it pays back is settled, and three more, evenly spaced in ratio, up to the limit.
@@ -1540,24 +1566,26 @@ function checkDays(payback, limit) {
 // levels of that day with the worn one, the same seeds. Gains come in steps and do not stop where two measured steps suggest, so the sum and the payback day come from
 // here; the gains per level only give the shape between two measured days. A block of seeds at a time, until what the charm earns up to the limit is above its price at
 // the low end of its range, or not even at the high end.
+// A check with `summed` (a week of MooPass) reads on each day what was earned by then, not that day's gain: its state's gain times `scale(day)`, and `line(day)` is that sum.
 // The check gets `status` ('in', 'out', or 'unsettled' when `max` seeds cannot tell), `sum`, `sumErr`, `payback`, `paybackLow`, `paybackHigh` (null: not by the limit),
 // `measured` ([{ day, gain, err }]), `seeds`, `hours`. Resolves to whether it is confirmed, or null on a stop.
 async function confirmCharm(check, { measure, limit, block, max, hours, margin = 2 }) {
-    const bar = Math.max(0, check.cost), days = checkDays(check.payback, limit), whole = Math.round(limit), line = Array.from({ length: whole }, (_, i) => check.line(i + 0.5));
+    const bar = Math.max(0, check.cost), days = checkDays(check.payback, limit), whole = Math.round(limit), line = Array.from({ length: whole }, (_, i) => check.line(check.summed ? i + 1 : i + 0.5));
     const read = async (k) => {
         const got = await Promise.all(days.flatMap((d) => check.states(d).map((ops) => measure(ops, k, hours))));
         if (got.some((x) => x === null)) return null;
-        const seeds = Object.keys(got[0].samples), e = (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_3__.errorsAt)(margin, seeds.length - 1), at = days.map((_, i) => seeds.map((s) => got[2 * i].samples[s] - got[2 * i + 1].samples[s]));
+        const seeds = Object.keys(got[0].samples), e = (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_3__.errorsAt)(margin, seeds.length - 1), at = days.map((day, i) => { const scale = check.scale?.(day) ?? 1; return seeds.map((s) => scale * (got[2 * i].samples[s] - got[2 * i + 1].samples[s])); });
         // (the shape between two measured days: the line of the gains per level, at the size that fits what was measured)
         const on = days.map(check.line), fit = on.reduce((a, y, i) => a + y * mean(at[i]), 0) / (on.reduce((a, y) => a + y * y, 0) || 1), offs = at.map((v, i) => v.map((x) => x - fit * on[i]));
         // Per seed, the running sum at the end of each day.
         const sums = seeds.map((_, n) => {
             let sum = 0, j = 0;
             return line.map((x, i) => {
-                const d = i + 0.5;
+                const d = i + (check.summed ? 1 : 0.5);
                 while (j < days.length - 1 && days[j] < d) j++;
                 const from = j ? days[j - 1] : 0, was = j ? offs[j - 1][n] : 0, f = Math.min(1, (d - from) / (days[j] - from));
-                return sum += fit * x + was * (1 - f) + offs[j][n] * f;
+                const v = fit * x + was * (1 - f) + offs[j][n] * f;
+                return check.summed ? v : (sum += v);
             });
         });
         const mid = line.map((_, i) => mean(sums.map((s) => s[i]))), err = line.map((_, i) => e * errorOf(sums.map((s) => s[i])));
@@ -1613,37 +1641,38 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _levers_skills_mjs__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./levers/skills.mjs */ "./tools/whatif/levers/skills.mjs");
 /* harmony import */ var _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./levers/houses.mjs */ "./tools/whatif/levers/houses.mjs");
 /* harmony import */ var _books_mjs__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./books.mjs */ "./tools/whatif/books.mjs");
-/* harmony import */ var _charms_mjs__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./charms.mjs */ "./tools/whatif/charms.mjs");
-/* harmony import */ var _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./loadoutsearch.mjs */ "./tools/whatif/loadoutsearch.mjs");
-/* harmony import */ var _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__ = __webpack_require__(/*! ./loadoutparty.mjs */ "./tools/whatif/loadoutparty.mjs");
-/* harmony import */ var _loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_19__ = __webpack_require__(/*! ./loadoutfinal.mjs */ "./tools/whatif/loadoutfinal.mjs");
-/* harmony import */ var _ladder_mjs__WEBPACK_IMPORTED_MODULE_20__ = __webpack_require__(/*! ./ladder.mjs */ "./tools/whatif/ladder.mjs");
-/* harmony import */ var _levers_shrines_mjs__WEBPACK_IMPORTED_MODULE_21__ = __webpack_require__(/*! ./levers/shrines.mjs */ "./tools/whatif/levers/shrines.mjs");
-/* harmony import */ var _budgets_mjs__WEBPACK_IMPORTED_MODULE_22__ = __webpack_require__(/*! ./budgets.mjs */ "./tools/whatif/budgets.mjs");
-/* harmony import */ var _dominated_mjs__WEBPACK_IMPORTED_MODULE_23__ = __webpack_require__(/*! ./dominated.mjs */ "./tools/whatif/dominated.mjs");
-/* harmony import */ var _bestinslot_mjs__WEBPACK_IMPORTED_MODULE_24__ = __webpack_require__(/*! ./bestinslot.mjs */ "./tools/whatif/bestinslot.mjs");
-/* harmony import */ var _calibration_default_player_mjs__WEBPACK_IMPORTED_MODULE_25__ = __webpack_require__(/*! ../calibration/default-player.mjs */ "./tools/calibration/default-player.mjs");
-/* harmony import */ var _stylefit_mjs__WEBPACK_IMPORTED_MODULE_26__ = __webpack_require__(/*! ./stylefit.mjs */ "./tools/whatif/stylefit.mjs");
-/* harmony import */ var _progress_mjs__WEBPACK_IMPORTED_MODULE_27__ = __webpack_require__(/*! ./progress.mjs */ "./tools/whatif/progress.mjs");
-/* harmony import */ var _rowfigures_mjs__WEBPACK_IMPORTED_MODULE_28__ = __webpack_require__(/*! ./rowfigures.mjs */ "./tools/whatif/rowfigures.mjs");
-/* harmony import */ var _stageruns_mjs__WEBPACK_IMPORTED_MODULE_29__ = __webpack_require__(/*! ./stageruns.mjs */ "./tools/whatif/stageruns.mjs");
-/* harmony import */ var _shortlook_mjs__WEBPACK_IMPORTED_MODULE_30__ = __webpack_require__(/*! ./shortlook.mjs */ "./tools/whatif/shortlook.mjs");
-/* harmony import */ var _src_whatif_minGain_mjs__WEBPACK_IMPORTED_MODULE_31__ = __webpack_require__(/*! ../../src/whatif/minGain.mjs */ "./src/whatif/minGain.mjs");
-/* harmony import */ var _src_whatif_seals_mjs__WEBPACK_IMPORTED_MODULE_32__ = __webpack_require__(/*! ../../src/whatif/seals.mjs */ "./src/whatif/seals.mjs");
-/* harmony import */ var _level_mjs__WEBPACK_IMPORTED_MODULE_33__ = __webpack_require__(/*! ./level.mjs */ "./tools/whatif/level.mjs");
-/* harmony import */ var _sure_mjs__WEBPACK_IMPORTED_MODULE_34__ = __webpack_require__(/*! ./sure.mjs */ "./tools/whatif/sure.mjs");
-/* harmony import */ var _lastlook_mjs__WEBPACK_IMPORTED_MODULE_35__ = __webpack_require__(/*! ./lastlook.mjs */ "./tools/whatif/lastlook.mjs");
-/* harmony import */ var _src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__ = __webpack_require__(/*! ../../src/whatif/payback.mjs */ "./src/whatif/payback.mjs");
-/* harmony import */ var _src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_37__ = __webpack_require__(/*! ../../src/whatif/figure.mjs */ "./src/whatif/figure.mjs");
-/* harmony import */ var _refine_mjs__WEBPACK_IMPORTED_MODULE_38__ = __webpack_require__(/*! ./refine.mjs */ "./tools/whatif/refine.mjs");
-/* harmony import */ var _queue_mjs__WEBPACK_IMPORTED_MODULE_39__ = __webpack_require__(/*! ./queue.mjs */ "./tools/whatif/queue.mjs");
-/* harmony import */ var _buyer_mjs__WEBPACK_IMPORTED_MODULE_40__ = __webpack_require__(/*! ./buyer.mjs */ "./tools/whatif/buyer.mjs");
-/* harmony import */ var _options_mjs__WEBPACK_IMPORTED_MODULE_41__ = __webpack_require__(/*! ./options.mjs */ "./tools/whatif/options.mjs");
-/* harmony import */ var _runkey_mjs__WEBPACK_IMPORTED_MODULE_42__ = __webpack_require__(/*! ./runkey.mjs */ "./tools/whatif/runkey.mjs");
-/* harmony import */ var _src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__ = __webpack_require__(/*! ../../src/whatif/dungeon.mjs */ "./src/whatif/dungeon.mjs");
-/* harmony import */ var _zone_arg_mjs__WEBPACK_IMPORTED_MODULE_44__ = __webpack_require__(/*! ./zone-arg.mjs */ "./tools/whatif/zone-arg.mjs");
-/* harmony import */ var _gameData_mjs__WEBPACK_IMPORTED_MODULE_45__ = __webpack_require__(/*! ./gameData.mjs */ "./tools/whatif/gameData-page.mjs");
-/* harmony import */ var _src_combatsimulator_data_abilitySlotsLevelRequirementList_json__WEBPACK_IMPORTED_MODULE_46__ = __webpack_require__(/*! ../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json */ "./src/combatsimulator/data/abilitySlotsLevelRequirementList.json");
+/* harmony import */ var _moopass_mjs__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./moopass.mjs */ "./tools/whatif/moopass.mjs");
+/* harmony import */ var _charms_mjs__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./charms.mjs */ "./tools/whatif/charms.mjs");
+/* harmony import */ var _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_18__ = __webpack_require__(/*! ./loadoutsearch.mjs */ "./tools/whatif/loadoutsearch.mjs");
+/* harmony import */ var _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__ = __webpack_require__(/*! ./loadoutparty.mjs */ "./tools/whatif/loadoutparty.mjs");
+/* harmony import */ var _loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__ = __webpack_require__(/*! ./loadoutfinal.mjs */ "./tools/whatif/loadoutfinal.mjs");
+/* harmony import */ var _ladder_mjs__WEBPACK_IMPORTED_MODULE_21__ = __webpack_require__(/*! ./ladder.mjs */ "./tools/whatif/ladder.mjs");
+/* harmony import */ var _levers_shrines_mjs__WEBPACK_IMPORTED_MODULE_22__ = __webpack_require__(/*! ./levers/shrines.mjs */ "./tools/whatif/levers/shrines.mjs");
+/* harmony import */ var _budgets_mjs__WEBPACK_IMPORTED_MODULE_23__ = __webpack_require__(/*! ./budgets.mjs */ "./tools/whatif/budgets.mjs");
+/* harmony import */ var _dominated_mjs__WEBPACK_IMPORTED_MODULE_24__ = __webpack_require__(/*! ./dominated.mjs */ "./tools/whatif/dominated.mjs");
+/* harmony import */ var _bestinslot_mjs__WEBPACK_IMPORTED_MODULE_25__ = __webpack_require__(/*! ./bestinslot.mjs */ "./tools/whatif/bestinslot.mjs");
+/* harmony import */ var _calibration_default_player_mjs__WEBPACK_IMPORTED_MODULE_26__ = __webpack_require__(/*! ../calibration/default-player.mjs */ "./tools/calibration/default-player.mjs");
+/* harmony import */ var _stylefit_mjs__WEBPACK_IMPORTED_MODULE_27__ = __webpack_require__(/*! ./stylefit.mjs */ "./tools/whatif/stylefit.mjs");
+/* harmony import */ var _progress_mjs__WEBPACK_IMPORTED_MODULE_28__ = __webpack_require__(/*! ./progress.mjs */ "./tools/whatif/progress.mjs");
+/* harmony import */ var _rowfigures_mjs__WEBPACK_IMPORTED_MODULE_29__ = __webpack_require__(/*! ./rowfigures.mjs */ "./tools/whatif/rowfigures.mjs");
+/* harmony import */ var _stageruns_mjs__WEBPACK_IMPORTED_MODULE_30__ = __webpack_require__(/*! ./stageruns.mjs */ "./tools/whatif/stageruns.mjs");
+/* harmony import */ var _shortlook_mjs__WEBPACK_IMPORTED_MODULE_31__ = __webpack_require__(/*! ./shortlook.mjs */ "./tools/whatif/shortlook.mjs");
+/* harmony import */ var _src_whatif_minGain_mjs__WEBPACK_IMPORTED_MODULE_32__ = __webpack_require__(/*! ../../src/whatif/minGain.mjs */ "./src/whatif/minGain.mjs");
+/* harmony import */ var _src_whatif_seals_mjs__WEBPACK_IMPORTED_MODULE_33__ = __webpack_require__(/*! ../../src/whatif/seals.mjs */ "./src/whatif/seals.mjs");
+/* harmony import */ var _level_mjs__WEBPACK_IMPORTED_MODULE_34__ = __webpack_require__(/*! ./level.mjs */ "./tools/whatif/level.mjs");
+/* harmony import */ var _sure_mjs__WEBPACK_IMPORTED_MODULE_35__ = __webpack_require__(/*! ./sure.mjs */ "./tools/whatif/sure.mjs");
+/* harmony import */ var _lastlook_mjs__WEBPACK_IMPORTED_MODULE_36__ = __webpack_require__(/*! ./lastlook.mjs */ "./tools/whatif/lastlook.mjs");
+/* harmony import */ var _src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__ = __webpack_require__(/*! ../../src/whatif/payback.mjs */ "./src/whatif/payback.mjs");
+/* harmony import */ var _src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_38__ = __webpack_require__(/*! ../../src/whatif/figure.mjs */ "./src/whatif/figure.mjs");
+/* harmony import */ var _refine_mjs__WEBPACK_IMPORTED_MODULE_39__ = __webpack_require__(/*! ./refine.mjs */ "./tools/whatif/refine.mjs");
+/* harmony import */ var _queue_mjs__WEBPACK_IMPORTED_MODULE_40__ = __webpack_require__(/*! ./queue.mjs */ "./tools/whatif/queue.mjs");
+/* harmony import */ var _buyer_mjs__WEBPACK_IMPORTED_MODULE_41__ = __webpack_require__(/*! ./buyer.mjs */ "./tools/whatif/buyer.mjs");
+/* harmony import */ var _options_mjs__WEBPACK_IMPORTED_MODULE_42__ = __webpack_require__(/*! ./options.mjs */ "./tools/whatif/options.mjs");
+/* harmony import */ var _runkey_mjs__WEBPACK_IMPORTED_MODULE_43__ = __webpack_require__(/*! ./runkey.mjs */ "./tools/whatif/runkey.mjs");
+/* harmony import */ var _src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__ = __webpack_require__(/*! ../../src/whatif/dungeon.mjs */ "./src/whatif/dungeon.mjs");
+/* harmony import */ var _zone_arg_mjs__WEBPACK_IMPORTED_MODULE_45__ = __webpack_require__(/*! ./zone-arg.mjs */ "./tools/whatif/zone-arg.mjs");
+/* harmony import */ var _gameData_mjs__WEBPACK_IMPORTED_MODULE_46__ = __webpack_require__(/*! ./gameData.mjs */ "./tools/whatif/gameData-page.mjs");
+/* harmony import */ var _src_combatsimulator_data_abilitySlotsLevelRequirementList_json__WEBPACK_IMPORTED_MODULE_47__ = __webpack_require__(/*! ../../src/combatsimulator/data/abilitySlotsLevelRequirementList.json */ "./src/combatsimulator/data/abilitySlotsLevelRequirementList.json");
 // The what-if search, as a function (docs/codebase/whatif-runner.md): rounds that keep refining every single change still in contention (two pools,
 // K leaders each, readings on fresh seeds for the leaders), greedy stacking with a pick check on fresh seeds, one confirmation. It was tools/whatif/optimize.mjs; that file is now the Node shell (command line, files, forked run processes).
 // This file imports no fs, process, os or child_process, so any shell can drive it. A shell hands it:
@@ -1678,6 +1707,7 @@ __webpack_require__.r(__webpack_exports__);
 
  // houses, abilitylevels, books (phase 3)
  // the books stage: ability books and switches, judged by the measuring loop
+ // a week of MooPass, judged as a charm is
  // the charms stage: another charm, judged by the levels it brings
  // the loadout stage: whole ability sets
  // a dungeon's: the whole party, its auras first
@@ -1711,12 +1741,12 @@ const nOf = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
  // --zone checked against the game's combat zones (Git Bash path conversion undone)
  // the game maps of the set the rules setting picks
 
-const itemDetailMap = (0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_45__.gameMap)('itemDetailMap'), abilityDetailMap = (0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_45__.gameMap)('abilityDetailMap'), combatStyleDetailMap = (0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_45__.gameMap)('combatStyleDetailMap');
+const itemDetailMap = (0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_46__.gameMap)('itemDetailMap'), abilityDetailMap = (0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_46__.gameMap)('abilityDetailMap'), combatStyleDetailMap = (0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_46__.gameMap)('combatStyleDetailMap');
 
 async function main(settings, seams) {
     const { data, store: runStore, pool: runPool, sink: outSink, stop: stopSignal, hash, sim } = seams;
-    const { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, xpPerBase, enhanceBar: barOf = _bestinslot_mjs__WEBPACK_IMPORTED_MODULE_24__.enhanceBar } = sim;
-    const arg = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_41__.makeArg)(settings.flags);
+    const { probeRun, measureNeed, measureAbility, zoneMonsters, buildDtos, xpPerBase, wisdomOf, enhanceBar: barOf = _bestinslot_mjs__WEBPACK_IMPORTED_MODULE_25__.enhanceBar } = sim;
+    const arg = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_42__.makeArg)(settings.flags);
     // A press of a stage button (the shell calls stop.press(mode) on the runner's { done } message): stop.done takes the mode, and a race batch that
     // runs now has its runs in flight ended at once (dropRuns, set by ensure() while such a batch runs: the pool's drop()).
     let dropRuns = null;
@@ -1735,11 +1765,11 @@ async function main(settings, seams) {
     let goal = ownGoal; // what the running stage ranks by: the search's goal, or in a dungeon a party can hardly finish 'wave' (rankBy, src/whatif/dungeon.mjs measureOf)
     const errorRule = arg('error', 'unpaired'); // design revision 6
     const baseMult = Number(arg('base-mult', errorRule === 'unpaired' ? 4 : 1));
-    const level = (0,_level_mjs__WEBPACK_IMPORTED_MODULE_33__.levelOf)(arg('sure', null)); // --sure, in %: what follows is its value unless the flag of its own is given; none: the levels from before it
+    const level = (0,_level_mjs__WEBPACK_IMPORTED_MODULE_34__.levelOf)(arg('sure', null)); // --sure, in %: what follows is its value unless the flag of its own is given; none: the levels from before it
     const z = arg('z', null) === null ? level.z : Number(arg('z')), zMany = (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.errorsAt)(z), checkMax = level.checkMax; // the check's errors (by the runs read: errorsAt), those of very many runs, and the most seeds of a check
     // The smallest gain worth showing (sure.mjs): a change whose best case is under it leaves the race (barsOf), and a check stops on 'too small to matter' once its whole range is under this % of the buyer's own profit
     // per day (of the party figure on another goal), measured on the check's own base arm (freshRead). 0 = no change is ruled out as too small, and only a loss ends a check early.
-    const minGainPct = Number(arg('min-gain-pct', _src_whatif_minGain_mjs__WEBPACK_IMPORTED_MODULE_31__.MIN_GAIN_PCT));
+    const minGainPct = Number(arg('min-gain-pct', _src_whatif_minGain_mjs__WEBPACK_IMPORTED_MODULE_32__.MIN_GAIN_PCT));
     if (!(minGainPct >= 0)) throw new Error('--min-gain-pct: a share of the buyer\'s own profit per day, in %, 0 or more');
     // The search that keeps refining (anytime-search-design.md). Every number below is a named option with the design's proposed value;
     // none is decided (the report lists them as open). Unit of work: one seed of `unit-hours` (50). Round 1 gives every candidate
@@ -1757,11 +1787,11 @@ async function main(settings, seams) {
     const lockRule = String(arg('lock-rule', 'both')); // 'both': the elimination rule's last candidate standing whose reading seeds pass the pick check; 'reading': the pick check only
     const aheadRounds = Number(arg('ahead', 4)); // rounds run ahead of the pending decision, only by threads its own runs leave free (queue.mjs; 0 = none)
     const frontFirst = Number(arg('leaders-first', 1)) > 0; // the last decision's leaders get their next run before the other changes (rounds.mjs leadersFirst; 0 = the order the changes were built in)
-    const look = (0,_shortlook_mjs__WEBPACK_IMPORTED_MODULE_30__.lookOptions)(arg, { unitH }); // the short first look before round 1 of a race that asks for one (the drinks): --look-runs (5, 0 = none) runs of --look-hours (2)
-    const fillKeep = Number(arg('fill-keep', _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.FILL_KEEP)); // (a dungeon) the foods or coffee sets of a player that race after their short look
+    const look = (0,_shortlook_mjs__WEBPACK_IMPORTED_MODULE_31__.lookOptions)(arg, { unitH }); // the short first look before round 1 of a race that asks for one (the drinks): --look-runs (5, 0 = none) runs of --look-hours (2)
+    const fillKeep = Number(arg('fill-keep', _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.FILL_KEEP)); // (a dungeon) the foods or coffee sets of a player that race after their short look
     const maxRounds = Number(arg('max-rounds', 0)); // rounds per race (0 = no limit: the search ends by stop, --max-minutes, or when nothing can still help)
     const finK = Number(arg('confirm-seeds', level.confirmSeeds)); // seeds of the pick check, the foods and drinks confirmation, the final confirmation (and a trigger refinement's judgement)
-    const finH = Number(arg('confirm-hours', (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.dungeonOf)((0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_45__.gameMap)('actionDetailMap')[(0,_zone_arg_mjs__WEBPACK_IMPORTED_MODULE_44__.zoneOf)(arg('zone', '/actions/combat/infernal_abyss'))]) ? 50 : 300)); // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours); 50 in a dungeon, whose runs are steadier
+    const finH = Number(arg('confirm-hours', (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.dungeonOf)((0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_46__.gameMap)('actionDetailMap')[(0,_zone_arg_mjs__WEBPACK_IMPORTED_MODULE_45__.zoneOf)(arg('zone', '/actions/combat/infernal_abyss'))]) ? 50 : 300)); // their hours per seed: the old last stage's, so a pick is measured as it was before the rounds search (the race itself runs at unit-hours); 50 in a dungeon, whose runs are steadier
     if (!(firstK >= 2 && roundSeeds >= 1 && leadersK >= 1 && pauseMult > 0 && coverage > 0 && coverage < 1 && readStep >= 0 && nearRuns >= 0 && aheadRounds >= 0 && ['both', 'reading'].includes(lockRule))) throw new Error('rounds options: --first-seeds >= 2, --round-seeds >= 1, --leaders >= 1, --pause-mult > 0, 0 < --coverage < 1, --reading-step >= 0, --ahead >= 0, --lock-rule both|reading');
     if (errorRule === 'unpaired' && firstK < 2) throw new Error('unpaired rule: at least 2 runs per variant');
     const stages = [{ k: firstK, h: unitH }]; // the one fixed stage left: round 1, today's screen
@@ -1769,17 +1799,17 @@ async function main(settings, seams) {
     const booksFirstH = Number(arg('books-first-hours', _books_mjs__WEBPACK_IMPORTED_MODULE_15__.BOOKS_FIRST_HOURS)); // the books stage's first block: hours per seed (books.mjs; more only where a row is unsettled, up to --confirm-hours)
     if (!(booksFirstH > 0)) throw new Error('--books-first-hours must be above 0');
     const keep = [];
-    const players = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_41__.list)(arg('players', null) ?? (0,_calibration_default_player_mjs__WEBPACK_IMPORTED_MODULE_25__.defaultPlayer)(data.setups.map((s) => s.name)));
+    const players = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_42__.list)(arg('players', null) ?? (0,_calibration_default_player_mjs__WEBPACK_IMPORTED_MODULE_26__.defaultPlayer)(data.setups.map((s) => s.name)));
     // With no --max-up, the upgrades are every level the market sells above the worn one (+1 to +3 with no ask listed apart as no
     // seller); with no --swap-levels, the swaps are every level of the new item the market sells (prices.mjs upgradeLevels,
     // swapLevelsOf). Either option given keeps its old meaning: +1 to +max-up (3); the given levels (0 and the worn level).
     const maxUp = Number(arg('max-up', 3));
     const upAllListed = arg('max-up', null) == null;
     const swapsOn = arg('swaps', true) !== false;
-    const swapLevels = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_41__.list)(arg('swap-levels', '0,same'));
+    const swapLevels = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_42__.list)(arg('swap-levels', '0,same'));
     const swapAllListed = arg('swap-levels', null) == null;
-    const onlySlots = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_41__.list)(arg('slots', null));
-    const onlyCands = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_41__.list)(arg('only-candidates', null));
+    const onlySlots = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_42__.list)(arg('slots', null));
+    const onlyCands = (0,_options_mjs__WEBPACK_IMPORTED_MODULE_42__.list)(arg('only-candidates', null));
     const maxSteps = Number(arg('max-steps', 20));
     const jobs = settings.jobs;
     const maxMinutes = Number(arg('max-minutes', Infinity));
@@ -1790,20 +1820,20 @@ async function main(settings, seams) {
     const lookOffset = sureOffset + 10000; // the seeds of the short first look's runs (shortlook.mjs), a block of their own
     const partyOffset = lookOffset + 10000; // the seeds a dungeon's loadouts are chosen on in their final check: the pick check that follows reads its own, so a lucky choice does not confirm itself (buyOffset's block too: a search has the one check or the other, never both)
     const setupsDir = settings.setupsDir, pricesFile = settings.pricesFile;
-    const options = (0,_runkey_mjs__WEBPACK_IMPORTED_MODULE_42__.runOptions)({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), moopass: arg('moopass', false) === true, seals: (0,_src_whatif_seals_mjs__WEBPACK_IMPORTED_MODULE_32__.parseSeals)(arg('seals', null), data.setups.map((s) => s.name)), tier: Number(arg('tier', 4)), zone: (0,_zone_arg_mjs__WEBPACK_IMPORTED_MODULE_44__.zoneOf)(arg('zone', '/actions/combat/infernal_abyss')), cowbells: arg('cowbells', false) === true }, pricesFile);
+    const options = (0,_runkey_mjs__WEBPACK_IMPORTED_MODULE_43__.runOptions)({ comdrop: Number(arg('comdrop', 20)), comexp: Number(arg('comexp', 20)), moopass: arg('moopass', false) === true, seals: (0,_src_whatif_seals_mjs__WEBPACK_IMPORTED_MODULE_33__.parseSeals)(arg('seals', null), data.setups.map((s) => s.name)), tier: Number(arg('tier', 4)), zone: (0,_zone_arg_mjs__WEBPACK_IMPORTED_MODULE_45__.zoneOf)(arg('zone', '/actions/combat/infernal_abyss')), cowbells: arg('cowbells', false) === true }, pricesFile);
     // A dungeon (docs/codebase/whatif-dungeons.md): its tiers and party size are the game data's; two goals of its own; --tokens zero counts its tokens as 0.
-    const dungeon = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.dungeonOf)((0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_45__.gameMap)('actionDetailMap')[options.zone]), dungeonName = options.zone.split('/').pop();
+    const dungeon = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.dungeonOf)((0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_46__.gameMap)('actionDetailMap')[options.zone]), dungeonName = options.zone.split('/').pop();
     const tieRuns = Number(arg('tie-runs', dungeon ? finK : 0)); // (a dungeon) changes of one player still standing together after this many runs each count as tied (rounds.mjs tieOf; 0 = only by the tie width): the pick check has no more
     const tokens = String(arg('tokens', 'shop'));
-    if (!['profit', 'exp', ..._src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.DUNGEON_GOALS].includes(goal)) throw new Error(`unknown goal ${goal}; goals: profit, exp, and in a dungeon ${_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.DUNGEON_GOALS.join(', ')}`);
-    if (!dungeon && _src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.DUNGEON_GOALS.includes(goal)) throw new Error(`--goal ${goal} is for a dungeon; ${dungeonName} is none`);
-    if (!_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.TOKEN_VALUES.includes(tokens)) throw new Error(`--tokens: ${_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.TOKEN_VALUES.join(' or ')}`);
+    if (!['profit', 'exp', ..._src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.DUNGEON_GOALS].includes(goal)) throw new Error(`unknown goal ${goal}; goals: profit, exp, and in a dungeon ${_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.DUNGEON_GOALS.join(', ')}`);
+    if (!dungeon && _src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.DUNGEON_GOALS.includes(goal)) throw new Error(`--goal ${goal} is for a dungeon; ${dungeonName} is none`);
+    if (!_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.TOKEN_VALUES.includes(tokens)) throw new Error(`--tokens: ${_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.TOKEN_VALUES.join(' or ')}`);
     if (goal === 'tokens' && tokens === 'zero') throw new Error('--goal tokens with --tokens zero: every token would be worth 0');
     if (dungeon && !(options.tier >= 0 && options.tier <= dungeon.maxTier)) throw new Error(`${dungeonName} has tiers 0 to ${dungeon.maxTier}, not ${options.tier}`);
     if (dungeon && data.setups.length > dungeon.maxPartySize) throw new Error(`${dungeonName} takes up to ${dungeon.maxPartySize} players, not ${data.setups.length}`);
     const LEVERS = ['equip', 'foods', 'drinks', 'owned', 'abilities', 'order', 'triggers', 'skills', ..._levers_houses_mjs__WEBPACK_IMPORTED_MODULE_14__.LEVER_NAMES, 'charms', 'shrines', 'loadout'];
     const ALL_LEVERS = LEVERS.filter((l) => l !== 'loadout'); // `all`: every lever but the loadout search, while 'abilities' and 'order' still are levers of their own
-    const shrineOpts = { cap: (0,_levers_shrines_mjs__WEBPACK_IMPORTED_MODULE_21__.parseCap)(arg('shrine-cap', null)), steps: (0,_levers_shrines_mjs__WEBPACK_IMPORTED_MODULE_21__.parseSteps)(arg('shrine-steps', null)) }; // the guild's shrine levels (null = the game's maximum; a number = every shrine; else { <slug>: level }) and the jumps
+    const shrineOpts = { cap: (0,_levers_shrines_mjs__WEBPACK_IMPORTED_MODULE_22__.parseCap)(arg('shrine-cap', null)), steps: (0,_levers_shrines_mjs__WEBPACK_IMPORTED_MODULE_22__.parseSteps)(arg('shrine-steps', null)) }; // the guild's shrine levels (null = the game's maximum; a number = every shrine; else { <slug>: level }) and the jumps
     const skillOpts = { maxUp: Number(arg('skill-up', 2)), left: (0,_levers_skills_mjs__WEBPACK_IMPORTED_MODULE_13__.parseSkillLeft)(arg('skill-left', null)), items: itemDetailMap, styles: combatStyleDetailMap };
     // `pairs` is no longer a lever (the foods and drinks race tries whole combinations): an old command line or request that names it still runs, the name is ignored.
     // `consumables`, the one lever the foods and the drinks were before they were split, is read as both (an old command line, request or saved search).
@@ -1811,31 +1841,31 @@ async function main(settings, seams) {
     for (const l of levers) if (!LEVERS.includes(l)) throw new Error('unknown lever ' + l + '; levers: ' + LEVERS.join(','));
     // The loadout search (loadoutsearch.mjs) works its trigger values out from the place's monsters.
     const loadoutMonsters = levers.has('loadout') ? zoneMonsters(options.zone, options.tier) : null;
-    const loadoutRule = { keep: Number(arg('loadout-keep', _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_17__.KEEP)), maxRuns: Number(arg('loadout-runs', _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_17__.MAX_RUNS)), tankSets: Number(arg('loadout-tank-sets', _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_17__.TANK_SETS)) };
+    const loadoutRule = { keep: Number(arg('loadout-keep', _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_18__.KEEP)), maxRuns: Number(arg('loadout-runs', _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_18__.MAX_RUNS)), tankSets: Number(arg('loadout-tank-sets', _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_18__.TANK_SETS)) };
     if (!(loadoutRule.keep >= 1 && loadoutRule.tankSets >= 1 && loadoutRule.maxRuns >= firstK)) throw new Error('loadout options: --loadout-keep >= 1, --loadout-tank-sets >= 1, --loadout-runs >= --first-seeds');
     // --export: the old single character export (an object with its `name`), or a map { "<player name>": <that player's export> }.
     // Levers that need a player's export never block a search: that player is skipped by the lever (result.skippedNoExport).
     const exportData = data.exportData ?? null;
     const exportMap = exportData && typeof exportData.name !== 'string' ? exportData : null;
     let budget = null, budgetSource;
-    const budgetList = (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.parseBudgetList)(arg('budgets', null) === true ? null : arg('budgets', null));
+    const budgetList = (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.parseBudgetList)(arg('budgets', null) === true ? null : arg('budgets', null));
     if (arg('budget', null) !== null) { budget = Number(arg('budget')); budgetSource = 'typed'; }
     else if (exportData && !exportMap) { budget = exportData.coin; budgetSource = 'exporter coin'; if (!(budget >= 0)) throw new Error('exporter JSON has no coin'); }
     else if (Object.keys(budgetList).length) budgetSource = 'per player';
     else throw new Error('--budget, --budgets or --export required');
     if (Object.keys(budgetList).length && budget != null) budgetSource = `per player, else ${budgetSource}`;
-    const budgets = (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.resolveBudgets)(players, budgetList, budget ?? NaN);
+    const budgets = (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.resolveBudgets)(players, budgetList, budget ?? NaN);
     const maxPayback = Number(arg('max-payback', 0));
     if (!(maxPayback >= 0)) throw new Error('--max-payback: a number of days, 0 for no limit');
 
     const [probeK, probeH] = String(arg('probe', '1x50')).split('x').map(Number);
-    const trigOpts = { owners: (0,_options_mjs__WEBPACK_IMPORTED_MODULE_41__.list)(arg('trigger-owners', null)), fixed: (0,_options_mjs__WEBPACK_IMPORTED_MODULE_41__.list)(arg('trigger-fixed', null)), charging: levers.has('triggers') && (0,_triggers_mjs__WEBPACK_IMPORTED_MODULE_10__.zoneCharges)(loadoutMonsters ?? zoneMonsters(options.zone, options.tier)) };
+    const trigOpts = { owners: (0,_options_mjs__WEBPACK_IMPORTED_MODULE_42__.list)(arg('trigger-owners', null)), fixed: (0,_options_mjs__WEBPACK_IMPORTED_MODULE_42__.list)(arg('trigger-fixed', null)), charging: levers.has('triggers') && (0,_triggers_mjs__WEBPACK_IMPORTED_MODULE_10__.zoneCharges)(loadoutMonsters ?? zoneMonsters(options.zone, options.tier)) };
     const userTrig = data.userTrig ?? {};
     let probeStore = null; // set by probeBase() before candidates are built
     let needStore = null; // set by needBase() before candidates are built: the party's food need per player (foodfill.mjs)
-    const metric = (cp) => (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.goalFigure)(cp, goal);
+    const metric = (cp) => (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.goalFigure)(cp, goal);
     // A stored checkpoint as this search reads it: a dungeon's tokens at 0 when the setting says so (the store always holds them at their shop trade).
-    const asRead = (cp) => (dungeon && tokens === 'zero' ? (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.tokensAtZero)(cp, _prices_mjs__WEBPACK_IMPORTED_MODULE_1__.MARKET_TAX) : cp);
+    const asRead = (cp) => (dungeon && tokens === 'zero' ? (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.tokensAtZero)(cp, _prices_mjs__WEBPACK_IMPORTED_MODULE_1__.MARKET_TAX) : cp);
     const setups0 = data.setups;
     const market = data.market; // the price snapshot's market table
     const pricer = (0,_prices_mjs__WEBPACK_IMPORTED_MODULE_1__.makePricer)(market);
@@ -1849,7 +1879,7 @@ async function main(settings, seams) {
     const cache = new Map(); // key#seed -> { wallSeconds, hours, byHours: {h: metricsCheckpoint} }
     // --cache-from a.jsonl,b.jsonl: earlier runs.jsonl files read as well (never written), so a new search reuses
     // another search's runs of the same setups without copying them.
-    const stageRuns = (0,_stageruns_mjs__WEBPACK_IMPORTED_MODULE_29__.createStageRuns)();
+    const stageRuns = (0,_stageruns_mjs__WEBPACK_IMPORTED_MODULE_30__.createStageRuns)();
     for await (const r of runStore.load()) { put(r); stageRuns.load(r.key + '#' + r.seed, r); if (r.shared) show(r.key, r.seed); }
     // The runs the record held when this process started (a resume's runs kept from before the stop): ensure() counts the ones a batch asks for (progress.runsKept).
     const fromRecord = new Set(cache.keys());
@@ -1875,7 +1905,7 @@ async function main(settings, seams) {
         for (const r of reqs) { const key = keyOf(r.ops), id = key + '#' + r.seed; asked.add(id); if (cache.has(id)) show(key, r.seed); }
     }
     // The key holds the prices file relative to the checkout, so runs cached in one worktree match in another.
-    const keyOptions = (0,_runkey_mjs__WEBPACK_IMPORTED_MODULE_42__.keyOptionsOf)(options, settings.pricesKey, _gameData_mjs__WEBPACK_IMPORTED_MODULE_45__.RULES, settings.simVersion); // a test-rules run never matches a live one (runkey.mjs)
+    const keyOptions = (0,_runkey_mjs__WEBPACK_IMPORTED_MODULE_43__.keyOptionsOf)(options, settings.pricesKey, _gameData_mjs__WEBPACK_IMPORTED_MODULE_46__.RULES, settings.simVersion); // a test-rules run never matches a live one (runkey.mjs)
     // The snapshot's own time (marketplace.json timestamp, seconds) and where it came from, for result.json (not in the key).
     // "committed": a file of tools/calibration (the repo's saved snapshot); "snapshot": any other file, such as the one the
     // runner saves from the window's request.
@@ -1883,9 +1913,9 @@ async function main(settings, seams) {
     const pricesMeta = { pricesTimestamp: Number.isFinite(pricesStamp) ? pricesStamp : null, pricesSource: keyOptions.prices.startsWith('tools/calibration/') ? 'committed' : 'snapshot' };
     const keys = new Map(); // the ops as text -> their run key: a round asks for the key of every seed it reads, and the rounds ahead ask again
     // The one run key (runkey.mjs): the places look keys its runs the same way.
-    const keyOf = (ops) => { const s = JSON.stringify(ops); let k = keys.get(s); if (k === undefined) keys.set(s, k = (0,_runkey_mjs__WEBPACK_IMPORTED_MODULE_42__.runKey)(hash, setups0, ops, keyOptions)); return k; };
+    const keyOf = (ops) => { const s = JSON.stringify(ops); let k = keys.get(s); if (k === undefined) keys.set(s, k = (0,_runkey_mjs__WEBPACK_IMPORTED_MODULE_43__.runKey)(hash, setups0, ops, keyOptions)); return k; };
     const BOOK_LEVERS = ['abilitylevels', 'books'], partyOn = levers.has('loadout') && !!dungeon, fillsOn = !!dungeon && ['foods', 'drinks'].some((k) => levers.has(k)), finalOn = levers.has('loadout') && goal === 'profit' && !partyOn, charmStageOn = levers.has('charms') && goal === 'profit', booksOn = (BOOK_LEVERS.some((l) => levers.has(l)) || finalOn) && goal === 'profit'; // the books stage and the loadouts' final check (profit goal only: their rule is the payback)
-    const allHours = [...new Set([...stages.map((s) => s.h), fin.h, ...(partyOn || fillsOn ? [_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.LOOK.hours, _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.RACE_HOURS] : []), ...(partyOn ? _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.PARTY_SCHEDULE.map((x) => x.h) : []), ...(booksOn || charmStageOn ? (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_20__.precisions)({ firstHours: booksFirstH, fullHours: fin.h }).map((x) => x.h) : [])])].sort((a, b) => a - b);
+    const allHours = [...new Set([...stages.map((s) => s.h), fin.h, ...(partyOn || fillsOn ? [_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.LOOK.hours, _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.RACE_HOURS] : []), ...(partyOn ? _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.PARTY_SCHEDULE.map((x) => x.h) : []), ...(booksOn || charmStageOn ? (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_21__.precisions)({ firstHours: booksFirstH, fullHours: fin.h }).map((x) => x.h) : [])])].sort((a, b) => a - b);
     let stoppedByTime = false;
     const wallLog = [], wallSum = { h: 0, s: 0 }; // per run actually made in this invocation, and the sums of their sim. hours and wall seconds (every progress message reads them)
     // The stage a run made now is of (stageruns.mjs): the race's, else the part that is reported; none while a Change is under check (its runs count on the check).
@@ -1951,7 +1981,7 @@ async function main(settings, seams) {
     }
     async function saved() { while (saving.size) await Promise.all(saving); if (saveError) throw saveError; }
     // The one queue every run goes through (queue.mjs): the runs a decision waits for first, then the rounds ahead.
-    const queue = (0,_queue_mjs__WEBPACK_IMPORTED_MODULE_39__.createRunQueue)({
+    const queue = (0,_queue_mjs__WEBPACK_IMPORTED_MODULE_40__.createRunQueue)({
         run: (t) => runPool.run(t), drop: (test) => runPool.drop(test), jobs,
         onStart(t) {
             flightRuns++; flightKeys.set(t.variant, (flightKeys.get(t.variant) || 0) + 1);
@@ -2031,21 +2061,21 @@ async function main(settings, seams) {
     const cpOf = (ops, seed, h) => cache.get(keyOf(ops) + '#' + seed).byHours[h];
     // The change (variant minus base) and its error, by the same rule as the search's gain. `same`: the base's values on the
     // variant's own seeds, the gain's base (the error keeps `bs`, all the base's seeds).
-    const diffStat = (vs, bs, same) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.diffStat)(vs, bs, errorRule, same);
+    const diffStat = (vs, bs, same) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.diffStat)(vs, bs, errorRule, same);
     // The base's figure per user and its margin at the search's coverage, from the party's figure of each seed (null with one seed).
     const baseFigure = (xs) => { const n = xs.length, m = xs.reduce((a, x) => a + x, 0) / n; return { basePerUser: m / setups0.length, basePm: (0,_margin_mjs__WEBPACK_IMPORTED_MODULE_12__.halfWidth)(Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (n - 1) / n) / setups0.length, n - 1, coverage) }; };
     // The buyer's own payback in days: the price over (his share of the loot gain per user minus the change in his own supplies
     // spend); null unless that net and the price are above 0.
-    const paybackOwnOf = (cost, sharedPerUser, supplies) => (goal === 'profit' ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.paybackDays)(cost, sharedPerUser - supplies) : null);
+    const paybackOwnOf = (cost, sharedPerUser, supplies) => (goal === 'profit' ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.paybackDays)(cost, sharedPerUser - supplies) : null);
     // The payback limit the picks are held to: the profit goal only (the other goals have no buyer's gain: 0 there, no limit).
     // The Payback limit the search applies (days): the user's, or with none (0) the horizon, HORIZON_DAYS (5 years: "no limit" is a cap of 5 years,
     // past which market prices alone have moved too far for a payback to mean anything). result.options.maxPaybackDays keeps the user's own value.
-    const askedLimit = ownGoal === 'profit' ? (maxPayback > 0 ? maxPayback : _src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.HORIZON_DAYS) : 0;
+    const askedLimit = ownGoal === 'profit' ? (maxPayback > 0 ? maxPayback : _src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.HORIZON_DAYS) : 0;
     let payLimit = askedLimit;
     function rankBy(g) { goal = g; payLimit = g === ownGoal ? askedLimit : 0; }
     // A dungeon only: how the setup `ops` does, from every run of it so far ({ share, wave }, null with none), and ranking by what fits it (a comparison has one measure for both sides).
-    const doneSoFar = (ops) => { const key = keyOf(ops), cps = [...(seedIndex.get(key) ?? [])].map((s) => { const by = cache.get(key + '#' + s)?.byHours; return by && by[Math.max(...Object.keys(by).map(Number))]; }).filter(Boolean); return cps.length ? (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.runsOf)(cps) : null; };
-    const rankFor = (ops) => { const r = dungeon ? doneSoFar(ops) : null; if (r) rankBy((0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.measureOf)(ownGoal, [{ rows: [r], keep: 1 }])); };
+    const doneSoFar = (ops) => { const key = keyOf(ops), cps = [...(seedIndex.get(key) ?? [])].map((s) => { const by = cache.get(key + '#' + s)?.byHours; return by && by[Math.max(...Object.keys(by).map(Number))]; }).filter(Boolean); return cps.length ? (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.runsOf)(cps) : null; };
+    const rankFor = (ops) => { const r = dungeon ? doneSoFar(ops) : null; if (r) rankBy((0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.measureOf)(ownGoal, [{ rows: [r], keep: 1 }])); };
     const rankedBy = {}; // stage -> what ranked it (result.rankedBy, a dungeon only)
     const seedsFor = (k, off = 0) => Array.from({ length: k }, (_, i) => off + i + 1);
     // Seeds of k samples of a setup at h hours. Paired: the fixed list 1..k (approved 3.3). Unpaired (delta 4, his point
@@ -2080,16 +2110,16 @@ async function main(settings, seams) {
         const vcp = seeds.map((s) => cpOf(vOps, s, h)), bcp = seeds.map((s) => cpOf(baseOps, s, h));
         let gain, se, df, net, netSe, netDf, accepted;
         if (goal === 'profit') {
-            ({ gain, se, df } = diffStat(vcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf), bcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf)));
-            ({ net, se: netSe, df: netDf } = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.buyerNet)(vcp, bcp, c.player, n, errorRule, z));
-            accepted = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.acceptBoth)(gain, se, net, netSe, z, df, netDf);
+            ({ gain, se, df } = diffStat(vcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf), bcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf)));
+            ({ net, se: netSe, df: netDf } = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.buyerNet)(vcp, bcp, c.player, n, errorRule, z));
+            accepted = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.acceptBoth)(gain, se, net, netSe, z, df, netDf);
         } else {
             ({ gain, se, df } = diffStat(vcp.map(metric), bcp.map(metric)));
             accepted = gain > 0 && gain >= (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.errorsAt)(z, df) * se;
         }
         // The smallest gain worth showing, in the deciding figure's unit (sure.mjs `floor`): the elimination bar's own function (barsFrom) at
         // minGainPct on this reading's base arm, summed over the buyers (a budget group's buyer is a list).
-        const buyers = Array.isArray(c.player) ? c.player : [c.player ?? players[0]], bars = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.barsFrom)(bcp, { players: buyers, n, goal, metric, fraction: minGainPct / 100 });
+        const buyers = Array.isArray(c.player) ? c.player : [c.player ?? players[0]], bars = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.barsFrom)(bcp, { players: buyers, n, goal, metric, fraction: minGainPct / 100 });
         const floor = goal === 'profit' ? buyers.reduce((a, p) => a + (bars.get(p) ?? 0), 0) : bars.get(buyers[0]) ?? 0;
         return { seeds: k, seedFrom: seeds[0], seedTo: seeds[k - 1], hours: h, gain, se, df, gainPerUser: gain / n, sePerUser: se / n, ...(goal === 'profit' ? { buyerNet: net, buyerNetSe: netSe, buyerNetDf: netDf } : {}), accepted, floor };
     }
@@ -2120,11 +2150,11 @@ async function main(settings, seams) {
         checkOn(label, at, what, who);
         return !!await ensure(sureReqs(against, c, k, h));
     }
-    const checkLine = (label, what, k, fresh, withBuyer) => console.log(`  ${label} check of ${what}: ${k} seeds per arm, gain ${pmText(fresh.gain, fresh, 'se')}${withBuyer && goal === 'profit' ? `, buyer ${pmText(fresh.buyerNet, fresh, 'buyerNetSe')}` : ''}, ${ENDING_LOG[(0,_sure_mjs__WEBPACK_IMPORTED_MODULE_34__.verdict)(fresh, k, { z, goal, max: checkMax })] ?? 'not decided yet'}`);
+    const checkLine = (label, what, k, fresh, withBuyer) => console.log(`  ${label} check of ${what}: ${k} seeds per arm, gain ${pmText(fresh.gain, fresh, 'se')}${withBuyer && goal === 'profit' ? `, buyer ${pmText(fresh.buyerNet, fresh, 'buyerNetSe')}` : ''}, ${ENDING_LOG[(0,_sure_mjs__WEBPACK_IMPORTED_MODULE_35__.verdict)(fresh, k, { z, goal, max: checkMax })] ?? 'not decided yet'}`);
     const ENDING_LOG = { pass: 'passes', loss: 'a loss', small: `too small to matter (under ${minGainPct} % of the buyer's profit)`, unsure: 'too small to tell' };
     // A change a check left out, as the result and the progress record carry it: its ending (sure.mjs LEFT_OUT_ENDINGS, or 'slow') and the range it
     // is shown with (sure.mjs rangeOf: the buyer's gain per day on the profit goal, per user on another; floor = the smallest gain worth showing).
-    const checkOf = (fresh, ending) => (fresh ? { ending, range: (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_34__.rangeOf)(fresh, { z, goal, n: setups0.length }) } : { ending });
+    const checkOf = (fresh, ending) => (fresh ? { ending, range: (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_35__.rangeOf)(fresh, { z, goal, n: setups0.length }) } : { ending });
     // The change under check, as the window names it on its row (progress.checkingWhat): the candidate's player and desc, the result's own wording.
     const whatOf = (list) => { const ps = [...new Set(list.map((c) => c.player).filter(Boolean))]; return { player: ps.length === 1 ? ps[0] : null, desc: list.map((c) => c.desc).join(' + ') }; };
     // A row's winner that its check left out (the one path, a lone pick's or a set's): the progress record names the row's stage (checkFailed.stage), the
@@ -2134,7 +2164,7 @@ async function main(settings, seams) {
     }
     // `at`: the race stage whose row the check is drawn on (progress.checkingStage): 'foods', 'drinks', 'screen' or 'greedy step n'.
     async function confirmPick(baseOps, c, fin, label, who, at = label) {
-        const got = await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_34__.checkPick)(async (k) => {
+        const got = await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_35__.checkPick)(async (k) => {
             if (!await measureArms(baseOps, c, k, fin.h, label, who ?? null, at, whatOf([c]))) return null;
             const fresh = freshRead(baseOps, c, k, fin.h);
             checkLine(label, c.desc, k, fresh, true);
@@ -2167,7 +2197,7 @@ async function main(settings, seams) {
             const buyers = [...new Set(added.map((m) => m.player))];
             const reads = buyers.map((p) => ({ p, cost: added.filter((m) => m.player === p).reduce((a, m) => a + Math.max(m.cost.cost, 0), 0), r: freshRead(aOps, { ...one, player: p }, k, fin.h) }));
             const weakest = reads.reduce((a, x) => (goal !== 'profit' || !a || x.r.buyerNet / (x.r.buyerNetSe || 1) < a.r.buyerNet / (a.r.buyerNetSe || 1) ? x : a), null);
-            const fresh = { ...weakest.r, accepted: reads.every((x) => x.r.accepted && (goal !== 'profit' || !(0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.overPaybackLimit)(x.cost, x.r.buyerNet, payLimit))), ...(goal === 'profit' ? { buyers: Object.fromEntries(reads.map((x) => [x.p, { buyerNet: x.r.buyerNet, buyerNetSe: x.r.buyerNetSe, buyerNetDf: x.r.buyerNetDf, cost: x.cost }])) } : {}) };
+            const fresh = { ...weakest.r, accepted: reads.every((x) => x.r.accepted && (goal !== 'profit' || !(0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.overPaybackLimit)(x.cost, x.r.buyerNet, payLimit))), ...(goal === 'profit' ? { buyers: Object.fromEntries(reads.map((x) => [x.p, { buyerNet: x.r.buyerNet, buyerNetSe: x.r.buyerNetSe, buyerNetDf: x.r.buyerNetDf, cost: x.cost }])) } : {}) };
             checkLine(label, `${added.map((m) => m.desc).join(' + ')}${against.length ? ` over ${against.map((m) => m.desc).join(' + ')}` : ''}`, k, fresh, false);
             return fresh;
         };
@@ -2190,13 +2220,13 @@ async function main(settings, seams) {
         if (!otherStyleKeys.has(entry.desc)) { otherStyleKeys.add(entry.desc); otherStyle.push(entry); }
     }
     function styleDrop(fit, item, rec) {
-        const bound = (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_26__.misfit)(item, fit);
+        const bound = (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_27__.misfit)(item, fit);
         if (!bound) return false;
         leaveOut({ ...rec, bound, wants: fit });
         return true;
     }
     function abilityDrop(fit, ability, rec) {
-        const bound = (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_26__.abilityMisfit)(ability, fit);
+        const bound = (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_27__.abilityMisfit)(ability, fit);
         if (!bound) return false;
         leaveOut({ ...rec, bound, wants: fit });
         return true;
@@ -2222,7 +2252,7 @@ async function main(settings, seams) {
     // priced as bought instead of the earlier item.
     let purchases = {};
     function candidatesFor(setups, p, slots) {
-        const s = setups.find((x) => x.name === p), out = [], fit = (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_26__.playerFit)(s, itemDetailMap);
+        const s = setups.find((x) => x.name === p), out = [], fit = (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_27__.playerFit)(s, itemDetailMap);
         for (const slot of slots) {
             if (slot === 'charm' && !charmsOn) continue;
             const it = slotItem(setups, p, slot);
@@ -2254,7 +2284,7 @@ async function main(settings, seams) {
                     const c = priceOf(item.hrid, L);
                     const id = `${p}:${slot}=${item.hrid.split('/').pop()}+${L}`, desc = `${p} ${slot} ${was} -> ${item.hrid.split('/').pop()} +${L}`;
                     if (styleDrop(fit, item, { id, player: p, kind: 'equip', slot, desc, from: it ? { item: it.itemHrid, level: it.enhancementLevel } : null, to: { item: item.hrid, level: L } })) continue;
-                    if (it && (0,_dominated_mjs__WEBPACK_IMPORTED_MODULE_23__.isDominatedSwap)(itemDetailMap[it.itemHrid], it.enhancementLevel, item, L)) {
+                    if (it && (0,_dominated_mjs__WEBPACK_IMPORTED_MODULE_24__.isDominatedSwap)(itemDetailMap[it.itemHrid], it.enhancementLevel, item, L)) {
                         if (!dominatedKeys.has(desc)) { dominatedKeys.add(desc); dominated.push({ id, player: p, kind: 'equip', slot, desc, from: { item: it.itemHrid, level: it.enhancementLevel }, to: { item: item.hrid, level: L } }); }
                         continue;
                     }
@@ -2336,7 +2366,7 @@ async function main(settings, seams) {
     function ownedCands(setups, p, slots) {
         const ex = exportFor(p);
         if (!ex) return [];
-        const s = setups.find((x) => x.name === p), out = [], seen = new Set(), fit = (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_26__.playerFit)(s, itemDetailMap);
+        const s = setups.find((x) => x.name === p), out = [], seen = new Set(), fit = (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_27__.playerFit)(s, itemDetailMap);
         for (const inv of ex.inventory || []) {
             const item = itemDetailMap[inv.itemHrid], type = item?.equipmentDetail?.type?.split('/').pop();
             if (!type || !meetsReq(s, item)) continue;
@@ -2363,8 +2393,8 @@ async function main(settings, seams) {
     // Swaps to a learned ability at its learned level (slot 0 takes special abilities only, src/main.js:807-812), and
     // every order of the other slots.
     function abilityCands(setups, p, withSwaps, withOrder) {
-        const s = setups.find((x) => x.name === p), out = [], ex = exportFor(p), fit = (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_26__.playerFit)(s, itemDetailMap);
-        const ab = s.abilities || [], open = (i) => (s.player.intelligenceLevel ?? 0) >= _src_combatsimulator_data_abilitySlotsLevelRequirementList_json__WEBPACK_IMPORTED_MODULE_46__[i + 1];
+        const s = setups.find((x) => x.name === p), out = [], ex = exportFor(p), fit = (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_27__.playerFit)(s, itemDetailMap);
+        const ab = s.abilities || [], open = (i) => (s.player.intelligenceLevel ?? 0) >= _src_combatsimulator_data_abilitySlotsLevelRequirementList_json__WEBPACK_IMPORTED_MODULE_47__[i + 1];
         const name = (a) => (a?.abilityHrid ? short(a.abilityHrid) + ' ' + a.level : 'empty');
         if (withSwaps && ex) {
             const held = new Set(ab.map((a) => a?.abilityHrid).filter(Boolean));
@@ -2405,7 +2435,7 @@ async function main(settings, seams) {
             ...(0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_14__.upgradeCands)(setups.find((x) => x.name === p), p, raceLevers, { arg, pricer, ex: exportFor(p), base: setups0.find((x) => x.name === p), onDrop: leaveOut }), // ability books and switches: the books stage alone judges them (search())
             ...(levers.has('triggers') ? (0,_triggers_mjs__WEBPACK_IMPORTED_MODULE_10__.triggerCands)(setups.find((x) => x.name === p), p, probeStore, { ...trigOpts, user: userTrig[p] }) : []),
             ...(levers.has('skills') ? (0,_levers_skills_mjs__WEBPACK_IMPORTED_MODULE_13__.skillCands)(setups, p, skillOpts) : []),
-            ...(levers.has('shrines') ? (0,_levers_shrines_mjs__WEBPACK_IMPORTED_MODULE_21__.shrineCands)(setups.find((x) => x.name === p), p, { pricer, ...shrineOpts }) : []),
+            ...(levers.has('shrines') ? (0,_levers_shrines_mjs__WEBPACK_IMPORTED_MODULE_22__.shrineCands)(setups.find((x) => x.name === p), p, { pricer, ...shrineOpts }) : []),
         ];
     }
 
@@ -2452,7 +2482,7 @@ async function main(settings, seams) {
         let gain, se, df;
         ({ gain, se, df } = diffStat(vs, bs, bsSame)); // the search's one rule (buyer.mjs diffStat): its error and degrees of freedom feed the race's cuts
         const vcp = vSeeds.map((i) => cpOf(vOps, i, st.h)), bcp = bSeeds.map((i) => cpOf(baseOps, i, st.h)), bcpSame = vSeeds.map((i) => cpOf(baseOps, i, st.h));
-        const shared = diffStat(vcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf), bcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf), bcpSame.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf)), own = diffStat(vcp.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, c.player)), bcp.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, c.player)), bcpSame.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, c.player)));
+        const shared = diffStat(vcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf), bcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf), bcpSame.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf)), own = diffStat(vcp.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, c.player)), bcp.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, c.player)), bcpSame.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, c.player)));
         // The party figure on the profit goal is the shared loot gain only, with no one's food or drink in it (Owner: "Gain is per
         // party, cost is per person"). Another goal keeps its own metric and the party test.
         if (goal === 'profit') ({ gain, se, df } = shared);
@@ -2466,9 +2496,9 @@ async function main(settings, seams) {
         // below -(z/2) errors. Another goal keeps the party test and the party score as they were.
         let net, netSe, netSeSame, netDf, accepted = acceptedParty, score;
         if (goal === 'profit') {
-            ({ net, se: netSe, seSame: netSeSame, df: netDf } = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.buyerNet)(vcp, bcp, c.buyers ?? c.player, setups0.length, errorRule, z, bcpSame)); // a budget group: its buyers' summed net
-            accepted = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.acceptBoth)(gain, se, net, netSe, z, df, netDf);
-            score = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.scoreOf)(net, cost, c.monotone); // 1 / the buyer's payback
+            ({ net, se: netSe, seSame: netSeSame, df: netDf } = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.buyerNet)(vcp, bcp, c.buyers ?? c.player, setups0.length, errorRule, z, bcpSame)); // a budget group: its buyers' summed net
+            accepted = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.acceptBoth)(gain, se, net, netSe, z, df, netDf);
+            score = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.scoreOf)(net, cost, c.monotone); // 1 / the buyer's payback
         } else score = cost <= 0 ? (g > 0 ? Infinity : g) : g / cost;
         const judged = judgeFood(c, vcp, bcp, bcpSame);
         return { judged, stage: `${st.k}x${st.h}`, seeds: vSeeds, baseSeeds: bSeeds, gain, se, df, shared, own, ...(goal === 'profit' ? { net, netSe, netSeSame, netDf } : {}), base: mean(bs), score, payback, accepted: accepted && !judged };
@@ -2483,8 +2513,8 @@ async function main(settings, seams) {
         return d.gain > (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.errorsAt)(z, d.df) * d.se ? 'deaths' : -k.gain > (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.errorsAt)(z, k.df) * k.se ? 'kills' : null;
     }
     // Order: the buyer's score (1 / his payback), a tie by the larger buyer net, then the larger party gain.
-    const rank = (a, b) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.rankEst)(a.est, b.est);
-    const rankFirst = (a, b) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.rankAcceptedFirst)(a.est, b.est);
+    const rank = (a, b) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.rankEst)(a.est, b.est);
+    const rankFirst = (a, b) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.rankAcceptedFirst)(a.est, b.est);
     const logCandidates = (n, list) => { for (const c of list) console.log(`  step ${n} candidate: ${c.desc}, gain ${pmText(c.est.gain, c.est, 'se')}, buyer ${pmText(c.est.net, c.est, 'netSe')}, ${c.est.accepted ? 'accepted' : c.est.judged ? 'marked (' + c.est.judged + ')' : 'not accepted'}`); };
 
     // ---- Rounds (anytime-search-design.md) ----
@@ -2526,7 +2556,7 @@ async function main(settings, seams) {
         const out = { k, figure: f.gainPerUser, low: m1 === null ? null : f.gainPerUser - m1, high: m1 === null ? null : f.gainPerUser + m1, accepted: f.accepted, gain: f.gain, se: f.se, df: f.df, sePerUser: f.sePerUser };
         if (goal === 'profit') {
             const m2 = k < 2 ? null : (0,_margin_mjs__WEBPACK_IMPORTED_MODULE_12__.halfWidth)(f.buyerNetSe, f.buyerNetDf, coverage);
-            Object.assign(out, { net: f.buyerNet, netSe: f.buyerNetSe, netDf: f.buyerNetDf, netLow: m2 === null ? null : f.buyerNet - m2, netHigh: m2 === null ? null : f.buyerNet + m2, payback: f.buyerNet > 0 && c.cost.cost > 0 ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.paybackDays)(c.cost.cost, f.buyerNet) : null });
+            Object.assign(out, { net: f.buyerNet, netSe: f.buyerNetSe, netDf: f.buyerNetDf, netLow: m2 === null ? null : f.buyerNet - m2, netHigh: m2 === null ? null : f.buyerNet + m2, payback: f.buyerNet > 0 && c.cost.cost > 0 ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.paybackDays)(c.cost.cost, f.buyerNet) : null });
         }
         return out;
     }
@@ -2534,11 +2564,11 @@ async function main(settings, seams) {
     // there), 'pass', or 'fail' (left out: `ending` says which of sure.mjs LEFT_OUT_ENDINGS, or 'slow': it would have passed but pays back
     // past the limit, so refusePick lists it in result.overPayback). Runs nothing, so the same rule is applied again by confirmPick later from the same cache.
     function peekCheck(base, c, h) {
-        for (let k = _sure_mjs__WEBPACK_IMPORTED_MODULE_34__.SURE_BLOCK; k <= checkMax; k += _sure_mjs__WEBPACK_IMPORTED_MODULE_34__.SURE_BLOCK) {
+        for (let k = _sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK; k <= checkMax; k += _sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK) {
             if (readCount(base, c, h) < k) return { verdict: 'wait' };
-            const fresh = freshRead(base, c, k, h), v = (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_34__.verdict)(fresh, k, { z, goal, max: checkMax });
+            const fresh = freshRead(base, c, k, h), v = (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_35__.verdict)(fresh, k, { z, goal, max: checkMax });
             if (v === 'more') continue;
-            const slow = v === 'pass' && (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.overPaybackLimit)(c.cost.cost, fresh.buyerNet, payLimit);
+            const slow = v === 'pass' && (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.overPaybackLimit)(c.cost.cost, fresh.buyerNet, payLimit);
             return { verdict: v === 'pass' && !slow ? 'pass' : 'fail', ending: slow ? 'slow' : v, fresh };
         }
         return { verdict: 'wait' };
@@ -2572,7 +2602,7 @@ async function main(settings, seams) {
     function raceFigure(c, e = c.est) {
         const n = setups0.length, one = e.seeds.length < 2, range = (v, se, df) => { const m = one ? null : (0,_margin_mjs__WEBPACK_IMPORTED_MODULE_12__.halfWidth)(se, Number.isFinite(df) ? df : e.seeds.length - 1, coverage); return m === null ? [null, null] : [v - m, v + m]; };
         const [low, high] = range(e.gain / n, e.se / n, e.df), out = { k: e.seeds.length, figure: e.gain / n, low, high };
-        if (goal === 'profit') { const [netLow, netHigh] = range(e.net, e.netSe, e.netDf); Object.assign(out, { net: e.net, netLow, netHigh, payback: e.net > 0 && c.cost.cost > 0 ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.paybackDays)(c.cost.cost, e.net) : null }); }
+        if (goal === 'profit') { const [netLow, netHigh] = range(e.net, e.netSe, e.netDf); Object.assign(out, { net: e.net, netLow, netHigh, payback: e.net > 0 && c.cost.cost > 0 ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.paybackDays)(c.cost.cost, e.net) : null }); }
         return out;
     }
     const screenOf = (e) => (goal === 'profit' ? e.net : e.gain) / setups0.length; // a row's `screen`: the gain the race ranks by, per user
@@ -2592,7 +2622,7 @@ async function main(settings, seams) {
             buyerNet: has ? r.net : null, netLow: has ? r.netLow : null, netHigh: has ? r.netHigh : null, payback: r ? r.payback ?? null : null,
             // The payback's own range (days), for the window's chart: the cost over the buyer's gain at each end of its range. The short end is the cost over the high end of the gain
             // (null when that is not above 0: no payback at all), the long end the cost over its low end (null when that is not above 0: the range has no upper end, it is open).
-            paybackLow: has ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.paybackDays)(c.cost.cost, r.netHigh) : null, paybackHigh: has ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.paybackDays)(c.cost.cost, r.netLow) : null };
+            paybackLow: has ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.paybackDays)(c.cost.cost, r.netHigh) : null, paybackHigh: has ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.paybackDays)(c.cost.cost, r.netLow) : null };
     }
     // The order of a pool's table, by one column: a free pool by the buyer's gain (largest first), a paid pool by its payback (shortest first, none
     // last), a goal without a buyer's gain by the figure; a tie by the larger buyer's gain, then the id.
@@ -2602,24 +2632,24 @@ async function main(settings, seams) {
     function sortRows(rows, key) {
         const col = goal !== 'profit' ? 'reading' : String(key).endsWith('free') ? 'buyerNet' : 'payback', down = col !== 'payback';
         const byBuilt = (a, b) => a.built - b.built;
-        if (!rows.some(_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_37__.hasFigure)) { rows.sort(byBuilt); return { sortedBy: null, sortPending: col }; }
+        if (!rows.some(_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_38__.hasFigure)) { rows.sort(byBuilt); return { sortedBy: null, sortPending: col }; }
         // The order is the order of what the column shows: a firm figure whose range reaches 0 is written "≈ 0" (|figure| <= half the range), so it ranks as 0; a rough one is written as it is.
         const of = (r) => {
             if (col === 'payback') return r.payback;
-            if ((0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_37__.isRough)(r)) return col === 'buyerNet' ? r.buyerNet : r.reading;
+            if ((0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_38__.isRough)(r)) return col === 'buyerNet' ? r.buyerNet : r.reading;
             const v = col === 'buyerNet' ? r.buyerNet : r.reading, lo = col === 'buyerNet' ? r.netLow : r.low, hi = col === 'buyerNet' ? r.netHigh : r.high;
             return Number.isFinite(v) && Number.isFinite(lo) && Number.isFinite(hi) && Math.abs(v) <= (hi - lo) / 2 ? 0 : v;
         };
         const tie = (a, b) => ((b.buyerNet ?? b.reading ?? -Infinity) - (a.buyerNet ?? a.reading ?? -Infinity)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
         const cmp = (a, b) => { const x = of(a), y = of(b), fx = Number.isFinite(x), fy = Number.isFinite(y); if (fx !== fy) return fx ? -1 : 1; if (fx && x !== y) return down ? y - x : x - y; return tie(a, b); };
-        const part = (r) => (!(0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_37__.hasFigure)(r) ? 2 : (0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_37__.isRough)(r) ? 1 : 0);
+        const part = (r) => (!(0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_38__.hasFigure)(r) ? 2 : (0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_38__.isRough)(r) ? 1 : 0);
         rows.sort((a, b) => (part(a) - part(b)) || (part(a) === 2 ? byBuilt(a, b) : cmp(a, b)));
         return { sortedBy: col };
     }
     // What the race ranks a change by, run by run: { seed: value } of the change with that id (`ran`: id -> { c, seeds }), for standBehind.
     function rankedValues(base, ran) {
         const n = setups0.length;
-        return (id) => { const got = ran.get(id); return got && Object.fromEntries(got.seeds.map((s) => { const cp = cpOf([...base, ...got.c.ops], s, unitH); return [s, goal === 'profit' ? [].concat(got.c.buyers ?? got.c.player).reduce((a, p) => a + (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf)(cp) / n - (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, p), 0) : metric(cp) / n]; })); };
+        return (id) => { const got = ran.get(id); return got && Object.fromEntries(got.seeds.map((s) => { const cp = cpOf([...base, ...got.c.ops], s, unitH); return [s, goal === 'profit' ? [].concat(got.c.buyers ?? got.c.player).reduce((a, p) => a + (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf)(cp) / n - (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, p), 0) : metric(cp) / n]; })); };
     }
     // The difference of two changes of a race on `base`, on the search runs both have, in the unit of rounds.mjs rankedOf (rankedValues is per user on a goal that is not profit): what the
     // tie rule reads (rounds.mjs tieOf). None for a figure of the short look, whose runs have another length.
@@ -2627,12 +2657,12 @@ async function main(settings, seams) {
         const valuesOf = (c) => rankedValues(base, new Map([[c.id, { c, seeds: c.est.seeds }]]))(c.id);
         return (a, b) => {
             if (!a.est || !b.est || a.est.look || b.est.look) return null;
-            const d = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.pairedDiff)(valuesOf(a), valuesOf(b)), unit = goal === 'profit' ? 1 : setups0.length;
+            const d = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.pairedDiff)(valuesOf(a), valuesOf(b)), unit = goal === 'profit' ? 1 : setups0.length;
             return d && { q: d.q * unit, se: d.se * unit, df: d.df };
         };
     }
     // A part that is no race sends its figures as a round record of its own (rowfigures.mjs).
-    const partRound = (stage, pools) => outSink.round((0,_rowfigures_mjs__WEBPACK_IMPORTED_MODULE_28__.partRecord)(stage, goal, coverage, pools));
+    const partRound = (stage, pools) => outSink.round((0,_rowfigures_mjs__WEBPACK_IMPORTED_MODULE_29__.partRecord)(stage, goal, coverage, pools));
     // The first look at a race (round 1): a provisional round record from the cache alone. Every change still standing has a row: its figure by the race's own rule
     // (estimateOn, raceFigure) on those of the round's runs that have finished, so nothing jumps when the round ends; one with no run yet says 'waiting'. Same rows, same order, same pools as a
     // round record, with `provisional: true` and the count of candidates that have a figure. Read-only: no field of a candidate is set that a
@@ -2657,7 +2687,7 @@ async function main(settings, seams) {
         return { provisional: true, ...(several ? { several: true } : {}), round, ...(stageRounds.get(stage) ? { roundsBefore: stageRounds.get(stage) } : {}), stage, simHours: wallLog.reduce((a, r) => a + r.h, 0), unitHours: unitH, coverage, pauseMult, leadersK, goal, readingMin: readMin, firstLook: { have, total },
             candidates: { total: cands.length, contending: total, paused: 0, refuted: cands.filter((c) => c.refuted).length, out: cands.filter((c) => !c.refuted && c.out && c.out !== 'near').length, near: cands.filter((c) => !c.refuted && c.out === 'near').length, locked: 0 },
             nearRuns, limit: limitOf(barsOn(base, baseRan.slice(0, Math.max(firstK, ...cands.map((c) => c.k || 0)) * baseMult)).bars, cands),
-            pools: [...pools].sort((0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.poolSorter)(players)).map(([key, p]) => { const order = sortRows(p.rows, key), shown = p.rows.slice(0, leadersK); if (several) (0,_rowfigures_mjs__WEBPACK_IMPORTED_MODULE_28__.standBehind)(shown, rankedValues(base, looked), coverage); return { key, size: p.size, contending: p.size, paused: 0, line: null, rangeWidth: null, ...order, leaders: shown }; }) };
+            pools: [...pools].sort((0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.poolSorter)(players)).map(([key, p]) => { const order = sortRows(p.rows, key), shown = p.rows.slice(0, leadersK); if (several) (0,_rowfigures_mjs__WEBPACK_IMPORTED_MODULE_29__.standBehind)(shown, rankedValues(base, looked), coverage); return { key, size: p.size, contending: p.size, paused: 0, line: null, rangeWidth: null, ...order, leaders: shown }; }) };
     }
     // Two shares of each player's own profit per day under the unchanged setup. `bars`: the limit that rules a change out, the smallest gain worth
     // showing (minGainPct, the window's field). `ties`: TIE_FRACTION, how close two changes must be to count as tied (rounds.mjs tieOf); it does not follow
@@ -2667,7 +2697,7 @@ async function main(settings, seams) {
     const TIE_FRACTION = 0.01;
     const barsOf = (base, count) => barsOn(base, pick(base, unitH, count));
     function barsOn(base, seeds) {
-        const cps = seeds.map((s) => cpOf(base, s, unitH)), at = (fraction) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.barsFrom)(cps, { players, n: setups0.length, goal, metric, fraction });
+        const cps = seeds.map((s) => cpOf(base, s, unitH)), at = (fraction) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.barsFrom)(cps, { players, n: setups0.length, goal, metric, fraction });
         return { bars: at(minGainPct / 100), ties: at(TIE_FRACTION), diffOf: diffOn(base) }; // (with the difference of two changes that the tie width is held against)
     }
     // The limit as a round record carries it (`limit`), for the window's chip and the chart's line: the share in % and, per player with a change of his own in
@@ -2795,7 +2825,7 @@ async function main(settings, seams) {
                         if (!noted) { note(pending); noted = true; }
                         const n = depth - shift, left = active.filter((c) => !gone(c)), run = new Set(todo.filter((c) => !gone(c) && mayRun(c, (n - 1) * roundSeeds))), out = [];
                         if (n > 0 && run.size) { const { reqs } = roundReqs(left, [...run], (c) => (run.has(c) ? runsTo(c.k + n * roundSeeds) : c.k), view); note(reqs); out.push(...reqs); }
-                        for (const r of readers) if (!gone(r.c)) out.push(...readReqs(r.c, Math.min(Math.ceil((r.n + (guess ? readStep : 0)) / _sure_mjs__WEBPACK_IMPORTED_MODULE_34__.SURE_BLOCK) * _sure_mjs__WEBPACK_IMPORTED_MODULE_34__.SURE_BLOCK, r.n + depth * readStep), r.n));
+                        for (const r of readers) if (!gone(r.c)) out.push(...readReqs(r.c, Math.min(Math.ceil((r.n + (guess ? readStep : 0)) / _sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK) * _sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK, r.n + depth * readStep), r.n));
                         const ids = new Set();
                         return out.map((r) => ({ ...taskOf(keyOf(r.ops), r), round: stageRound + n })).filter((t) => { const id = t.variant + '#' + t.seed; if (ids.has(id) || asked.has(id) || cache.get(id)?.byHours[H]) return false; ids.add(id); return true; });
                     },
@@ -2805,11 +2835,11 @@ async function main(settings, seams) {
         // The short first look (shortlook.mjs) before round 1: every candidate this race has not measured yet, on short runs; those clearly behind leave. True, or what ended it (ensure's answer).
         const lookFirst = async (stageRound) => {
             const opsOf = (c) => (c ? [...base, ...c.ops] : base), owners = new Map(cands.map((c) => [keyOf(opsOf(c)), c.id]));
-            const got = await (0,_shortlook_mjs__WEBPACK_IMPORTED_MODULE_30__.shortLook)(cands, { ...look, dungeon: !!(0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_45__.gameMap)('actionDetailMap')[options.zone]?.combatZoneInfo?.isDungeon, baseKey: bk, baseMult, breathe, seeds: (k) => seedsFor(k, lookOffset), longSeeds: seedsFor(firstK), longHours: H,
+            const got = await (0,_shortlook_mjs__WEBPACK_IMPORTED_MODULE_31__.shortLook)(cands, { ...look, dungeon: !!(0,_gameData_mjs__WEBPACK_IMPORTED_MODULE_46__.gameMap)('actionDetailMap')[options.zone]?.combatZoneInfo?.isDungeon, baseKey: bk, baseMult, breathe, seeds: (k) => seedsFor(k, lookOffset), longSeeds: seedsFor(firstK), longHours: H,
                 has: (c, seed, h) => !!cache.get(keyOf(opsOf(c)) + '#' + seed)?.byHours[h],
                 ask: (list, more) => ensure(list.map(({ c, seed }) => ({ ops: opsOf(c), seed, h: look.hours, tag: 'look' })), { skippable: true, owners, more }),
                 baseRuns: (seeds) => seeds.map((s) => cpOf(base, s, look.hours)), estimate: (c, vs, bs) => estimateOn(base, c, look.hours, vs, bs),
-                limits: (cps) => ({ goal, mult: pauseMult, byPlayer, order: players, payLimit, bars: (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.barsFrom)(cps, { players, n, goal, metric, fraction: minGainPct / 100 }) }),
+                limits: (cps) => ({ goal, mult: pauseMult, byPlayer, order: players, payLimit, bars: (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.barsFrom)(cps, { players, n, goal, metric, fraction: minGainPct / 100 }) }),
                 stamp: { round: stageRound, stage, barPct: minGainPct } });
             if ('ended' in got) return got.ended;
             if (got.tried) console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${stage}, short first look: ${got.left} of ${got.tried} left after ${got.runs} runs of ${got.hours} h`);
@@ -2861,10 +2891,10 @@ async function main(settings, seams) {
             // A dungeon: what the race ranks by, from round 1's runs, for the whole race: by the last row that would go on, in each player's own race (a race for one winner: the best row,
             // the current setup counted).
             if (dungeon && stageRound === 1) {
-                const pools = new Map(), rowOf = (ops, k) => (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.runsOf)(pick(ops, H, k).map((s) => cpOf(ops, s, H)));
+                const pools = new Map(), rowOf = (ops, k) => (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.runsOf)(pick(ops, H, k).map((s) => cpOf(ops, s, H)));
                 for (const c of active) { const key = byPlayer ? c.player : '', id = several ? several.unitOf(c) : c.id, r = rowOf([...base, ...c.ops], c.k), units = pools.get(key) || pools.set(key, new Map()).get(key); if (!units.has(id) || units.get(id).wave < r.wave) units.set(id, r); }
                 const now = several ? [] : [rowOf(base, maxK)];
-                rankBy((0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.measureOf)(ownGoal, [...pools.values()].map((units) => ({ rows: [...units.values(), ...now], keep: several?.keep ?? 1 }))));
+                rankBy((0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.measureOf)(ownGoal, [...pools.values()].map((units) => ({ rows: [...units.values(), ...now], keep: several?.keep ?? 1 }))));
                 rankedBy[stage] = goal;
                 for (const c of cands) { if (c.rankedBy !== goal && !c.refuted) { c.out = undefined; c.status = undefined; } c.rankedBy = goal; }
             }
@@ -2918,7 +2948,7 @@ async function main(settings, seams) {
             const rowFor = (c) => {
                 // A race with several left has no fresh runs: its rows show the race's own runs, as the first look's do (status 'first').
                 if (several) return { ...rowShape(base, c, raceFigure(c), { seeds: c.k, readingSeeds: 0, few: false, status: 'first', screen: screenOf(c.est), built: builtAt.get(c) }), status: 'first' };
-                const r = read.get(c), few = !!r && r.k < readMin, own = !r || r.k < _src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_37__.FIGURE_MIN_SEEDS;
+                const r = read.get(c), few = !!r && r.k < readMin, own = !r || r.k < _src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_38__.FIGURE_MIN_SEEDS;
                 return rowShape(base, c, own ? raceFigure(c) : r, { own, seeds: c.k, readingSeeds: r ? r.k : 0, few, status: c.refuted ? 'refuted' : few ? 'few' : peek.get(c).verdict === 'pass' ? 'confirmed' : c.status, screen: screenOf(c.est), built: builtAt.get(c) });
             };
             const rows = (p) => p.leaders.map(rowFor);
@@ -2939,12 +2969,12 @@ async function main(settings, seams) {
                 pools: poolsNow.map((p) => {
                     const now = (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.countsOf)(cands.filter((c) => (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.poolKey)(c, byPlayer) === p.key)); // the pool's counts after the leaders' check, as the record's
                     // extraRows: rows shown in the pool that do not race (the merge's books rows), sorted with the leaders; the range width stays the race's.
-                    const lr = [...rows(p), ...(extraRows?.(p.key) ?? [])], order = sortRows(lr, p.key), t = lr.find((l) => l.status !== 'books'), w = t && (0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_37__.hasFigure)(t) && !(0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_37__.isRough)(t) && t.low !== null && t.high !== null ? t.high - t.low : null, was = widthPrev.get(p.key) ?? null;
+                    const lr = [...rows(p), ...(extraRows?.(p.key) ?? [])], order = sortRows(lr, p.key), t = lr.find((l) => l.status !== 'books'), w = t && (0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_38__.hasFigure)(t) && !(0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_38__.isRough)(t) && t.low !== null && t.high !== null ? t.high - t.low : null, was = widthPrev.get(p.key) ?? null;
                     widthPrev.set(p.key, w);
                     // `prev` on each leader row: its place in this pool's table the round before (null when it was not among the leaders then, or on the stage's first round).
                     const placed = placePrev.get(p.key);
                     lr.push(...nearRows(p.key));
-                    if (several) (0,_rowfigures_mjs__WEBPACK_IMPORTED_MODULE_28__.standBehind)(lr, rankedValues(base, new Map(p.leaders.map((c) => [c.id, { c, seeds: c.est?.seeds ?? [] }]))), coverage);
+                    if (several) (0,_rowfigures_mjs__WEBPACK_IMPORTED_MODULE_29__.standBehind)(lr, rankedValues(base, new Map(p.leaders.map((c) => [c.id, { c, seeds: c.est?.seeds ?? [] }]))), coverage);
                     for (const l of lr) l.prev = placed?.get(l.id) ?? null;
                     placePrev.set(p.key, new Map(lr.map((l, i) => [l.id, i + 1])));
                     return { key: p.key, size: p.size, contending: now.contending, paused: now.paused, near: now.near, line: Number.isFinite(p.line) ? p.line : null, rangeWidth: w, ...(was !== null ? { rangeWidthPrev: was } : {}), ...order, leaders: lr };
@@ -2987,7 +3017,7 @@ async function main(settings, seams) {
             // lock's own order) whose reading has a mean net gain above 0 (the buyer's gain; the figure on another goal) AND whose figure the window
             // shows as a figure (showsFigure: the runs for one, not "≈ 0"). It becomes that pool's lock only if the button was pressed, and the
             // pick is then taken as it is: no pick check follows it (the user accepted the figure he saw).
-            const gainOf = (c) => { const r = read.get(c); return r && (0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_37__.showsFigure)(rowFor(c)) ? (goal === 'profit' ? r.net : r.figure) : null; };
+            const gainOf = (c) => { const r = read.get(c); return r && (0,_src_whatif_figure_mjs__WEBPACK_IMPORTED_MODULE_38__.showsFigure)(rowFor(c)) ? (goal === 'profit' ? r.net : r.figure) : null; };
             const takes = several ? new Map() : (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.acceptTakes)(live, gainOf, { byPlayer, players, locked: lockedBy, cmp: byPlayer ? rankFirst : rank });
             if (several) bestNow = (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.severalBest)(standing.flatMap((p) => p.changes), several, rank); // what goes on if the race ends here ("Accept current winner" ends it here)
             stageCont.acceptable = several ? bestNow.length : takes.size;
@@ -3026,7 +3056,7 @@ async function main(settings, seams) {
     // player's own (poolOf), counted by unitOf. What ranks them is decided there as in a race (measureOf), by the last one kept. A row left out has no run of the race (`out` 'look');
     // `lookFigure` is what the look ranked it by. The looks' runs have the first look's own block of seeds. Resolves to the rows that go on, or null on a stop.
     async function looked(cands, base, { stage, keep, unitOf = (c) => c.id, poolOf = () => '' }) {
-        const pools = Map.groupBy(cands, poolOf), asked = [...pools.values()].filter((list) => new Set(list.map(unitOf)).size > keep), h = _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.LOOK.hours, seed = seedsFor(1, lookOffset)[0];
+        const pools = Map.groupBy(cands, poolOf), asked = [...pools.values()].filter((list) => new Set(list.map(unitOf)).size > keep), h = _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.LOOK.hours, seed = seedsFor(1, lookOffset)[0];
         if (!asked.length) return cands;
         report({ stage, look: true, candidatesLeft: cands.length, runsDone: 0, runsPlanned: asked.reduce((a, l) => a + l.length, 0) });
         const ran = await ensure(asked.flat().map((c) => ({ ops: [...base, ...c.ops], seed, h, tag: 'look' })));
@@ -3034,12 +3064,12 @@ async function main(settings, seams) {
         if (!ran) return null;
         const runOf = (c) => cpOf([...base, ...c.ops], seed, h), ranked = asked.map((list) => {
             const best = new Map();
-            for (const c of list) { const r = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.runsOf)([runOf(c)]), id = unitOf(c); if (!best.has(id) || best.get(id).wave < r.wave) best.set(id, r); }
+            for (const c of list) { const r = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.runsOf)([runOf(c)]), id = unitOf(c); if (!best.has(id) || best.get(id).wave < r.wave) best.set(id, r); }
             return { rows: [...best.values()], keep };
         });
-        rankBy((0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.measureOf)(ownGoal, ranked));
+        rankBy((0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.measureOf)(ownGoal, ranked));
         for (const list of asked) {
-            for (const c of list) { const cp = runOf(c); c.lookFigure = goal === 'profit' ? (c.buyers ?? [c.player]).reduce((a, p) => a + (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf)(cp) / setups0.length - (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, p), 0) : metric(cp); }
+            for (const c of list) { const cp = runOf(c); c.lookFigure = goal === 'profit' ? (c.buyers ?? [c.player]).reduce((a, p) => a + (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf)(cp) / setups0.length - (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, p), 0) : metric(cp); }
             const go = new Set();
             for (const c of [...list].sort((a, b) => b.lookFigure - a.lookFigure)) if (go.size < keep) go.add(unitOf(c));
             for (const c of list) if (!go.has(unitOf(c))) c.out = 'look';
@@ -3049,8 +3079,8 @@ async function main(settings, seams) {
         return left;
     }
     async function lookedRace(cands, base, stage, several) {
-        const left = await looked(cands, base, { stage, keep: several.lookKeep ?? _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.LOOK.keep, unitOf: several.unitOf });
-        return left && race(left, base, { stage, byPlayer: false, several, hours: _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.RACE_HOURS, onEnd: () => publish(searchResult) });
+        const left = await looked(cands, base, { stage, keep: several.lookKeep ?? _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.LOOK.keep, unitOf: several.unitOf });
+        return left && race(left, base, { stage, byPlayer: false, several, hours: _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.RACE_HOURS, onEnd: () => publish(searchResult) });
     }
     // An object keyed by player name, rebuilt in the party's own order (the order of `players`; a key that is no player after them).
     const inParty = (obj) => Object.fromEntries(partyEntries(obj));
@@ -3105,27 +3135,27 @@ async function main(settings, seams) {
     let planRows = null; // the rows of the result as the steps stand, once the steps can come
     let searchResult = null; // the report search() builds, for a stop that comes inside its long work (breathe)
     async function search() {
-        const result = { args: settings.argsText, goal, errorRule, baseMult, z: zMany, ...(level.sure !== null ? { sure: level.sure } : {}), stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: _prices_mjs__WEBPACK_IMPORTED_MODULE_1__.TAX_LABEL, players, partySize: setups0.length, options: { ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(dungeon ? { tokens } : {}), ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: _sure_mjs__WEBPACK_IMPORTED_MODULE_34__.SURE_BLOCK, maxSeeds: checkMax, firstSeed: sureOffset + 1, minGainPct } };
+        const result = { args: settings.argsText, goal, errorRule, baseMult, z: zMany, ...(level.sure !== null ? { sure: level.sure } : {}), stages: stages.map((s) => `${s.k}x${s.h}`), keep, budget, budgets, budgetSource, taxLabel: _prices_mjs__WEBPACK_IMPORTED_MODULE_1__.TAX_LABEL, players, partySize: setups0.length, options: { ...keyOptions, ...pricesMeta, levers: [...levers], maxPaybackDays: maxPayback, ...(dungeon ? { tokens } : {}), ...(levers.has('shrines') ? { shrineCap: shrineOpts.cap } : {}) }, setups: setups0, steps: [], singles: [], apart: [], overBudget: [], overPayback: [], dominated, otherStyle, skippedNoExport: [], notConfirmed: [], notBestInSlot: notBest, pickCheck: { seedsPerBlock: _sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK, maxSeeds: checkMax, firstSeed: sureOffset + 1, minGainPct } };
         notConfirmedList = result.notConfirmed;
         searchResult = result;
         result.rounds = { firstSeeds: firstK, roundSeeds, unitHours: unitH, leaders: leadersK, pauseMult, coverage, readingStep: readStep, readingMin: readMin, nearRuns, lookRuns: look.runs, lookHours: look.hours, lockRule, confirmSeeds: finK, confirmHours: finH, maxRounds };
-        let baseOps = [], spent = (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.zeroSpend)(budgets);
+        let baseOps = [], spent = (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.zeroSpend)(budgets);
         // A search for profit where one finished run's keys cost more than its chests are worth is refused before any run (keysRefusal). Else a dungeon is
         // measured first: result.dungeon has its figures as the party stands, and a tier that often fails is not searched (refuse).
         if (dungeon) {
-            const perRun = sim.runValue(options.zone, options.tier, { cowbells: options.cowbells === true }), pointless = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.keysRefusal)(perRun, goal, tokens);
+            const perRun = sim.runValue(options.zone, options.tier, { cowbells: options.cowbells === true }), pointless = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.keysRefusal)(perRun, goal, tokens);
             if (pointless) { result.dungeon = { perRun }; return refuse(result, pointless); }
             report({ stage: 'dungeon' });
             if (!await ensure(req([], unitH, finK, 'base'))) return stop(result);
-            result.dungeon = { ...(0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.dungeonFigures)(pick([], unitH, finK).map((s) => cpOf([], s, unitH)), (df) => (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.tMult)(coverage, df)), coverage, failedLimit: _src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.FAILED_RUNS_LIMIT };
-            const refused = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.refusalOf)(result.dungeon, goal);
+            result.dungeon = { ...(0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.dungeonFigures)(pick([], unitH, finK).map((s) => cpOf([], s, unitH)), (df) => (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.tMult)(coverage, df)), coverage, failedLimit: _src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.FAILED_RUNS_LIMIT };
+            const refused = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.refusalOf)(result.dungeon, goal);
             if (refused) return refuse(result, refused);
-            result.dungeon.failing = result.dungeon.failedShare.v > _src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.FAILED_RUNS_LIMIT; // the party does not pass this tier as it stands
+            result.dungeon.failing = result.dungeon.failedShare.v > _src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.FAILED_RUNS_LIMIT; // the party does not pass this tier as it stands
             result.rankedBy = rankedBy;
             publish(result);
         }
         const kinds = ['foods', 'drinks'].filter((k) => levers.has(k)); // the ticked ones, foods first
-        partsTracker = (0,_progress_mjs__WEBPACK_IMPORTED_MODULE_27__.createParts)({ stages, keep, candidates: null, maxSteps, kinds, loadouts: levers.has('loadout') ? players.length : 0, loadoutPlayers: players, loadoutFinal: finalOn, loadoutParty: partyOn, charms: charmStageOn, had: (stage) => stageRuns.of(stage) });
+        partsTracker = (0,_progress_mjs__WEBPACK_IMPORTED_MODULE_28__.createParts)({ stages, keep, candidates: null, maxSteps, kinds, loadouts: levers.has('loadout') ? players.length : 0, loadoutPlayers: players, loadoutFinal: finalOn, loadoutParty: partyOn, charms: charmStageOn, had: (stage) => stageRuns.of(stage) });
         result.best = { foods: {}, drinks: {} };
         result.endedByUser = endedByUser;
         result.endedBySkip = endedBySkip;
@@ -3159,7 +3189,7 @@ async function main(settings, seams) {
                 if (!open) return stop(result);
                 const racing = open;
                 for (;;) {
-                    const res = await race(open, start, { stage: kind, byPlayer: true, onRefute: refute, onRound, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), withLook: kind === 'drinks', ...(dungeon ? { hours: _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.RACE_HOURS } : {}) });
+                    const res = await race(open, start, { stage: kind, byPlayer: true, onRefute: refute, onRound, onEnd: () => publish(result), onBack: markBack, reopenFor: reopenFor.splice(0), withLook: kind === 'drinks', ...(dungeon ? { hours: _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.RACE_HOURS } : {}) });
                     if (!res) return stop(result);
                     // A player whose race ended with nothing standing, only fillings stopped at the run limit: the best of them is checked in the place of a pick (nearpick.mjs), once. A Skip leaves him as he is.
                     const atLimit = new Set(res.skipped ? [] : players.filter((p) => !res.locked.has(p)).map((p) => (0,_nearpick_mjs__WEBPACK_IMPORTED_MODULE_8__.nearPickOf)(open.filter((c) => c.player === p), rankFirst)).filter(Boolean));
@@ -3169,8 +3199,8 @@ async function main(settings, seams) {
                     const checkers = players.filter((p) => fpool.some((c) => c.player === p && !asIs.has(c))); // the players with a pick to check, in party order (confirmFillings checks them in this order)
                     // The first block of every player's check is planned before the first one starts, so the row's total is the whole first-block total from the start (the stage's
                     // start arm is shared); only an extension (a pick between z/2 and z errors) adds runs, and that is not known before the readings.
-                    for (const p of checkers) planSure(sureReqs(start, fpool.find((c) => c.player === p), _sure_mjs__WEBPACK_IMPORTED_MODULE_34__.SURE_BLOCK, fin.h));
-                    const got = await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_34__.confirmFillings)(players, fpool, start, async (ops, c) => {
+                    for (const p of checkers) planSure(sureReqs(start, fpool.find((c) => c.player === p), _sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK, fin.h));
+                    const got = await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_35__.confirmFillings)(players, fpool, start, async (ops, c) => {
                         const r = await confirmPick(ops, c, fin, kind, { index: checkers.indexOf(c.player) + 1, of: checkers.length });
                         return r && atLimit.has(c) ? nearChecked(c, r, kind) : r;
                     }, ({ cand, fresh, ending }) => {
@@ -3203,10 +3233,10 @@ async function main(settings, seams) {
             const setupsL = (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setups0, baseOps), learnedOf = (p) => exportFor(p)?.learnedAbilities ?? null;
             // One ability's mean hit and heal for its trigger value, kept in <out>/loadout-inputs.json as need.json is. `on`: what the party holds on top of the baseline.
             const measureOn = (p, on = []) => async (run) => {
-                const kept = (await runStore.readAux('loadout-inputs.json')) ?? {}, id = [keyOf([...baseOps, ...on, ...run.ops]), p, run.ability, _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_17__.MEASURE.seeds.join(','), _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_17__.MEASURE.hours].join('|');
+                const kept = (await runStore.readAux('loadout-inputs.json')) ?? {}, id = [keyOf([...baseOps, ...on, ...run.ops]), p, run.ability, _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_18__.MEASURE.seeds.join(','), _loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_18__.MEASURE.hours].join('|');
                 if (kept[id]) return kept[id];
                 report({ stage: 'loadout inputs', candidatesLeft: 0 });
-                const m = await measureAbility({ ...options, setups: (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setupsL, [...on, ...run.ops]), name: p, ability: run.ability, ..._loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_17__.MEASURE, breathe });
+                const m = await measureAbility({ ...options, setups: (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setupsL, [...on, ...run.ops]), name: p, ability: run.ability, ..._loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_18__.MEASURE, breathe });
                 await runStore.writeAux('loadout-inputs.json', { ...kept, [id]: m });
                 return m;
             };
@@ -3214,13 +3244,13 @@ async function main(settings, seams) {
             const saveOf = (p) => async (stage, rows, kept) => { progress.loadoutKept = { ...progress.loadoutKept, [stage]: kept }; await runStore.writeAux('loadouts.json', { ...((await runStore.readAux('loadouts.json')) ?? {}), [stage]: { player: p, rows } }); };
             const log = (s) => console.log(s);
             if (partyOn) { // a dungeon: the whole party, its auras first (loadoutparty.mjs)
-                const got = await (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.searchParty)({ setups: setupsL, players, items: itemDetailMap, monsters: loadoutMonsters, learnedOf, rule: { ...loadoutRule, keep: Math.min(loadoutRule.keep, _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.PARTY_KEEP) }, apply: _src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps, measureOn, saveOf, log,
+                const got = await (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.searchParty)({ setups: setupsL, players, items: itemDetailMap, monsters: loadoutMonsters, learnedOf, rule: { ...loadoutRule, keep: Math.min(loadoutRule.keep, _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.PARTY_KEEP) }, apply: _src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps, measureOn, saveOf, log,
                     raceOn: (on) => (cands, stage, several) => lookedRace(cands, [...baseOps, ...on], stage, several),
                     onPlayer: (p, so) => { result.auras = so.auras; result.loadout = { ...so.loadout }; publish(result); } });
                 if (!got) return stop(result);
                 Object.assign(result, got);
             } else for (const [i, p] of players.entries()) {
-                const got = await (0,_loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_17__.searchLoadout)({ setups: setupsL, player: p, index: i + 1, items: itemDetailMap, monsters: loadoutMonsters, learned: learnedOf(p), rule: loadoutRule, log, measure: measureOn(p), save: saveOf(p),
+                const got = await (0,_loadoutsearch_mjs__WEBPACK_IMPORTED_MODULE_18__.searchLoadout)({ setups: setupsL, player: p, index: i + 1, items: itemDetailMap, monsters: loadoutMonsters, learned: learnedOf(p), rule: loadoutRule, log, measure: measureOn(p), save: saveOf(p),
                     race: (cands, stage, several) => race(cands, baseOps, { stage, byPlayer: false, several, onEnd: () => publish(result) }) });
                 if (!got) return stop(result);
                 result.loadout[p] = got;
@@ -3242,10 +3272,11 @@ async function main(settings, seams) {
         // grows. Its rows go to result.loadout[<player>].final, and the merge below buys the best of them as one step.
         result.books = []; result.booksApart = [];
         const bookChecks = new Map(); // a books row -> its change as confirmRow takes it, and `confirm`
+        const bookWithin = new Map(); // a books row -> (canPay(cost)) => the row and its check at the levels that budget pays for (books.mjs `within`)
         const loadoutPlans = new Map(); // player -> { rows, shown (the rows as the result has them), owned, held, xpNow, undone, step }
         if (booksOn && goal === 'profit') { // (books pay by profit only: a party that still fails has none to pay them with)
             const startOps = onParty, setupsB = (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setups0, startOps), n = setups0.length;
-            const q = (cp, p) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf)(cp) / n - (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, p); // the buyer's net of one run (buyer.mjs)
+            const q = (cp, p) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf)(cp) / n - (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, p); // the buyer's net of one run (buyer.mjs)
             for (const [pi, p] of players.entries()) {
                 if (!BOOK_LEVERS.some((l) => levers.has(l)) && !result.loadout[p]?.best.length) continue; // no loadout to check and no books asked for: nothing here is read
                 // The runs of a list of states [{ ops, k, h }], each with the start's on the same seeds; null on a stop.
@@ -3272,16 +3303,17 @@ async function main(settings, seams) {
                 for (const r of [...rows, ...apart]) r.desc = bookDesc(r);
                 result.books.push(...rows); result.booksApart.push(...apart);
                 for (const r of rows) console.log(`books: ${bookRowText(r)}`);
-                const confirmWith = (floor) => (row) => (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_19__.confirmRow)(row, { measure: measureBy((state) => runStates([state], null, buySeeds), buySeeds), limit: payLimit, floor, block: _sure_mjs__WEBPACK_IMPORTED_MODULE_34__.SURE_BLOCK, max: checkMax, hours: fin.h, margin: z });
+                const confirmWith = (floor) => (row) => (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.confirmRow)(row, { measure: measureBy((state) => runStates([state], null, buySeeds), buySeeds), limit: payLimit, floor, block: _sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK, max: checkMax, hours: fin.h, margin: z });
                 for (const [r, check] of got.checks) bookChecks.set(r, Object.assign(check, { confirm: confirmWith(0) })); // (floor 0: books have no "too small to matter" rule)
+                for (const [r, fit] of got.within) bookWithin.set(r, fit);
                 if (finalOn && result.loadout[p].best.length) {
-                    const setup = setupsB.find((x) => x.name === p), owned = (0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_14__.ownedAbilities)(setups0.find((x) => x.name === p), learned), first = (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_20__.precisions)({ firstHours: booksFirstH, fullHours: fin.h })[0];
-                    const floor = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.barsFrom)(sureSeeds(first.k).map((s) => cpOf(startOps, s, first.h)), { players: [p], n, goal, metric, fraction: minGainPct / 100 }).get(p);
-                    const checked = await (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_19__.finalCheck)({ player: p, setup, best: result.loadout[p].best, owned, listed: !!learned, held: got.held, buy: (h) => pricer.buy(h, 0).cost, affordable: (cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)({ player: p, cost }, budgets, null), limit: payLimit, floor,
-                        measure: measureBy((0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_19__.batched)((list) => runStates(list, finalStage))), schedule: (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_20__.precisions)({ firstHours: booksFirstH, fullHours: fin.h, max: checkMax }), margin: z,
-                        onRows: (list) => partRound(finalStage, [{ key: p + ':levels', rows: (0,_rowfigures_mjs__WEBPACK_IMPORTED_MODULE_28__.loadoutFigures)(list.map((r) => (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_19__.rowOf)(p, r)), loadoutDesc) }]) });
+                    const setup = setupsB.find((x) => x.name === p), owned = (0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_14__.ownedAbilities)(setups0.find((x) => x.name === p), learned), first = (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_21__.precisions)({ firstHours: booksFirstH, fullHours: fin.h })[0];
+                    const floor = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.barsFrom)(sureSeeds(first.k).map((s) => cpOf(startOps, s, first.h)), { players: [p], n, goal, metric, fraction: minGainPct / 100 }).get(p);
+                    const checked = await (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.finalCheck)({ player: p, setup, best: result.loadout[p].best, owned, listed: !!learned, held: got.held, buy: (h) => pricer.buy(h, 0).cost, affordable: (cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: p, cost }, budgets, null), limit: payLimit, floor,
+                        measure: measureBy((0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.batched)((list) => runStates(list, finalStage))), schedule: (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_21__.precisions)({ firstHours: booksFirstH, fullHours: fin.h, max: checkMax }), margin: z,
+                        onRows: (list) => partRound(finalStage, [{ key: p + ':levels', rows: (0,_rowfigures_mjs__WEBPACK_IMPORTED_MODULE_29__.loadoutFigures)(list.map((r) => (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.rowOf)(p, r)), loadoutDesc) }]) });
                     if (!checked) return stop(result);
-                    const shown = checked.map((r) => (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_19__.rowOf)(p, r));
+                    const shown = checked.map((r) => (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.rowOf)(p, r));
                     result.loadout[p].final = shown;
                     loadoutPlans.set(p, { rows: checked, shown, owned, held: got.held, xpNow: {}, undone: 0, step: null,
                         confirm: confirmWith(floor) });
@@ -3292,12 +3324,13 @@ async function main(settings, seams) {
         }
         // STAGE M, the charms (charms.mjs): per player one charm at most, by the levels it brings against the same start. Its row goes to result.charms and into the merge below.
         result.charms = []; result.charmsApart = []; result.skillGains = {};
+        const mooUnder = new Map(); // player -> (charm) => the week of MooPass once that charm is in the plan, { row, check }
         const charmAgain = new Map(); // player -> (affordable) => the charm to take in place of one the budget no longer pays for, its row in result.charms; null: none fits
         if (charmStageOn && goal === 'profit') {
-            const startOps = onParty, setupsB = (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setups0, startOps), n = setups0.length, q = (cp, p) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf)(cp) / n - (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, p);
+            const startOps = onParty, setupsB = (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setups0, startOps), n = setups0.length, q = (cp, p) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf)(cp) / n - (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, p);
             for (const p of players) {
                 const setup = setupsB.find((x) => x.name === p), worn = slotItem(setupsB, p, 'charm'), per = (c) => xpPerBase(c ? (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)([setup], [{ op: 'equip', player: p, slot: 'charm', item: c.item, level: c.level }])[0] : setup);
-                const measureOn = (seedsOf, stage) => { const run = (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_19__.batched)(async (list) => {
+                const measureOn = (seedsOf, stage) => { const run = (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.batched)(async (list) => {
                     if (stage) report({ stage, candidatesLeft: 0, checking: p });
                     return await ensure(list.flatMap(({ ops, k, h }) => seedsOf(k).flatMap((seed) => [{ ops: startOps, seed, h, tag: 'charms' }, { ops: [...startOps, ...ops], seed, h, tag: 'charms' }]))) === true ? true : null;
                 }); return async (ops, k, h) => {
@@ -3305,22 +3338,33 @@ async function main(settings, seams) {
                     const vOps = [...startOps, ...ops], seeds = seedsOf(k);
                     return { samples: Object.fromEntries(seeds.map((s) => [s, q(cpOf(vOps, s, h), p) - q(cpOf(startOps, s, h), p)])), xp: (0,_levers_skills_mjs__WEBPACK_IMPORTED_MODULE_13__.ratesOf)(seeds.map((s) => cpOf(vOps, s, h)), p) };
                 }; };
-                const cands = (0,_charms_mjs__WEBPACK_IMPORTED_MODULE_16__.charmCands)({ setup, skills: ['main_hand', 'two_hand'].some((h) => slotItem(setupsB, p, h)) ? (0,_levers_skills_mjs__WEBPACK_IMPORTED_MODULE_13__.trainedSkills)(setup, itemDetailMap, combatStyleDetailMap) : [], items: itemDetailMap, per, levelsOf: (h) => pricer.listedLevels(h), owned: levers.has('owned') ? exportFor(p)?.inventory ?? [] : [],
+                const cands = (0,_charms_mjs__WEBPACK_IMPORTED_MODULE_17__.charmCands)({ setup, skills: ['main_hand', 'two_hand'].some((h) => slotItem(setupsB, p, h)) ? (0,_levers_skills_mjs__WEBPACK_IMPORTED_MODULE_13__.trainedSkills)(setup, itemDetailMap, combatStyleDetailMap) : [], items: itemDetailMap, per, levelsOf: (h) => pricer.listedLevels(h), owned: levers.has('owned') ? exportFor(p)?.inventory ?? [] : [],
                     price: (item, level) => pricer.swap(worn?.itemHrid ?? null, worn?.enhancementLevel ?? 0, item, level) });
-                const got = await (0,_charms_mjs__WEBPACK_IMPORTED_MODULE_16__.charmsForPlayer)({ player: p, setup, cands, per, xpNow: (0,_charms_mjs__WEBPACK_IMPORTED_MODULE_16__.skillXpNow)(setup, exportFor(p)?.skillXp), limit: payLimit, measure: measureOn(sureSeeds, 'charms'), firstHours: booksFirstH, fullHours: fin.h, margin: z, max: checkMax, affordable: (cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)({ player: p, cost: { cost } }, budgets, null) });
+                // A week of MooPass, unless the party already fights with it: bags of Cowbells at the ask, and its XP by what the skills' levels are worth (moopass.mjs).
+                const mode = exportFor(p)?.gameMode ?? setup.gameMode, offer = options.moopass ? null : (0,_moopass_mjs__WEBPACK_IMPORTED_MODULE_16__.mooOffer)({ mode, ask: pricer.buy(_moopass_mjs__WEBPACK_IMPORTED_MODULE_16__.MOOPASS.bag, 0).cost, affordable: (cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: p, cost: { cost } }, budgets, null) });
+                const moo = offer && !offer.why ? { cost: offer.cost, wisdom: wisdomOf(setup, options) } : null;
+                const got = await (0,_charms_mjs__WEBPACK_IMPORTED_MODULE_17__.charmsForPlayer)({ player: p, setup, cands, per, xpNow: (0,_charms_mjs__WEBPACK_IMPORTED_MODULE_17__.skillXpNow)(setup, exportFor(p)?.skillXp), limit: payLimit, measure: measureOn(sureSeeds, 'charms'), firstHours: booksFirstH, fullHours: fin.h, margin: z, max: checkMax, affordable: (cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: p, cost: { cost } }, budgets, null), moo });
                 if (!got) return stop(result);
                 const from = worn ? { item: worn.itemHrid, level: worn.enhancementLevel } : null, named = (r) => Object.assign(r, { from, desc: `${p} charm ${worn ? `${short(worn.itemHrid)} +${worn.enhancementLevel}` : 'empty'} -> ${short(r.item)} +${r.level}` });
                 got.others.forEach(named);
                 result.skillGains[p] = got.gains; result.charmsApart.push(...got.others);
+                const checked = (row, check) => bookChecks.set(row, Object.assign(check, { confirm: (check) => (0,_charms_mjs__WEBPACK_IMPORTED_MODULE_17__.confirmCharm)(check, { measure: measureOn((k) => seedsFor(k, buyOffset), null), limit: payLimit, block: _sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK, max: checkMax, hours: booksFirstH, margin: z }) }));
                 const keep = ({ row, check }) => {
                     result.charms.push(named(row));
-                    bookChecks.set(row, Object.assign(check, { confirm: (check) => (0,_charms_mjs__WEBPACK_IMPORTED_MODULE_16__.confirmCharm)(check, { measure: measureOn((k) => seedsFor(k, buyOffset), null), limit: payLimit, block: _sure_mjs__WEBPACK_IMPORTED_MODULE_34__.SURE_BLOCK, max: checkMax, hours: booksFirstH, margin: z }) }));
+                    checked(row, check);
                     console.log(`charms: ${row.desc}, cost ${fmt(row.cost)}, payback ${paybackWords(row.payback)}`);
                     return row;
                 };
-                if (!got.row) continue;
-                keep(got);
-                charmAgain.set(p, (fits) => {
+                if (got.row) keep(got);
+                if (offer?.why) result.charmsApart.push({ kind: 'moopass', player: p, slot: 'moopass', desc: `${p} MooPass ${_moopass_mjs__WEBPACK_IMPORTED_MODULE_16__.MOOPASS.days} days`, cost: offer.cost, sum: null, payback: null, skills: [], notTaken: offer.why });
+                const week = got.moo(null);
+                if (week) {
+                    if (!mode) week.row.kindUnknown = true;
+                    result.charms.push(week.row); checked(week.row, week.check);
+                    mooUnder.set(p, (charm) => { const { row, check } = got.moo(charm); checked(week.row, check); for (const k of ['sumErr', 'paybackLow', 'paybackHigh', 'measured']) delete week.row[k]; return Object.assign(week.row, row); }); // (what a check read under the old charm no longer stands)
+                    console.log(`moopass: ${week.row.desc}, cost ${fmt(week.row.cost)}, payback ${paybackWords(week.row.payback)}`);
+                }
+                if (got.row) charmAgain.set(p, (fits) => {
                     const next = got.again(fits);
                     if (next) result.charmsApart = result.charmsApart.filter((r) => r.player !== p || r.item !== next.row.item || r.level !== next.row.level); // (it was listed as left out)
                     return next && keep(next);
@@ -3334,8 +3378,8 @@ async function main(settings, seams) {
         if (onlyCands) cands = cands.filter((c) => onlyCands.includes(c.id));
         result.apart = cands.filter((c) => !c.cost.known).map((c) => ({ id: c.id, player: c.player, kind: c.kind, desc: c.desc, note: c.cost.note }));
         // Priced but over its own player's budget: listed in their own group, never ranked (so a result with no steps says why).
-        result.overBudget = cands.filter((c) => c.cost.known && !(0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)(c, budgets, null)).map((c) => ({ id: c.id, player: c.player, kind: c.kind, desc: c.desc, cost: c.cost.cost, ...(c.cost.costBound ? { costBound: c.cost.costBound } : {}), ...priceFields(c.cost) }));
-        cands = cands.filter((c) => c.cost.known && (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)(c, budgets, null)); // each within its own player's budget
+        result.overBudget = cands.filter((c) => c.cost.known && !(0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)(c, budgets, null)).map((c) => ({ id: c.id, player: c.player, kind: c.kind, desc: c.desc, cost: c.cost.cost, ...(c.cost.costBound ? { costBound: c.cost.costBound } : {}), ...priceFields(c.cost) }));
+        cands = cands.filter((c) => c.cost.known && (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)(c, budgets, null)); // each within its own player's budget
         // Monotone levers first (3.2 item 1), then the rest; screen then halving.
         cands.sort((a, b) => (b.monotone - a.monotone));
         result.candidates = cands.length;
@@ -3355,7 +3399,7 @@ async function main(settings, seams) {
         // (result.notConfirmed) and never tried again. `orig`: the race's candidate a refined pick came from.
         const refusePick = (c, orig, { fresh, ending }, mark = {}) => {
             if (ending === 'slow') {
-                if (!result.overPayback.some((x) => x.id === c.id)) result.overPayback.push({ ...row(c), paybackDays: (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.paybackDays)(c.cost.cost, fresh.buyerNet) });
+                if (!result.overPayback.some((x) => x.id === c.id)) result.overPayback.push({ ...row(c), paybackDays: (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.paybackDays)(c.cost.cost, fresh.buyerNet) });
             } else {
                 dead.add(orig.id);
                 result.overPayback = result.overPayback.filter((x) => x.id !== c.id); // refused as too late at an earlier step: listed once, by its last refusal
@@ -3373,7 +3417,7 @@ async function main(settings, seams) {
         // The trigger refinement (refine.mjs): the owner's local candidates against the chain with the trigger as it stands, never to a state
         // the search has been in (the chain) or the refinement has been in.
         const visitedFor = (c) => new Set([...chain, keyOf([...baseOps, ...c.ops])]);
-        const refineAt = (chainOps, c, fin, visited) => (0,_refine_mjs__WEBPACK_IMPORTED_MODULE_38__.refineTrigger)(c, {
+        const refineAt = (chainOps, c, fin, visited) => (0,_refine_mjs__WEBPACK_IMPORTED_MODULE_39__.refineTrigger)(c, {
             locals: (cur) => {
                 const at = [...chainOps, ...cur.ops];
                 const all = (0,_triggers_mjs__WEBPACK_IMPORTED_MODULE_10__.localCands)((0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setups0, at).find((x) => x.name === c.player), c.player, probeStore, c.owner);
@@ -3402,31 +3446,52 @@ async function main(settings, seams) {
         // payback is measured on top of the plan so far, a row's against the baseline, and only a row's settled-in levels are bought. A row
         // whose levels do not pay back inside the Payback limit (or the 5-year horizon) is never taken.
         const horizon = askedLimit; // the user's limit, or the 5-year horizon
-        const bookPool = result.books.filter((r) => r.ops && r.payback != null && r.payback <= horizon).map((r) => ({
+        const bookPick = (r) => ({
             id: `${r.kind}:${r.player}:${r.slot}:${short(r.ability)}:${r.to}`, kind: r.kind === 'switch' ? 'switch' : 'books', player: r.player, ops: r.ops, groups: [`${r.player}:ability${r.slot}`], monotone: false,
             desc: bookDesc(r), cost: { cost: r.cost, known: true, path: '', ...(r.costBound ? { costBound: r.costBound } : {}) },
-            est: { gain: r.gain, se: r.gainSe, df: r.seeds - 1, net: r.gain, netSe: r.gainSe, netDf: r.seeds - 1, payback: r.payback, accepted: true, stage: 'books' }, book: r }));
+            est: { gain: r.gain, se: r.gainSe, df: r.seeds - 1, net: r.gain, netSe: r.gainSe, netDf: r.seeds - 1, payback: r.payback, accepted: true, stage: 'books' }, book: r });
+        const bookPool = result.books.filter((r) => r.ops && r.payback != null && r.payback <= horizon).map(bookPick);
+        const bookAt = (b, at) => ({ ops: b.book.ops.map((o) => ({ ...o, index: at })), groups: [`${b.player}:ability${at}`] }); // the slot its ability is in now
         // (a charm's row goes the same way: measured once against the baseline, checked on fresh seeds, bought when its payback is the shortest)
-        const charmPick = (r) => ({ id: `${r.player}:charm=${short(r.item)}+${r.level}`, kind: 'charm', player: r.player, slot: 'charm', ops: r.ops, groups: [`${r.player}:charm`], monotone: false, desc: r.desc, cost: { cost: r.cost, known: true, path: r.path, note: r.note },
+        const ONLY_XP = new Set(['charm', 'moopass']); // no gain on the day bought: their gain comes with the levels
+        const xpPick = (r, id) => ({ id: `${r.player}:${id}`, kind: r.kind, player: r.player, slot: r.slot, ops: r.ops, groups: [`${r.player}:${r.slot}`], monotone: false, desc: r.desc, cost: { cost: r.cost, known: true, path: r.path, note: r.note },
             est: { gain: 0, se: 0, df: 1, net: 0, netSe: 0, netDf: 1, payback: r.payback, accepted: true, stage: 'charms' }, book: r });
-        bookPool.push(...result.charms.map(charmPick));
-        // A charm the budget left no longer pays for gives its place to the best one that fits, by the gains already measured.
-        const fitCharms = () => {
-            for (const b of bookPool.filter((x) => x.kind === 'charm' && !x.book.step && !x.book.notTaken && !(0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)(x, budgets, spent))) {
+        const charmPick = (r) => xpPick(r, `charm=${short(r.item)}+${r.level}`);
+        // (a week of MooPass too; one that does not pay back stays in the pool, closed, since a charm in the plan may change that)
+        const mooPick = (r) => xpPick(r, 'moopass');
+        const mooFits = (r) => { if (r.payback !== null) delete r.notTaken; else r.notTaken = 'noPayback'; };
+        result.charms.filter((r) => r.kind === 'moopass').forEach(mooFits);
+        bookPool.push(...result.charms.map((r) => (r.kind === 'moopass' ? mooPick(r) : charmPick(r))));
+        // What the budget left no longer pays for gives its place to the best that fits, by the gains already measured: a charm to another charm, books to fewer levels of the same
+        // ability (and back to more, should a later step free Coin). Books of which nothing fits stay as they were, too dear to be offered.
+        const fitRows = () => {
+            for (const b of bookPool.filter((x) => bookWithin.has(x.book) && !x.book.step && !x.book.notTaken)) {
+                const within = bookWithin.get(b.book), { row, check } = within((cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: b.player, cost: { cost } }, budgets, spent)) ?? within(() => true);
+                if (row.to === b.book.to) continue;
+                delete b.book.byBudget; delete b.book.gainDf;
+                Object.assign(b.book, row, { desc: bookDesc(row) });
+                Object.assign(bookChecks.get(b.book), check, { confirmed: false });
+                Object.assign(b, bookPick(b.book), b.at === undefined ? {} : bookAt(b, b.at));
+            }
+            for (const b of bookPool.filter((x) => x.kind === 'charm' && !x.book.step && !x.book.notTaken && !(0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)(x, budgets, spent))) {
                 b.book.notTaken = 'overBudget';
-                const r = charmAgain.get(b.player)((cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)({ player: b.player, cost: { cost } }, budgets, spent));
+                const r = charmAgain.get(b.player)((cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: b.player, cost: { cost } }, budgets, spent));
                 if (r) bookPool.push(charmPick(r));
             }
         };
         // A character's checked loadout, the one to buy on the plan as it stands (loadoutfinal.mjs loadoutNow: priced again after every step, on what is left of
         // the budget): one step, and the last change to that character's abilities. null: none, or one is in the plan.
         const bookPrice = (h) => pricer.buy(h, 0).cost;
-        const aurasBeside = (p, setupsNow) => new Set(setupsNow.filter((s) => s.name !== p).flatMap((s) => (s.abilities || []).map((a) => a?.abilityHrid)).filter((h) => h && (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_26__.isAura)(abilityDetailMap[h])));
+        const aurasBeside = (p, setupsNow) => new Set(setupsNow.filter((s) => s.name !== p).flatMap((s) => (s.abilities || []).map((a) => a?.abilityHrid)).filter((h) => h && (0,_stylefit_mjs__WEBPACK_IMPORTED_MODULE_27__.isAura)(abilityDetailMap[h])));
         const loadoutRow = (p, setupsNow) => {
             const plan = loadoutPlans.get(p);
             if (!plan || plan.step) return null;
-            const taken = aurasBeside(p, setupsNow);
-            const now = (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_19__.loadoutNow)(plan.rows, { owned: plan.owned, buy: bookPrice, limit: horizon, abilities: setupsNow.find((s) => s.name === p).abilities, xpNow: plan.xpNow, undone: plan.undone, taken, affordable: (cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)({ player: p, cost }, budgets, spent) });
+            const taken = aurasBeside(p, setupsNow), abilities = setupsNow.find((s) => s.name === p).abilities;
+            // (each at the levels the budget left pays for)
+            (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.rowsWithin)(plan.rows, (loadout) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: p, cost: (0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_14__.booksChange)(abilities, loadout, plan.owned, bookPrice) }, budgets, spent)).forEach((r, i) => {
+                if (r !== plan.rows[i]) { plan.rows[i] = r; Object.assign(plan.shown[i], (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.rowOf)(p, r)); }
+            });
+            const now = (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.loadoutNow)(plan.rows, { owned: plan.owned, buy: bookPrice, limit: horizon, abilities, xpNow: plan.xpNow, undone: plan.undone, taken, affordable: (cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: p, cost }, budgets, spent) });
             if (!now) return null;
             const gain = now.row.gain - plan.undone, shown = plan.shown[plan.rows.indexOf(now.row)];
             return { id: `${now.row.id}@${now.row.levels.map((l) => l.to).join(',')}`, kind: 'loadout', player: p, ops: now.row.ops, monotone: false, desc: loadoutDesc(shown), cost: now.cost, loadout: shown,
@@ -3434,11 +3499,12 @@ async function main(settings, seams) {
         };
         // The book rows and the loadouts the plan can still buy, the shortest payback first.
         const openRows = () => {
-            fitCharms();
+            fitRows();
             const setupsNow = loadoutPlans.size ? (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setups0, baseOps) : [];
-            return [...bookPool.filter((b) => !b.book.step && !b.book.notTaken && (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)(b, budgets, spent)), ...[...loadoutPlans.keys()].map((p) => loadoutRow(p, setupsNow)).filter(Boolean)].sort((a, b) => a.est.payback - b.est.payback);
+            return [...bookPool.filter((b) => !b.book.step && !b.book.notTaken && (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)(b, budgets, spent)), ...[...loadoutPlans.keys()].map((p) => loadoutRow(p, setupsNow)).filter(Boolean)].sort((a, b) => a.est.payback - b.est.payback);
         };
         const nextRow = () => openRows()[0] ?? null;
+        fitRows();
         // The rows not yet taken that their player's budget can pay, as rows of the race's paid pool (status 'books'): the rounds table and its chart
         // list them by payback beside the race's own changes, the order the merge buys in. Display only: the race reads none of them. Their figure is
         // the buyer's gain on the day bought (measured once, not run again), its range the errors of the check; no party figure (the books stage measures the buyer's).
@@ -3446,10 +3512,10 @@ async function main(settings, seams) {
             id: b.id, built: -1 - i, player: b.player, desc: b.desc, change: null, cost: b.cost.cost, seeds: of.seeds, readingSeeds: of.seeds, searchHours: null, readHours: null, hours: null,
             tooFew: false, few: false, status: 'books', screen: b.est.net, reading: null, low: null, high: null, buyerNet: b.est.net, ...((m) => ({ netLow: m === null ? null : b.est.net - m, netHigh: m === null ? null : b.est.net + m }))((0,_margin_mjs__WEBPACK_IMPORTED_MODULE_12__.halfWidth)(b.est.netSe, b.est.netDf, coverage)),
             payback: b.est.payback, paybackLow: null, paybackHigh: null, ...(b.book ? { book: { mark: b.book.mark, knee: b.book.knee, to: b.book.to, upTo: b.book.upTo } } : { loadout: true }) })));
-        const pickPayback = (list) => { const cost = list.reduce((a, m) => a + m.cost.cost, 0); return cost <= 0 ? 0 : (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.paybackDays)(cost, list.reduce((a, m) => a + (m.est?.net ?? 0), 0)) ?? Infinity; };
+        const pickPayback = (list) => { const cost = list.reduce((a, m) => a + m.cost.cost, 0); return cost <= 0 ? 0 : (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.paybackDays)(cost, list.reduce((a, m) => a + (m.est?.net ?? 0), 0)) ?? Infinity; };
         // One row per slot (oneperslot.mjs): what the result shows and applies. `taken`: the steps as they were taken; `readAgain`: the readings of the rows
         // whose setup underneath is not the one they were measured on, made once, before the confirmation. The search itself reads neither.
-        const readAgain = new Map(), memberOf = (m, reading) => ({ id: m.id, desc: m.desc, player: m.player, kind: m.kind, owner: m.owner, ops: m.ops, cost: m.cost.cost, spend: (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.spendOf)(m), costPath: m.cost.path, note: m.cost.note || '', ...(m.cost.costBound ? { costBound: m.cost.costBound } : {}), ...(m.cost.split ? { shrineSplit: m.cost.split } : {}), reading });
+        const readAgain = new Map(), memberOf = (m, reading) => ({ id: m.id, desc: m.desc, player: m.player, kind: m.kind, owner: m.owner, ops: m.ops, cost: m.cost.cost, spend: (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.spendOf)(m), costPath: m.cost.path, note: m.cost.note || '', ...(m.cost.costBound ? { costBound: m.cost.costBound } : {}), ...(m.cost.split ? { shrineSplit: m.cost.split } : {}), reading });
         const estReading = (m) => ({ gain: m.est.gain, se: m.est.se, df: m.est.df, ...(m.est.net !== undefined ? { buyerNet: m.est.net, buyerNetSe: m.est.netSe, buyerNetDf: m.est.netDf } : {}) });
         planRows = () => {
             const start = result.baselineOps ?? [], rows = (0,_oneperslot_mjs__WEBPACK_IMPORTED_MODULE_7__.rowsOf)(taken, (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setups0, start), _src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps), under = [];
@@ -3458,7 +3524,7 @@ async function main(settings, seams) {
             // A books or loadout row was measured against the start, not on top of the rows before it: never stale.
             const stale = rows.map((r, i) => r.merged || taken[r.step].by !== goal || // (read by another measure than the result's)
                 (!result.steps[r.step].book && !result.steps[r.step].loadout && keyOf(under[i]) !== keyOf(taken[r.step].under)));
-            const steps = (0,_oneperslot_mjs__WEBPACK_IMPORTED_MODULE_7__.resultRows)(rows, result.steps, { n: setups0.length, zero: (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.zeroSpend)(budgets), paybackDays: (cost, net) => (cost > 0 && net > 0 ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.paybackDays)(cost, net) : null), stale: (i) => stale[i], readingOf: (i) => readAgain.get(keyOf([...under[i], ...(0,_oneperslot_mjs__WEBPACK_IMPORTED_MODULE_7__.rowOps)(rows[i])]) + under[i].length) ?? null });
+            const steps = (0,_oneperslot_mjs__WEBPACK_IMPORTED_MODULE_7__.resultRows)(rows, result.steps, { n: setups0.length, zero: (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.zeroSpend)(budgets), paybackDays: (cost, net) => (cost > 0 && net > 0 ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.paybackDays)(cost, net) : null), stale: (i) => stale[i], readingOf: (i) => readAgain.get(keyOf([...under[i], ...(0,_oneperslot_mjs__WEBPACK_IMPORTED_MODULE_7__.rowOps)(rows[i])]) + under[i].length) ?? null });
             return { rows, steps, under, stale };
         };
         // Measures the stale rows again: each on top of the rows above it as they now are, on as many seeds as the longest check of its steps (16 at least); a row of several
@@ -3467,7 +3533,7 @@ async function main(settings, seams) {
             const { rows, under, stale } = planRows(), jobs = [];
             rows.forEach((r, i) => {
                 if (!stale[i]) return;
-                const k = Math.max(_sure_mjs__WEBPACK_IMPORTED_MODULE_34__.SURE_BLOCK, ...r.steps.map((s) => result.steps[s].fresh?.seeds ?? 0)), changes = r.parts.flatMap((p) => p.changes), whole = (0,_oneperslot_mjs__WEBPACK_IMPORTED_MODULE_7__.rowOps)(r);
+                const k = Math.max(_sure_mjs__WEBPACK_IMPORTED_MODULE_35__.SURE_BLOCK, ...r.steps.map((s) => result.steps[s].fresh?.seeds ?? 0)), changes = r.parts.flatMap((p) => p.changes), whole = (0,_oneperslot_mjs__WEBPACK_IMPORTED_MODULE_7__.rowOps)(r);
                 const arms = [{ base: under[i], ops: whole, changes }, ...(changes.length > 1 ? changes.map((c) => ({ base: [...under[i], ...changes.filter((x) => x !== c).flatMap((x) => x.ops)], ops: c.ops, changes: [c] })) : [])];
                 jobs.push({ id: keyOf([...under[i], ...whole]) + under[i].length, k, arms });
             });
@@ -3490,7 +3556,7 @@ async function main(settings, seams) {
         const lookAgain = async (at) => {
             if (!lastLookOn || looking || step >= maxSteps || !aside.size || at in endedByUser || at in endedByCap) return false;
             const setupsNow = (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setups0, baseOps), have = new Set(cur.map((c) => c.id));
-            const back = guard((await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => aside.has(c.id) && !have.has(c.id) && !dead.has(c.id) && c.cost.known && (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)(c, budgets, spent)));
+            const back = guard((await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => aside.has(c.id) && !have.has(c.id) && !dead.has(c.id) && c.cost.known && (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)(c, budgets, spent)));
             aside.clear();
             if (!back.length) return false;
             console.log(`step ${step + 1}: last look at ${nOf(back.length, 'far jump')} set aside by the payback limit`);
@@ -3501,7 +3567,7 @@ async function main(settings, seams) {
         const REBUILT = new Set(['equip', 'owned', 'house', 'shrine', 'order']);
         const takeStep = async (members, fresh, asIs, marginals, orig = members[0], closeTo = null) => {
             checkOff(); // the pick is taken: its row is done
-            for (const m of members) { spent = (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.pay)(spent, m); purchases = (0,_prices_mjs__WEBPACK_IMPORTED_MODULE_1__.bookPurchases)(purchases, m); }
+            for (const m of members) { spent = (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.pay)(spent, m); purchases = (0,_prices_mjs__WEBPACK_IMPORTED_MODULE_1__.bookPurchases)(purchases, m); }
             taken.push({ by: goal, ops: setOps(members), under: baseOps, purchases, members: members.map((m) => memberOf(m, members.length > 1 ? marginals?.get(m) ?? estReading(m) : fresh ?? estReading(m))) });
             baseOps = [...baseOps, ...setOps(members)];
             chain.add(keyOf(baseOps));
@@ -3519,7 +3585,7 @@ async function main(settings, seams) {
                 const cost = members.reduce((a, m) => a + m.cost.cost, 0), n = setups0.length, ps = [...new Set(members.map((m) => m.player))];
                 // Payback per buyer (design: his members' cost over his own net, the limit on him): the row shows the buyer the limit binds, the longest payback,
                 // with that buyer's net; every buyer's figures stay on the step (buyers), so a window draws them and never recomputes them.
-                const buyers = goal === 'profit' && fresh.buyers ? Object.fromEntries(Object.entries(fresh.buyers).map(([p, b]) => [p, { ...b, payback: b.cost > 0 && b.buyerNet > 0 ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.paybackDays)(b.cost, b.buyerNet) : null }])) : null;
+                const buyers = goal === 'profit' && fresh.buyers ? Object.fromEntries(Object.entries(fresh.buyers).map(([p, b]) => [p, { ...b, payback: b.cost > 0 && b.buyerNet > 0 ? (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.paybackDays)(b.cost, b.buyerNet) : null }])) : null;
                 const binding = buyers && Object.entries(buyers).reduce((a, e) => (!a || (e[1].payback ?? -1) > (a[1].payback ?? -1) ? e : a), null);
                 const mark = (r) => r && { gainPerUser: r.gain / n, sePerUser: r.se / n, df: r.df, ...(r.buyerNet !== undefined ? { buyerNet: r.buyerNet, buyerNetSe: r.buyerNetSe, buyerNetDf: r.buyerNetDf } : {}), seeds: r.seeds };
                 result.steps.push({ ...(goal !== ownGoal ? { rankedBy: goal } : {}), id: (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.setKey)(members), player: ps.length === 1 ? ps[0] : null, players: ps, ops: setOps(members), desc: members.map((m) => m.desc).join(' + '), ...perUser(fresh.gain, fresh.se), gain: fresh.gain, se: fresh.se, df: fresh.df, cost,
@@ -3532,10 +3598,15 @@ async function main(settings, seams) {
             const setupsNow = (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setups0, baseOps);
             // The books rows not yet taken follow the plan: their op goes to the slot their ability is in now (a reorder moves it); a row whose ability a step took out is closed.
             for (const b of bookPool) {
+                if (b.kind === 'moopass') { // a charm in the plan changes where the week's XP goes
+                    const charm = members.find((m) => m.kind === 'charm' && m.player === b.player);
+                    if (charm && !b.book.step) { mooFits(mooUnder.get(b.player)(charm.book)); b.est.payback = b.book.payback; }
+                    continue;
+                }
                 if (b.book.step || b.book.notTaken || b.kind === 'charm') continue;
                 const at = (0,_books_mjs__WEBPACK_IMPORTED_MODULE_15__.bookSlotNow)(b.book, setupsNow.find((x) => x.name === b.player).abilities);
                 if (at === null) b.book.notTaken = 'slotTaken';
-                else { b.ops = b.book.ops.map((o) => ({ ...o, index: at })); b.groups = [`${b.player}:ability${at}`]; }
+                else Object.assign(b, { at }, bookAt(b, at));
             }
             // What the step means for the checked loadouts of the characters it changed: a loadout is in the plan (the book rows of its abilities are closed: it has their
             // levels); books on a held ability are in it (its XP, and a loadout that keeps it pays only the rest); any other change to an ability, its slot or its trigger
@@ -3543,7 +3614,7 @@ async function main(settings, seams) {
             for (const m of members) {
                 const plan = loadoutPlans.get(m.player);
                 if (!plan) continue;
-                if (m.loadout) { plan.step = m.loadout.step = result.steps.length; for (const b of bookPool) if (b.player === m.player && b.kind !== 'charm' && !b.book.step) b.book.notTaken ??= 'slotTaken'; continue; }
+                if (m.loadout) { plan.step = m.loadout.step = result.steps.length; for (const b of bookPool) if (b.player === m.player && !ONLY_XP.has(b.kind) && !b.book.step) b.book.notTaken ??= 'slotTaken'; continue; }
                 const on = m.book && plan.held.find((h) => h.ability === m.book.ability);
                 if (on) plan.xpNow[on.ability] = on.xp + m.book.books * on.bookXp;
                 else if (m.groups.some((g) => g.startsWith(`${m.player}:ability`) || g.startsWith(`${m.player}:trigger:/abilities/`))) plan.undone += (members.length > 1 ? marginals?.get(m) : fresh)?.buyerNet ?? m.est?.net ?? 0;
@@ -3552,9 +3623,9 @@ async function main(settings, seams) {
             const ids = new Set(members.flatMap((m) => [m.id, m === members[0] ? orig.id : m.id]));
             looking = null;
             const setAside = (c) => c.far && c.out === 'payback';
-            for (const c of cur) if (setAside(c)) { if ((0,_lastlook_mjs__WEBPACK_IMPORTED_MODULE_35__.inReach)(c, { goal, mult: pauseMult, payLimit })) aside.add(c.id); else aside.delete(c.id); }
+            for (const c of cur) if (setAside(c)) { if ((0,_lastlook_mjs__WEBPACK_IMPORTED_MODULE_36__.inReach)(c, { goal, mult: pauseMult, payLimit })) aside.add(c.id); else aside.delete(c.id); }
             const survivors = new Set(cur.filter((c) => !ids.has(c.id) && c !== orig && !c.timeOnly && !setAside(c)).map((c) => c.id));
-            cur = (await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => !dead.has(c.id) && c.cost.known && (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)(c, budgets, spent) && (
+            cur = (await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => !dead.has(c.id) && c.cost.known && (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)(c, budgets, spent) && (
                 c.groups.some((g) => touched.has(g)) && REBUILT.has(c.kind)
                     ? (c.monotone || !onlyCands || onlyCands.includes(c.id))
                     : c.groups.some((g) => touched.has(g)) && (c.kind === 'trigger' || c.kind === 'food-fill') ? false // stale: built on the owner's old list / old foods
@@ -3608,9 +3679,9 @@ async function main(settings, seams) {
                 checkOn(label, at, whatOf([rowNext]));
                 const sure = await (plan ?? row).confirm(row);
                 if (sure === null) return stop(result);
-                if (plan) { Object.assign(rowNext.loadout, (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_19__.rowOf)(rowNext.player, row)); result.loadout[rowNext.player].final = [...plan.shown].sort(_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_19__.soonestFirst); } // (plan.shown keeps its order: it goes with plan.rows)
+                if (plan) { Object.assign(rowNext.loadout, (0,_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.rowOf)(rowNext.player, row)); result.loadout[rowNext.player].final = [...plan.shown].sort(_loadoutfinal_mjs__WEBPACK_IMPORTED_MODULE_20__.soonestFirst); } // (plan.shown keeps its order: it goes with plan.rows)
                 else {
-                    Object.assign(rowNext.book, { gain: row.gain, gainSe: row.gainSe, gainDf: row.seeds - 1, payback: row.payback, ...(rowNext.kind === 'charm' ? { sum: row.sum, sumErr: row.sumErr, net: row.sum - row.cost, paybackLow: row.paybackLow, paybackHigh: row.paybackHigh, measured: row.measured, seeds: row.seeds, hours: row.hours } : {}) });
+                    Object.assign(rowNext.book, { gain: row.gain, gainSe: row.gainSe, gainDf: row.seeds - 1, payback: row.payback, ...(ONLY_XP.has(rowNext.kind) ? { sum: row.sum, sumErr: row.sumErr, net: row.sum - row.cost, paybackLow: row.paybackLow, paybackHigh: row.paybackHigh, measured: row.measured, seeds: row.seeds, hours: row.hours } : {}) });
                     Object.assign(rowNext.est, { gain: row.gain, se: row.gainSe, df: row.seeds - 1, net: row.gain, netSe: row.gainSe, netDf: row.seeds - 1, payback: row.payback });
                     if (!sure) rowNext.book.notTaken = row.status === 'unsettled' ? 'unsettled' : 'noPayback';
                 }
@@ -3621,7 +3692,7 @@ async function main(settings, seams) {
             if (rowNext) {
                 if (rowNext.est.payback < versus) {
                     rowNext.versus = versus;
-                    if (rowNext.book) for (const b of bookPool) if (b !== rowNext && b.player === rowNext.player && (b.book.slot === rowNext.book.slot || b.book.ability === rowNext.book.ability)) b.book.notTaken ??= 'slotTaken';
+                    if (rowNext.book) for (const b of bookPool) if (b !== rowNext && b.player === rowNext.player && (b.book.slot === rowNext.book.slot || (b.book.ability && b.book.ability === rowNext.book.ability))) b.book.notTaken ??= 'slotTaken';
                     console.log(`${label}: ${rowNext.desc}, payback ${paybackWords(rowNext.est.payback)}, before the race's pick (${Number.isFinite(versus) ? paybackWords(versus) : 'none'})`);
                     await takeStep([rowNext], null, false, null);
                     if (rowNext.book) rowNext.book.step = result.steps.length;
@@ -3661,7 +3732,7 @@ async function main(settings, seams) {
                 res.set = win.members;
             }
             if (res.set && step < maxSteps) {
-                const got = await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_34__.checkSet)(res.set, measureSet(baseOps, fin, label, at), { z, goal, max: checkMax });
+                const got = await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_35__.checkSet)(res.set, measureSet(baseOps, fin, label, at), { z, goal, max: checkMax });
                 if (got === null) return stop(result);
                 if (!got.passed) leftOutByCheck(at, got.set, got.fresh, got.ending);
                 if (!got.passed) { failedAt(baseOps).add((0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.setKey)(res.set)); failedAt(baseOps).add(res.togetherKey); console.log(`${label}: the set ${res.set.map((c) => c.desc).join(' + ')} not confirmed on fresh seeds, no member refuted`); continue; }
@@ -3679,7 +3750,7 @@ async function main(settings, seams) {
             if (!ok.length) { if (await lookAgain(at)) continue; break; }
             // A pick the user accepted with "Accept current winner" joins as it is: no refinement, no pick check, no fresh reading (result.steps[].acceptedAsIs).
             const asIs = ok.length > 0 && res.accepted.includes(res.locked);
-            const picked = asIs ? { best: res.locked, orig: res.locked, fresh: null, failed: [] } : await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_34__.firstConfirmed)(ok, checkPickAt, ({ cand, orig, fresh, ending }) => {
+            const picked = asIs ? { best: res.locked, orig: res.locked, fresh: null, failed: [] } : await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_35__.firstConfirmed)(ok, checkPickAt, ({ cand, orig, fresh, ending }) => {
                 refusePick(cand, orig, { fresh, ending });
                 // reopenFor refutes it in every later race on this base. One that pays back too late stays in `cur`, as one refused in the race does, so
                 // the next step's rebuild can offer it again.
@@ -3691,22 +3762,23 @@ async function main(settings, seams) {
             if (!picked.best) continue; // not confirmed: it left the race, the race goes on without it
             await takeStep([picked.best], picked.fresh, asIs, null, picked.orig, res.closeTo);
         }
+        fitRows(); // (on what the last step left)
         // Every books or switch row the plan did not take says why (result.books[].notTaken; a taken one has its step): unsettled (no level
         // settled in, some may pay back: the range), noPayback (no level pays back inside the limit), slotTaken (another change to the same
         // ability slot or ability was bought), overBudget (its player's budget left was too small), stepLimit (the plan ended at --max-steps).
-        for (const r of result.books) if (!r.step) r.notTaken ??= !r.ops ? (r.upTo > r.to ? 'unsettled' : 'noPayback') : !(r.payback <= horizon) ? 'noPayback' : !(0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)({ player: r.player, cost: { cost: r.cost } }, budgets, spent) ? 'overBudget' : 'stepLimit';
-        for (const r of result.charms) if (!r.step) r.notTaken ??= !(0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)({ player: r.player, cost: { cost: r.cost } }, budgets, spent) ? 'overBudget' : 'stepLimit';
+        for (const r of result.books) if (!r.step) r.notTaken ??= !r.ops ? (r.upTo > r.to ? 'unsettled' : 'noPayback') : !(r.payback <= horizon) ? 'noPayback' : !(0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: r.player, cost: { cost: r.cost } }, budgets, spent) ? 'overBudget' : 'stepLimit';
+        for (const r of result.charms) if (!r.step) r.notTaken ??= !(0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: r.player, cost: { cost: r.cost } }, budgets, spent) ? 'overBudget' : 'stepLimit';
         // The same for each checked loadout (result.loadout[<player>].final[].notTaken): what its check said (unsettled, small, noPayback, noSeller, castsUnknown), over the
         // budget, better (another loadout of the character is in the plan), aura (another member brings its aura), noPayback (not on top of the plan) or stepLimit.
         for (const [p, plan] of loadoutPlans) {
             const setupsNow = (0,_src_whatif_applyOps_mjs__WEBPACK_IMPORTED_MODULE_0__.applyOps)(setups0, baseOps), next = loadoutRow(p, setupsNow), auras = aurasBeside(p, setupsNow), mine = setupsNow.find((s) => s.name === p).abilities;
             const why = (r, out) => {
-                if (['in', 'unsettled'].includes(r.status) && !(0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)({ player: p, cost: r.price }, budgets, null)) return 'overBudget';
+                if (['in', 'unsettled'].includes(r.status) && !(0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: p, cost: r.price }, budgets, null)) return 'overBudget';
                 if (r.status !== 'in') return r.status === 'out' ? 'noPayback' : r.status;
                 if (plan.step) return 'better';
                 if (next) return next.loadout === out ? 'stepLimit' : 'better';
                 if (auras.has(r.special)) return 'aura';
-                return (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)({ player: p, cost: (0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_14__.booksChange)(mine, r.loadout, plan.owned, bookPrice) }, budgets, spent) ? 'noPayback' : 'overBudget';
+                return (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: p, cost: (0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_14__.booksChange)(mine, r.loadout, plan.owned, bookPrice) }, budgets, spent) ? 'noPayback' : 'overBudget';
             };
             plan.rows.forEach((r, i) => { const out = plan.shown[i]; if (!out.step) out.notTaken = why(r, out); });
         }
@@ -3725,19 +3797,19 @@ async function main(settings, seams) {
             let { gain, se, df } = diffStat(v, b, bSame); // the search's one rule (buyer.mjs diffStat)
             if (dungeon) Object.assign(result, baseFigure(b)); // (by the measure the result is told in)
             const total = Object.values(spent).reduce((a, x) => a + x, 0);
-            // A charm's gain is not in these runs (it comes with the levels), so its cost is in no payback here: its own row has both.
-            const charmSpend = Object.fromEntries(players.map((p) => [p, result.steps.reduce((a, s) => a + (s.kind === 'charm' && s.player === p ? s.cost || 0 : 0), 0)])), charmTotal = Object.values(charmSpend).reduce((a, x) => a + x, 0), paidBy = (p) => (spent[p] || 0) - charmSpend[p];
+            // A charm's gain, or a week of MooPass's, is not in these runs (it comes with the levels), so its cost is in no payback here: its own row has both.
+            const charmSpend = Object.fromEntries(players.map((p) => [p, result.steps.reduce((a, s) => a + (['charm', 'moopass'].includes(s.kind) && s.player === p ? s.cost || 0 : 0), 0)])), charmTotal = Object.values(charmSpend).reduce((a, x) => a + x, 0), paidBy = (p) => (spent[p] || 0) - charmSpend[p];
             const vcp = vs.map((i) => cpOf(baseOps, i, fin.h)), bcp = fs.map((i) => cpOf([], i, fin.h)), bcpSame = vs.map((i) => cpOf([], i, fin.h));
-            const shared = diffStat(vcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf), bcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf), bcpSame.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf)), n = setups0.length;
+            const shared = diffStat(vcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf), bcp.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf), bcpSame.map(_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf)), n = setups0.length;
             if (goal === 'profit') ({ gain, se, df } = shared); // the party line is the shared loot gain on the fresh runs, like the rows' party figure
-            const ownBy = Object.fromEntries(players.map((p) => [p, diffStat(vcp.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, p)), bcp.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, p)), bcpSame.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, p))).gain]));
+            const ownBy = Object.fromEntries(players.map((p) => [p, diffStat(vcp.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, p)), bcp.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, p)), bcpSame.map((cp) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, p))).gain]));
             const own = goal === 'profit' ? { sharedGainPerUser: shared.gain / n, sharedSePerUser: shared.se / n, sharedSeSamePerUser: shared.seSame / n, ownSuppliesByPlayer: ownBy, paybackOwnByPlayer: Object.fromEntries(players.map((p) => [p, paybackOwnOf(paidBy(p), shared.gain / n, ownBy[p])])) } : {};
-            const buyerByPlayer = goal === 'profit' ? Object.fromEntries(players.map((p) => { const b = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.buyerNet)(vcp, bcp, p, n, errorRule, z, bcpSame); return [p, { gain: b.net, se: b.se, df: b.df, seSame: b.seSame, payback: paidBy(p) > 0 && b.net > 0 ? paidBy(p) / b.net : null }]; })) : undefined;
-            result.confirmation = { seeds: { base: fs, result: vs }, gain, se, df, ...perUser(gain, se), accepted: gain > 0 && gain >= (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.errorsAt)(z, df) * se, cost: total, runningSpend: { ...spent }, ...(result.steps.some((s) => s.kind === 'charm') ? { charmSpend } : {}), payback: goal === 'profit' && gain > 0 ? (total - charmTotal) / gain : null, ...own, ...(buyerByPlayer ? { buyerByPlayer } : {}), ops: baseOps };
+            const buyerByPlayer = goal === 'profit' ? Object.fromEntries(players.map((p) => { const b = (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.buyerNet)(vcp, bcp, p, n, errorRule, z, bcpSame); return [p, { gain: b.net, se: b.se, df: b.df, seSame: b.seSame, payback: paidBy(p) > 0 && b.net > 0 ? paidBy(p) / b.net : null }]; })) : undefined;
+            result.confirmation = { seeds: { base: fs, result: vs }, gain, se, df, ...perUser(gain, se), accepted: gain > 0 && gain >= (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.errorsAt)(z, df) * se, cost: total, runningSpend: { ...spent }, ...(charmTotal || result.steps.some((s) => s.kind === 'charm') ? { charmSpend } : {}), payback: goal === 'profit' && gain > 0 ? (total - charmTotal) / gain : null, ...own, ...(buyerByPlayer ? { buyerByPlayer } : {}), ops: baseOps };
             const c = result.confirmation;
             partRound('confirmation', [{ key: 'confirmation', rows: [{ id: 'set', value: c.gainPerUser, error: c.sePerUser, df: c.df, seeds: vs.length }, ...(buyerByPlayer ? players.map((p) => ({ id: 'buyer:' + p, player: p, value: buyerByPlayer[p].gain, error: buyerByPlayer[p].se, df: buyerByPlayer[p].df, seeds: vs.length })) : [])] }]);
             // Whether the party passes the tier with the found changes: its runs with them, on fresh seeds.
-            if (dungeon) { const after = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.dungeonFigures)(vcp, (df) => (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.tMult)(coverage, df)); result.dungeon.after = { ...after, failing: !after.failedShare || after.failedShare.v > _src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.FAILED_RUNS_LIMIT }; }
+            if (dungeon) { const after = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.dungeonFigures)(vcp, (df) => (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.tMult)(coverage, df)); result.dungeon.after = { ...after, failing: !after.failedShare || after.failedShare.v > _src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.FAILED_RUNS_LIMIT }; }
         }
         return done(result);
     }
@@ -3751,22 +3823,22 @@ async function main(settings, seams) {
         if (!who.length) return null;
         const level = Object.fromEntries(who.map((p) => [p, result.loadout[p].level])), rules = Object.fromEntries(who.map((p) => {
             const learned = Array.isArray(exportFor(p)?.learnedAbilities) ? exportFor(p).learnedAbilities : null;
-            return [p, { owned: (0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_14__.ownedAbilities)(setups0.find((s) => s.name === p), learned), listed: !!learned, buy, affordable: (cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.affordable)({ player: p, cost }, budgets, null) }];
+            return [p, { owned: (0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_14__.ownedAbilities)(setups0.find((s) => s.name === p), learned), listed: !!learned, buy, affordable: (cost) => (0,_budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.affordable)({ player: p, cost }, budgets, null) }];
         }));
-        const options = Object.fromEntries(who.map((p) => [p, (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.optionsOf)(setups.find((s) => s.name === p), result.loadout[p].best.slice(0, _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.PARTY_KEEP), { level: level[p], ...rules[p] })]));
+        const options = Object.fromEntries(who.map((p) => [p, (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.optionsOf)(setups.find((s) => s.name === p), result.loadout[p].best.slice(0, _loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.PARTY_KEEP), { level: level[p], ...rules[p] })]));
         const by = {
             run: async (states, k, h) => { report({ stage: at, candidatesLeft: 0 }); return await ensure(states.flatMap((ops) => seedsFor(k, partyOffset).map((seed) => ({ ops: [...base, ...ops], seed, h, tag: 'loadout' })))) === true; },
-            settle: (ops, k, h) => { rankBy((0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.measureOf)(ownGoal, [{ rows: [(0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.runsOf)(seedsFor(k, partyOffset).map((s) => cpOf([...base, ...ops], s, h)))], keep: 1 }])); rankedBy[at] = goal; },
-            value: (ops, p, k, h) => Object.fromEntries(seedsFor(k, partyOffset).map((s) => { const cp = cpOf([...base, ...ops], s, h); return [s, goal === 'profit' ? (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.lootOf)(cp) / n - (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.suppliesOf)(cp, p) : metric(cp) / n]; })),
+            settle: (ops, k, h) => { rankBy((0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.measureOf)(ownGoal, [{ rows: [(0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.runsOf)(seedsFor(k, partyOffset).map((s) => cpOf([...base, ...ops], s, h)))], keep: 1 }])); rankedBy[at] = goal; },
+            value: (ops, p, k, h) => Object.fromEntries(seedsFor(k, partyOffset).map((s) => { const cp = cpOf([...base, ...ops], s, h); return [s, goal === 'profit' ? (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.lootOf)(cp) / n - (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.suppliesOf)(cp, p) : metric(cp) / n]; })),
             limit: () => payLimit, margin: z };
-        const got = await (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.partyCheck)({ players: who, options, ...by });
+        const got = await (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.partyCheck)({ players: who, options, ...by });
         if (!got) return false;
         // The levels in between for the abilities new in the chosen loadouts, and the choice once more, among the levels of each chosen loadout.
-        const steps = await (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.stepsOf)({ players: who, setups, options, choice: got.choice, level, rules, ...by, uses: (ops, p, k, h) => meanUses(seedsFor(k, partyOffset).map((s) => cpOf([...base, ...ops], s, h).players?.[p]?.abilityUsesPerDay)) });
+        const steps = await (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.stepsOf)({ players: who, setups, options, choice: got.choice, level, rules, ...by, uses: (ops, p, k, h) => meanUses(seedsFor(k, partyOffset).map((s) => cpOf([...base, ...ops], s, h).players?.[p]?.abilityUsesPerDay)) });
         if (!steps) return false;
         if (Object.keys(steps).length) {
             const chosen = got.choice, near = Object.fromEntries(who.map((p) => [p, chosen[p].keep ? [chosen[p]] : [...options[p].filter((o) => o.keep || (o.loadout === chosen[p].loadout && (!steps[p] || o.kind !== 'books'))), ...(steps[p] ? [steps[p]] : [])]]));
-            const again = await (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.partyCheck)({ players: who, options: near, start: chosen, ...by, settle: () => {} });
+            const again = await (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.partyCheck)({ players: who, options: near, start: chosen, ...by, settle: () => {} });
             if (!again) return false;
             // (levels in between that turn out to bring nothing leave the choice as it was)
             for (const p of who) if (!chosen[p].keep && !again.choice[p].keep) got.rows[p] = [...got.rows[p].filter((r) => r.option.loadout !== chosen[p].loadout), ...again.rows[p]];
@@ -3774,15 +3846,15 @@ async function main(settings, seams) {
         }
         const members = [];
         for (const p of who) {
-            const final = result.loadout[p].final = (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_18__.partyRows)(p, got.rows[p], { limit: payLimit }), row = final.find((r) => r.chosen);
+            const final = result.loadout[p].final = (0,_loadoutparty_mjs__WEBPACK_IMPORTED_MODULE_19__.partyRows)(p, got.rows[p], { limit: payLimit }), row = final.find((r) => r.chosen);
             for (const r of final) { if (goal !== ownGoal) r.rankedBy = goal; console.log(`loadout: ${loadoutDesc(r)}: ${r.gain === undefined ? r.status : `${pmText(r.gain, r, 'gainSe')} by ${goal}, cost ${fmt(r.cost)}, ${r.chosen ? 'chosen' : r.tied ? 'as good as the chosen one' : r.status}`}`); }
             if (row) members.push({ id: `${row.id}@${row.levels.map((l) => l.to).join(',')}`, kind: 'loadout', player: p, ops: row.ops, monotone: false, desc: loadoutDesc(row), cost: got.choice[p].price, loadout: row,
                 groups: [...[0, 1, 2, 3, 4].map((i) => `${p}:ability${i}`), ...row.levels.map((l) => `${p}:trigger:${l.ability}`)], est: { gain: row.gain * n, se: row.gainSe * n, df: row.seeds - 1, ...(goal === 'profit' ? { net: row.gain, netSe: row.gainSe, netDf: row.seeds - 1 } : {}), payback: row.payback, accepted: true, stage: 'loadout' } });
         }
-        const shown = () => partRound(at, who.map((p) => ({ key: p + ':levels', rows: (0,_rowfigures_mjs__WEBPACK_IMPORTED_MODULE_28__.loadoutFigures)(result.loadout[p].final, loadoutDesc) })));
+        const shown = () => partRound(at, who.map((p) => ({ key: p + ':levels', rows: (0,_rowfigures_mjs__WEBPACK_IMPORTED_MODULE_29__.loadoutFigures)(result.loadout[p].final, loadoutDesc) })));
         shown();
         publish(result);
-        const checked = members.length ? await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_34__.checkSet)(members, measureSet(base, fin, 'loadouts', at), { z, goal, max: checkMax }) : { passed: false, set: [] };
+        const checked = members.length ? await (0,_sure_mjs__WEBPACK_IMPORTED_MODULE_35__.checkSet)(members, measureSet(base, fin, 'loadouts', at), { z, goal, max: checkMax }) : { passed: false, set: [] };
         if (checked === null) return false;
         const taken = new Set(checked.passed ? checked.set : []);
         const takes = (p) => members.some((m) => m.player === p); // (a player whose best choice is the setup as it is has nothing for a loadout to be tied with)
@@ -3817,12 +3889,12 @@ async function main(settings, seams) {
             if (k < readMin || k < 2) { notShown++; continue; }
             const r = readingOf(base, c, k, unitH), plain = row(c);
             const cost = c.cost.cost, net = goal === 'profit' ? r.net : undefined;
-            const score = goal === 'profit' ? (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.scoreOf)(net, cost, c.monotone) : cost <= 0 ? (r.gain > 0 ? Infinity : r.gain) : r.gain / cost;
+            const score = goal === 'profit' ? (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.scoreOf)(net, cost, c.monotone) : cost <= 0 ? (r.gain > 0 ? Infinity : r.gain) : r.gain / cost;
             const split = net !== undefined && plain.sharedGainPerUser !== undefined ? { sharedGainPerUser: r.figure, sharedSePerUser: r.sePerUser, ownSuppliesPerDay: r.figure - r.net, paybackOwn: paybackOwnOf(cost, r.figure, r.figure - r.net) } : {};
             picked.push({ est: { score, net, gain: r.gain }, row: { ...plain, ...split, gain: r.gain, se: r.se, df: r.df, gainPerUser: r.figure, sePerUser: r.sePerUser, payback: r.payback ?? null, accepted: r.accepted && !c.est.judged, readingSeeds: k, ...(net !== undefined ? { buyerNet: r.net, buyerNetSe: r.netSe, buyerNetDf: r.netDf } : {}) } });
         }
         // One row per setting (alternatives.mjs): the other rows of a setting get hiddenAlt and stay in the result; the order is the same one comparator.
-        const estOf = new Map(picked.map((x) => [x.row, x.est])), mine = picked.sort((a, b) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_40__.rankEst)(a.est, b.est)).map((x) => x.row);
+        const estOf = new Map(picked.map((x) => [x.row, x.est])), mine = picked.sort((a, b) => (0,_buyer_mjs__WEBPACK_IMPORTED_MODULE_41__.rankEst)(a.est, b.est)).map((x) => x.row);
         (0,_alternatives_mjs__WEBPACK_IMPORTED_MODULE_4__.hideSettingAlternatives)(mine, (r) => estOf.get(r));
         return { rows: [...mine, ...rest], notShown };
     }
@@ -3848,7 +3920,7 @@ async function main(settings, seams) {
         if (!dungeon || !view) return [...steps];
         return steps.map((s, i) => {
             const id = keyOf([...view.under[i], ...(0,_oneperslot_mjs__WEBPACK_IMPORTED_MODULE_7__.rowOps)(view.rows[i])]) + '#', cps = sureSeeds(checkMax).map((seed) => cache.get(id + seed)?.byHours[fin.h]).filter(Boolean);
-            return cps.length ? { ...s, dungeon: (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.runFigures)(cps, (df) => (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.tMult)(coverage, df)) } : s;
+            return cps.length ? { ...s, dungeon: (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.runFigures)(cps, (df) => (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_9__.tMult)(coverage, df)) } : s;
         });
     }
     // Hands the snapshot to the sink (the Node shell sends it to the runner when there is an IPC channel).
@@ -3858,7 +3930,8 @@ async function main(settings, seams) {
     const endedMd = (n, skip) => (skip ? `ended by you during round ${n + 1}, its finished runs kept` : `ended by you after round ${n}`); // result.endedByUser: the rounds the stage finished; a Skip ends the round in flight
     const abilityName = (h) => short(h).replaceAll('_', ' ');
     const bookChangeText = (r) => (r.kind === 'switch' ? `ability ${r.slot + 1}: ${r.was ? `${abilityName(r.was.ability)} ${r.was.level}` : 'empty'} -> learn ${abilityName(r.ability)}${r.dayOne != null ? ` (day one ${pmText(r.dayOne, r, 'dayOneSe')})` : ''}` : `${abilityName(r.ability)} ${r.from}`);
-    const bookLevelsText = (r) => (r.kind === 'switch' && !(r.to >= 1) ? 'no switch' : r.to === r.from && r.kind !== 'switch' ? 'none' : `${r.kind === 'switch' ? `learn to ${r.to}` : `to ${r.to}`}${r.upTo > r.to ? `, up to ${r.upTo}` : ''}`);
+    const budgetText = (r) => (r.byBudget ? `, held to ${r.to} by the budget (the gain alone: ${r.byBudget})` : '');
+    const bookLevelsText = (r) => (r.kind === 'switch' && !(r.to >= 1) ? 'no switch' : r.to === r.from && r.kind !== 'switch' ? 'none' : `${r.kind === 'switch' ? `learn to ${r.to}` : `to ${r.to}`}${budgetText(r)}${r.upTo > (r.byBudget ?? r.to) ? `, up to ${r.upTo}` : ''}`);
     const bookMarkText = (r) => (r.mark === 'notEven' ? `not even: the gain stops between ${r.knee.from} and ${r.knee.to}` : r.mark === 'assumed' ? 'evenness assumed' : r.mark === 'even' ? 'even' : '-');
     // A books row's desc (every row of result.books and result.booksApart carries it; the merge's steps too): the abilities by their slugs, so the
     // window words them in the page's language (panel.mjs localizeDesc). A held ability "<p> <ability> <from> -> <to>" ("<p> <ability> <from>" when
@@ -3868,14 +3941,14 @@ async function main(settings, seams) {
         : `${r.player} ${short(r.ability)}${r.from != null ? ` ${r.from}` : ''}${r.to > r.from ? ` -> ${r.to}` : ''}`);
     // A checked loadout's desc and its line in the log: the special and the other abilities in cast order, each with its level.
     const loadoutDesc = (r) => `${r.player} loadout ${[r.special, ...r.abilities].filter(Boolean).map((h) => `${short(h)} ${r.levels.find((l) => l.ability === h).to}`).join(', ')}${(0,_src_whatif_trigger_words_mjs__WEBPACK_IMPORTED_MODULE_11__.chargeNote)(r)}`;
-    const loadoutRowText = (r) => (r.levels ? `${loadoutDesc(r)}: gain on the day bought ${pmText(r.gain, r, 'gainSe')}, ${r.books} books, cost ${fmt(r.cost)}, ${backWords(r.payback)}, ${r.status}${r.quick ? ', quick check' : ''}` : `${r.id}: ${r.status}`);
+    const loadoutRowText = (r) => (r.levels ? `${loadoutDesc(r)}: gain on the day bought ${pmText(r.gain, r, 'gainSe')}, ${r.books} books${r.levels.some((l) => l.byBudget) ? ' (held by the budget)' : ''}, cost ${fmt(r.cost)}, ${backWords(r.payback)}, ${r.status}${r.quick ? ', quick check' : ''}` : `${r.id}: ${r.status}`);
     const backWords = (days) => (days === null ? 'does not pay back' : days === 0 ? 'better today' : `pays back in ${paybackWords(days)}`);
     const NOT_TAKEN_MD = { unsettled: 'not taken: no level settled in', noPayback: 'not taken: no level pays back in time', slotTaken: 'not taken: another change to this ability was bought', overBudget: 'not taken: over the budget left', stepLimit: 'not taken: the plan reached its step limit',
         small: 'not taken: too small a gain to matter', better: 'not taken: another loadout is better', aura: 'not taken: another member brings its aura', noSeller: 'not checked: nothing sells a book it needs', castsUnknown: 'not checked: casts a day unknown', tied: 'not taken: as good as the chosen one, as far as this check can tell', noGain: 'not taken: no gain shown', notConfirmed: 'not taken: its gain did not hold on fresh runs' };
-    const CHARM_NOT_TAKEN_MD = { ...NOT_TAKEN_MD, better: 'not taken: another charm earns more', noGain: 'not taken: earns no more than the one worn', noPayback: 'not taken: does not pay back in time', unsettled: 'not taken: its gain is not sure enough' };
+    const CHARM_NOT_TAKEN_MD = { ...NOT_TAKEN_MD, better: 'not taken: another charm earns more', noGain: 'not taken: earns no more than the one worn', noPayback: 'not taken: does not pay back in time', unsettled: 'not taken: its gain is not sure enough', noSeller: 'not offered: nobody sells a Bag of 10 Cowbells', notStandard: 'not offered: its XP is for Standard characters only' };
     const bookRowText = (r) => `${r.player} ${bookChangeText(r)}: ${bookLevelsText(r)}, cost ${fmt(r.cost)}, payback ${paybackWords(r.payback)}, ${bookMarkText(r)}, ${r.states} states`;
     // A payback in the report and the log, in the window's own units (payback.mjs paybackUnit), in English: the report file has no language.
-    const paybackWords = (days) => { const u = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_36__.paybackUnit)(days); return !u ? '-' : u.unit === 'under' ? '< 1 day' : u.unit === 'over' ? `over ${u.n} years` : `${u.n} ${u.unit === 'days' && u.n === 1 ? 'day' : u.unit}`; };
+    const paybackWords = (days) => { const u = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_37__.paybackUnit)(days); return !u ? '-' : u.unit === 'under' ? '< 1 day' : u.unit === 'over' ? `over ${u.n} years` : `${u.n} ${u.unit === 'days' && u.n === 1 ? 'day' : u.unit}`; };
     // "value ± range" of an error field of a record, as the report and the log write it (margin.mjs: the range at the search's level); no range known (one run): the value alone.
     function pmText(v, o, key, within = null) { const { half } = (0,_margin_mjs__WEBPACK_IMPORTED_MODULE_12__.marginOf)(o, key, { coverage, within }); return half === null ? fmt(v) : `${fmt(v)} ± ${fmt(half)}`; }
     const fmt = (x) => (x == null ? '-' : goal === 'runs' && Math.abs(x) < 1e3 ? x.toFixed(3) : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : Math.abs(x) >= 1e3 ? (x / 1e3).toFixed(1) + 'K' : x.toFixed(1));
@@ -3890,7 +3963,7 @@ async function main(settings, seams) {
         const r = d.perRun, L = !d.seeds ? ['## The dungeon', '', `${dungeonName} T${options.tier}, ${setups0.length} players. Nothing was simulated.`, ''] : ['## The dungeon, with the party as it stands', '', `${dungeonName} T${options.tier}, ${setups0.length} players, ${d.seeds} seeds, ${Math.round(d.simHours)} simulated hours; every ± is the ${Number((d.coverage * 100).toFixed(4))} % range. Party totals.`, '',
             '| Completed runs per hour | Failed runs | Profit per day | Profit per day, tokens at 0 | Token value per day | EXP per hour |', '|---|---|---|---|---|---|',
             `| ${m(d.completedPerHour)} | ${m(d.failedShare, pct)} | ${m(d.profitPerDay)} | ${m(d.profitTokensZeroPerDay)} | ${m(d.tokenValuePerDay)} | ${m(d.expPerHour)} |`, ''];
-        const waves = (f) => { const w = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.waveShown)(f); return !w ? 'no run ended' : w.finished ? 'every run finished' : `mean wave ${m(w, (x) => x.toFixed(1))} of ${f.lastWave}`; }, fails = (f) => `${m(f.failedShare, pct)} of its runs fail, ${waves(f)}`;
+        const waves = (f) => { const w = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.waveShown)(f); return !w ? 'no run ended' : w.finished ? 'every run finished' : `mean wave ${m(w, (x) => x.toFixed(1))} of ${f.lastWave}`; }, fails = (f) => `${m(f.failedShare, pct)} of its runs fail, ${waves(f)}`;
         if (d.failing) L.push(`**The party fails this tier as it stands:** ${fails(d)}; it passes at ${pct(d.failedLimit)} or fewer.${!d.after ? (result.steps?.length ? '' : ' No change was found that takes it further.') : d.after.failing ? ` With the changes below it still fails: ${fails(d.after)}.` : ` With the changes below it passes: ${fails(d.after)}.`}`, '');
         const byWave = Object.entries(result.rankedBy ?? {}).filter(([k, g]) => g === 'wave' && k !== 'result').map(([k]) => k);
         if (byWave.length) L.push(`Ranked by the mean wave the party reaches, since hardly a run was finished: ${byWave.join(', ')}.`, '');
@@ -3898,7 +3971,7 @@ async function main(settings, seams) {
         for (const [h, t] of Object.entries(r.tokens)) L.push('', t.trade ? `${short(h)}: traded for ${short(t.trade.itemHrid)}, ${t.trade.count} each.` : `${short(h)}: no shop trade known.`);
         if (r.shut.length) L.push('', `Left shut, the key costs more than the contents: ${r.shut.map(short).join(', ')}.`);
         if (r.unpriced.length) L.push('', `No price known, counted as 0: ${r.unpriced.map(short).join(', ')}.`);
-        const k = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_43__.keysAgainstChests)(r, tokens);
+        const k = (0,_src_whatif_dungeon_mjs__WEBPACK_IMPORTED_MODULE_44__.keysAgainstChests)(r, tokens);
         if (goal === 'profit' && k.keys > k.chests && k.unknown.length) L.push('', `The keys cost ${num(k.keys)}, more than the ${num(k.chests)} the chests are worth without ${k.unknown.map(short).join(', ')}, with no known price: searched, since the chests may be worth more.`);
         if (result.refused) L.push('', `**Not searched:** ${refusedMd(result.refused, pct, short, num)}`);
         return [...L, ''];
@@ -3943,11 +4016,11 @@ async function main(settings, seams) {
         if (levers.has('skills')) {
             const bk = keyOf([]);
             const baseCps = pick([], fin.h, fin.k * baseMult).map((s) => cache.get(bk + '#' + s)?.byHours[fin.h]).filter(Boolean);
-            const sk = (0,_levers_skills_mjs__WEBPACK_IMPORTED_MODULE_13__.skillReport)({ singles: result.singles, cands: result.timeOnly, setups: setups0, players, baseCps, names: setups0.map((s) => s.name), left: skillOpts.left, reqList: _src_combatsimulator_data_abilitySlotsLevelRequirementList_json__WEBPACK_IMPORTED_MODULE_46__, items: itemDetailMap, styles: combatStyleDetailMap, goal, fmt, coverage });
+            const sk = (0,_levers_skills_mjs__WEBPACK_IMPORTED_MODULE_13__.skillReport)({ singles: result.singles, cands: result.timeOnly, setups: setups0, players, baseCps, names: setups0.map((s) => s.name), left: skillOpts.left, reqList: _src_combatsimulator_data_abilitySlotsLevelRequirementList_json__WEBPACK_IMPORTED_MODULE_47__, items: itemDetailMap, styles: combatStyleDetailMap, goal, fmt, coverage });
             result.skills = sk.json;
             skillLines = sk.lines;
         }
-        const L = [`# What-if result`, '', `Run: \`node tools/whatif/optimize.mjs ${result.args}\``, '', `Goal: ${goalMd()}. Budget per player: ${partyEntries(budgets).map(([p, b]) => `${p} ${b === Infinity ? _budgets_mjs__WEBPACK_IMPORTED_MODULE_22__.NO_LIMIT_TEXT : fmt(b)}`).join(', ')} (${budgetSource}). Error rule: ${errorRule}, gain on the same seeds, accept at ${Number(zMany.toFixed(2))} se${level.sure !== null ? ` (${level.sure} % sure, by Student's t at the runs read)` : ''}. Rounds: ${firstK} seeds of ${unitH} h for every candidate, then ${roundSeeds} more per round for those not paused; ${leadersK} leaders per pool, paused below the leaders' lower bound at ${Number(pauseMult.toFixed(2))} errors, every ± is the ${Number((coverage * 100).toFixed(4))} % range of its figure, by Student's t at its runs. Costs ${_prices_mjs__WEBPACK_IMPORTED_MODULE_1__.TAX_LABEL} on every sale.`, '', ...dungeonMd(result)];
+        const L = [`# What-if result`, '', `Run: \`node tools/whatif/optimize.mjs ${result.args}\``, '', `Goal: ${goalMd()}. Budget per player: ${partyEntries(budgets).map(([p, b]) => `${p} ${b === Infinity ? _budgets_mjs__WEBPACK_IMPORTED_MODULE_23__.NO_LIMIT_TEXT : fmt(b)}`).join(', ')} (${budgetSource}). Error rule: ${errorRule}, gain on the same seeds, accept at ${Number(zMany.toFixed(2))} se${level.sure !== null ? ` (${level.sure} % sure, by Student's t at the runs read)` : ''}. Rounds: ${firstK} seeds of ${unitH} h for every candidate, then ${roundSeeds} more per round for those not paused; ${leadersK} leaders per pool, paused below the leaders' lower bound at ${Number(pauseMult.toFixed(2))} errors, every ± is the ${Number((coverage * 100).toFixed(4))} % range of its figure, by Student's t at its runs. Costs ${_prices_mjs__WEBPACK_IMPORTED_MODULE_1__.TAX_LABEL} on every sale.`, '', ...dungeonMd(result)];
         // The cost path as the report shows it: the note without the upper-bound caveat (the "≤" on the cost carries that).
         const pathMd = (s) => { const note = (s.note || '').replace('; upper bound (XP inside the level unknown)', ''); return s.costPath + (note ? ' (' + note + ')' : '') + (s.insteadOf ? `; instead of ${s.insteadOf.map((x) => (x.books ? `${x.books} x ${short(x.item)}` : `${short(x.item)} +${x.level}`)).join(' and ')}, no longer bought` : ''); };
         // Every ± is the figure's range at the search's level (margin.mjs, the one place). A gain whose range reaches 0 reads "no change" with the real value in brackets (a file has no hover).
@@ -4008,7 +4081,7 @@ async function main(settings, seams) {
         if (result.apart.length) { L.push('', '## Unknown cost, not ranked', ''); for (const a of result.apart) L.push(`- ${a.desc}: ${a.note}`); }
         if (result.charms?.length || result.charmsApart?.length) {
             L.push('', '## Charms (each alone against the baseline after foods and drinks)', '', `A charm gains nothing on the day bought: it earns by the levels its XP brings. A skill starts at the XP the player's own export has, else at the beginning of its level. Summed: the levels ahead or behind, day by day, up to the ${paybackWords(askedLimit)} looked at, the price not taken off.`, '', '| Player | Charm | Cost | Payback | Summed | Skills: levels ahead by then, gain per level per day | In the plan |', '|---|---|---|---|---|---|---|');
-            for (const r of [...result.charms, ...result.charmsApart]) L.push(`| ${r.player} | ${r.desc.slice(r.player.length + 7)}${r.owned ? ' (owned)' : ''} | ${fmt(r.cost)} | ${r.payback === 0 ? 'better today' : paybackWords(r.payback)} | ${fmt(r.sum)} | ${r.skills.map((s) => `${s.skill} ${s.ahead > 0 ? '+' : ''}${s.ahead}, ${fmt(s.perLevel)} (${fmt(s.low)} to ${fmt(s.high)})${s.mark === 'assumed' ? ', evenness assumed' : s.mark === 'notEven' ? ', not even' : ''}`).join('; ')} | ${r.step ? `step ${r.step}` : CHARM_NOT_TAKEN_MD[r.notTaken] ?? '-'} |`);
+            for (const r of [...result.charms, ...result.charmsApart]) L.push(`| ${r.player} | ${r.kind === 'moopass' ? `MooPass, ${_moopass_mjs__WEBPACK_IMPORTED_MODULE_16__.MOOPASS.days} days` : r.desc.slice(r.player.length + 7)}${r.owned ? ' (owned)' : ''} | ${fmt(r.cost)} | ${r.payback === 0 ? 'better today' : paybackWords(r.payback)} | ${fmt(r.sum)} | ${r.skills.map((s) => `${s.skill} ${s.ahead > 0 ? '+' : ''}${r.kind === 'moopass' ? s.ahead.toFixed(3) : s.ahead}, ${fmt(s.perLevel)} (${fmt(s.low)} to ${fmt(s.high)})${s.mark === 'assumed' ? ', evenness assumed' : s.mark === 'notEven' ? ', not even' : ''}`).join('; ')} | ${r.step ? `step ${r.step}` : CHARM_NOT_TAKEN_MD[r.notTaken] ?? '-'} |`);
             L.push('', 'Gain per level of each skill, as measured:', '');
             for (const [p, g] of Object.entries(result.skillGains)) for (const [s, x] of Object.entries(g)) L.push(`- ${p} ${s}: ${fmt(x.perLevel)} a day (${fmt(x.low)} to ${fmt(x.high)}), ${x.seeds} x ${x.hours} h, ${x.states} states`);
         }
@@ -4293,6 +4366,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   MAX_STATES: () => (/* binding */ MAX_STATES),
 /* harmony export */   booksChangeAt: () => (/* binding */ booksChangeAt),
 /* harmony export */   firstSteps: () => (/* binding */ firstSteps),
+/* harmony export */   levelsWithin: () => (/* binding */ levelsWithin),
 /* harmony export */   measureLadder: () => (/* binding */ measureLadder),
 /* harmony export */   precisions: () => (/* binding */ precisions),
 /* harmony export */   stopOf: () => (/* binding */ stopOf),
@@ -4323,6 +4397,8 @@ __webpack_require__.r(__webpack_exports__);
 // - Unsettled at the top, or after a knee: more seeds on the last even step, a block at a time up to the ceiling (the pick check's flow,
 //   sure.mjs SURE_BLOCK up to SURE_MAX). At the ceiling the row recommends the settled-in levels and shows the rest as a range.
 // - No unsettled level: no more runs, however noisy the gain.
+// - A knee is believed only after one look past it (pastStop below), for a caller that gives `reach`, and only where the recommendation differs with the
+//   stop and without it: gains come in steps, and two steps apart read as a stop.
 
 
 
@@ -4349,6 +4425,24 @@ const switchChangeAt = ({ dayOne, costAt, xpAfter, newPerDay, newPerLevel, newKn
 // The stopping level of a change (payback.mjs stoppingLevel, levels one at a time while the next one alone pays back within `limit`):
 // `from` today's level (0 for a switch: not held), changeAt(level), the experience table. The whole level and its stoppingLevel record.
 const stopOf = ({ from, changeAt, limit, table }) => (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_0__.stoppingLevel)({ from, changeAt, limit, measuredTo: Infinity, table });
+
+// The levels to buy when the budget does not reach the ones worth buying, by the gains already measured: one rule for a books row, a switch and a loadout's abilities.
+// parts: [{ from, to, perLevel, costAt(level) }], one per ability (to: the level worth buying); fits(levels): whether the budget pays for them together. Returns the
+// levels, `to` itself when the budget reaches it, or null when nothing fits. One level at a time leaves, the one that gives least for its Coin; then whatever still
+// fits comes back, the one that gives most for its Coin first. One ability alone: the highest level that fits.
+function levelsWithin(parts, fits) {
+    const at = parts.map((p) => p.to), worth = (i, level) => parts[i].perLevel / (parts[i].costAt(level) - parts[i].costAt(level - 1));
+    while (!fits(at)) {
+        const open = at.map((_, i) => i).filter((i) => at[i] > parts[i].from);
+        if (!open.length) return null;
+        at[open.reduce((a, i) => (worth(i, at[i]) < worth(a, at[a]) ? i : a))]--;
+    }
+    for (;;) {
+        const open = at.map((_, i) => i).filter((i) => at[i] < parts[i].to && fits(at.map((l, j) => (j === i ? l + 1 : l))));
+        if (!open.length) return at;
+        at[open.reduce((a, i) => (worth(i, at[i] + 1) > worth(a, at[a] + 1) ? i : a))]++;
+    }
+}
 
 const FIRST_STEPS = [10, 20];
 const MAX_STATES = 24; // a guard only: doublings to 200, a knee's halvings and the precisions stay under it
@@ -4381,13 +4475,17 @@ function precisions({ firstHours, fullHours, block = _sure_mjs__WEBPACK_IMPORTED
 // { from, to } in levels above the start, or null; runs = the states measured, in order ({ levels, seeds, hours }).
 // margin: the errors at each end of a range (level.mjs errorsAt, at the seeds read); even: the errors inside which two steps count as even (a test of the shape, not of a gain: the same at every level).
 // schedule: the precisions in order (precisions() above); default: `block` seeds up to `max`, at the caller's hours.
-async function measureLadder({ room, measure, stopAt, margin = 2, even = 2, block = _sure_mjs__WEBPACK_IMPORTED_MODULE_1__.SURE_BLOCK, max = _sure_mjs__WEBPACK_IMPORTED_MODULE_1__.SURE_MAX, schedule = null }) {
+// reach(levels): the most levels above the start the change can carry it to by the limit when it buys `levels`; given, a knee is looked past before it is believed.
+// lookAlways: look past every knee, for a caller that cannot say yet what hangs on it. The result's `stop`: 'real' | 'false' (no knee then: `stoppedAt` is where the
+// gain seemed to stop) | null (no knee, or not looked past).
+async function measureLadder({ room, measure, stopAt, reach = null, lookAlways = false, margin = 2, even = 2, block = _sure_mjs__WEBPACK_IMPORTED_MODULE_1__.SURE_BLOCK, max = _sure_mjs__WEBPACK_IMPORTED_MODULE_1__.SURE_MAX, schedule = null }) {
     const plan = schedule ?? Array.from({ length: Math.floor(max / block) }, (_, i) => ({ k: (i + 1) * block, h: undefined }));
     const empty = { steps: [], seeds: 0, hours: null, perLevel: null, perLevelLow: null, perLevelHigh: null, mark: null, knee: null, stops: { low: 0, centre: 0, high: 0 }, levels: 0, upTo: 0, measuredTo: 0, runs: [] };
     if (!(room >= 1)) return empty;
     const at = new Map(), runs = [];
     let prec = 0, fence = Infinity, failed = null, confirmed = false; // fence: the lowest step a failed pair stops the walk at; a knee once found is kept (below)
     const errorsOf = (s) => (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_2__.errorsAt)(margin, (s.samples ? Object.keys(s.samples).length : plan[prec].k) - 1);
+    const shown = (s) => ({ levels: s.levels, gain: s.gain, se: s.se, seeds: s.samples ? Object.keys(s.samples).length : null });
     const failedAt = new Map(); // a failed step's levels -> the precisions its pair failed at
     const run = async (levels) => { const { k, h } = plan[prec], s = await measure(levels, k, h); if (s === null) return false; at.set(levels, s); runs.push({ levels, seeds: k, hours: h ?? null }); return true; };
     // The walk over the steps below the fence. A failed pair is a suspect (returned, to be measured again at the next precision) until it
@@ -4403,6 +4501,26 @@ async function measureLadder({ room, measure, stopAt, margin = 2, even = 2, bloc
             if (seen.size < 2 && prec < plan.length - 1) return { steps, ev, suspect: ev.knee };
             fence = ev.knee.to; failed = ev.pairs.at(-1); confirmed = true;
         }
+    };
+    const stopsOf = (s, m, knee) => Object.fromEntries([['low', -1], ['centre', 0], ['high', 1]].map(([end, sg]) => [end, stopAt((s.gain + sg * m * s.se) / s.levels, knee, end)]));
+    // The one look past a confirmed knee: at the furthest the change can carry the levels with no stop, and at least twice the step that failed. A real stop gives no
+    // more there than at the failed step, which lies at the stop or past it (a failed step that gave more a level than the last even one is no stop at all: then no
+    // more than at the last even step). More, by more than the error of the two on the same seeds, may still be a real stop a little further than it was read (a pair that
+    // failed on noise below it): so once more halfway, and only when the gain still grows from there to the end is the stop false, and a level worth that gain over all
+    // those levels. Returns 'real', 'false', null (nothing hangs on it: not looked), or undefined on a stop of the runs.
+    const pastStop = async (last, to) => {
+        const f = at.get(to), m = errorsOf(last), free = [stopsOf(last, m, null), stopsOf(f, errorsOf(f), null)], held = [stopsOf(last, m, last.levels), stopsOf(f, errorsOf(f), last.levels)];
+        if (!lookAlways && !['low', 'high'].some((end) => free.some((x) => x[end] !== held[0][end]))) return null;
+        const far = Math.min(room, Math.max(2 * to, reach(Math.max(...free.map((x) => x.high)))));
+        if (far > to && !await run(far)) return undefined;
+        const top = at.get(far), moreThan = (low) => {
+            const more = Object.keys(top.samples).filter((s) => s in low.samples).map((s) => top.samples[s] - low.samples[s]), mean = more.reduce((a, x) => a + x, 0) / more.length;
+            return mean > (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_2__.errorsAt)(margin, more.length - 1) * Math.sqrt(more.reduce((a, x) => a + (x - mean) ** 2, 0) / Math.max(1, more.length - 1) / more.length);
+        };
+        if (!moreThan(f.gain / f.levels > last.gain / last.levels ? last : f)) return 'real';
+        const mid = Math.round((to + far) / 2);
+        if (mid > to && mid < far) { if (!await run(mid)) return undefined; if (!moreThan(at.get(mid))) return 'real'; }
+        return 'false';
     };
     for (const l of firstSteps(room)) if (!await run(l)) return null;
     for (let guard = 0; ; guard++) {
@@ -4446,9 +4564,22 @@ async function measureLadder({ room, measure, stopAt, margin = 2, even = 2, bloc
             if (!await run(last.levels)) return null;
             continue;
         }
+        const look = flagged && confirmed && reach ? await pastStop(last, fence) : null;
+        if (look === undefined) return null;
+        if (look === 'false') { // no stop: the gain per level is the furthest state's, settled as above (a bigger step, then more seeds)
+            for (;;) {
+                const top = at.get(Math.max(...at.keys())), m2 = errorsOf(top), s2 = stopsOf(top, m2, null), se = top.se / top.levels, p = top.gain / top.levels;
+                let next = null;
+                if (Math.floor(s2.centre) > top.levels && top.levels < room) next = Math.min(2 * top.levels, room);
+                else if (s2.low < s2.high && prec < plan.length - 1) { prec++; next = top.levels; }
+                if (next !== null) { if (!await run(next)) return null; continue; }
+                const levels = Math.min(s2.low, top.levels);
+                return { steps: [...steps, top].map(shown), seeds: plan[prec].k, hours: plan[prec].h ?? null, perLevel: p, perLevelSe: se, perLevelLow: p - m2 * se, perLevelHigh: p + m2 * se, mark: 'even', knee: null, stop: 'false', stoppedAt: last.levels, pairs: [...ev.pairs, failed], stops: s2, levels, upTo: Math.max(levels, Math.min(s2.high, top.levels)), measuredTo: top.levels, runs };
+            }
+        }
         const levels = Math.min(stops.low, measuredTo), upTo = Math.max(levels, Math.min(stops.high, measuredTo));
         const mark = flagged && confirmed ? 'notEven' : ev.mark, pairs = flagged ? [...ev.pairs, failed] : ev.pairs;
-        return { steps: steps.map((s) => ({ levels: s.levels, gain: s.gain, se: s.se, seeds: s.samples ? Object.keys(s.samples).length : null })), seeds: plan[prec].k, hours: plan[prec].h ?? null, perLevel: ev.perLevel, perLevelSe: ev.perLevelSe, perLevelLow: ends.low, perLevelHigh: ends.high, mark, knee: confirmed ? knee : null, pairs, stops, levels, upTo, measuredTo, runs };
+        return { steps: steps.map(shown), seeds: plan[prec].k, hours: plan[prec].h ?? null, perLevel: ev.perLevel, perLevelSe: ev.perLevelSe, perLevelLow: ends.low, perLevelHigh: ends.high, mark, knee: confirmed ? knee : null, stop: look, pairs, stops, levels, upTo, measuredTo, runs };
     }
 }
 
@@ -5234,12 +5365,14 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   finalCheck: () => (/* binding */ finalCheck),
 /* harmony export */   loadoutNow: () => (/* binding */ loadoutNow),
 /* harmony export */   rowOf: () => (/* binding */ rowOf),
+/* harmony export */   rowsWithin: () => (/* binding */ rowsWithin),
 /* harmony export */   soonestFirst: () => (/* binding */ soonestFirst)
 /* harmony export */ });
 /* harmony import */ var _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./levers/houses.mjs */ "./tools/whatif/levers/houses.mjs");
 /* harmony import */ var _books_mjs__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./books.mjs */ "./tools/whatif/books.mjs");
-/* harmony import */ var _rounds_mjs__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./rounds.mjs */ "./tools/whatif/rounds.mjs");
-/* harmony import */ var _src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../../src/whatif/payback.mjs */ "./src/whatif/payback.mjs");
+/* harmony import */ var _ladder_mjs__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./ladder.mjs */ "./tools/whatif/ladder.mjs");
+/* harmony import */ var _rounds_mjs__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./rounds.mjs */ "./tools/whatif/rounds.mjs");
+/* harmony import */ var _src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../../src/whatif/payback.mjs */ "./src/whatif/payback.mjs");
 // The last stage of the ability loadout search (docs/codebase/whatif-loadout.md, "The final check"): the loadouts that came out of loadoutsearch.mjs, each at
 // the character's own levels, with the books worth buying and the levels casting brings, as one change that pays back in so many days. Pure decisions: the
 // core gives it the runs (`measure`), and buys the one it recommends as a step of the plan (loadoutNow, core.mjs takeStep).
@@ -5252,6 +5385,7 @@ __webpack_require__.r(__webpack_exports__);
 //   leads   each of its abilities growing by casting from the level bought; and the held abilities, whose growth the character gives up
 // It is "in" when it pays back inside the limit even at the low end of its range (2 errors), as a level of the books stage is. All on the pick check's seeds.
 // Every loadout at the first precision, then one precision at a time only the one to recommend and those that could still take its place (finalCheck).
+
 
 
 
@@ -5301,7 +5435,7 @@ const instead = (a, b) => ({ cost: a.cost - b.cost, gain: a.gain - b.gain, leads
 function bestOf(list, limit) {
     const opts = { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit };
     let best = null;
-    for (const x of [...list].sort((a, b) => a.change.cost - b.change.cost)) if ((0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_3__.worthIt)(best ? instead(x.change, best.change) : x.change, opts) && (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_3__.worthIt)(x.change, opts)) best = x;
+    for (const x of [...list].sort((a, b) => a.change.cost - b.change.cost)) if ((0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_4__.worthIt)(best ? instead(x.change, best.change) : x.change, opts) && (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_4__.worthIt)(x.change, opts)) best = x;
     return best;
 }
 
@@ -5313,9 +5447,9 @@ const lessRow = (a, b) => ({ samples: minus(a.samples, b.samples), slopes: [...a
 // The error of the summed difference on a day: the day bought's gain over all its days, and every lead's gain per level over its level-days, added up seed by
 // seed (they share the runs they are measured against).
 function spreadOf(row, change, limit, margin) {
-    const all = [...row.slopes, ...row.held], knots = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_3__.leadDays)(change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }), cost = Math.max(change.cost, 0);
+    const all = [...row.slopes, ...row.held], knots = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_4__.leadDays)(change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }), cost = Math.max(change.cost, 0);
     const known = all.map((s, i) => ({ s, i })).filter(({ s }) => Object.keys(s.samples).length), seeds = known.length ? Object.keys(known[0].s.samples).filter((x) => known.every(({ s }) => x in s.samples)) : [];
-    const gainSe = errorOf(Object.values(row.samples)), errors = (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_2__.errorsAt)(margin, Math.min(Object.keys(row.samples).length, seeds.length || Infinity) - 1); // (two errors added: the fewer runs of the two)
+    const gainSe = errorOf(Object.values(row.samples)), errors = (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_3__.errorsAt)(margin, Math.min(Object.keys(row.samples).length, seeds.length || Infinity) - 1); // (two errors added: the fewer runs of the two)
     const at = knots.map(({ day, levelDays }) => {
         const sum = change.gain * day + levelDays.reduce((a, d, i) => a + d * all[i].perLevel, 0);
         const slope = seeds.length ? errorOf(seeds.map((x) => known.reduce((a, { s, i }) => a + s.samples[x] * levelDays[i], 0))) : 0, day1 = gainSe * day;
@@ -5333,7 +5467,7 @@ function sureOf(row, change, { limit, floor, margin }) {
     const { end, covers } = spreadOf(row, change, limit, margin);
     if (!end) return { status: 'out' };
     const top = end.sum + end.e;
-    const status = covers(-1) && (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_3__.worthIt)(change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }) ? 'in' : !covers(1) ? 'out' : top / limit < floor ? 'small' : 'unsettled';
+    const status = covers(-1) && (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_4__.worthIt)(change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }) ? 'in' : !covers(1) ? 'out' : top / limit < floor ? 'small' : 'unsettled';
     return { status, bySlopes: end.slope > end.day1 };
 }
 
@@ -5341,7 +5475,7 @@ function sureOf(row, change, { limit, floor, margin }) {
 // would stop at the most a level may be worth, with no knee, less the levels bought at the same worth a level (up to the knee, if it has one), each with the price of its
 // books taken off. A ladder read at the first precisions only may stop too early by its noise alone.
 function roomOf({ xp, perDay }, ladder, from, limit) {
-    const value = (level, perLevel, knee) => perLevel * ((0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_3__.leadDays)({ cost: 0, gain: 0, leads: [{ gainPerLevel: perLevel, knee, with: { xp: ladder.xpAfter(level), perDay }, without: { xp, perDay: 0 } }] }, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }).at(-1)?.levelDays[0] ?? 0) - ladder.changeAt(level).cost;
+    const value = (level, perLevel, knee) => perLevel * ((0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_4__.leadDays)({ cost: 0, gain: 0, leads: [{ gainPerLevel: perLevel, knee, with: { xp: ladder.xpAfter(level), perDay }, without: { xp, perDay: 0 } }] }, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }).at(-1)?.levelDays[0] ?? 0) - ladder.changeAt(level).cost;
     const to = from + ladder.r.levels, top = Math.max(to, ladder.stopAt(ladder.high)), now = value(to, ladder.high, ladder.r.mark === 'notEven' ? ladder.knee : undefined);
     return Math.max(0, value(top, ladder.high) - now);
 }
@@ -5371,6 +5505,8 @@ async function finalCheck({ player, setup, best, owned, listed, held, buy, affor
     const unknown = heldNow.some((a) => !held.some((h) => h.ability === a.abilityHrid));
     let stopped = false;
 
+    const emptied = (row, i) => row.opsAt(row.base).some((o) => o.op === 'ability' && o.index === i); // the loadout leaves this slot empty
+
     // One loadout, its ladders at the precisions of `plan`: each ability's levels about the loadout at the levels known now, then the loadout with the levels bought, as one state.
     async function measureRow(row, plan) {
         if (unknown) { row.status = 'castsUnknown'; return; }
@@ -5387,22 +5523,46 @@ async function finalCheck({ player, setup, best, owned, listed, held, buy, affor
         };
         const ladders = await Promise.all(row.put.map((a) => (a.from >= _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP.length ? { top: true } : (0,_books_mjs__WEBPACK_IMPORTED_MODULE_1__.abilityLadder)({ ability: a.ability, from: a.from, xp: a.xp, unit: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.BOOK_OF[a.ability] ? buy(_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.BOOK_OF[a.ability].hrid) : Infinity, perDay: (0,_books_mjs__WEBPACK_IMPORTED_MODULE_1__.perDayOf)(start.uses, a.ability), limit, schedule: plan, measure: stepOf(a) }))));
         if (ladders.some((l) => l === null)) { stopped = true; return; }
-        row.levels = row.put.map((a, i) => {
-            const l = ladders[i], to = l.top ? a.from : a.from + l.r.levels;
-            return { index: a.index, ability: a.ability, known: a.known, to, upTo: l.top ? to : a.from + l.r.upTo, mark: l.top ? null : l.r.mark, knee: l.r?.knee ? { from: a.from + l.r.knee.from, to: a.from + l.r.knee.to } : null, perLevel: l.r?.perLevel ?? 0, perLevelSe: l.r?.perLevelSe ?? 0 };
+        // The levels worth buying, or those the budget pays for: the loadout is measured as it would be bought.
+        const worth = row.put.map((a, i) => ({ from: a.from, to: ladders[i].top ? a.from : a.from + ladders[i].r.levels, perLevel: ladders[i].r?.perLevel ?? 0, costAt: (level) => (ladders[i].top ? 0 : ladders[i].changeAt(level).cost) }));
+        const loadoutAt = (to) => [0, 1, 2, 3, 4].map((i) => { const j = row.put.findIndex((a) => a.index === i); return j >= 0 ? { abilityHrid: row.put[j].ability, level: to[j] } : emptied(row, i) ? null : setup.abilities?.[i] ?? null; });
+        const bought = (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_2__.levelsWithin)(worth, (to) => { const price = (0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.booksChange)(setup.abilities, loadoutAt(to), owned, buy); return !price.known || affordable(price); }) ?? worth.map((w) => w.to);
+        const levelsAt = (at) => row.put.map((a, i) => {
+            const l = ladders[i], to = at[i];
+            return { index: a.index, ability: a.ability, known: a.known, to, ...(to < worth[i].to ? { byBudget: worth[i].to } : {}), upTo: l.top ? to : a.from + l.r.upTo, mark: l.top ? null : l.r.mark, knee: l.r?.knee ? { from: a.from + l.r.knee.from, to: a.from + l.r.knee.to } : null, perLevel: l.r?.perLevel ?? 0, perLevelSe: l.r?.perLevelSe ?? 0 };
         });
-        row.ops = row.opsAt(Object.fromEntries(row.levels.map((l) => [l.ability, l.to])));
-        row.loadout = [0, 1, 2, 3, 4].map((i) => { const l = row.levels.find((x) => x.index === i); return l ? { abilityHrid: l.ability, level: l.to } : row.ops.some((o) => o.op === 'ability' && o.index === i) ? null : setup.abilities?.[i] ?? null; });
+        // What the row buys, at these levels: its changes, its loadout, its price and its books.
+        const buyAt = (at) => {
+            const levels = levelsAt(at), loadout = loadoutAt(at), price = (0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.booksChange)(setup.abilities, loadout, owned, buy);
+            if (!listed && price.cost > 0 && row.put.some((a) => !a.known)) price.costBound = 'upper';
+            return { levels, ops: row.opsAt(Object.fromEntries(levels.map((l) => [l.ability, l.to]))), loadout, price, books: levels.reduce((n, l, i) => n + (row.put[i].known ? 0 : 1) + (ladders[i].top ? 0 : ladders[i].books(l.to)), 0) };
+        };
+        Object.assign(row, buyAt(bought));
         const day = await measure(row.ops, first.k, first.h);
         if (!day) { stopped = true; return; }
-        row.slopes = row.put.map((a, i) => { const l = ladders[i], read = stepOf(a); return l.top ? { perLevel: 0, samples: {}, xp: a.xp, perDay: 0, last: 0 } : { perLevel: l.r.perLevel, knee: l.knee, samples: l.samples, xp: l.xpAfter(a.from + l.r.levels), perDay: (0,_books_mjs__WEBPACK_IMPORTED_MODULE_1__.perDayOf)(day.uses, a.ability), last: l.last, hours: l.r.hours, read: async (k, h) => (await read(l.last, k, h))?.samples }; });
+        row.slopes = row.put.map((a, i) => { const l = ladders[i], read = stepOf(a); return l.top ? { perLevel: 0, samples: {}, xp: a.xp, perDay: 0, last: 0 } : { perLevel: l.r.perLevel, knee: l.knee, samples: l.samples, xp: l.xpAfter(bought[i]), perDay: (0,_books_mjs__WEBPACK_IMPORTED_MODULE_1__.perDayOf)(day.uses, a.ability), last: l.last, hours: l.r.hours, read: async (k, h) => (await read(l.last, k, h))?.samples }; });
         row.held = held.map((h) => ({ ...h, read: async (k, hours) => (await measure([{ op: 'abilityLevel', player, index: h.slot, delta: h.last }], k, hours))?.samples }));
         row.at = 0; row.slopesAt = 0;
         row.depth = plan.length; row.quick = row.depth < schedule.length;
         row.room = row.quick ? row.put.reduce((t, a, i) => t + (ladders[i].top ? 0 : roomOf({ xp: a.xp, perDay: (0,_books_mjs__WEBPACK_IMPORTED_MODULE_1__.perDayOf)(start.uses, a.ability) }, ladders[i], a.from, limit)), 0) : 0;
-        row.price = (0,_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.booksChange)(setup.abilities, row.loadout, owned, buy);
-        if (!listed && row.price.cost > 0 && row.put.some((a) => !a.known)) row.price.costBound = 'upper';
-        row.books = row.levels.reduce((n, l, i) => n + (row.put[i].known ? 0 : 1) + (ladders[i].top ? 0 : ladders[i].books(l.to)), 0);
+        // The same loadout with fewer levels, for a budget an earlier step of the plan spent a part of (canPay(loadout)): no run, the gain on the day bought less the levels left
+        // out at what the ladders say one is worth. The plan reads it again on fresh seeds before it buys it (confirmRow), as every row. null: nothing fits.
+        const made = new Map();
+        row.within = (canPay) => {
+            const at = (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_2__.levelsWithin)(worth.map((w, i) => ({ ...w, to: bought[i] })), (to) => canPay(loadoutAt(to)));
+            if (!at) return null;
+            if (at.every((l, i) => l === bought[i])) return row;
+            if (!made.has(at.join())) {
+                const less = row.slopes.map((s, i) => ({ s, n: bought[i] - at[i] })).filter((x) => x.n > 0);
+                const fewer = { ...row, ...buyAt(at), full: row, confirmed: false, slopes: row.slopes.map((s, i) => (ladders[i].top ? s : { ...s, xp: ladders[i].xpAfter(at[i]) })) };
+                fewer.samples = Object.fromEntries(Object.entries(row.samples).map(([seed, g]) => [seed, g - less.reduce((t, { s, n }) => t + n * (s.samples[seed] ?? s.perLevel), 0)]));
+                fewer.gain = mean(Object.values(fewer.samples)); fewer.gainSe = errorOf(Object.values(fewer.samples));
+                settle(fewer);
+                fewer.payback = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_4__.breakEven)(fewer.change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit });
+                made.set(at.join(), fewer);
+            }
+            return made.get(at.join());
+        };
         read(row, day.samples);
     }
     function read(row, samples) {
@@ -5441,7 +5601,7 @@ async function finalCheck({ player, setup, best, owned, listed, held, buy, affor
     if (stopped) return null;
     // Only what could be recommended is read again: the best of those standing until it is settled in, then, with none that pays back at its centre, the
     // unsettled one with the highest high end.
-    const spent = new Set(), topOf = (r) => r.gain + (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_2__.errorsAt)(margin, r.seeds - 1) * r.gainSe;
+    const spent = new Set(), topOf = (r) => r.gain + (0,_rounds_mjs__WEBPACK_IMPORTED_MODULE_3__.errorsAt)(margin, r.seeds - 1) * r.gainSe;
     for (;;) {
         const payable = rows.filter((r) => !spent.has(r) && r.price?.known && affordable(r.price)); // (one precision more can change the price)
         const pick = bestOf(payable.filter((r) => ['in', 'unsettled'].includes(r.status)), limit);
@@ -5460,7 +5620,7 @@ async function finalCheck({ player, setup, best, owned, listed, held, buy, affor
         if (!more) spent.add(next);
         else seen();
     }
-    for (const r of rows) if (r.change) r.payback = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_3__.breakEven)(r.change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit });
+    for (const r of rows) if (r.change) r.payback = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_4__.breakEven)(r.change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit });
     return rows.sort(soonestFirst);
 }
 
@@ -5477,7 +5637,7 @@ async function confirmRow(row, { measure, limit, floor, block, max, hours, margi
         row.status = sureOf(row, row.change, { limit, floor, margin }).status;
         if (row.status !== 'unsettled' || k + block > max) break;
     }
-    row.payback = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_3__.breakEven)(row.change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit });
+    row.payback = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_4__.breakEven)(row.change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit });
     return row.confirmed = row.status === 'in';
 }
 
@@ -5490,7 +5650,17 @@ function loadoutNow(rows, { owned, buy, limit, abilities, xpNow, undone, taken, 
         return { row, cost, change: changeOf(row, { cost: cost.cost, xpNow, undone }) };
     }).filter((x) => x.cost.known && affordable(x.cost));
     const best = bestOf(list, limit);
-    return best ? { ...best, payback: (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_3__.breakEven)(best.change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }) } : null;
+    return best ? { ...best, payback: (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_4__.breakEven)(best.change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }) } : null;
+}
+
+// The rows as the budget left can pay for them: each that pays back and is now too dear at the levels it still reaches, each that fits again as it was measured. fits(loadout).
+function rowsWithin(rows, fits) {
+    return rows.map((r) => {
+        const full = r.full ?? r;
+        if (full.status !== 'in' || !full.within) return full;
+        const now = full.within(fits);
+        return now?.status === 'in' ? now : full;
+    });
 }
 
 // A row as the result carries it.
@@ -5706,6 +5876,7 @@ async function stepsOf({ players, setups, options, choice, level, rules, run, va
     for (const p of players) {
         const now = choice[p], fresh = now.keep ? [] : now.levels.filter((l) => !l.known && level[p] > 1).map((l) => l.ability);
         if (!fresh.length) continue;
+        const held = {}; // ability -> the level its gain alone would take it to, where the budget stops it lower
         const setup = setups.find((s) => s.name === p), at = Object.fromEntries(now.levels.map((l) => [l.ability, l.to]));
         const stateOf = (to) => players.flatMap((q) => (q === p ? now.ops.map((o) => (o.op === 'ability' && o.ability ? { ...o, level: to[o.ability] } : o)) : choice[q].ops));
         const less = (a, b, k, h) => { const x = value(a, p, k, h), y = value(b, p, k, h); return Object.fromEntries(Object.keys(x).map((s) => [s, x[s] - y[s]])); };
@@ -5715,7 +5886,7 @@ async function stepsOf({ players, setups, options, choice, level, rules, run, va
             if (!await run([base], first.k, first.h)) return null;
             const casts = uses(base, p, first.k, first.h);
             if (!casts) continue; // (the runs carry no casts a day: no level can be judged by its payback)
-            const to = { ...at };
+            const to = { ...at }, parts = [];
             for (const ability of fresh) {
                 const got = await (0,_books_mjs__WEBPACK_IMPORTED_MODULE_4__.abilityLadder)({ ability, from: 1, xp: 0, unit: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_3__.BOOK_OF[ability] ? rules[p].buy(_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_3__.BOOK_OF[ability].hrid) : Infinity, perDay: (0,_books_mjs__WEBPACK_IMPORTED_MODULE_4__.perDayOf)(casts, ability), limit: limit(), schedule, margin, measure: async (levels, k, h) => {
                     const up = stateOf({ ...at, [ability]: 1 + levels });
@@ -5723,7 +5894,11 @@ async function stepsOf({ players, setups, options, choice, level, rules, run, va
                 } });
                 if (!got) return null;
                 to[ability] = 1 + got.r.levels;
+                parts.push({ from: 1, to: to[ability], perLevel: got.r.perLevel, costAt: (l) => got.changeAt(l).cost });
             }
+            // (over the budget together: the levels it pays for, as in the planet search's check)
+            const levels = (0,_ladder_mjs__WEBPACK_IMPORTED_MODULE_5__.levelsWithin)(parts, (ls) => { const o = optionAt(setup, now.loadout, 'steps', { ...to, ...Object.fromEntries(fresh.map((h, i) => [h, ls[i]])) }, rules[p]); return o.usable || !o.price.known; });
+            if (levels) fresh.forEach((h, i) => { if (levels[i] < to[h]) { held[h] = to[h]; to[h] = levels[i]; } });
             Object.assign(at, to);
         } else for (const ability of fresh) {
             const steps = levelSteps(level[p]), stateAt = (l) => stateOf({ ...at, [ability]: l });
@@ -5737,7 +5912,10 @@ async function stepsOf({ players, setups, options, choice, level, rules, run, va
             }
             at[ability] = take;
         }
-        if (!options[p].some((o) => o.loadout === now.loadout && o.levels.every((l) => l.to === at[l.ability]))) out[p] = optionAt(setup, now.loadout, 'steps', at, rules[p]);
+        if (!options[p].some((o) => o.loadout === now.loadout && o.levels.every((l) => l.to === at[l.ability]))) {
+            out[p] = optionAt(setup, now.loadout, 'steps', at, rules[p]);
+            for (const l of out[p].levels) if (held[l.ability]) l.byBudget = held[l.ability];
+        }
     }
     return out;
 }
@@ -5855,6 +6033,75 @@ async function searchLoadout({ setups, player, index, items, monsters, dungeon =
     out.best = best.map((c) => ({ id: c.id, special: c.special, abilities: c.abilities, triggers: c.triggers, ops: c.ops }));
     if (dungeon) out.rows = [...new Map([...best, ...tried].map((c) => [c.id, { special: c.special, abilities: c.abilities, triggers: c.triggers }])).values()];
     return out;
+}
+
+
+/***/ }),
+
+/***/ "./tools/whatif/moopass.mjs":
+/*!**********************************!*\
+  !*** ./tools/whatif/moopass.mjs ***!
+  \**********************************/
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) => {
+
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   MOOPASS: () => (/* binding */ MOOPASS),
+/* harmony export */   mooChange: () => (/* binding */ mooChange),
+/* harmony export */   mooOffer: () => (/* binding */ mooOffer),
+/* harmony export */   mooRow: () => (/* binding */ mooRow)
+/* harmony export */ });
+/* harmony import */ var _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./levers/houses.mjs */ "./tools/whatif/levers/houses.mjs");
+/* harmony import */ var _src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ../../src/whatif/payback.mjs */ "./src/whatif/payback.mjs");
+// A week of MooPass as a change of the what-if search, judged by the break-even rule as a charm is (payback.mjs; docs/codebase/payback.md). Pure: the charms stage
+// (charms.mjs) measures what a level of each skill is worth, and the core hands over the price and the fight.
+//
+// The game's text: "+5% XP buff (limited to Standard character)". It gives no Coin on any day by itself. For a week every trained skill gets a little more XP; the XP
+// stays afterwards, so each later level comes a little sooner, and that is all it earns.
+// - The buff adds 0.05 to the same factor as every other wisdom bonus (simResult.js addExperienceGain: 1 + combatExperience), so with other bonuses the XP rises by less than 5 %.
+// - Skills only: the engine gives ability XP by casts, with no wisdom in it, and the game's text does not say that the buff covers it.
+// - The XP ahead is worth hours, not days, of training: far less than a level. So the clocks are read to the moment of each level (payback.mjs `extra`), not once a day.
+
+
+
+const MOOPASS = { days: 7, bags: 25, bag: '/items/bag_of_10_cowbells', xp: 0.05 };
+
+// What a week costs (the bags are bought at the market's ask, whatever a loose Cowbell counts for) and why it is not offered, if so: { cost, why }.
+// mode: the character's game mode when the setup or the export says it ('standard', 'ironcow', 'legacy_ironcow'), else nothing: then it is offered, and the row says who the buff is for.
+function mooOffer({ mode, ask, affordable }) {
+    const cost = ask > 0 && Number.isFinite(ask) ? MOOPASS.bags * ask : null;
+    return { cost, why: mode && mode !== 'standard' ? 'notStandard' : cost === null ? 'noSeller' : !affordable(cost) ? 'overBudget' : null };
+}
+
+// The change as payback() takes it. rates: XP an hour by skill under the charm worn then; xp: the XP each skill has now; gains: { <skill>: { perLevel, knee } };
+// wisdom: the sum of the XP bonuses the player fights with (engine-pure.mjs wisdomOf).
+const mooChange = ({ cost, rates, xp, gains, wisdom }) => ({
+    cost, gain: 0,
+    leads: Object.keys(gains).map((s) => { const without = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.skillClock)(xp[s], rates[s] ?? 0); return { skill: s, gainPerLevel: gains[s].perLevel, knee: gains[s].knee, with: { ...without, extra: { perDay: without.perDay * MOOPASS.xp / (1 + wisdom), days: MOOPASS.days } }, without }; }),
+});
+
+// The row, and its check for confirmCharm (charms.mjs). `level`: the level of each skill today. payback null: it does not pay back inside `limit`.
+function mooRow({ player, cost, rates, xp, gains, wisdom, limit, level, levelStart, all }) {
+    const change = mooChange({ cost, rates, xp, gains, wisdom }), skills = Object.keys(gains), opts = { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: limit }, ends = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.leadDays)(change, opts);
+    const sumAt = (days) => days.reduce((a, d, i) => a + change.leads[i].gainPerLevel * d, 0), sum = sumAt(ends.at(-1)?.levelDays ?? []);
+    const row = {
+        kind: 'moopass', player, slot: 'moopass', desc: `${player} MooPass ${MOOPASS.days} days`, cost, path: 'market', note: '', limit, sum, net: sum - cost, payback: (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.breakEven)(change, opts), levelStart, ops: [], gain: 0, gainSe: 0, seeds: Math.max(0, ...skills.map((s) => gains[s].seeds)),
+        skills: change.leads.map(({ skill, with: w }) => {
+            const at = w.xp + w.perDay * MOOPASS.days, lv = (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.levelAt)(at, _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP), more = w.extra.perDay * MOOPASS.days; // the XP ahead after the week, as a part of the level it then is at
+            return { skill, perLevel: gains[skill].perLevel, low: gains[skill].low, high: gains[skill].high, mark: gains[skill].mark, ahead: lv < _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.MAX_LEVEL ? more / (_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP[lv] - _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP[lv - 1]) : 0, xp: more, perHour: rates[skill] ?? 0 };
+        }).filter((s) => s.xp > 0),
+    };
+    // On fresh seeds: every level the player gains comes sooner by the same hours, so what the week has earned by a day is the gain of all the levels gained by then, times those
+    // hours. That gain is one state (the levels of that day against today's), steps and all. `line`: what the gains per level say it has earned by a day; `scale`: from the state to it.
+    const levelsOn = (day) => Object.fromEntries(all.map((s) => [s, Math.min(_levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.MAX_LEVEL, (0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.levelOn)((0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.skillClock)(xp[s], rates[s] ?? 0), day, _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP))]));
+    const line = (day) => sumAt((0,_src_whatif_payback_mjs__WEBPACK_IMPORTED_MODULE_1__.leadDays)(change, { table: _levers_houses_mjs__WEBPACK_IMPORTED_MODULE_0__.XP, maxDays: day }).at(-1)?.levelDays ?? []);
+    const grown = (day) => { const on = levelsOn(day); return skills.reduce((a, s) => a + gains[s].perLevel * (Math.min(on[s], gains[s].knee ?? Infinity) - Math.min(level[s], gains[s].knee ?? Infinity)), 0); };
+    const check = {
+        cost, payback: row.payback, summed: true, line,
+        states: (day) => { const on = levelsOn(day); return [all.filter((s) => on[s] !== level[s]).map((s) => ({ op: 'level', player, skill: s, delta: on[s] - level[s] })), []]; },
+        scale: (day) => { const g = grown(day); return g > 0 ? line(day) / g : 0; },
+    };
+    return { row, check };
 }
 
 
@@ -6688,4 +6935,4 @@ function zoneOf(value, known = COMBAT_ZONES) {
 /***/ })
 
 }]);
-//# sourceMappingURL=src_whatif_pageApi_mjs.0f14a549.js.map
+//# sourceMappingURL=src_whatif_pageApi_mjs.da0adb3d.js.map

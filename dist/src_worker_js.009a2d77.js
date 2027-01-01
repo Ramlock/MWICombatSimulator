@@ -473,7 +473,8 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   skillClock: () => (/* binding */ skillClock),
 /* harmony export */   skillLevelOn: () => (/* binding */ skillLevelOn),
 /* harmony export */   stoppingLevel: () => (/* binding */ stoppingLevel),
-/* harmony export */   worthIt: () => (/* binding */ worthIt)
+/* harmony export */   worthIt: () => (/* binding */ worthIt),
+/* harmony export */   xpOn: () => (/* binding */ xpOn)
 /* harmony export */ });
 // The buyer's payback, in one place: the report window (src/whatif/panel.mjs) and the search (tools/whatif/core.mjs, optimize.mjs,
 // sure.mjs, rounds.mjs) read it from here, so the figure shown and the figure the limit is checked on are the same.
@@ -511,8 +512,11 @@ function levelAt(xp, table) {
 const abilityClock = (xp, usesPerDay) => ({ xp, perDay: abilityXp(usesPerDay) });
 const skillClock = (xp, xpPerHour) => ({ xp, perDay: xpPerHour * 24 });
 
+// A clock may have an `extra`: { perDay, days }, more XP a day for its first days only, which stays afterwards (a week of MooPass: tools/whatif/moopass.mjs).
+const xpOn = (clock, day) => clock.xp + clock.perDay * day + (clock.extra ? clock.extra.perDay * Math.min(day, clock.extra.days) : 0);
+
 // The whole level of a clock `day` days from now (a day may be fractional).
-const levelOn = (clock, day, table) => levelAt(clock.xp + clock.perDay * day, table);
+const levelOn = (clock, day, table) => levelAt(xpOn(clock, day), table);
 const abilityLevelOn = (xp, usesPerDay, day, table) => levelOn(abilityClock(xp, usesPerDay), day, table);
 const skillLevelOn = (xp, xpPerHour, day, table) => levelOn(skillClock(xp, xpPerHour), day, table);
 
@@ -532,6 +536,17 @@ function nextMove(clock, day, table) {
     while (d - 1 > day && levelOn(clock, d - 0.5, table) > lv) d--; // floating safety: the analytic day, checked against the clock itself
     while (levelOn(clock, d + 0.5, table) === lv) d++;
     return d;
+}
+
+// The moment after `day` at which the clock reaches its next whole level, a part of a day; Infinity when it never does. For a change with an `extra` clock: its lead
+// is hours long, and a reading once a day would see most of it or none by chance.
+const MOMENT = 1e-6; // days
+function nextMoment(clock, day, table) {
+    if (!Number.isFinite(clock.xp)) throw new Error('payback: a clock without its XP');
+    const lv = levelOn(clock, day + MOMENT, table), { perDay: more = 0, days = 0 } = clock.extra ?? {};
+    if (!(clock.perDay > 0) || lv >= table.length) return Infinity;
+    const need = table[lv] - clock.xp, soon = need / (clock.perDay + more);
+    return Math.max(day + MOMENT, soon <= days ? soon : (need - more * days) / clock.perDay);
 }
 
 // ---- The one function ----
@@ -565,12 +580,13 @@ function* spans({ gain, leads = [] }, { table, maxDays = Infinity }) {
     if (leads.some((l) => !Number.isFinite(l.gainPerLevel))) return;
     const clocks = leads.flatMap((l) => [l.with, l.without]);
     const lv = (l, clock, mid) => Math.min(levelOn(clock, mid, table), l.knee ?? Infinity);
+    const exact = clocks.some((c) => c.extra), next = exact ? nextMoment : nextMove; // whole days read at their middle, or every level at its moment
     let day = 0;
     while (day < maxDays) {
-        const mid = day + 0.5;
+        const mid = day + (exact ? MOMENT : 0.5);
         const levels = leads.map((l) => lv(l, l.with, mid) - lv(l, l.without, mid));
         const perDay = leads.reduce((a, l, i) => a + l.gainPerLevel * levels[i], gain);
-        const end = Math.min(maxDays, ...clocks.map((c) => nextMove(c, day, table))); // the difference holds from `day` up to `end`
+        const end = Math.min(maxDays, ...clocks.map((c) => next(c, day, table))); // the difference holds from `day` up to `end`
         yield { from: day, to: end, perDay, levels };
         day = end;
     }
@@ -707,4 +723,4 @@ function stoppingLevel({ from, changeAt, limit, measuredTo, table, top = table.l
 /***/ })
 
 }]);
-//# sourceMappingURL=src_worker_js.10e04b2c.js.map
+//# sourceMappingURL=src_worker_js.009a2d77.js.map

@@ -101,7 +101,7 @@
 /******/ 		// This function allow to reference async chunks and sibling chunks for the entrypoint
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"aa78c838","src_simSetup_js-src_combatsimulator_data_combatStyleDetailMap_json":"58fd9d81","src_worker_js":"10e04b2c"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"aa78c838","src_simSetup_js-src_combatsimulator_data_combatStyleDetailMap_json":"58fd9d81","src_worker_js":"009a2d77"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -163,7 +163,7 @@
 /******/ 		// object to store loaded chunks
 /******/ 		// "1" means "already loaded"
 /******/ 		var installedChunks = {
-/******/ 			4: 1
+/******/ 			1: 1
 /******/ 		};
 /******/ 		
 /******/ 		// importScripts chunk loading
@@ -212,4 +212,4 @@
 /******/ 	
 /******/ })()
 ;
-//# sourceMappingURL=4.d531e7cc.js.map
+//# sourceMappingURL=1.67802f36.js.map

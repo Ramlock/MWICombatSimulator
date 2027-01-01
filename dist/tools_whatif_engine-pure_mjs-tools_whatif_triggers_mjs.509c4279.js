@@ -348,6 +348,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */   rareTableItems: () => (/* binding */ rareTableItems),
 /* harmony export */   runParty: () => (/* binding */ runParty),
 /* harmony export */   seedRandom: () => (/* binding */ seedRandom),
+/* harmony export */   wisdomOf: () => (/* binding */ wisdomOf),
 /* harmony export */   xpPerBase: () => (/* binding */ xpPerBase),
 /* harmony export */   zoneMonsters: () => (/* binding */ zoneMonsters)
 /* harmony export */ });
@@ -622,6 +623,26 @@ function xpPerBase(setup) {
     return Object.fromEntries(Object.entries(seen.experienceGained[player.hrid]).filter(([, x]) => x > 0));
 }
 
+// The sum of the XP bonuses (wisdom) a player fights with: the gear's, the house's, the guild's, the achievements', the community's, the seals' and the drinks', by the
+// engine's own rule (simResult.js addExperienceGain: 1 + combatExperience). The drinks count as always on, as they are in a fight that never runs out of them.
+// opts: runParty's (comdrop, comexp, moopass, seals, tier, zone).
+function wisdomOf(setup, opts = {}) {
+    const dto = buildDtos([setup])[0], zone = opts.zone ? new _src_combatsimulator_zone_js__WEBPACK_IMPORTED_MODULE_5__["default"](opts.zone, opts.tier ?? 0) : null, player = fighterOf(dto, setup.name, zone, extraBuffsFor(opts), opts);
+    player.generatePermanentBuffs();
+    for (const d of player.drinks) for (const b of d?.buffs ?? []) player.addPermanentBuff(b);
+    player.clearBuffs(); // the start of a fight: the permanent buffs come into force
+    return player.combatDetails.combatStats.combatExperience;
+}
+
+// A player as a run starts with them: the zone's buffs, the party's, and their own seals, built as the page's own simulation builds them.
+function fighterOf(dto, name, zone, extraBuffs, opts) {
+    const pl = _src_combatsimulator_player_js__WEBPACK_IMPORTED_MODULE_3__["default"].createFromDTO(structuredClone(dto));
+    pl.zoneBuffs = zone?.buffs || [];
+    pl.extraBuffs = [...extraBuffs, ...(0,_src_simSetup_js__WEBPACK_IMPORTED_MODULE_7__.buildExtraBuffs)({ personalBuffs: (0,_src_whatif_seals_mjs__WEBPACK_IMPORTED_MODULE_8__.sealHrids)(opts.seals, name) })];
+    (0,_src_simSetup_js__WEBPACK_IMPORTED_MODULE_7__.applyTalismans)(pl, dto.talismans); // the same step as src/simSetup.js createSimPlayer; absent = no change
+    return pl;
+}
+
 function extraBuffsFor({ comdrop = 0, comexp = 0, moopass = false }) {
     const buffBase = { ratioBoost: 0, ratioBoostLevelBonus: 0, flatBoostLevelBonus: 0, startTime: '0001-01-01T00:00:00Z', duration: 0 };
     const out = [];
@@ -684,13 +705,7 @@ async function runParty(opts) {
     const dtos = buildDtos(setups, opts);
     const zone = new _src_combatsimulator_zone_js__WEBPACK_IMPORTED_MODULE_5__["default"](zoneHrid, tier);
     const extraBuffs = extraBuffsFor(opts);
-    const players = dtos.map((d, i) => {
-        const pl = _src_combatsimulator_player_js__WEBPACK_IMPORTED_MODULE_3__["default"].createFromDTO(structuredClone(d));
-        pl.zoneBuffs = zone.buffs || [];
-        pl.extraBuffs = [...extraBuffs, ...(0,_src_simSetup_js__WEBPACK_IMPORTED_MODULE_7__.buildExtraBuffs)({ personalBuffs: (0,_src_whatif_seals_mjs__WEBPACK_IMPORTED_MODULE_8__.sealHrids)(opts.seals, setups[i].name) })]; // the player's seals, built as the page's own simulation builds them
-        (0,_src_simSetup_js__WEBPACK_IMPORTED_MODULE_7__.applyTalismans)(pl, d.talismans); // the same step as src/simSetup.js createSimPlayer; absent = no change
-        return pl;
-    });
+    const players = dtos.map((d, i) => fighterOf(d, setups[i].name, zone, extraBuffs, opts));
     const sim = new _src_combatsimulator_combatSimulator_js__WEBPACK_IMPORTED_MODULE_1__["default"](players, zone, null, {});
     if (opts.streams) installStreams(sim, zone, seed);
     const dungeonRuns = watchRuns(sim, zone);
@@ -1707,4 +1722,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/shop_items/acrobats_ribbon":{"hrid"
 /***/ })
 
 }]);
-//# sourceMappingURL=tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs.cb00981d.js.map
+//# sourceMappingURL=tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs.509c4279.js.map

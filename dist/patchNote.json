@@ -21,6 +21,8 @@
             "What-if: a How sure slider, from 95 % to 99.999 %, sets how sure a search must be before it recommends a change; surer takes longer (needs the new runner)",
             "What-if: every ± is now the full range at the level you picked, so it is wider than before and the same gain reads the same everywhere",
             "What-if: a new Charms box finds the charm that earns each player the most, and when it pays for itself (needs the new runner)",
+            "What-if: the Charms box also says for whom a week of MooPass pays for itself, and when (needs the new runner)",
+            "What-if: ability books are no longer cut short where their gain only seems to stop, and books over your budget are offered up to the level it pays for (needs the new runner)",
             "What-if: every row of Search progress opens its own chart and list, loadouts and final checks included",
             "What-if: house rooms and guild shrines are now one row each, from the level you have to the best one found, and every level is tried",
             "What-if: two nearly equal changes are now recognised as tied much sooner, so a search ends earlier (needs the new runner)"

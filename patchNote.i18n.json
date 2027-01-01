@@ -777,6 +777,8 @@
                 "假设分析：新增“把握程度”滑块（95 % 至 99.999 %），设定搜索要有多大把握才推荐某项改动；把握越大，用时越长（需要新版运行器）",
                 "假设分析：每个 ± 现在都是所选把握程度下的完整范围，因此比以前更宽，同一收益在各处显示一致",
                 "假设分析：新增“护符”选项，为每位玩家找出收益最高的护符及其回本时间（需要新版运行器）",
+                "假设分析：“护符”选项现在还会显示一周的哞卡对哪位玩家能回本，以及回本时间（需要新版运行器）",
+                "假设分析：技能书不再因收益看似停止而被提前截断，超出预算的技能书会推荐到预算买得起的等级（需要新版运行器）",
                 "假设分析：搜索进度的每一行都可以打开自己的图表和列表，包括技能组合和最终检验",
                 "假设分析：每个房屋房间和公会神龛现在各占一行，从你现有的等级直接到找到的最佳等级，并且会尝试所有等级",
                 "假设分析：两项几乎相同的改动现在能更早判定为打平，搜索因此更快结束（需要新版运行器）"
@@ -802,6 +804,8 @@
                 "E se: um controle Certeza, de 95 % a 99,999 %, define quanta certeza a busca precisa ter antes de recomendar uma mudança; mais certeza leva mais tempo (precisa do executor novo)",
                 "E se: cada ± agora é a faixa completa no nível escolhido; por isso é mais largo que antes, e o mesmo ganho aparece igual em todo lugar",
                 "E se: a nova caixa Amuletos encontra o amuleto que mais rende para cada jogador e em quanto tempo ele se paga (precisa do executor novo)",
+                "E se: a caixa Amuletos também diz para quem uma semana de MooPass se paga, e em quanto tempo (precisa do executor novo)",
+                "E se: os livros de técnica não são mais cortados onde o ganho só parece parar, e os que passam do seu orçamento são oferecidos até o nível que ele paga (precisa do executor novo)",
                 "E se: cada linha do Progresso da busca abre seu próprio gráfico e sua própria lista, incluindo loadouts e checagens finais",
                 "E se: cada sala da casa e cada santuário da guilda agora é uma só linha, do nível que você tem até o melhor encontrado, e todos os níveis são testados",
                 "E se: duas mudanças quase iguais agora são reconhecidas como empatadas bem mais cedo, então a busca termina antes (precisa do executor novo)"
