@@ -44,9 +44,9 @@ export function rangeOf(reading, { z, goal, n = 1 }) {
 
 // Measures at `block` seeds, then more while the verdict says so. Returns { passed, fresh, ending } or null when `measure` returns null
 // (a stop or the time limit ended its runs); `ending` is 'pass', one of LEFT_OUT_ENDINGS, or 'slow'. `maxPayback` (days, 0 or none = no limit) with the pick's `cost`: a pick whose fresh
-// reading pays back in more than that many days (cost over the fresh buyer's gain) fails like any other (overPaybackLimit).
-export async function checkPick(measure, { z, goal, block = SURE_BLOCK, max = SURE_MAX, cost, maxPayback }) {
-    for (let k = block; ; k += block) {
+// reading pays back in more than that many days (cost over the fresh buyer's gain) fails like any other (overPaybackLimit). `from`: the seeds of the first look.
+export async function checkPick(measure, { z, goal, block = SURE_BLOCK, max = SURE_MAX, from = block, cost, maxPayback }) {
+    for (let k = from; ; k += block) {
         const fresh = await measure(k);
         if (fresh === null) return null;
         const v = verdict(fresh, k, { z, goal, max });
@@ -102,7 +102,8 @@ export async function confirmFillings(players, pool, baseOps, check, onFail, isO
 // member left out once on the same seeds. `measure(variant, against, k)` is the reading of base + every `variant` member's ops against base + every
 // `against` member's ops on k fresh seeds per arm (`against` empty: against the base), its accept rule per buyer (each player who buys a member in
 // variant and not in against: acceptBoth at z and the payback limit on his own cost), its deciding figure the weakest buyer's; null on a stop.
-// m's marginal is the set against "set minus m", paired on the same seeds, under the same verdict at the set's seeds; a member whose marginal fails
+// m's marginal is the set against "set minus m", paired on the same seeds, by the same checkPick from the set's seeds on: one not decided there gets more seeds up to `max`,
+// as a change checked alone does (read at the set's seeds only, "not decided yet" counted as failed, and two good changes barred their own set). A member whose marginal fails
 // leaves the set (it is not refuted). One leaving: the reduced set is "set minus m", whose runs the leave-out already made, checked from them (no new
 // run). Two or more leaving: the reduced set gets one more checkPick. Returns { passed, ending, set, fresh, marginals: Map member -> reading, left: [members] }
 // (`ending`: the set's check's; when every member left, the last member's marginal's),
@@ -111,18 +112,19 @@ export async function checkSet(members, measure, { z, goal, block = SURE_BLOCK, 
     const whole = await checkPick((k) => measure(members, [], k), { z, goal, block, max, cost: 0, maxPayback: 0 });
     if (whole === null) return null;
     if (!whole.passed) return { passed: false, ending: whole.ending, set: members, fresh: whole.fresh, marginals: new Map(), left: [] };
-    const k = whole.fresh.seeds, marginals = new Map(), left = [];
+    const k = whole.fresh.seeds, marginals = new Map(), left = [], more = { z, goal, block, max, from: k, cost: 0, maxPayback: 0 };
+    let ending = whole.ending;
     for (const m of members) {
-        const r = await measure(members, members.filter((x) => x !== m), k);
+        const r = await checkPick((kk) => measure(members, members.filter((x) => x !== m), kk), more);
         if (r === null) return null;
-        marginals.set(m, r);
-        if (verdict(r, k, { z, goal, max: k }) !== 'pass') left.push(m);
+        marginals.set(m, r.fresh);
+        if (!r.passed) { left.push(m); ending = r.ending; }
     }
     if (!left.length) return { passed: true, ending: 'pass', set: members, fresh: whole.fresh, marginals, left };
     const rest = members.filter((m) => !left.includes(m));
-    if (!rest.length) return { passed: false, ending: verdict(marginals.get(members[members.length - 1]), k, { z, goal, max: k }), set: members, fresh: whole.fresh, marginals, left };
+    if (!rest.length) return { passed: false, ending, set: members, fresh: whole.fresh, marginals, left };
     const again = left.length === 1
-        ? await checkPick((kk) => measure(rest, [], kk), { z, goal, block: k, max: k, cost: 0, maxPayback: 0 })
+        ? await checkPick((kk) => measure(rest, [], kk), more)
         : await checkPick((kk) => measure(rest, [], kk), { z, goal, block, max, cost: 0, maxPayback: 0 });
     if (again === null) return null;
     return { passed: again.passed, ending: again.ending, set: rest, fresh: again.fresh, marginals, left };

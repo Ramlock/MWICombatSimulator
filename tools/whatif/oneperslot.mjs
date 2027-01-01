@@ -97,7 +97,7 @@ export function resultRows(rows, steps, { n, paybackDays, readingOf, stale, zero
         if (!stale(i)) return { ...was, ...running };
         const fresh = readingOf(i), f = fresh ?? addUp(row.parts.flatMap((p) => p.readings)), cost = changes.reduce((a, c) => a + c.cost, 0), players = [...new Set(changes.map((c) => c.player))];
         const figures = { gain: f.gain, se: f.se, df: f.df, gainPerUser: f.gain / n, sePerUser: f.se / n, ...(f.buyerNet !== undefined ? { buyerNet: f.buyerNet, buyerNetSe: f.buyerNetSe, buyerNetDf: f.buyerNetDf } : {}) };
-        const marks = { ...(row.merged ? { mergedFrom: row.steps.map((s) => s + 1) } : {}), ...(fresh ? { fresh, accepted: fresh.accepted } : { accepted: true, pending: true }), ...(row.steps.some((s) => steps[s].acceptedAsIs) ? { acceptedAsIs: true } : {}) };
+        const marks = { ...(row.merged ? { mergedFrom: row.steps.map((s) => s + 1) } : {}), ...(fresh ? { fresh, accepted: fresh.accepted } : { accepted: true, pending: true }), ...(row.steps.some((s) => steps[s].acceptedAsIs) ? { acceptedAsIs: true } : {}), ...((close) => (close.length ? { closeTo: close } : {}))([...new Set(row.steps.flatMap((s) => steps[s].closeTo ?? []))]) };
         const payback = f.buyerNet !== undefined ? paybackDays(cost, f.buyerNet) : null;
         if (changes.length === 1) {
             // The buyer's split of a single row (core.mjs row): the party's loot per player, and what the change does to the buyer's own supplies.

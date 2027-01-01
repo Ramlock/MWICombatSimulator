@@ -414,10 +414,11 @@ export function reopen(cands, failed, opts) {
 // coin); (3) the search cannot decide: for every pair of one pool (the race compares changes only inside a pool: a free and a paid change never separate,
 // so such a pair counts as undecided) the rounds the race still needs to separate them, in its own unit (per coin, bounds() at `mult` errors) and
 // uncapped, are more than the `rounds` it has run; equal means never separate. A set whose member ids are in `failed` (its check failed in this race) is
-// not offered again. `levelOf(c)` -> { item, level } or null: the item a change puts in its slot and its level.
+// not offered again: it comes back marked `barred`, and the race takes its best change alone (the others stay candidates of the next step). Going on would never end: the changes
+// cannot be separated, those of two players are never tied, and the set is not to be had. `levelOf(c)` -> { item, level } or null: the item a change puts in its slot and its level.
 // A trigger change counts as not clear: its pick is refined before its check, which a set does not do.
 // Pure: estimates and the caller's cached readings only, so a replay of the stored runs takes the same decision.
-// Returns null (the race goes on as today) or { set: the changes in id order, slotLosers: the changes dropped by the slot rule }. A set of one is the slot
+// Returns null (the race goes on as today) or { set: the changes in id order, slotLosers: the changes dropped by the slot rule, barred: true for a set that failed }. A set of one is the slot
 // rule leaving one change: it is that pool's pick, as a lone lock is.
 export const setKey = (list) => list.map((c) => c.id).sort().join(' + ');
 const overlaps = (a, b) => a.groups?.some((g) => b.groups?.includes(g));
@@ -450,7 +451,7 @@ export function togetherOf(pools, { goal, mult, rounds, clear, levelOf, failed =
     }
     if (set.length >= 2) {
         for (let i = 0; i < set.length; i++) for (let j = i + 1; j < set.length; j++) if (!undecided(set[i], set[j], { goal, mult, rounds })) return null;
-        if (failed.has(setKey(set))) return null;
+        if (failed.has(setKey(set))) return { set, slotLosers, barred: true };
     }
     return { set, slotLosers };
 }

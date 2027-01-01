@@ -566,6 +566,7 @@
             "endedByUser": "ended by you after round {{n}}",
             "endedByUserDuring": "ended by you during round {{n}}, its finished runs kept",
             "acceptedAsIs": "accepted as is",
+            "closeTo": "too close to rank with {{changes}}: the better one goes first",
             "setMarginals": "Accepted together. Each one's own gain (the set against the set without it), per user per day:",
             "mergedTip": "Bought once: the search changed this in its steps {{steps}}, and the row goes straight from what you have to the last of them.",
             "pendingTip": "Its gain is the sum of those steps until it is measured again, before the final confirmation.",
