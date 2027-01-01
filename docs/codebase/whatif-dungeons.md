@@ -15,7 +15,7 @@ Per player (`runRewards`, valued by `dungeonRun` in `tools/whatif/engine.mjs`):
 
 ## A dungeon's checkpoint
 
-`metrics` adds `keysPerDay` and `tokenValuePerDay` (after tax) to each player and the party, and `dungeon`: `{ completed, failed, failedShare, completedPerHour, perRun }`. The runs an hour are the completed runs over the sim time the ended runs took: the last start of a run (`watchRuns`), so the run still going neither counts nor thins the rate. The page's own dungeon result divides by the last completed run's finish instead, which reads high where runs fail. Other places' checkpoints are unchanged.
+`priceCheckpoint` (the money half of `metrics`, and the one step that prices a stored run again) adds `keysPerDay` and `tokenValuePerDay` (after tax) to each player and the party, and `dungeon`: `{ completed, failed, failedShare, completedPerHour, perRun }`. The runs an hour are the completed runs over the sim time the ended runs took: the last start of a run (`watchRuns`), so the run still going neither counts nor thins the rate. The page's own dungeon result divides by the last completed run's finish instead, which reads high where runs fail. Other places' checkpoints are unchanged.
 
 The stored runs always hold tokens at their shop trade. `--tokens zero` is applied when a run is read (`tokensAtZero`), so the setting needs no new run. A dungeon run stored without the `dungeon` field (before 2026-12-26) counted monster loot; the core ignores it and runs it again.
 
