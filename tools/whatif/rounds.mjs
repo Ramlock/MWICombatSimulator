@@ -460,24 +460,35 @@ export function togetherOf(pools, { goal, mult, rounds, clear, levelOf, failed =
     return { set, slotLosers };
 }
 
+// The standing changes to read beside the pools' leaders this round. togetherOf ends a race only when every standing change is clear, and only the `K` leaders of a pool are read, so with more than
+// `K` near-equal changes standing the race would never end. Once every standing leader is clear (`clear`), more runs on them decide nothing, so the next `K` by `rank` are read, those with no verdict yet
+// (`open(c)`). Each check ends at its limit of runs, so the race ends. Returns [] while a leader is not clear, and when nothing stands outside the leaders.
+export function readNext(pools, leaders, { K, clear, open, rank }) {
+    const standing = pools.flatMap((p) => p.changes), lead = new Set(leaders);
+    if (!standing.every((c) => !lead.has(c) || clear(c))) return [];
+    return standing.filter((c) => !lead.has(c) && open(c)).sort(rank).slice(0, K);
+}
+
 // The groups when a set does not fit the budgets (design section 4). Budgets are per player: for each player whose members do not all fit what he has
 // left (`left(player)`), his maximal fitting subsets; with two or more players short, the products of each one's; the other players' members join every
 // group. A group dominated by another (summed gain no higher and cost no lower, `gainOf(c)` the estimate's mean) falls out; the rest are ranked by summed
 // gain (the same-slot rule carried over: the larger total gain) and cut at `max` (4). Returns [] when every member fits (no groups needed), else the
-// groups, each a list of members; one group left wins without a race.
-export function budgetGroups(set, { left, gainOf, max = 4 }) {
+// groups, each a list of members; one group left wins without a race. A free member joins every group. The subsets double with every paid member of a short player, so only the `most` (10)
+// with the most gain per coin are combined; the others stay candidates of the next step.
+export function budgetGroups(set, { left, gainOf, max = 4, most = 10 }) {
     const cost = spendOf, sum = (g, f) => g.reduce((a, c) => a + f(c), 0);
     const byPlayer = new Map();
     for (const c of set) { if (!byPlayer.has(c.player)) byPlayer.set(c.player, []); byPlayer.get(c.player).push(c); }
+    const isShort = new Set([...byPlayer].filter(([p, mine]) => sum(mine, cost) > left(p)).map(([p]) => p)), short = isShort.size > 0;
+    const combined = new Set(set.filter((c) => isShort.has(c.player) && cost(c) > 0 && cost(c) <= left(c.player)).sort((a, b) => gainOf(b) / cost(b) - gainOf(a) / cost(a)).slice(0, most));
     const options = [];
-    let short = false;
-    for (const [p, mine] of byPlayer) {
-        if (sum(mine, cost) <= left(p)) { options.push([mine]); continue; }
-        short = true;
+    for (const [p, all] of byPlayer) {
+        if (!isShort.has(p)) { options.push([all]); continue; }
+        const free = all.filter((c) => !(cost(c) > 0)), mine = all.filter((c) => combined.has(c));
         const fits = [];
         for (let mask = 1; mask < 1 << mine.length; mask++) { const s = mine.filter((_, i) => mask & (1 << i)); if (sum(s, cost) <= left(p)) fits.push(s); }
         const maximal = fits.filter((s) => !fits.some((t) => t.length > s.length && s.every((c) => t.includes(c))));
-        options.push(maximal.length ? maximal : [[]]);
+        options.push(maximal.length ? maximal.map((s) => all.filter((c) => free.includes(c) || s.includes(c))) : [free]);
     }
     if (!short) return [];
     let groups = [[]];

@@ -452,6 +452,15 @@ const goal = 'profit';
     const P = [40, 41, 42, 43, 44].map((x) => gc('p' + x, 'A', x, x)); // gain = cost: no pair dominates another; 10 maximal pairs
     check(R.budgetGroups(P, { left: () => 100, gainOf }).length === 4, 'groups: cut at 4');
     const D1 = gc('d1', 'A', 60, 10), D2 = gc('d2', 'A', 70, 5);
+    {
+        // More changes standing than leaders: the next ones are read only once the leaders are clear, at most K of them, the best first, those without a verdict.
+        const five = ['v', 'w', 'x', 'y', 'z'].map((id) => ({ id })), rank = (p, q) => (p.id < q.id ? -1 : 1), pool = [{ changes: [five[4], five[1], five[0]] }, { changes: [five[3], five[2]] }], lead = [five[0]];
+        const next = (o) => R.readNext(pool, lead, { K: 2, clear: () => true, open: () => true, rank, ...o }).map((c) => c.id).join();
+        check(next({}) === 'w,x' && next({ open: (c) => c.id !== 'w' }) === 'x,y' && next({ K: 9 }) === 'w,x,y,z', 'read next: once the leaders are clear, the next K by rank over every pool, without those that have a verdict');
+        check(next({ clear: () => false }) === '' && R.readNext(pool, five, { K: 2, clear: () => true, open: () => true, rank }).length === 0 && R.readNext(pool, [...lead, { id: 'gone' }], { K: 1, clear: (c) => c.id !== 'gone', open: () => true, rank }).length === 1, 'read next: none while a standing leader is not clear or nothing stands outside the leaders; a leader that no longer stands holds nothing up');
+        const many = Array.from({ length: 40 }, (_, j) => gc('m' + String(j).padStart(2, '0'), 'A', j < 2 ? 0 : 50, j < 2 ? 1 : 100 - j)), g = R.budgetGroups(many, { left: () => 100, gainOf });
+        check(names(g.slice(0, 1)) === 'm00+m01+m02+m03' && g.every((x) => x.length === 4), 'groups: 40 members of a short player: the free ones in every group, and the best pair that fits first');
+    }
     check(names(R.budgetGroups([D1, D2], { left: () => 100, gainOf })) === 'd1', 'groups: a dominated group (less gain, more cost) falls out, the other wins without a race');
 }
 

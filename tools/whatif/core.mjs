@@ -25,7 +25,7 @@ import { drinkFillCands } from './drinkfill.mjs';
 import { dropChainStates } from './pools.mjs';
 import { rowsOf, rowOps, resultRows } from './oneperslot.mjs';
 import { nearPickOf, reachesLimit } from './nearpick.mjs';
-import { tMult, errorsAt, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, setKey, budgetGroups, rankedOf, stampOut, changeEntry, leadersFirst, severalEnd, severalBest } from './rounds.mjs';
+import { tMult, errorsAt, contention, countsOf, eliminate, releaseOut, reopen, nearestSeparation, bounds, poolKey, poolSorter, acceptTakes, togetherOf, readNext, setKey, budgetGroups, rankedOf, stampOut, changeEntry, leadersFirst, severalEnd, severalBest } from './rounds.mjs';
 import { mergeProbes, triggerCands, localCands, zoneCharges, effectiveTriggers, triggerText, joinTriggerDesc } from './triggers.mjs';
 import { chargeNote } from '../../src/whatif/trigger-words.mjs';
 import { halfWidth, marginOf } from './margin.mjs'; // the one ±
@@ -1236,6 +1236,9 @@ export async function main(settings, seams) {
             if (first) outSink.round(firstLook(cands, base, byPlayer, stage, stageRound, several));
             // A pool's last candidate standing is read even when it is not among the K best by rank (it is the one that can be locked).
             const leaders = [...new Set([...cont.pools.flatMap((p) => p.leaders), ...standing.filter((p) => !p.noChange && p.changes.length === 1 && !p.changes[0].est?.look).map((p) => p.changes[0])])]; // (one back from the short look has its long runs first)
+            // More changes standing than leaders: once the leaders are clear the next ones are read as well, or the race could not end (rounds.mjs readNext).
+            const passed = (c) => peekCheck(base, c, H).verdict === 'pass', endsTogether = !several && !byPlayer && lockRule !== 'reading' && !lockedBy.has('*');
+            if (endsTogether && readStep > 0) leaders.push(...readNext(standing, leaders, { K: leadersK, clear: passed, open: (c) => !c.est?.look && needsReading(base, c, H), rank }));
             front = leaders;
             // The reading phase runs only for the leaders that need it (needsReading); a round where none does has no reading phase (no wait, no phase shown).
             const reading = readStep > 0 && !several ? leaders.filter((c) => needsReading(base, c, H)) : [];
@@ -1313,8 +1316,8 @@ export async function main(settings, seams) {
             // Accept together (rounds.mjs togetherOf), checked before the lone-standing lock, in a race that picks one change per step: every standing change
             // a clear gain and the race unable to separate them soon. The slot rule leaving one change makes it the pick. A set that does not fit the
             // budgets (`left`: what each player has left) goes on as its fitting groups (budgetGroups); one group left wins at once.
-            if (!several && !byPlayer && lockRule !== 'reading' && !lockedBy.has('*')) {
-                const tg = togetherOf(standing, { goal, mult: pauseMult, rounds: stageRound, clear: sure, levelOf: levelAt(base), failed: failedSets });
+            if (endsTogether) {
+                const tg = togetherOf(standing, { goal, mult: pauseMult, rounds: stageRound, clear: (c) => !c.timeOnly && !c.refuted && passed(c), levelOf: levelAt(base), failed: failedSets });
                 const groups = tg && !tg.barred && tg.set.length > 1 && left ? budgetGroups(tg.set, { left, gainOf: (c) => rankedOf(c.est, goal)?.q ?? 0 }) : [];
                 // A barred set (its check failed on this base, or it holds a trigger change): the race can neither take it nor separate its changes, so the first by the lock's own order is the pick, alone.
                 // Every one of them is clear (togetherOf), and the pick check on fresh seeds follows as for any pick; the others are candidates of the next step, on top of it.

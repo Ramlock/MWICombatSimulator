@@ -391,6 +391,25 @@ for (const [who, first] of [['two players', 0], ['two players', 1], ['one player
     if (who === 'two players') check(`endless race: the step says it was too close to rank, not tied, in the result and the report (order ${first})`, steps[0]?.closeTo?.length === 1 && /too close to rank with/.test(r.markdown), JSON.stringify(steps[0]?.closeTo));
 }
 
+// More near-equal changes than the 10 leaders a pool reads: 15 of three players. Those past the leaders were never read, so the race could not end. Worth their gain on top of each other they are
+// taken as one set (or as the group that fits the budgets); worth no more together than one alone, the first goes in and the step names the 14 others.
+for (const [how, budget] of [['together', 0], ['one alone', 0], ['together', 700000]]) {
+    const sc = structuredClone(scenario), slots = ['head', 'body', 'legs', 'hands', 'feet'], loot = 60000 * sc.players.length;
+    const price = structuredClone(sc.market.marketData[sc.players[0].player.equipment.find((e) => e.itemLocationHrid === '/item_locations/legs').itemHrid]);
+    for (const p of sc.players) {
+        for (const [slot, item] of [['hands', 'crimson_gauntlets'], ['feet', 'crimson_boots']]) p.player.equipment.push({ itemLocationHrid: '/item_locations/' + slot, itemHrid: '/items/' + item, enhancementLevel: 4 });
+        for (const e of p.player.equipment) if (slots.some((s) => e.itemLocationHrid === '/item_locations/' + s)) sc.market.marketData[e.itemHrid] = structuredClone(price); // one price: one gain per coin
+        if (budget) sc.budgets[p.name] = budget; // two of a player's five fit
+    }
+    const all = sc.players.flatMap((p) => slots.map((slot) => ({ op: 'enhance', player: p.name, slot, delta: 1 })));
+    sc.effects = all.flatMap((match, i) => [...(how === 'one alone' ? all.slice(0, i).map((when) => ({ match, when, loot: 0 })) : []), { match, loot }]);
+    sc.model = { ...sc.model, noiseSalt: 'equal', lootSd50: 100000, suppliesSd50: 0, sharedNoise: 1 };
+    sc.request = { ...sc.request, levers: ['equip'], slots: slots.join(), 'max-up': 1, 'max-payback': 0 };
+    const r = await runSynthetic(sc, { 'max-steps': 3, 'max-rounds': 40 }), steps = r.result.steps, one = steps[0], spent = (p) => steps.flatMap((s) => s.members ?? [s]).filter((m) => m.player === p).reduce((a, m) => a + m.cost, 0);
+    const want = budget ? one?.members?.length >= 4 && sc.players.every((p) => spent(p.name) <= budget) : how === 'together' ? one?.members?.length === 15 : one?.closeTo?.length === 14 && !one.members;
+    check(`endless race: 15 near-equal changes, more than the leaders read, end the race (${how}${budget ? ', a budget for two each' : ''})`, !Object.keys(r.result.endedByCap ?? {}).length && want, JSON.stringify({ capped: r.result.endedByCap, steps: steps.map((s) => [s.id, s.members?.length, s.closeTo?.length]) }).slice(0, 500));
+}
+
 // The same between two players' trigger changes, which are never in a set: two free changes, equal run by run.
 for (const first of [0, 1]) {
     const sc = structuredClone(scenario), two = (first ? [1, 0] : [0, 1]).map((i) => sc.players[i].name), loot = 60000 * sc.players.length, seen = [];
