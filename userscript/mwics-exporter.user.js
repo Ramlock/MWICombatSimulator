@@ -1785,7 +1785,7 @@
     // - A battle the game sends again (a reconnect: the same battleId and combatStartTime) is the same fight, which goes on. The time away counts like
     //   the wait between two fights, for at most IDLE_MS.
     // - A session is the fights since the zone or the party changed, since the button, or (auto) since combat was stopped and started again: the game then sends
-    //   another combatStartTime (run), which a reconnect or a page reload does not change. A session saved by 0.17.4 or older has no run and takes the next one it sees. It is saved per character at the end of each fight,
+    //   another combatStartTime (run), which a reconnect or a page reload does not change. Not in the Labyrinth, where every room has its own. A session saved by 0.17.4 or older has no run and takes the next one it sees. It is saved per character at the end of each fight,
     //   so it goes on after a page reload; the fight a reload breaks off is not in it, except when the script itself reloads the page (stop). It keeps the
     //   last battle closed into it (closed): when the game sends that one again after the reload, its damage and time go on and it stays one fight.
     const PANEL = { NEXT_FIGHT_MS: 3000, IDLE_MS: 6000, REDRAW_MS: 500, NARROW: 900, POINTS: 60, STEP: 3000, NAMES: 24, COLORS: ['#5b9df0', '#e0a63a', '#45b89a', '#e27ba6', '#a583e8'], OTHER: '#7a8494' };
@@ -1938,7 +1938,7 @@
                 selfId = self;
                 const run = msg.combatStartTime ? String(msg.combatStartTime) : null;
                 if (session && !session.players) session.players = session.party === party ? players.map((p) => [p.id, p.name]) : undefined;
-                if (session && (session.party !== party || (place && session.place && place !== session.place) || (!!run && !!session.run && run !== session.run && !!deps.auto && deps.auto()))) end();
+                if (session && (session.party !== party || (place && session.place && place !== session.place) || (!!run && !!session.run && run !== session.run && (place || session.place) !== 'labyrinth' && !!deps.auto && deps.auto()))) end();
                 if (!session) session = { v: 1, party, place, ms: 0, fights: 0, other: 0, dealt: {}, by: {}, foe: {}, got: {}, mine: {}, gain: {}, gainFrom: 0, ate: {}, ateFrom: 0, food: [], under: {}, named: 1, line: { step: PANEL.STEP, pts: [] } };
                 if (!session.place) session.place = place;
                 if (run) session.run = run;

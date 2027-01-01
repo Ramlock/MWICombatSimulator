@@ -222,6 +222,17 @@ await test('combat stopped and started again: a new session by itself, and the o
     go(x, 'run 2', 1); const held = plain(x.store[1]); delete held.run; const o = rig({ auto: true, store: { 1: held }, t: x.s.t }); go(o, 'run 9', 1); assert.equal(o.view('session').total, held.dealt[1] + 1, 'saved by an older version: it goes on'); go(o, 'run 10', 1); assert.equal(o.view('session').total, 1);
 });
 
+await test('the Labyrinth: each room has its own start of combat and the rooms stay one session; going there and back to the same zone ends one each time', () => {
+    const go = (x, run, dmg) => { x.wait(3000); x.fight([1, 2], 0, { combatStartTime: run }); x.wait(1000); x.hit(0, dmg); }, now = (x) => [x.view('session').total, x.view('session').fights];
+    const x = rig({ auto: true }); x.place.v = 'labyrinth';
+    go(x, 'room 1', 1); go(x, 'room 2', 10); go(x, 'room 3', 100); assert.deepEqual(now(x), [111, 3]); assert.equal(x.m.hasLast(), false);
+    x.place.v = null; go(x, 'room 4', 1000); assert.deepEqual(now(x), [1111, 4], 'the place is not known for a moment');
+    const y = rig({ auto: true }); y.place.v = 'zone-a'; go(y, 'run', 5); go(y, 'run', 6);
+    y.place.v = 'labyrinth'; go(y, 'room 1', 20); assert.equal(y.view('last').total, 11, 'the zone ends at the place change'); go(y, 'room 2', 30); assert.deepEqual(now(y), [50, 2]); assert.equal(y.view('last').total, 11);
+    y.place.v = 'zone-a'; go(y, 'run 2', 7); assert.deepEqual(now(y), [7, 1]); assert.deepEqual([y.view('last').total, y.view('last').fights], [50, 2], 'the whole Labyrinth, not its last room');
+    go(y, 'run 3', 8); assert.deepEqual([now(y), y.view('last').total], [[8, 1], 7], 'in a zone a stop and start still ends it');
+});
+
 await test('"New session": the fight under way is in the session that ended, as far as it came; another zone or party ends one too; one with no damage does not take its place', () => {
     const x = rig({ auto: true }); x.fight([1, 2]); x.wait(1000); x.hit(0, 100); x.wait(3000); x.fight([1, 2]); x.wait(3000); x.hit(1, 30); x.m.newSession(x.s.t, null);
     assert.deepEqual([x.view('last').total, x.view('last').fights, x.view('last').ms], [130, 2, 7000]); assert.equal(x.view('session'), null); assert.equal(x.view('fight').total, 30, 'this fight goes on'); x.wait(1000); x.hit(0, 9); assert.equal(x.view('last').total, 130); assert.equal(x.view('fight').total, 39);

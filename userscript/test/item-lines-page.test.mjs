@@ -200,6 +200,9 @@ try {
             await open(await run('return T.store')); const again = await run(`T.rich(1, { run: 'again' }); await T.wait(700); T.root().querySelector('.row.pick').click(); await T.wait(50); return [T.seen('.hd .seg .on')[0].textContent, T.seen('.ft')[0].textContent, T.seen('.src .sh b')[0].textContent]`); assert.equal(again[0], 'Last session'); assert.match(again[1], ended); assert.match(again[2], /^Health: 4\.7/);
         }
         await open({ mwicsRecorderToggles: JSON.stringify({ autoSession: false }) }); assert.equal(await run(`T.rich(2); T.rich(2, { run: 'again' }); await T.wait(700); return T.seen('.hd .seg')[0].children[2].hidden`), true, 'switched off: the session goes on');
+        // the Labyrinth as the game names it: its rooms end nothing, leaving the zone did
+        await open(); assert.deepEqual(await run(`T.rich(2); T.send({ type: 'actions_updated', endCharacterActions: [{ id: 3, actionHrid: '/actions/combat/reed_marsh', difficultyTier: 1, isDone: true }, { id: 4, partyID: 0, ordinal: 1, actionHrid: '/actions/labyrinth/explore', difficultyTier: 0, isDone: false }] });
+            for (const r of ['room 1', 'room 2', 'room 3']) T.rich(1, { run: r }); await T.wait(700); const foot = () => T.seen('.ft')[0].textContent, b = T.seen('.hd .seg button'); b[1].click(); await T.wait(50); const now = foot(); b[2].click(); await T.wait(50); return [/3 fights/.test(now), /2 fights/.test(foot()), T.errors]`), [true, true, []]);
     });
     await test('the view is remembered over a reload, goes back to the lists, and fits in Portuguese, Chinese and a narrow window', async () => {
         await open(); await run(`T.rich(3); await T.wait(700); ${toView}`); const kept = await run('return T.store'); await open(kept); assert.equal(await run(`T.rich(1); await T.wait(700); T.root().querySelector('.row.pick').click(); await T.wait(20); return T.seen('.src').length`), 1);
