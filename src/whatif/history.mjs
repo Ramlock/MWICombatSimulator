@@ -66,7 +66,7 @@ function pointOf(row, round, cols) {
 //   col: the column drawn; paid: the table is sorted by payback, so `paidCol` picked it (the ranks stay the table's); noPayback: the latest leaders with a figure and no payback, on a payback chart.
 //   old: a race of whole loadouts whose rows carry no distance to the best one (an older runner's): nothing to draw.
 //   limit: the player's limit on this axis in the latest round, { low, high }, or null (limitOn).
-//   toBeat (none when the chart's column is not the one the table is sorted by: that race does not rank by it): [{ round, value }] per round, the lowest lower end among the leaders that have a firm figure (a rough one is drawn and sets no line; so is a change stopped at the run limit, status 'near', which is no leader) (for a payback, the highest upper end: the worse end).
+//   toBeat (none in a part that is no race, nor when the chart's column is not the one the table is sorted by: that race does not rank by it): [{ round, value }] per round, the lowest lower end among the leaders that have a firm figure (a rough one is drawn and sets no line; so is a change stopped at the run limit, status 'near', which is no leader) (for a payback, the highest upper end: the worse end).
 //   latest: the latest round's leaders in the table's order: { id, rank, prev (the position in the round before, null when new or not given), value, low, high, openHigh, aside, rough, near }.
 // `firstLook`: the provisional record of the round being run (the first look at a stage's round 1, `provisional: true`), or null. A stage that has no finished round
 // yet gets its pools from it, with no lines and `firstLook: true`: the chart shows the first look as bars only (an empty frame while no change has a run). A stage with finished rounds ignores it.
@@ -121,7 +121,7 @@ function poolHistory(key, recs, paidCol, over = false) {
                 if (Number.isFinite(worse) && row.status !== 'near' && !pt.rough) lows.push(worse);
             }
         }
-        if (lows.length && col === sorted) toBeat.push({ round: r.round, value: cols.better === 'lower' ? Math.max(...lows) : Math.min(...lows) });
+        if (lows.length && col === sorted && !r.part) toBeat.push({ round: r.round, value: cols.better === 'lower' ? Math.max(...lows) : Math.min(...lows) });
     }
     const lastRec = over ? lastListed(withPool) : withPool[withPool.length - 1], latestRound = lastRec ? lastRec.r.round : null;
     const latestRows = (lastRec?.p.leaders || []).filter((row) => row.status !== 'refuted');
