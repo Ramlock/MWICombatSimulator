@@ -533,7 +533,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
             if (!rounded && r.etaSeconds !== null && r.etaSeconds !== undefined) text = esc(t('progress.timeLeft', { time: duration(r.etaSeconds) }));
             cls = 'running';
         }
-        if (race && r.separate) text = r.separate.rounds === null ? t('progress.separateFar') : plural(t, 'progress.separateRounds', r.separate.rounds, { n: num(r.separate.rounds) });
+        if (race && r.separate) text = r.separate.rounds === null ? t('progress.separateFar') : plural(t, r.separate.tie ? 'progress.tieRounds' : 'progress.separateRounds', r.separate.rounds, { n: num(r.separate.rounds) });
         const mark = { done: '✓', running: '▶︎', waiting: '○', halted: '■︎', skipped: '–' }[cls];
         const stKey = cls !== 'running' ? (r.state === 'done' && r.skipped ? 'ended' : cls) : r.state === 'done' ? 'checkingWinner' : rounded ? 'searching' : 'running';
         const st = `<span class="whatif-chip whatif-st-${cls}"${text ? ` title="${esc(plainOf(text))}"` : ''}>${esc(t('progress.st.' + stKey))}</span>`;

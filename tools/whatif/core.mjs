@@ -57,7 +57,7 @@ import { FIGURE_MIN_SEEDS, hasFigure, isRough, showsFigure } from '../../src/wha
 const nOf = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 import { refineTrigger } from './refine.mjs';
 import { createRunQueue } from './queue.mjs';
-import { lootOf, suppliesOf, barsFrom, diffStat as diffStatBy, buyerNet, acceptBoth, scoreOf, rankEst, rankAcceptedFirst } from './buyer.mjs';
+import { lootOf, suppliesOf, barsFrom, diffStat as diffStatBy, pairedDiff, buyerNet, acceptBoth, scoreOf, rankEst, rankAcceptedFirst } from './buyer.mjs';
 import { makeArg, list } from './options.mjs';
 import { runOptions, keyOptionsOf, runKey } from './runkey.mjs'; // the run key, shared with the places look (look.mjs)
 import { dungeonOf, dungeonFigures, runFigures, refusalOf, keysRefusal, keysAgainstChests, tokensAtZero, goalFigure, TOKEN_VALUES, DUNGEON_GOALS, FAILED_RUNS_LIMIT, measureOf, runsOf, waveShown } from '../../src/whatif/dungeon.mjs'; // a dungeon run's value, its goals and the failed-runs rule
@@ -974,6 +974,16 @@ export async function main(settings, seams) {
         const n = setups0.length;
         return (id) => { const got = ran.get(id); return got && Object.fromEntries(got.seeds.map((s) => { const cp = cpOf([...base, ...got.c.ops], s, unitH); return [s, goal === 'profit' ? [].concat(got.c.buyers ?? got.c.player).reduce((a, p) => a + lootOf(cp) / n - suppliesOf(cp, p), 0) : metric(cp) / n]; })); };
     }
+    // The difference of two changes of a race on `base`, on the search runs both have, in the unit of rounds.mjs rankedOf (rankedValues is per user on a goal that is not profit): what the
+    // tie rule reads (rounds.mjs tieOf). None for a figure of the short look, whose runs have another length.
+    function diffOn(base) {
+        const valuesOf = (c) => rankedValues(base, new Map([[c.id, { c, seeds: c.est.seeds }]]))(c.id);
+        return (a, b) => {
+            if (!a.est || !b.est || a.est.look || b.est.look) return null;
+            const d = pairedDiff(valuesOf(a), valuesOf(b)), unit = goal === 'profit' ? 1 : setups0.length;
+            return d && { q: d.q * unit, se: d.se * unit, df: d.df };
+        };
+    }
     // A part that is no race sends its figures as a round record of its own (rowfigures.mjs).
     const partRound = (stage, pools) => outSink.round(partRecord(stage, goal, coverage, pools));
     // The first look at a race (round 1): a provisional round record from the cache alone. Every change still standing has a row: its figure by the race's own rule
@@ -1080,7 +1090,7 @@ export async function main(settings, seams) {
         // The leaders this race's pick check left out, by ending (the round record's candidates.leftOut, the Search rounds table).
         const leftOutBy = { loss: 0, small: 0, unsure: 0 };
         const fallBack = (failed, limits) => {
-            const back = reopen(cands, failed, { goal, mult: pauseMult, byPlayer, ...limits, payLimit, nearRuns, tieRuns, order: players });
+            const back = reopen(cands, failed, { goal, mult: pauseMult, byPlayer, ...limits, payLimit, nearRuns, tieRuns, diffOf: diffOn(base), order: players });
             stageBack += back.length;
             console.log(`  ${stage}: ${failed.desc} left out by its pick check; ${back.length ? `back in the race: ${back.map((c) => c.desc).join(', ')}` : 'nothing it had put out comes back'}`);
             onBack?.(failed, back);
@@ -1215,13 +1225,13 @@ export async function main(settings, seams) {
             // The elimination rule (rounds.mjs eliminate): per pool, the changes and the current setup; who is out leaves the race (c.out), until what put it out has left (releaseOut).
             // The bar of each player is worked out from the base runs this round already has (no run of its own).
             const barsNow = several ? { bars: new Map(), ties: new Map(), current: false, oneBeater: true } : barsOf(base, maxK * baseMult);
-            const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, ...barsNow, payLimit: several ? 0 : payLimit, nearRuns: several ? 0 : nearRuns, tieRuns: several ? 0 : tieRuns, order: players });
+            const standing = eliminate(cands.filter((c) => !c.refuted && !(byPlayer && lockedBy.has(c.player))), { goal, mult: pauseMult, byPlayer, ...barsNow, payLimit: several ? 0 : payLimit, nearRuns: several ? 0 : nearRuns, tieRuns: several ? 0 : tieRuns, diffOf: diffOn(base), order: players });
             stampOut(cands, { round: stageRound, stage, bars: barsNow.bars, barPct: minGainPct, payLimit }); // why each change that is out went out (result.changes)
             const cont = contention(active.filter((c) => !c.out), { K: leadersK, mult: pauseMult, goal, byPlayer, rank: rankFirst, order: players });
             // The progress row and the table follow the cut at once, not after the leaders' check below (which may take minutes): "In the running" and
             // "Set aside" follow it from here, as "Ruled out" (countsOf, live, so the three add up), with the pool nearest to ending (rounds.mjs
             // nearestSeparation: the rounds it still needs to separate its top two); round 1's first look goes out again with only the changes still standing.
-            stageCont = { separate: several ? null : nearestSeparation(standing, { goal, mult: pauseMult, rounds: stageRound }) };
+            stageCont = { separate: several ? null : nearestSeparation(standing, { goal, mult: pauseMult, rounds: stageRound, ties: barsNow.ties, diffOf: diffOn(base) }) };
             report();
             if (first) outSink.round(firstLook(cands, base, byPlayer, stage, stageRound, several));
             // A pool's last candidate standing is read even when it is not among the K best by rank (it is the one that can be locked).

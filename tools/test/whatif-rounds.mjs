@@ -221,6 +221,68 @@ const goal = 'profit';
     [l, t] = pair(); set = [t, l]; E(set); l.refuted = true; r = E(set);
     check(!t.out && ids(r[0]) === 't', 'tie returns: the elimination after a refuted A has the tied change standing', JSON.stringify(set.map((c) => c.out)));
 }
+// The tie is judged on the difference of the two changes on the seeds both have (diffOf: buyer.mjs pairedDiff), not on their two ranges. The runs are written out, so the
+// differences and their errors are plain to work out by hand.
+{
+    const { pairedDiff } = await import(pathToFileURL(path.join(root, 'tools/whatif/buyer.mjs')).href);
+    const runs = (list, from = 1) => Object.fromEntries(list.map((v, i) => [from + i, v]));
+    // A change with its runs: its own range is wide (+- 90 at 3 errors), as its gain holds the current setup's error.
+    const of = (id, values, extra = {}) => { const v = Object.values(values), q = v.reduce((a, b) => a + b, 0) / v.length; return { ...cand(id, q, 30, 0, extra), values }; };
+    const diffOf = (a, b) => pairedDiff(a.values, b.values);
+    const E = (cands, width = 10, extra = {}) => R.eliminate(cands, { goal, mult: 3, ties: new Map([['A', width]]), diffOf, ...extra });
+    const outs = (list) => list.map((c) => `${c.id}:${c.out ?? '-'}`).join(' ');
+    const noise = [60, -60, 40, -40, 50, -50, 30, -30], wobble = [1, -1, 1, -1, 1, -1, 1, -1];
+    const high = (extra) => of('l', runs(noise.map((x) => 300 + x)), extra);
+    // The figure itself: differences 1, 3, 5 have the mean 3, the spread 2 and so the error 2 / sqrt(3), at 2 degrees of freedom; seeds only one has are left out.
+    const d = pairedDiff({ 1: 11, 2: 13, 3: 15, 9: 1000 }, { 1: 10, 2: 10, 3: 10, 8: -1000 });
+    check(d.q === 3 && near(d.se, 2 / Math.sqrt(3), 1e-12) && d.df === 2, 'difference: the mean, the error and the degrees of freedom on the common seeds alone', JSON.stringify(d));
+    check(pairedDiff({ 1: 5, 2: 6 }, { 2: 6, 3: 7 }) === null, 'difference: one common seed gives none');
+    // Shared error: both move by +-60 from seed to seed, their difference is 2 +- 1 a run.
+    let l = high(), b = of('b', runs(noise.map((x, i) => 298 + x + wobble[i]))), set = [b, l], r = E(set);
+    check(b.out === 'tied' && b.tiedTo === l && !l.out && r[0].changes.length === 1, 'tie by the difference: an error both share does not keep them apart', outs(set));
+    // Their own error: the same two figures, the noise of one turned round: the difference moves by +-120.
+    l = high(); b = of('b', runs(noise.map((x) => 298 - x))); set = [b, l]; E(set);
+    check(!b.out && !l.out, 'tie by the difference: an error of their own does', outs(set));
+    // The difference decides even where the two ranges alone would tie (l 300 +- 3, b 298 +- 3, width 10).
+    l = high(); b = of('b', runs(noise.map((x) => 298 - x))); for (const c of [l, b]) c.est.netSe = 1; set = [b, l];
+    const alone = [cand('b', 298, 1), cand('l', 300, 1)]; E(alone, 10, { diffOf: null }); E(set);
+    check(alone[0].out === 'tied' && !b.out, 'tie by the difference: it replaces the two ranges, it is no second way in', outs(set));
+    // The margin is Student's t at the common seeds: the difference 2 +- 1 a run ties within 10 on 8 seeds (t at 7 degrees: 4.5 errors) and not on 2 (236 errors).
+    l = of('l', runs([300, 360])); b = of('b', runs([299, 357])); set = [b, l]; E(set);
+    check(!b.out, 'tie by the difference: two common seeds need a far smaller spread', outs(set));
+    // Too few common seeds (none here): the two ranges are compared as before.
+    l = { ...cand('l', 100, 1), values: runs([100, 100]) }; b = { ...cand('b', 98, 1), values: runs([98, 98], 11) }; set = [b, l]; E(set);
+    check(b.out === 'tied', 'too few common seeds: the ranges decide, close ones tie', outs(set));
+    l = { ...cand('l', 100, 10), values: runs([100, 100]) }; b = { ...cand('b', 98, 10), values: runs([98, 98], 11) }; set = [b, l]; E(set);
+    check(!b.out, 'too few common seeds: the ranges decide, wide ones do not tie', outs(set));
+    // Both directions: A leads per coin and gains 198 less than B: the difference is far below 0, no tie; 4 less is one.
+    const coin = (c, cost) => ({ ...c, cost: { cost } });
+    l = coin(high(), 10); b = coin(of('b', runs(noise.map((x, i) => 498 + x + wobble[i]))), 18); set = [b, l]; E(set);
+    check(!b.out && !l.out, 'tie by the difference: a change far above A in raw gain is no tie', outs(set));
+    l = coin(high(), 10); b = coin(of('b', runs(noise.map((x, i) => 304 + x + wobble[i]))), 11); set = [b, l]; E(set);
+    check(b.out === 'tied' && !l.out, 'tie by the difference: one a little above A in raw gain is', outs(set));
+    // Exactly the width: no spread, a difference of 10.
+    l = high(); b = of('b', runs(noise.map((x) => 290 + x))); set = [b, l]; E(set);
+    check(!b.out, 'tie by the difference: exactly the tie width does not tie', outs(set));
+    // One of three not tied keeps the pool going, and A leaving brings a tied one back.
+    l = high(); b = of('b', runs(noise.map((x, i) => 298 + x + wobble[i]))); const far = of('far', runs(noise.map((x, i) => 280 + x + wobble[i]))); set = [b, far, l]; r = E(set);
+    check(set.every((c) => !c.out) && r[0].changes.length === 3, 'tie by the difference: one of three not tied keeps the pool going', outs(set));
+    l = high(); set = [b, l]; E(set); const was = b.out; l.refuted = true; r = E(set);
+    check(was === 'tied' && !b.out && r[0].changes[0] === b, 'tie by the difference: a tied change comes back when A is refuted', outs(set));
+    b = of('b', runs(noise.map((x, i) => 298 + x + wobble[i])), { player: 'B' }); l = high(); set = [b, l]; R.eliminate(set, { goal, mult: 3, ties: new Map([['A', 10], ['B', 10]]), diffOf });
+    check(!b.out, 'tie by the difference: never between two players', outs(set));
+    // The rounds to go. By hand: a margin of 30 after 10 rounds fits into the room 15 - 5 = 10 after 10 * (9 - 1) = 80 more.
+    check(R.roundsToTie({ gap: 5, half: 30 }, 15, 10) === 80 && R.roundsToTie({ gap: 5, half: 5 }, 15, 10) === 1 && R.roundsToTie({ gap: 15, half: 1 }, 15, 10) === null && R.roundsToTie({ gap: 5, half: 1000 }, 15, 10) === null, 'projection: the rounds until a tie; a gap as wide as the width, or more than 999 rounds, gives none');
+    const P = (...changes) => [{ changes }], sep = (pools, opts = {}) => R.nearestSeparation(pools, { goal, mult: 3, rounds: 8, ties: new Map([['A', 10]]), diffOf, ...opts });
+    // l and b: the difference 2 +- 4 on alternating seeds, 4.5 errors of 4 * sqrt(8 / 7) / sqrt(8): a margin of about 6.9, room 8 at a width of 10 (tied, 1 round), room 4 at 6.
+    l = high(); b = of('b', runs(noise.map((x, i) => 298 + x + 4 * wobble[i])));
+    const half = R.cutMult(3, 7) * 4 * Math.sqrt(8 / 7) / Math.sqrt(8), n = Math.ceil(8 * ((half / 4) ** 2 - 1)), got = sep(P(l, b), { ties: new Map([['A', 6]]) });
+    check(got.tie === true && got.rounds === n && n > 1, 'projection: two close changes end as a tie, in the rounds their difference needs', JSON.stringify([got, n]));
+    check(!sep(P(l, b), { ties: new Map() }).tie, 'projection: with no tie width only the rounds to separate them are told');
+    check(!sep(P(l, b, of('far', runs(noise.map((x) => 250 + x)))), { ties: new Map([['A', 6]]) }).tie, 'projection: three standing, one too far for a tie: no tie is promised');
+    // (ends that separate first: 100 +- 10 and 80 +- 10 at 3 errors need 8 * 8 = 64 rounds or fewer; the difference, 20, is over the width)
+    check(sep([{ changes: [cand('c1', 100, 10), cand('c2', 80, 10)] }], { diffOf: null }).rounds === 64, 'projection: two changes further apart than the width are told apart as before');
+}
 // A knocked-out change comes back when the change that knocked it out leaves the race: by the
 // bar, by the payback limit or beaten by a third one; only when no other change that had put it out still stands; along the chain; never what the current setup beats.
 {

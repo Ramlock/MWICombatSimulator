@@ -401,6 +401,8 @@
             "droppedCountOne": "{{n}} 个已排除",
             "separateRounds": "约还需 {{n}} 轮才能分出高下",
             "separateRoundsOne": "约还需 {{n}} 轮才能分出高下",
+            "tieRounds": "约还需 {{n}} 轮即可视为打平",
+            "tieRoundsOne": "约还需 {{n}} 轮即可视为打平",
             "separateFar": "还需超过 999 轮才能分出高下",
             "runsCount": "{{n}} 次运行",
             "runsCountOne": "{{n}} 次运行",

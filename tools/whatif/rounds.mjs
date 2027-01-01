@@ -227,25 +227,37 @@ const rawHi = (c, goal, mult) => { const r = rankedOf(c.est, goal); if (!r) retu
 // The lower end in the same unit (a monotone lever floored at 0 as in bounds()); -Infinity with no usable estimate.
 const lowEnd = (c, goal, mult) => { const r = rankedOf(c.est, goal); return r ? r.q - halfOf(r, mult) : -Infinity; }; // not floored
 const rawLo = (c, goal, mult) => { const lo = lowEnd(c, goal, mult); return c.monotone && Number.isFinite(lo) ? Math.max(lo, 0) : lo; };
-// The tie rule (it has no time limit). In a pool with two
-// or more changes still standing, the higher one A (the pool's own order, bounds().v) and each other standing change B are tied when the best-case gap is below
-// the tie width of A's player (`ties`: 1% of his own profit per day, whatever the bar of the cut above is) in both directions: A's upper end minus B's lower end, and B's upper end minus A's lower end. A change far
-// above A in raw gain (A leads per coin, B gains much more) is no tie. The pool ends when every other standing change is tied with A: they go out as 'tied', each
+// The tie rule (it has no time limit). In a pool with two or more changes still standing, the higher one A (the pool's own order, bounds().v) and each other standing
+// change B are tied when the whole range of their difference lies within the tie width of A's player (`ties`: 1% of his own profit per day, whatever the bar of the cut
+// above is) on both sides of 0. The difference is read on the seeds both have (`diffOf(a, b)`, buyer.mjs pairedDiff: { q, se, df }, df the common seeds - 1), at the race's own
+// `mult` errors: each change's own range holds the error of the current setup too, which the difference does not. With no such difference (too few common seeds,
+// a figure from the short look, no `diffOf`) the two ranges are compared: A's upper end minus B's lower end, and B's upper end minus A's lower end (tieReach).
+// A change far above A in raw gain (A leads per coin, B gains much more) is no tie. The pool ends when every other standing change is tied with A: they go out as 'tied', each
 // keeping the A it was tied with (`tiedTo`), and A is its pick (the pick check follows as for any pick). A tied change comes back into the race when its A goes
 // out for any reason (the bar, the payback limit, beaten, tied with another) or is refuted by the pick check: releaseOut() below, the one place that does it.
-// The gaps and the tie width are in the unit of rankedOf() (the buyer's net, not per coin), like the bar cut; the error margins are inside the ends, so a wide range is
+// The difference and the tie width are in the unit of rankedOf() (the buyer's net, not per coin), like the bar cut; the error margin is inside the range, so a wide range is
 // no tie. A change of another player than A's never ties (a pool that mixes players, as the screen stage's, keeps going on it); no tie width above 0 (or an end with no
-// estimate) means no tie. The current setup takes no part.
+// estimate) means no tie. The current setup takes no part. The look is repeated every round: how often that ties two changes further apart than the width is in
+// docs/codebase/whatif-runner.md, "The tie rule".
 // `tieRuns` (a dungeon; 0 = none): the pool also ends once A and every other standing change have that many runs, however wide their ranges: a party that fails its
 // tier earns about nothing, so 1 % of its profit is no width to wait for, and the runs of one that often fails differ too much ever to come within it.
-function tieOf(list, { goal, mult, ties, tieRuns = 0 }) {
+// How far apart A and B may still be: { gap: between the figures, half: the margin on it }, their sum the far end of the range.
+function tieReach(a, b, { goal, mult, diffOf }) {
+    const d = diffOf?.(a, b);
+    if (d) return { gap: Math.abs(d.q), half: halfOf(d, mult) };
+    const ra = rankedOf(a.est, goal), rb = rankedOf(b.est, goal);
+    if (!ra || !rb) return { gap: 0, half: Infinity };
+    const gap = Math.abs(ra.q - rb.q);
+    return { gap, half: Math.max(rawHi(a, goal, mult) - rawLo(b, goal, mult), rawHi(b, goal, mult) - rawLo(a, goal, mult)) - gap };
+}
+function tieOf(list, { goal, mult, ties, tieRuns = 0, diffOf }) {
     const live = list.filter((c) => !c.out);
     if (live.length < 2) return;
     const A = live.reduce((a, c) => (bounds(c, goal, mult).v > bounds(a, goal, mult).v ? c : a));
-    const width = ties.get(A.player), hi = rawHi(A, goal, mult), lo = rawLo(A, goal, mult), others = live.filter((c) => c !== A);
+    const width = ties.get(A.player), others = live.filter((c) => c !== A), close = (b) => { const { gap, half } = tieReach(A, b, { goal, mult, diffOf }); return gap + half < width; };
     const ran = (c) => !c.est?.look && (c.est?.seeds?.length ?? 0) >= tieRuns, long = tieRuns > 0 && live.every(ran);
-    if (!Number.isFinite(hi) || !(width > 0 || long)) return;
-    if (others.every((b) => b.player === A.player && (long || (hi - rawLo(b, goal, mult) < width && rawHi(b, goal, mult) - lo < width)))) for (const b of others) { b.out = 'tied'; b.tiedTo = A; }
+    if (!rankedOf(A.est, goal) || !(width > 0 || long)) return;
+    if (others.every((b) => b.player === A.player && (long || close(b)))) for (const b of others) { b.out = 'tied'; b.tiedTo = A; }
 }
 // The one place that brings a change back into the race without a failed pick check: its `out` is cleared. Used by eliminate() after every cut and by the race
 // after the pick check refutes a leader. Returns the changes that came back.
@@ -275,16 +287,27 @@ export function roundsToSeparate(a, b, rounds, cap = 999) {
     const n = Math.ceil(rounds * (S * S / (D * D) - 1));
     return n > cap ? null : Math.max(1, n);
 }
+// The rounds still needed until two changes count as tied (tieOf): the margin `half` of their difference shrinks as 1/sqrt(rounds), so it fits into the room the gap
+// leaves under the tie width after n more rounds when half * sqrt(rounds / (rounds + n)) < width - gap. Null and `cap` as in roundsToSeparate; a gap as wide as the width never ties.
+export function roundsToTie({ gap, half }, width, rounds, cap = 999) {
+    const room = width - gap;
+    if (!(room > 0) || !(rounds >= 1) || !Number.isFinite(half)) return null;
+    const n = Math.max(1, Math.ceil(rounds * (half * half / (room * room) - 1)));
+    return n > cap ? null : n;
+}
 // The pool nearest to ending, for the stage row: over the pools eliminate() returned, those with two or three changes standing (a lone one is its pick,
-// four or more are far from it) each give the rounds to separate their top two (by the pool's own order); the smallest wins, a pool that cannot be told or is
-// above the cap counts as infinitely far. Returns null when no pool qualifies, else { rounds: the whole number, or null for "more than 999" }.
-export function nearestSeparation(pools, { goal, mult, rounds, cap = 999 }) {
+// four or more are far from it) each give the rounds to separate their top two (by the pool's own order) or, when that comes first, the rounds until every other one is tied
+// with the best (`ties`, `diffOf`: eliminate's); the smallest wins, a pool that cannot be told or is above the cap counts as infinitely far. Returns null when no pool
+// qualifies, else { rounds: the whole number, or null for "more than 999", tie: true when it ends as a tie }.
+export function nearestSeparation(pools, { goal, mult, rounds, cap = 999, ties = new Map(), diffOf }) {
     let best = null;
     for (const p of pools) {
         if (p.changes.length < 2 || p.changes.length > 3 || p.changes.some((c) => c.est?.look)) continue; // (short runs say nothing about how many rounds of long ones are needed)
-        const [a, b] = [...p.changes].sort((x, y) => bounds(y, goal, mult).v - bounds(x, goal, mult).v), ra = rankedOf(a.est, goal), rb = rankedOf(b.est, goal);
+        const [a, b, c] = [...p.changes].sort((x, y) => bounds(y, goal, mult).v - bounds(x, goal, mult).v), ra = rankedOf(a.est, goal), rb = rankedOf(b.est, goal);
         const n = ra && rb ? roundsToSeparate({ mean: ra.q, margin: halfOf(ra, mult) }, { mean: rb.q, margin: halfOf(rb, mult) }, rounds, cap) : null;
-        if (best === null || (n !== null && (best.rounds === null || n < best.rounds))) best = { rounds: n };
+        const toTie = [b, c].filter(Boolean).map((x) => (x.player === a.player ? roundsToTie(tieReach(a, x, { goal, mult, diffOf }), ties.get(a.player), rounds, cap) : null)), m = toTie.includes(null) ? null : Math.max(...toTie);
+        const end = m !== null && (n === null || m < n) ? { rounds: m, tie: true } : { rounds: n };
+        if (best === null || (end.rounds !== null && (best.rounds === null || end.rounds < best.rounds))) best = end;
     }
     return best;
 }
@@ -323,7 +346,7 @@ export function partyLoses(c, { goal, mult }) {
 // `current` false: the current setup is no candidate (severalEnd below: whole loadouts at one level, which only another loadout can beat).
 // `oneBeater`: a change is judged against the highest lower end alone and keeps that one in `beatenBy`: who goes out is the same, and thousands of changes do
 // not each hold a list of thousands.
-export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), ties = new Map(), payLimit = 0, nearRuns = 0, tieRuns = 0, order = [], current = true, oneBeater = false }) {
+export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(), ties = new Map(), payLimit = 0, nearRuns = 0, tieRuns = 0, diffOf = null, order = [], current = true, oneBeater = false }) {
     const groups = new Map();
     for (const c of cands) {
         if (c.refuted || c.timeOnly) continue;
@@ -348,7 +371,7 @@ export function eliminate(cands, { goal, mult, byPlayer = false, bars = new Map(
             for (const c of list) if (!c.out) { const by = beaters(c); if (by.length) { c.out = 'beaten'; c.beatenBy = by; } }
             stopNear(list, { goal, mult, bars, nearRuns });
         } while (releaseOut(list).length);
-        tieOf(list, { goal, mult, ties, tieRuns });
+        tieOf(list, { goal, mult, ties, tieRuns, diffOf });
         pools.push({ key, player: byPlayer ? list[0].player : null, changes: list.filter((c) => !c.out), noChange: current && !inRace().some((e) => e !== CURRENT && spanOf(e, goal, mult).lo > 0), size: list.length });
     }
     return pools;
