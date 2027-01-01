@@ -59,8 +59,8 @@ const gauss = (i, salt) => { const x = Math.sin(i * 127.1 + salt * 311.7) * 4375
 // worth: { <skill>: Coin a day per level }; knee: { <skill>: levels above the start past which a level is worth nothing }.
 const fake = ({ worth, knee = {}, noise = 20000, seen = [] /* (a run's noise: the mean of its stretches of 75 h, so a longer run holds the shorter one) */ }) => async (ops, k, h) => {
     seen.push({ ops, k, h });
-    const o = ops[0];
-    return { xp: ratesNow, samples: Object.fromEntries(Array.from({ length: k }, (_, i) => [i + 1, o ? (worth[o.skill] ?? 0) * Math.min(o.delta, knee[o.skill] ?? Infinity) + noise * 2 * Array.from({ length: h / 75 }, (_, part) => gauss(i + 1, o.delta + skills.indexOf(o.skill) * 211 + part * 1009)).reduce((a, x) => a + x, 0) / (h / 75) : 0])) };
+    const o = ops[0], salt = ops.reduce((a, x) => a + x.delta + skills.indexOf(x.skill) * 211, 0);
+    return { xp: ratesNow, samples: Object.fromEntries(Array.from({ length: k }, (_, i) => [i + 1, o ? ops.reduce((a, x) => a + (worth[x.skill] ?? 0) * Math.min(x.delta, knee[x.skill] ?? Infinity), 0) + noise * 2 * Array.from({ length: h / 75 }, (_, part) => gauss(i + 1, salt + part * 1009)).reduce((a, x) => a + x, 0) / (h / 75) : 0])) };
 };
 const levelAt = (xp) => { let l = 1; while (l < XP.length && XP[l] <= xp) l++; return l; };
 // What a charm earns by the limit, day by day.
@@ -87,13 +87,18 @@ const bestBy = (worth, days, knee) => cands.map((c) => ({ c, sum: sumOf(c, worth
     check(got.others.every((o) => o.skill !== 'melee' && ['better', 'noPayback'].includes(o.notTaken)) && order.every((x, i) => i === 0 || x <= order[i - 1]), 'the best charm of each other skill is listed with its reason, the best first');
     check(new Set(seen.filter((s) => s.ops.length).map((s) => s.ops[0].op)).size === 1 && seen.filter((s) => s.ops.length).every((s) => s.ops[0].op === 'level'), 'no run wears another charm: every state is a level of a skill');
     for (const s of Object.keys(got.gains)) check(Math.abs(got.gains[s].perLevel - worth[s]) <= 0.75 * (got.gains[s].high - got.gains[s].low), `gain per level of ${s}: the true one is within three errors`, JSON.stringify(got.gains[s]));
-    const conf = (w) => confirmCharm({ ...got.check }, { player: name, measure: fake({ worth: w }), limit: 365, block: 16, max: 64, hours: 300 });
-    check(await conf(worth) === true, 'the check on fresh runs confirms it');
+    const conf = (w, knee, c = { ...got.check }) => confirmCharm(c, { measure: fake({ worth: w, knee }), limit: 365, block: 16, max: 64, hours: 75 }), sure = { ...got.check };
+    check(await conf(worth, {}, sure) === true, 'the check on fresh runs confirms it');
+    check(near(sure.sum, sumOf(got.row, worth, 365), 0.05) && Math.abs(sure.payback - day) <= Math.max(2, 0.05 * day) && sure.paybackLow <= sure.payback && sure.payback <= sure.paybackHigh, 'its sum and payback, measured at the levels of each day, are the ones by hand', JSON.stringify([sure.sum, sure.payback, day, sure.paybackLow, sure.paybackHigh]));
+    // The real gain of a level is a quarter of the one the charm was chosen by: the check says so, and measures the later day it pays back on.
+    const less = Object.fromEntries(Object.entries(worth).map(([s, x]) => [s, x / 4])), late = { ...got.check };
+    let sum4 = 0, day4 = 0; while (sum4 < got.row.cost && day4 < 400) sum4 = sumOf(got.row, less, ++day4);
+    check(await conf(less, {}, late) === true && near(late.sum, sumOf(got.row, less, 365), 0.05) && Math.abs(late.payback - day4) <= Math.max(2, 0.08 * day4) && late.measured.some((m) => Math.abs(m.day - late.payback) <= Math.max(1, 0.16 * late.payback)), 'a charm worth less than it was chosen by: its real sum and a later payback day', JSON.stringify([late.sum, sumOf(got.row, less, 365), late.payback, day4, late.measured.map((m) => m.day)]));
     check(await conf({}) === false, 'the check refuses a charm whose gain is not there on fresh runs');
     const poor = await stage({ worth, affordable: (cost) => cost < 4e6 });
     check(poor.row.cost < 4e6 && poor.others.some((o) => o.notTaken === 'overBudget' && o.skill === 'melee'), 'over the budget: the best charm it can pay, the better one listed as over the budget', JSON.stringify(poor.others.map((o) => [o.skill, o.notTaken])));
     const runsBefore = seen.length, next = got.again((cost) => cost < got.row.cost);
-    check(next.row.cost < got.row.cost && next.row.net <= got.row.net && next.check.skills.length > 0 && seen.length === runsBefore && got.again(() => false) === null, 'the budget left no longer pays for it: the best that fits, without a run; none fits: none', JSON.stringify([next.row.item, next.row.level]));
+    check(next.row.cost < got.row.cost && next.row.net <= got.row.net && next.check.cost === next.row.cost && seen.length === runsBefore && got.again(() => false) === null, 'the budget left no longer pays for it: the best that fits, without a run; none fits: none', JSON.stringify([next.row.item, next.row.level]));
 }
 {
     const seen = [], none = await stage({ worth: { melee: 300, attack: 300, stamina: 300, defense: 300, intelligence: 300 }, noise: 500, seen });

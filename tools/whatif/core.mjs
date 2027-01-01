@@ -1651,7 +1651,7 @@ export async function main(settings, seams) {
                 result.skillGains[p] = got.gains; result.charmsApart.push(...got.others);
                 const keep = ({ row, check }) => {
                     result.charms.push(named(row));
-                    bookChecks.set(row, Object.assign(check, { confirm: (check) => confirmCharm(check, { player: p, measure: measureOn((k) => seedsFor(k, buyOffset), null), limit: payLimit, block: SURE_BLOCK, max: checkMax, hours: fin.h, margin: z }) }));
+                    bookChecks.set(row, Object.assign(check, { confirm: (check) => confirmCharm(check, { measure: measureOn((k) => seedsFor(k, buyOffset), null), limit: payLimit, block: SURE_BLOCK, max: checkMax, hours: booksFirstH, margin: z }) }));
                     console.log(`charms: ${row.desc}, cost ${fmt(row.cost)}, payback ${paybackWords(row.payback)}`);
                     return row;
                 };
@@ -1947,7 +1947,7 @@ export async function main(settings, seams) {
                 if (sure === null) return stop(result);
                 if (plan) { Object.assign(rowNext.loadout, loadoutRowOf(rowNext.player, row)); result.loadout[rowNext.player].final = [...plan.shown].sort(soonestFirst); } // (plan.shown keeps its order: it goes with plan.rows)
                 else {
-                    Object.assign(rowNext.book, { gain: row.gain, gainSe: row.gainSe, gainDf: row.seeds - 1, payback: row.payback });
+                    Object.assign(rowNext.book, { gain: row.gain, gainSe: row.gainSe, gainDf: row.seeds - 1, payback: row.payback, ...(rowNext.kind === 'charm' ? { sum: row.sum, sumErr: row.sumErr, net: row.sum - row.cost, paybackLow: row.paybackLow, paybackHigh: row.paybackHigh, measured: row.measured, seeds: row.seeds, hours: row.hours } : {}) });
                     Object.assign(rowNext.est, { gain: row.gain, se: row.gainSe, df: row.seeds - 1, net: row.gain, netSe: row.gainSe, netDf: row.seeds - 1, payback: row.payback });
                     if (!sure) rowNext.book.notTaken = row.status === 'unsettled' ? 'unsettled' : 'noPayback';
                 }

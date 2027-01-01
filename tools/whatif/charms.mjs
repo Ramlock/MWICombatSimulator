@@ -6,7 +6,7 @@
 // - XP per hour: measured once, under the worn charm; under any other charm it follows from the engine's own rule (engine-pure.mjs xpPerBase), exactly.
 // - Gain per level: measured once per skill, not once per charm, by the measuring loop of the books (ladder.mjs), which runs more only where the choice between
 //   two charms, or between a charm and none, hangs on it.
-// - The pick is read once more on fresh seeds before it enters the plan (confirmCharm).
+// - The pick is measured for real before it enters the plan, at the levels it gives against the worn charm's, on fresh seeds (confirmCharm): its payback day comes from there.
 import { XP, MAX_LEVEL, xpAt } from './levers/houses.mjs';
 import { leadDays, breakEven, levelOn, skillClock } from '../../src/whatif/payback.mjs';
 import { measureLadder, precisions } from './ladder.mjs';
@@ -146,7 +146,15 @@ export async function charmsForPlayer({ player, setup, cands, per, xpNow = null,
     };
     const pickOf = (x) => {
         const row = { ...rowOf(x), ops: [{ op: 'equip', player, slot: 'charm', item: x.c.item, level: x.c.level }], gain: 0, gainSe: 0, seeds: Math.max(...skills.map((s) => gains[s].seeds)) };
-        return { row, check: { change: (g) => charmChange({ cost: x.c.cost, now, then: then.get(x.c), xp, gains: g }), cost: x.c.cost, skills: row.skills.map(({ skill: s }) => ({ skill: s, levels: gains[s].last, knee: gains[s].knee, days: daysOf(x.c, s, gains[s].knee) })) } };
+        // For the check on fresh seeds: the changes of level that make the player's state on a day, with this charm and with the worn one, and what the gains per level say of the two.
+        const levelsOn = (day, rates) => Object.fromEntries(all.map((s) => [s, Math.min(MAX_LEVEL, levelOn(skillClock(xp[s], rates[s] ?? 0), day, XP))]));
+        const opsOf = (lv) => all.filter((s) => lv[s] !== level(s)).map((s) => ({ op: 'level', player, skill: s, delta: lv[s] - level(s) }));
+        const check = {
+            cost: x.c.cost, payback: row.payback,
+            states: (day) => [then.get(x.c), now].map((rates) => opsOf(levelsOn(day, rates))),
+            line: (day) => { const a = levelsOn(day, then.get(x.c)), b = levelsOn(day, now); return skills.reduce((t, s) => t + gains[s].perLevel * (a[s] - b[s]), 0); },
+        };
+        return { row, check };
     };
     const { row, check } = best ? pickOf(best) : { row: null, check: null };
     const again = (fits) => { const x = chooseCharm(list.filter((y) => fits(y.cost))); return x ? pickOf(x) : null; };
@@ -159,20 +167,55 @@ export async function charmsForPlayer({ player, setup, cands, per, xpNow = null,
     return { row, check, again, others, gains: Object.fromEntries(skills.map((s) => [s, { ...gains[s], xp: xp[s], perHour: now[s] ?? 0 }])) };
 }
 
-// The pick read once more, on runs it was not chosen on: each skill's gain per level at the step it rests on, a block of seeds at a time, until what the charm earns up
-// to the limit is above its price at the low end of its range, or not even at the high end. The new gains per level take the place of the ones it was chosen by.
-// The check gets `status` ('in', 'out', or 'unsettled' when `max` seeds cannot tell), `payback`, `seeds`. Resolves to whether it is confirmed, or null on a stop.
-export async function confirmCharm(check, { player, measure, limit, block, max, hours, margin = 2 }) {
-    const bar = Math.max(0, check.cost);
-    for (let k = block; ; k += block) {
-        const got = await Promise.all(check.skills.map(({ skill, levels }) => measure([{ op: 'level', player, skill, delta: levels }], k, hours)));
+// The days a charm is checked on: three up to its payback, where the day it pays back is settled, and three more, evenly spaced in ratio, up to the limit.
+export function checkDays(payback, limit) {
+    const p = Math.min(limit, Math.max(3, payback || 0)), r = Math.cbrt(limit / p);
+    return [...new Set([p / 3, p * 2 / 3, p, p * r, p * r * r, limit].map((d) => Math.max(1, Math.round(d))))].sort((a, b) => a - b);
+}
+// The pick measured for real, on runs it was not chosen on: on each of those days the player at the levels of that day with the charm, against the same player at the
+// levels of that day with the worn one, the same seeds. Gains come in steps and do not stop where two measured steps suggest, so the sum and the payback day come from
+// here; the gains per level only give the shape between two measured days. A block of seeds at a time, until what the charm earns up to the limit is above its price at
+// the low end of its range, or not even at the high end.
+// The check gets `status` ('in', 'out', or 'unsettled' when `max` seeds cannot tell), `sum`, `sumErr`, `payback`, `paybackLow`, `paybackHigh` (null: not by the limit),
+// `measured` ([{ day, gain, err }]), `seeds`, `hours`. Resolves to whether it is confirmed, or null on a stop.
+export async function confirmCharm(check, { measure, limit, block, max, hours, margin = 2 }) {
+    const bar = Math.max(0, check.cost), days = checkDays(check.payback, limit), whole = Math.round(limit), line = Array.from({ length: whole }, (_, i) => check.line(i + 0.5));
+    const read = async (k) => {
+        const got = await Promise.all(days.flatMap((d) => check.states(d).map((ops) => measure(ops, k, hours))));
         if (got.some((x) => x === null)) return null;
-        const sums = Object.keys(got[0].samples).map((seed) => check.skills.reduce((a, s, i) => a + got[i].samples[seed] / s.levels * s.days, 0));
-        const sum = mean(sums), e = errorsAt(margin, sums.length - 1) * errorOf(sums);
-        check.status = sum - e > bar ? 'in' : sum + e <= bar ? 'out' : 'unsettled';
-        Object.assign(check, { seeds: k, hours, sum, sumErr: e, gain: 0, gainSe: 0, perLevel: Object.fromEntries(check.skills.map((s, i) => [s.skill, mean(Object.values(got[i].samples)) / s.levels])) });
+        const seeds = Object.keys(got[0].samples), e = errorsAt(margin, seeds.length - 1), at = days.map((_, i) => seeds.map((s) => got[2 * i].samples[s] - got[2 * i + 1].samples[s]));
+        // (the shape between two measured days: the line of the gains per level, at the size that fits what was measured)
+        const on = days.map(check.line), fit = on.reduce((a, y, i) => a + y * mean(at[i]), 0) / (on.reduce((a, y) => a + y * y, 0) || 1), offs = at.map((v, i) => v.map((x) => x - fit * on[i]));
+        // Per seed, the running sum at the end of each day.
+        const sums = seeds.map((_, n) => {
+            let sum = 0, j = 0;
+            return line.map((x, i) => {
+                const d = i + 0.5;
+                while (j < days.length - 1 && days[j] < d) j++;
+                const from = j ? days[j - 1] : 0, was = j ? offs[j - 1][n] : 0, f = Math.min(1, (d - from) / (days[j] - from));
+                return sum += fit * x + was * (1 - f) + offs[j][n] * f;
+            });
+        });
+        const mid = line.map((_, i) => mean(sums.map((s) => s[i]))), err = line.map((_, i) => e * errorOf(sums.map((s) => s[i])));
+        // The day from which the running sum stays at the cost or above it (0: it never stands below it).
+        const dayOf = (f) => {
+            if (!(f(whole - 1) >= check.cost)) return null;
+            let i = whole - 1;
+            while (i >= 0 && f(i) >= check.cost) i--;
+            if (i < 0) return check.cost > 0 ? check.cost / f(0) : 0;
+            return i + 1 + (check.cost - f(i)) / (f(i + 1) - f(i));
+        };
+        const sum = mid.at(-1), sumErr = err.at(-1), status = sum - sumErr > bar ? 'in' : sum + sumErr <= bar ? 'out' : 'unsettled';
+        Object.assign(check, { status, seeds: seeds.length, hours, sum, sumErr, gain: 0, gainSe: 0, payback: status === 'out' ? null : dayOf((i) => mid[i]), paybackLow: dayOf((i) => mid[i] + err[i]), paybackHigh: dayOf((i) => mid[i] - err[i]), measured: days.map((day, i) => ({ day, gain: mean(at[i]), err: e * errorOf(at[i]) })) });
+        return true;
+    };
+    for (let k = block, moved = 0; ;) {
+        if (!await read(k)) return null;
+        // It pays back on another day than the gains per level said: that day is measured too (twice at most).
+        const p = check.payback === null ? 0 : Math.max(1, Math.round(check.payback));
+        if (check.status === 'in' && p && moved < 2 && !days.some((d) => Math.abs(d - p) <= Math.max(1, 0.15 * p))) { days.push(p); days.sort((a, b) => a - b); moved++; continue; }
         if (check.status !== 'unsettled' || k + block > max) break;
+        k += block;
     }
-    check.payback = breakEven(check.change(Object.fromEntries(check.skills.map((s) => [s.skill, { perLevel: check.perLevel[s.skill], knee: s.knee }]))), { table: XP, maxDays: limit });
     return check.confirmed = check.status === 'in';
 }
