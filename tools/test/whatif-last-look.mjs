@@ -13,6 +13,7 @@ const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL 
 await imp('tools/whatif/engine.mjs'); // registers the loader hooks
 const { runSynthetic, loadScenario } = await imp('tools/whatif/synthetic.mjs');
 const { roomUpgradeCost, houseCands } = await imp('tools/whatif/levers/houses.mjs'), { shrineCands } = await imp('tools/whatif/levers/shrines.mjs');
+const { inReach, LAST_LOOK_REACH } = await imp('tools/whatif/lastlook.mjs');
 const panel = await imp('src/whatif/panel.mjs');
 const scenario = loadScenario(path.join(root, 'tools/test/synthetic/scenario.json')), alice = scenario.players.find((p) => p.name === 'Alice');
 const DOJO = '/house_rooms/dojo', GYM = '/house_rooms/gym', FORCE = '/guild_buffs/force_combat', read = (f) => JSON.parse(fs.readFileSync(path.join(root, 'src/combatsimulator/data', f), 'utf8'));
@@ -25,13 +26,20 @@ const room = (r, more = {}) => ({ op: 'house', player: 'Alice', room: r, ...more
 // ---- Which jumps are far ----
 {
     const setup = { ...alice, houseRooms: { [DOJO]: 2 }, guildBuffs: { [FORCE]: 1 } }, far = (l) => l.filter((c) => c.far).map((c) => c.id.split('=').pop()).join();
-    const house = (o = {}) => houseCands(setup, 'Alice', { rooms: [DOJO], buy, ...o }), pricer = { buy: () => ({ cost: 1000 }) }, shrine = (o = {}) => shrineCands(setup, 'Alice', { pricer, cap: 7, ...o });
+    const house = (o = {}) => houseCands(setup, 'Alice', { rooms: [DOJO], buy, ...o }), pricer = { buy: () => ({ cost: 1000 }) }, shrine = (o = {}) => shrineCands(setup, 'Alice', { pricer, cap: 8, ...o });
     check('a room: the levels more than 2 above the one owned are far; none with --house-up', far(house()) === '5,6,7,8' && far(house({ maxUp: 6 })) === '', far(house()));
-    check('a shrine: the levels more than 3 above the one owned are far, never the five together; none with --shrine-steps', far(shrine().filter((c) => c.id.includes(':force='))) === '5,6,7' && !shrine().some((c) => c.far && c.ops.length > 1) && far(shrine({ steps: [1, 'cap'] })) === '', far(shrine()));
+    check('a shrine: the levels more than 3 above the one owned are far, never the jump to the cap nor the five together; none with --shrine-steps', far(shrine().filter((c) => c.id.includes(':force='))) === '5,6,7' && !shrine().some((c) => c.far && c.ops.length > 1) && far(shrine({ steps: [1, 'cap'] })) === '', far(shrine()));
+}
+// ---- Which of them get the last look ----
+{
+    // No error, so the best case is the gain itself: 3 times the limit of 30 days is 90 days.
+    const c = (days, netSe = 0) => ({ monotone: true, cost: { cost: 9000 }, est: { gain: 1, se: 0, df: 9, net: 9000 / days, netSe, netDf: 9 } }), reach = (x) => inReach(x, { goal: 'profit', mult: 3, payLimit: 30 });
+    check('the last look takes a jump whose best case pays back within 3 times the limit, the edge included, and none above it', LAST_LOOK_REACH === 3 && reach(c(31)) && reach(c(90)) && !reach(c(90.1)) && !reach(c(1000)));
+    check('it is the best case that counts, not the middle; a jump with no gain even then is never in reach', reach(c(100, 10)) && !reach(c(-100)), '');
 }
 // ---- The searches ----
-// The gym one level up pays back in 5 days. The Dojo from 2 to 6 pays back in 100 days alone and in 10 once the gym is raised; every other level gains nothing.
-const alone = FAR / 100, withGym = FAR / 10;
+// The gym one level up pays back in 5 days. The Dojo from 2 to 6 pays back in 80 days alone and in 10 once the gym is raised; every other level gains nothing.
+const alone = FAR / 80, withGym = FAR / 10;
 const world = (dojoEffects, more = {}) => ({ ...scenario, players: [{ ...alice, houseRooms: { [DOJO]: 2, [GYM]: 2 }, ...more }], budgets: { Alice: 1e12 }, market, effects: [{ match: room(GYM, { delta: 1 }), loot: ONE / 5 }, ...dojoEffects],
     model: { ...scenario.model, lootPerDay: 1_000_000, lootSd50: 3000, supplies: { Alice: 100_000 }, suppliesSd50: 500, need: { Alice: scenario.model.need.Alice } } });
 const rising = world([{ match: room(DOJO, { delta: 4 }), when: room(GYM), loot: withGym }, { match: room(DOJO, { delta: 4 }), loot: alone }]), flat = world([{ match: room(DOJO, { delta: 4 }), loot: alone }]);
@@ -56,6 +64,8 @@ const FAR_ID = 'Alice:house:dojo=6', found = await search(rising);
 {
     const r = await search(flat);
     check('none pays: one look, and the search ends', descs(r) === 'Alice Gym 2 -> 3' && r.looks.length === 1 && !r.outcome.stopped, JSON.stringify([descs(r), r.looks]));
+    const beyond = await search(world([{ match: room(DOJO, { delta: 4 }), when: room(GYM), loot: withGym }, { match: room(DOJO, { delta: 4 }), loot: FAR / 100 }]));
+    check('a jump whose best case took more than 3 times the limit is not looked at again', descs(beyond) === 'Alice Gym 2 -> 3' && beyond.looks.length === 0, JSON.stringify([descs(beyond), beyond.looks]));
     const plainEnd = await search(world([]), { 'house-rooms': 'gym', 'max-payback': 0 });
     check('nothing was set aside: no look', plainEnd.looks.length === 0, JSON.stringify(plainEnd.looks));
     check('at the step limit: no look', (await search(flat, { 'max-steps': 1 })).looks.length === 0);
@@ -68,11 +78,13 @@ const FAR_ID = 'Alice:house:dojo=6', found = await search(rising);
     check('a room a step raised offers all its levels again, the far ones too', /^Alice Dojo 2 -> 3 \| Alice Dojo 3 -> 7/.test(descs(r)), descs(r));
 }
 {
-    // A shrine: nothing but its jump from 0 to 5 gains, and only with the gym.
-    const pricer = { buy: () => ({ cost: 1000 }) }, cost = shrineCands({ ...alice, guildBuffs: {} }, 'Alice', { pricer, cap: 5 }).find((c) => c.id === 'Alice:shrine:force=5').cost.cost, op = { op: 'shrine', player: 'Alice', buff: FORCE, delta: 5 };
-    const s = world([{ match: op, when: room(GYM), loot: cost / 10 }, { match: op, loot: cost / 100 }], { guildBuffs: {}, guildCombatBuffLevels: {} }), flags = { levers: 'houses,shrines', 'house-rooms': 'gym', 'shrine-cap': 'force=5,tempo=0,spirit=0,rarity=0,scholar=0' };
-    const r = await search(s, flags), off = await search(s, { ...flags, 'last-look': 'off' });
+    // A shrine: nothing but its jump from 0 to 5 (or, in the other search, to the cap, 6) gains enough, and only with the gym.
+    const pricer = { buy: () => ({ cost: 1000 }) }, cost = shrineCands({ ...alice, guildBuffs: {} }, 'Alice', { pricer, cap: 6 }), costOf = (to) => cost.find((c) => c.id === `Alice:shrine:force=${to}`).cost.cost, op = (delta) => ({ op: 'shrine', player: 'Alice', buff: FORCE, delta });
+    const at = (to) => world([{ match: op(to), when: room(GYM), loot: costOf(to) / 10 }, { match: op(to), loot: costOf(to) / 80 }], { guildBuffs: {}, guildCombatBuffLevels: {} }), flags = { levers: 'houses,shrines', 'house-rooms': 'gym', 'shrine-cap': 'force=6,tempo=0,spirit=0,rarity=0,scholar=0' };
+    const r = await search(at(5), flags), off = await search(at(5), { ...flags, 'last-look': 'off' });
     check('a shrine alike: the last look finds its far jump, the search without it does not', descs(r) === 'Alice Gym 2 -> 3 | Alice force 0 -> 5' && descs(off) === 'Alice Gym 2 -> 3', JSON.stringify([descs(r), descs(off)]));
+    const top = await search(at(6), { ...flags, 'last-look': 'off' });
+    check('a shrine\'s jump to the cap is measured after every step: found without the last look', descs(top) === 'Alice Gym 2 -> 3 | Alice force 0 -> 6', descs(top));
 }
 {
     // The player ends the stage: no look. Skip in the first race of step 1, before it is settled, and Skip inside the last look.

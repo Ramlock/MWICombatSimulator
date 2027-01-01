@@ -50,6 +50,7 @@ import { MIN_GAIN_PCT } from '../../src/whatif/minGain.mjs';
 import { parseSeals } from '../../src/whatif/seals.mjs';
 import { levelOf } from './level.mjs'; // how sure the search must be: one level for its ranges, its cuts and its checks
 import { SURE_BLOCK, verdict, rangeOf, checkPick, firstConfirmed, confirmFillings, checkSet } from './sure.mjs';
+import { inReach } from './lastlook.mjs';
 import { paybackDays, overPaybackLimit, paybackUnit, HORIZON_DAYS } from '../../src/whatif/payback.mjs';
 import { FIGURE_MIN_SEEDS, hasFigure, isRough, showsFigure } from '../../src/whatif/figure.mjs';
 // A count with its noun, singular for 1 ("1 run", "2 runs").
@@ -1767,7 +1768,7 @@ export async function main(settings, seams) {
         };
         let step = 0;
         // A far jump (`far`, the levers: a room or one shrine many levels up) that the payback limit ruled out is set aside (`aside`, ids) when a step is taken, not raced
-        // again after every step: its room or shrine is as it was. When no change is left that pays, those set aside are measured once more on the setup as it then
+        // again after every step: its room or shrine is as it was. When no change is left that pays, those set aside whose best case was in reach (lastlook.mjs) are measured once more on the setup as it then
         // stands, in the same stage and under the same cuts (`looking`, their ids): one that pays is a step like any other, and the search goes on; none, and the search ends.
         const aside = new Set();
         let looking = null;
@@ -1836,7 +1837,7 @@ export async function main(settings, seams) {
             const ids = new Set(members.flatMap((m) => [m.id, m === members[0] ? orig.id : m.id]));
             looking = null;
             const setAside = (c) => c.far && c.out === 'payback';
-            for (const c of cur) if (setAside(c)) aside.add(c.id);
+            for (const c of cur) if (setAside(c)) { if (inReach(c, { goal, mult: pauseMult, payLimit })) aside.add(c.id); else aside.delete(c.id); }
             const survivors = new Set(cur.filter((c) => !ids.has(c.id) && c !== orig && !c.timeOnly && !setAside(c)).map((c) => c.id));
             cur = (await candsOfAll((p) => allCandidates(setupsNow, p))).filter((c) => !dead.has(c.id) && c.cost.known && affordable(c, budgets, spent) && (
                 c.groups.some((g) => touched.has(g)) && REBUILT.has(c.kind)
