@@ -1629,6 +1629,7 @@ export async function main(settings, seams) {
         }
         // STAGE M, the charms (charms.mjs): per player one charm at most, by the levels it brings against the same start. Its row goes to result.charms and into the merge below.
         result.charms = []; result.charmsApart = []; result.skillGains = {};
+        const charmAgain = new Map(); // player -> (affordable) => the charm to take in place of one the budget no longer pays for, its row in result.charms; null: none fits
         if (charmStageOn && goal === 'profit') {
             const startOps = onParty, setupsB = applyOps(setups0, startOps), n = setups0.length, q = (cp, p) => lootOf(cp) / n - suppliesOf(cp, p);
             for (const p of players) {
@@ -1648,10 +1649,19 @@ export async function main(settings, seams) {
                 const from = worn ? { item: worn.itemHrid, level: worn.enhancementLevel } : null, named = (r) => Object.assign(r, { from, desc: `${p} charm ${worn ? `${short(worn.itemHrid)} +${worn.enhancementLevel}` : 'empty'} -> ${short(r.item)} +${r.level}` });
                 got.others.forEach(named);
                 result.skillGains[p] = got.gains; result.charmsApart.push(...got.others);
+                const keep = ({ row, check }) => {
+                    result.charms.push(named(row));
+                    bookChecks.set(row, Object.assign(check, { confirm: (check) => confirmCharm(check, { player: p, measure: measureOn((k) => seedsFor(k, buyOffset), null), limit: payLimit, block: SURE_BLOCK, max: checkMax, hours: fin.h, margin: z }) }));
+                    console.log(`charms: ${row.desc}, cost ${fmt(row.cost)}, payback ${paybackWords(row.payback)}`);
+                    return row;
+                };
                 if (!got.row) continue;
-                result.charms.push(named(got.row));
-                bookChecks.set(got.row, Object.assign(got.check, { confirm: (check) => confirmCharm(check, { player: p, measure: measureOn((k) => seedsFor(k, buyOffset), null), limit: payLimit, block: SURE_BLOCK, max: checkMax, hours: fin.h, margin: z }) }));
-                console.log(`charms: ${got.row.desc}, cost ${fmt(got.row.cost)}, payback ${paybackWords(got.row.payback)}`);
+                keep(got);
+                charmAgain.set(p, (fits) => {
+                    const next = got.again(fits);
+                    if (next) result.charmsApart = result.charmsApart.filter((r) => r.player !== p || r.item !== next.row.item || r.level !== next.row.level); // (it was listed as left out)
+                    return next && keep(next);
+                });
             }
             publish(result);
         }
@@ -1734,8 +1744,17 @@ export async function main(settings, seams) {
             desc: bookDesc(r), cost: { cost: r.cost, known: true, path: '', ...(r.costBound ? { costBound: r.costBound } : {}) },
             est: { gain: r.gain, se: r.gainSe, df: r.seeds - 1, net: r.gain, netSe: r.gainSe, netDf: r.seeds - 1, payback: r.payback, accepted: true, stage: 'books' }, book: r }));
         // (a charm's row goes the same way: measured once against the baseline, checked on fresh seeds, bought when its payback is the shortest)
-        for (const r of result.charms) bookPool.push({ id: `${r.player}:charm=${short(r.item)}+${r.level}`, kind: 'charm', player: r.player, slot: 'charm', ops: r.ops, groups: [`${r.player}:charm`], monotone: false, desc: r.desc, cost: { cost: r.cost, known: true, path: r.path, note: r.note },
+        const charmPick = (r) => ({ id: `${r.player}:charm=${short(r.item)}+${r.level}`, kind: 'charm', player: r.player, slot: 'charm', ops: r.ops, groups: [`${r.player}:charm`], monotone: false, desc: r.desc, cost: { cost: r.cost, known: true, path: r.path, note: r.note },
             est: { gain: 0, se: 0, df: 1, net: 0, netSe: 0, netDf: 1, payback: r.payback, accepted: true, stage: 'charms' }, book: r });
+        bookPool.push(...result.charms.map(charmPick));
+        // A charm the budget left no longer pays for gives its place to the best one that fits, by the gains already measured.
+        const fitCharms = () => {
+            for (const b of bookPool.filter((x) => x.kind === 'charm' && !x.book.step && !x.book.notTaken && !affordable(x, budgets, spent))) {
+                b.book.notTaken = 'overBudget';
+                const r = charmAgain.get(b.player)((cost) => affordable({ player: b.player, cost: { cost } }, budgets, spent));
+                if (r) bookPool.push(charmPick(r));
+            }
+        };
         // A character's checked loadout, the one to buy on the plan as it stands (loadoutfinal.mjs loadoutNow: priced again after every step, on what is left of
         // the budget): one step, and the last change to that character's abilities. null: none, or one is in the plan.
         const bookPrice = (h) => pricer.buy(h, 0).cost;
@@ -1752,6 +1771,7 @@ export async function main(settings, seams) {
         };
         // The book rows and the loadouts the plan can still buy, the shortest payback first.
         const openRows = () => {
+            fitCharms();
             const setupsNow = loadoutPlans.size ? applyOps(setups0, baseOps) : [];
             return [...bookPool.filter((b) => !b.book.step && !b.book.notTaken && affordable(b, budgets, spent)), ...[...loadoutPlans.keys()].map((p) => loadoutRow(p, setupsNow)).filter(Boolean)].sort((a, b) => a.est.payback - b.est.payback);
         };

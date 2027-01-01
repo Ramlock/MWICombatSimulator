@@ -69,12 +69,13 @@ export const charmChange = ({ cost, now, then, xp, gains }) => ({
 // opts: player, setup (at the start), cands (charmCands), per (above), xpNow { <skill>: XP } or null (the start of each level), limit (days), firstHours, fullHours,
 // margin, max (as booksForPlayer), affordable(cost),
 // measure(ops, k, h): a Promise of { samples: { seed: gain a day against the start }, xp: { <skill>: XP an hour } (means) }, null on a stop.
-// Resolves to null on a stop, else { row, others, gains }:
+// Resolves to null on a stop, else { row, others, gains, again }:
 // - row: the charm to buy (null: none), with `check` for confirmCharm kept apart from it
+// - again(affordable): { row, check } chosen once more among those that fit, from the gains already measured (no runs), when the budget left no longer pays for `row`; null: none fits
 // - others: one row per skill, its best charm that is not taken, with `notTaken` (better, noPayback, overBudget)
 // - gains: by skill { perLevel, low, high, mark, knee, seeds, hours, states, xp, perHour }: what a level of it is worth a day (any other change that brings XP reads it)
 export async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit, measure, firstHours, fullHours, margin = 2, max = undefined, affordable = () => true }) {
-    const none = { row: null, others: [], gains: {} };
+    const none = { row: null, check: null, again: () => null, others: [], gains: {} };
     if (!cands.length) return none;
     const schedule = precisions({ firstHours, fullHours, max }), start = await measure([], schedule[0].k, schedule[0].h);
     if (start === null) return null;
@@ -143,15 +144,19 @@ export async function charmsForPlayer({ player, setup, cands, per, xpNow = null,
             skills: moved.map((s) => ({ skill: s, perLevel: gains[s].perLevel, low: gains[s].low, high: gains[s].high, mark: gains[s].mark, ahead: reach(c, s) - reach(null, s), perHour: then.get(c)[s] ?? 0, perHourNow: now[s] ?? 0 })),
         };
     };
-    const row = best ? { ...rowOf(best), ops: [{ op: 'equip', player, slot: 'charm', item: best.c.item, level: best.c.level }], gain: 0, gainSe: 0, seeds: Math.max(...skills.map((s) => gains[s].seeds)) } : null;
+    const pickOf = (x) => {
+        const row = { ...rowOf(x), ops: [{ op: 'equip', player, slot: 'charm', item: x.c.item, level: x.c.level }], gain: 0, gainSe: 0, seeds: Math.max(...skills.map((s) => gains[s].seeds)) };
+        return { row, check: { change: (g) => charmChange({ cost: x.c.cost, now, then: then.get(x.c), xp, gains: g }), cost: x.c.cost, skills: row.skills.map(({ skill: s }) => ({ skill: s, levels: gains[s].last, knee: gains[s].knee, days: daysOf(x.c, s, gains[s].knee) })) } };
+    };
+    const { row, check } = best ? pickOf(best) : { row: null, check: null };
+    const again = (fits) => { const x = chooseCharm(list.filter((y) => fits(y.cost))); return x ? pickOf(x) : null; };
     const others = [];
     for (const skill of new Set(cands.map((c) => c.skill))) {
         const mine = list.filter((x) => x.c.skill === skill && x !== best && !(best && best.c.skill === skill && affordable(x.cost))), top = mine.length ? mine.reduce((a, x) => (x.sum - x.cost > a.sum - a.cost ? x : a)) : null;
         if (top) others.push({ ...rowOf(top), notTaken: !paysBack(top) ? 'noPayback' : !affordable(top.cost) ? 'overBudget' : 'better' });
     }
     others.sort((a, b) => b.net - a.net);
-    const check = best ? { change: (g) => charmChange({ cost: best.c.cost, now, then: then.get(best.c), xp, gains: g }), cost: best.c.cost, skills: row.skills.map(({ skill: s }) => ({ skill: s, levels: gains[s].last, knee: gains[s].knee, days: daysOf(best.c, s, gains[s].knee) })) } : null;
-    return { row, check, others, gains: Object.fromEntries(skills.map((s) => [s, { ...gains[s], xp: xp[s], perHour: now[s] ?? 0 }])) };
+    return { row, check, again, others, gains: Object.fromEntries(skills.map((s) => [s, { ...gains[s], xp: xp[s], perHour: now[s] ?? 0 }])) };
 }
 
 // The pick read once more, on runs it was not chosen on: each skill's gain per level at the step it rests on, a block of seeds at a time, until what the charm earns up

@@ -92,6 +92,8 @@ const bestBy = (worth, days, knee) => cands.map((c) => ({ c, sum: sumOf(c, worth
     check(await conf({}) === false, 'the check refuses a charm whose gain is not there on fresh runs');
     const poor = await stage({ worth, affordable: (cost) => cost < 4e6 });
     check(poor.row.cost < 4e6 && poor.others.some((o) => o.notTaken === 'overBudget' && o.skill === 'melee'), 'over the budget: the best charm it can pay, the better one listed as over the budget', JSON.stringify(poor.others.map((o) => [o.skill, o.notTaken])));
+    const runsBefore = seen.length, next = got.again((cost) => cost < got.row.cost);
+    check(next.row.cost < got.row.cost && next.row.net <= got.row.net && next.check.skills.length > 0 && seen.length === runsBefore && got.again(() => false) === null, 'the budget left no longer pays for it: the best that fits, without a run; none fits: none', JSON.stringify([next.row.item, next.row.level]));
 }
 {
     const seen = [], none = await stage({ worth: { melee: 300, attack: 300, stamina: 300, defense: 300, intelligence: 300 }, noise: 500, seen });
@@ -117,6 +119,17 @@ const bestBy = (worth, days, knee) => cands.map((c) => ({ c, sum: sumOf(c, worth
     check(row?.skill === 'melee' && row.step > 0 && step?.player === a && step.payback === row.payback && r.steps[row.step - 1].kind === 'charm', 'search: the charm is a step of the plan, with the stage\'s payback', JSON.stringify([row, r.steps.map((s) => [s.desc, s.payback])]));
     check(r.steps.filter((s) => s.kind === 'charm').length === 1 && [b, c].every((p) => !r.charms.some((x) => x.player === p && x.step)), 'search: one row for the player it pays for, none for the others', JSON.stringify(r.charms.map((x) => [x.player, x.desc, x.step, x.notTaken])));
     check(r.charmsApart.some((x) => x.player === b && x.notTaken === 'noPayback') && /## Charms/.test(run.markdown) && run.markdown.includes('melee_charm'), 'search: the others are listed with their reason, in result.md too');
+    // The first player's budget pays for the recommended charm or for a quicker change, not for both: the charm gives its place to one that fits.
+    const tight = structuredClone(scen), at = tight.effects.find((e) => e.match.skill === 'melee');
+    tight.players = tight.players.map((p) => withCharm(p, ['basic_stamina_charm', 0]));
+    at.lootPerLevel = 90000;
+    tight.effects.unshift({ match: { op: 'level', player: a, skill: 'attack' }, lootPerLevel: 5000, note: 'attack of the first player' });
+    delete tight.market.marketData['/items/advanced_melee_charm'];
+    tight.market.marketData['/items/basic_melee_charm'] = { 5: { a: 15e6, b: 2.5e6 } };
+    const wide = (await runSynthetic(tight)).result, first = wide.charms.find((x) => x.player === a), before = wide.steps.slice(0, first.step - 1).some((s) => (s.players ?? [s.player]).includes(a));
+    tight.budgets = { ...tight.budgets, [a]: first.cost + 1000 };
+    const t = (await runSynthetic(tight)).result, mine = t.charms.filter((x) => x.player === a), left = tight.budgets[a] - t.steps.reduce((x, s) => x + (s.player === a ? s.cost : 0), 0);
+    check(before && mine.length === 2 && mine[0].notTaken === 'overBudget' && mine[1].step > 0 && mine[1].cost < mine[0].cost && left >= 0 && !t.charmsApart.some((x) => x.player === a && x.item === mine[1].item && x.level === mine[1].level), 'search: a charm the budget left cannot pay gives its place to the best one that fits', JSON.stringify([wide.steps.map((s) => [s.desc, s.cost, s.payback]), t.steps.map((s) => [s.desc, s.cost, s.payback]), mine.map((x) => [x.desc, x.cost, x.step, x.notTaken])]));
     const off = await runSynthetic({ ...scen, request: { ...scen.request, levers: ['equip'] } });
     check(!off.result.charms.length && !off.result.steps.some((s) => /charm/.test(s.desc)) && !off.result.candidateList.some((x) => /charm/.test(x.id)), 'search: without the charms lever no charm is looked at');
     const again = await runSynthetic(scen, {}, { records: run.records, aux: run.aux });
