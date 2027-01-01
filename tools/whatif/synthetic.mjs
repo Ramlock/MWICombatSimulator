@@ -18,6 +18,7 @@
 //             that matches none changes nothing. loot = the party's loot per day; supplies = that op's player's own consumables per day (negative = saves);
 //             searchBonus = extra loot per day on the search seeds only (1..confirmOffset): a change that looks better in the search than on fresh seeds;
 //             lucky = { from, to, loot }: extra loot per day on those seeds only: a change that looks better on the runs it is chosen by than it is;
+//             model.sharedNoise (0..1, default 0) = the share of a run's loot noise that every task has alike on one seed (0 is close to the engine: two setups share about 2 %);
 //             noiseSd = extra sd (50 h) in quadrature; lootPerLevel = loot per day per level of the op's `delta` (an abilityLevel op of any size), up to
 //             kneeDelta levels when given; on an `ability` op, per level above `fromLevel` (1 when not given), below it a loss (wavesPerLevel alike, in waves). A task's ops add up (the chain stacks), the level steps of one place first joined into one (joinSteps). `when` (optional, beside `match`, the same fields): the
 //             effect counts only in a task that also holds an op it describes (a change worth something only together with another).
@@ -76,9 +77,9 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     // `places` (optional, the places search's tests): { '<zone>#<tier>': { model fields } } over the model for a run at that place.
     const m = { ...scenario.model, ...(scenario.places?.[`${task.options?.zone}#${task.options?.tier}`] ?? {}) }, names = scenario.players.map((p) => p.name);
     const ops = joinSteps(task.ops), eff = ops.map((op) => effectOf(scenario, op, ops));
-    const search = task.seed <= confirmOffset;
+    const search = task.seed <= confirmOffset, shared = m.sharedNoise ?? 0;
     const sdLoot50 = Math.sqrt(m.lootSd50 ** 2 + eff.reduce((a, e) => a + (e?.noiseSd ?? 0) ** 2, 0));
-    const loot = m.lootPerDay + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + (e?.lootPerLevel ?? 0) * Math.min(ops[i].delta ?? (ops[i].level === undefined ? 0 : ops[i].level - (e?.fromLevel ?? 1)), e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0) + (e?.lucky && task.seed >= e.lucky.from && task.seed <= e.lucky.to ? e.lucky.loot : 0), 0) + sdLoot50 * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h);
+    const loot = m.lootPerDay + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + (e?.lootPerLevel ?? 0) * Math.min(ops[i].delta ?? (ops[i].level === undefined ? 0 : ops[i].level - (e?.fromLevel ?? 1)), e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0) + (e?.lucky && task.seed >= e.lucky.from && task.seed <= e.lucky.to ? e.lucky.loot : 0), 0) + sdLoot50 * Math.sqrt(1 - shared) * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h) + (shared ? m.lootSd50 * Math.sqrt(shared) * walk(`${m.noiseSalt ?? ''}|shared|${task.seed}|loot`, h) : 0);
     const players = {};
     for (const n of names) {
         const delta = ops.reduce((a, op, i) => a + (op.player === n ? (eff[i]?.supplies ?? 0) : 0), 0);
@@ -135,7 +136,11 @@ export function syntheticSim(realSim, scenario) {
             return { hours, seeds, perSeed: [], mean: structuredClone(scenario.model.need), sources: { hp: [], mp: [] } };
         },
         async measureAbility({ ability }) { return { ability, hit: { mean: 400, n: 1000 }, heal: { mean: 200, n: 1000 } }; },
-        async probeRun() { throw new Error('synthetic scenario: probeRun is not available (the trigger lever must be off)'); },
+        // With `plainProbe` (beside model.sharedNoise 1 and suppliesSd50 0, where a run's figures do not hang on its key): the plain run, with nothing counted, so the trigger lever offers the changes that need no count.
+        async probeRun({ seed, checkpoints, zone, tier }) {
+            if (scenario.plainProbe) return { probe: {}, checkpoints: checkpoints.map((h) => checkpointFor(scenario, { ops: [], variant: '', seed, options: { zone, tier } }, h)) };
+            throw new Error('synthetic scenario: probeRun is not available (the trigger lever must be off)');
+        },
     };
 }
 

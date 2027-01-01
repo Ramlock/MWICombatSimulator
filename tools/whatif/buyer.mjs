@@ -34,6 +34,17 @@ export function diffStat(vs, bs, rule, bsSame) {
     return { gain: mean(vs) - mean(same), se: Math.sqrt(a + b), df: den > 0 ? (a + b) ** 2 / den : kv + bs.length - 2, seSame: Math.sqrt(a + sd(same) ** 2 / same.length) };
 }
 
+// How far one change stands above another, on the seeds both have: `a` and `b` are what the race ranks them by, run by run ({ seed: value }, core.mjs rankedValues). The mean
+// of the per-seed differences with its error and degrees of freedom, in the shape of rounds.mjs rankedOf; null under two common seeds.
+// The base's runs are in neither value, so the base's error, which both gains carry, is not in the difference; what two runs of one seed share drops out too (little: on
+// the stored runs of a real search two changes shared about 2 % of their noise).
+export function pairedDiff(a, b) {
+    const seeds = Object.keys(a).filter((s) => s in b);
+    if (seeds.length < 2) return null;
+    const { gain: q, se, df } = diffStat(seeds.map((s) => a[s]), seeds.map((s) => b[s]), 'paired');
+    return { q, se, df };
+}
+
 // The buyer's net for a change bought by `player`: per run q = (the party's loot per user, over `n` players) minus the
 // buyer's own supplies per day; the net and its error are diffStat of that one series (never the loot error plus the
 // supplies error: the two move together). Accepted when the net is above 0 by `z` errors. `vcp` / `bcp`: the variant's and

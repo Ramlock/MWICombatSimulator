@@ -376,6 +376,51 @@ check('search: seeded and deterministic (a second run takes the same steps, pick
     check('together: Stop then Resume on the same store reaches the same set', k(r1) !== '' && k(r1) === k(r2) && r2.result.steps[0].kind === 'set', `${k(r1)} | ${k(r2)}`);
 }
 
+// Two equally good changes worth no more together than one alone: their set fails its check and is barred. The race between them used to go on for ever (two players: never tied;
+// one player: only once the noise had shrunk under the tie width). Each search is cut at 40 rounds a race, and no race may get there.
+for (const [who, first] of [['two players', 0], ['two players', 1], ['one player', 0], ['one player', 1]]) {
+    const sc = structuredClone(scenario), [p, q] = [sc.players[0].name, sc.players[who === 'one player' ? 0 : 1].name], places = [{ player: p, slot: 'head' }, { player: q, slot: 'legs' }];
+    const [x, y] = first ? [places[1], places[0]] : places, match = (o) => ({ op: 'enhance', ...o, delta: 1 }), itemAt = (o) => sc.players.find((s) => s.name === o.player).player.equipment.find((e) => e.itemLocationHrid === '/item_locations/' + o.slot).itemHrid;
+    const loot = 60000 * sc.players.length;
+    sc.effects = [{ match: match(x), when: match(y), loot: 0 }, { match: match(x), loot }, { match: match(y), loot }];
+    sc.market.marketData[itemAt(x)] = structuredClone(sc.market.marketData[itemAt(y)]); // the same price, so the same gain per coin
+    sc.model = { ...sc.model, noiseSalt: 'equal', lootSd50: 100000, suppliesSd50: 0, sharedNoise: 1 }; // the same figures run by run
+    sc.request = { ...sc.request, levers: ['equip'], 'max-up': 1, 'max-payback': 0 };
+    const r = await runSynthetic(sc, { 'max-steps': 3, 'max-rounds': 40 }), steps = r.result.steps, capped = Object.keys(r.result.endedByCap ?? {});
+    check(`endless race: two equal changes of ${who} whose set fails end the race, one of them taken (order ${first})`, capped.length === 0 && steps.length === 1 && [x, y].some((o) => steps[0].id.startsWith(`${o.player}:${o.slot}=`)), JSON.stringify({ capped, steps: steps.map((s) => s.id) }));
+    if (who === 'two players') check(`endless race: the step says it was almost equal, not tied, in the result and the report (order ${first})`, steps[0]?.closeTo?.length === 1 && /almost equal to/.test(r.markdown), JSON.stringify(steps[0]?.closeTo));
+}
+
+// More near-equal changes than the 10 leaders a pool reads: 15 of three players. Those past the leaders were never read, so the race could not end. Worth their gain on top of each other they are
+// taken as one set (or as the group that fits the budgets); worth no more together than one alone, the first goes in and the step names the 14 others.
+for (const [how, budget] of [['together', 0], ['one alone', 0], ['together', 700000]]) {
+    const sc = structuredClone(scenario), slots = ['head', 'body', 'legs', 'hands', 'feet'], loot = 60000 * sc.players.length;
+    const price = structuredClone(sc.market.marketData[sc.players[0].player.equipment.find((e) => e.itemLocationHrid === '/item_locations/legs').itemHrid]);
+    for (const p of sc.players) {
+        for (const [slot, item] of [['hands', 'crimson_gauntlets'], ['feet', 'crimson_boots']]) p.player.equipment.push({ itemLocationHrid: '/item_locations/' + slot, itemHrid: '/items/' + item, enhancementLevel: 4 });
+        for (const e of p.player.equipment) if (slots.some((s) => e.itemLocationHrid === '/item_locations/' + s)) sc.market.marketData[e.itemHrid] = structuredClone(price); // one price: one gain per coin
+        if (budget) sc.budgets[p.name] = budget; // two of a player's five fit
+    }
+    const all = sc.players.flatMap((p) => slots.map((slot) => ({ op: 'enhance', player: p.name, slot, delta: 1 })));
+    sc.effects = all.flatMap((match, i) => [...(how === 'one alone' ? all.slice(0, i).map((when) => ({ match, when, loot: 0 })) : []), { match, loot }]);
+    sc.model = { ...sc.model, noiseSalt: 'equal', lootSd50: 100000, suppliesSd50: 0, sharedNoise: 1 };
+    sc.request = { ...sc.request, levers: ['equip'], slots: slots.join(), 'max-up': 1, 'max-payback': 0 };
+    const r = await runSynthetic(sc, { 'max-steps': 3, 'max-rounds': 40 }), steps = r.result.steps, one = steps[0], spent = (p) => steps.flatMap((s) => s.members ?? [s]).filter((m) => m.player === p).reduce((a, m) => a + m.cost, 0);
+    const want = budget ? one?.members?.length >= 4 && sc.players.every((p) => spent(p.name) <= budget) : how === 'together' ? one?.members?.length === 15 : one?.closeTo?.length === 14 && !one.members;
+    check(`endless race: 15 near-equal changes, more than the leaders read, end the race (${how}${budget ? ', a budget for two each' : ''})`, !Object.keys(r.result.endedByCap ?? {}).length && want, JSON.stringify({ capped: r.result.endedByCap, steps: steps.map((s) => [s.id, s.members?.length, s.closeTo?.length]) }).slice(0, 500));
+}
+
+// The same between two players' trigger changes, which are never in a set: two free changes, equal run by run.
+for (const first of [0, 1]) {
+    const sc = structuredClone(scenario), two = (first ? [1, 0] : [0, 1]).map((i) => sc.players[i].name), loot = 60000 * sc.players.length, seen = [];
+    sc.effects = two.map((player) => ({ match: { op: 'trigger', player, hrid: '/abilities/poke' }, loot }));
+    sc.model = { ...sc.model, noiseSalt: 'equal', lootSd50: 100000, suppliesSd50: 0, sharedNoise: 1 };
+    sc.plainProbe = true;
+    sc.request = { ...sc.request, levers: ['triggers'], 'max-payback': 0 };
+    const r = await runSynthetic(sc, { 'max-steps': 1, 'max-rounds': 40 }, { onRound: (rec) => { if (rec.stage === 'screen' && !rec.provisional) seen.push(new Set(rec.pools.flatMap((p) => p.leaders.filter((l) => l.status === 'confirmed').map((l) => l.player))).size); } });
+    check(`endless race: equal trigger changes of two players end the race, one of them taken (order ${first})`, !r.result.endedByCap?.screen && seen.includes(2) && r.result.steps.length === 1 && r.result.steps[0].kind === 'trigger' && r.result.steps[0].closeTo?.length > 0, JSON.stringify({ capped: r.result.endedByCap, seen, steps: r.result.steps.map((s) => [s.id, s.closeTo]) }).slice(0, 400));
+}
+
 // Stop and Resume on the same folder (records and progress.json): elapsed goes on from the time spent before the stop (core.mjs elapsedBefore), and the round that
 // was cut says how many of its runs the record kept (progress.runsKept, drawn on its row). A clock that moves 1 s per run stands in for the time a run takes.
 {

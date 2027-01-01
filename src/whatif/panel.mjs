@@ -537,7 +537,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
             if (!rounded && r.etaSeconds !== null && r.etaSeconds !== undefined) text = esc(t('progress.timeLeft', { time: duration(r.etaSeconds) }));
             cls = 'running';
         }
-        if (race && r.separate) text = r.separate.rounds === null ? t('progress.separateFar') : plural(t, 'progress.separateRounds', r.separate.rounds, { n: num(r.separate.rounds) });
+        if (race && r.separate) text = r.separate.rounds === null ? t('progress.separateFar') : plural(t, r.separate.tie ? 'progress.tieRounds' : 'progress.separateRounds', r.separate.rounds, { n: num(r.separate.rounds) });
         const mark = { done: '✓', running: '▶︎', waiting: '○', halted: '■︎', skipped: '–' }[cls];
         const stKey = cls !== 'running' ? (r.state === 'done' && r.skipped ? 'ended' : cls) : r.state === 'done' ? 'checkingWinner' : rounded ? 'searching' : 'running';
         const st = `<span class="whatif-chip whatif-st-${cls}"${text ? ` title="${esc(plainOf(text))}"` : ''}>${esc(t('progress.st.' + stKey))}</span>`;
@@ -929,6 +929,8 @@ function noStepsText(result, t) {
 const endedText = (t, n, skip) => skip ? t('result.endedByUserDuring', { n: n + 1 }) : t('result.endedByUser', { n });
 // The mark of a pick the user took with "Accept current winner": taken as it is, with no check on fresh runs (result.steps[] / result.best[kind][p] acceptedAsIs).
 const asIsMark = (t) => `<br><span class="whatif-dim small" data-accepted-as-is>${esc(t('result.acceptedAsIs'))}</span>`;
+// Why a step came before others the search could not rank against it (result.steps[] closeTo): their set was not confirmed, so the better one went first. Not a tie.
+const closeMark = (s, t) => (s.closeTo?.length ? `<br><span class="whatif-dim small" data-close-to>${esc(t('result.closeTo', { changes: s.closeTo.join(', ') }))}</span>` : '');
 export function bestBlock(result, t, names = null, running = false, floor = null) {
     result = withRanges(result);
     const best = result?.best;
@@ -1183,7 +1185,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
             const cls = s.soFar ? ` class="whatif-so-far${s.rough ? ' whatif-rough' : ''}" data-so-far` : s.accepted === false ? ' class="whatif-weak"' : '';
             const end = s.soFar ? `<td>${chip(esc(t('result.soFar')), 'whatif-st-running', esc(t('result.soFarRowTip')))}</td>`
                 : `<td><button type="button" class="btn btn-primary btn-sm py-0" data-whatif-apply="steps:${i + 1}">${esc(i === 0 ? t('apply') : t('applyTo', { n: i + 1 }))}</button></td>`;
-            const num1 = `<td>${s.soFar ? '' : i + 1}</td>`, marks = `${s.acceptedAsIs ? asIsMark(t) : ''}${bookStep(s)}${mergedNote(s)}`;
+            const num1 = `<td>${s.soFar ? '' : i + 1}</td>`, marks = `${s.acceptedAsIs ? asIsMark(t) : ''}${closeMark(s, t)}${bookStep(s)}${mergedNote(s)}`;
             const charm = s.kind === 'charm' && Number.isFinite(s.book?.sum) && s.book.limit > 0;
             const gains = charm ? charmGains(s) : s.rough ? roughCell(roughFig(s.gainPerUser, s.pmPerUser) + waveUnit(s, t)) + roughCell(goalExp || byWave(s) ? '—' : roughFig(s.buyerNet, s.buyerNetPm)) : gainCells(s, goalExp, t, floor, true);
             const runs = stepCells(result, s, t);
