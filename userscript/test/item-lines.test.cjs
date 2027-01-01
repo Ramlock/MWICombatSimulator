@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createStatModel, createDamageModel, createItemModel, createOrderSplit, attributeBonuses, ITEMS, wornOf, furyStacks, curseStacks, applyItemUpdates, sourceLines } = require('../mwics-exporter.user.js');
+const { createStatModel, createDamageModel, createItemModel, createOrderSplit, attributeBonuses, ITEMS, wornOf, furyStacks, curseStacks, applyItemUpdates, sourceLines, keptSplit, foodPrices, gainLines } = require('../mwics-exporter.user.js');
 const near = (a, b, what, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, (what || '') + ': ' + a + ' is not ' + b);
 
 const gear = (slot, combatStats, combatEnhancementBonuses = {}) => ({ equipmentDetail: { type: '/equipment_types/' + slot, combatStats, combatEnhancementBonuses } });
@@ -238,6 +238,23 @@ test('a buff of the regeneration is a part of it and not of the damage', () => {
 test('with the lines off nothing is worked out until it is asked for', () => {
     const x = rig({ ahead: () => false }); x.fight(); x.hit(10050); x.pass(20000); x.fight(); x.idle(); assert.equal(x.told, undefined); assert.equal(x.items.breakdown(x.t).waits, true); x.idle(); assert.equal(x.told, 1); assert.ok(x.items.breakdown(x.t).total > 0);
     const y = rig(); y.fight(); y.hit(10050); y.pass(20000); y.fight(); y.idle(); assert.equal(y.told, 1, 'with them on, at the fight start');
+});
+
+test('the split a session keeps when it ends: that of the gear it was fought with, whatever is worn by then; brought to the damage it ended with', () => {
+    const x = simple({ worn: [at('two_hand', 'staff'), at('ring', 'power_ring')] }); assert.equal(x.items.outgoing(x.t), null, 'not worked out yet'); x.items.breakdown(x.t); x.idle(); const b = x.items.breakdown(x.t);
+    const out = x.items.outgoing(x.t); near(out.total, 502.5); near(out.base, b.base); assert.deepEqual(out.parts, b.parts);
+    x.worn = [at('two_hand', 'good_staff')]; assert.equal(x.items.breakdown(x.t).waits, true); x.idle(); assert.deepEqual(x.items.breakdown(x.t).parts.map((p) => p.item.hrid), ['/items/good_staff']); assert.deepEqual(x.items.outgoing(x.t).parts, b.parts, 'after the split for the new gear');
+    const kept = keptSplit(JSON.parse(JSON.stringify(out)), { rate: 1005, dealt: 100, own: 80 }); assert.equal(kept.total, 1005); near(kept.base + kept.parts.reduce((a, p) => a + p.steps.reduce((c, y) => c + y, 0), 0), 804, 'the own part of it'); assert.equal(keptSplit(null, {}), null);
+});
+test('what health and mana cost and save: the food eaten at the ask, the rest at the cheapest worn food of each kind; nothing without such a food or a price', () => {
+    const food = (hp, mp) => ({ consumableDetail: { hitpointRestore: hp, manapointRestore: mp } }), items = { '/items/cake': food(100, 0), '/items/pie': food(300, 0), '/items/gum': food(0, 50), '/items/brew': food(0, 0), '/items/rare': food(900, 0) };
+    const asks = { '/items/cake': 200, '/items/pie': 450, '/items/gum': 50, '/items/brew': 999 }, ask = (i) => asks[i] || null, feeds = (i) => items[i].consumableDetail.hitpointRestore + items[i].consumableDetail.manapointRestore > 0;
+    const foods = foodPrices(['/items/cake', '/items/pie', '/items/gum', '/items/brew', '/items/rare', '/items/unknown'], items, ask); assert.deepEqual([foods.hp.item, foods.hp.each, foods.mp.item, foods.mp.each], ['/items/pie', 1.5, '/items/gum', 1]);
+    const gain = [{ key: 'regen', hp: 2, mp: 1 }, { key: 'food:/items/cake', hp: 3, mp: 0 }, { key: 'lifeSteal', hp: 1, mp: 0 }, { key: '?', hp: 1, mp: 1 }], ate = [{ item: '/items/cake', n: 1, day: 10 }, { item: '/items/gum', n: 1, day: 4 }, { item: '/items/brew', n: 1, day: 3 }];
+    const of = (f, a = ask) => Object.fromEntries(gainLines(gain, null, {}, { ate, foods: f, ask: a, feeds }).map((g) => [g.kind, g])), all = of(foods);
+    near(all.regen.coin, (2 * 1.5 + 1) * 86400); near(all.heals.coin, 1.5 * 86400); assert.equal(all.lost.coin, undefined, 'of unknown origin'); near(all.food.coin, -(10 * 200 + 4 * 50)); assert.deepEqual(all.food.list.map((x) => [x.key, x.coin]), [['food:/items/cake', -2000], ['food:/items/gum', -200]], 'eaten with nothing gained: a line too; a drink with no HP or MP: none');
+    const none = of(foodPrices([], items, ask)); assert.deepEqual([none.regen.coin, none.heals.coin], [undefined, undefined]); near(none.food.coin, -2200, 'what was eaten was still paid'); assert.equal(of(foodPrices(['/items/cake'], items, () => null), () => null).food.coin, undefined, 'no prices');
+    near(of(foodPrices(['/items/gum'], items, ask)).regen.coin, 86400, 'the mana alone'); assert.ok(gainLines(gain, null, {}).every((g) => !('coin' in g)));
 });
 
 console.log(n + ' tests passed');

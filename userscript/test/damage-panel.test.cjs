@@ -21,11 +21,12 @@ function rig(o) {
     o = o || {};
     const store = o.store || {}, r = createRecorder({});
     const place = { v: o.place === undefined ? 'zone-a' : o.place };
-    const m = createDamageModel({ place: () => place.v, load: (id) => store[id], save: (id, s) => { store[id] = s === null ? null : plain(s); } });
+    const m = createDamageModel({ place: () => place.v, load: (id) => store[id], save: (id, s) => { store[id] = s === null ? null : plain(s); },
+        self: () => r.state.selfId, auto: () => x.auto, loadLast: (id) => store['last' + id], saveLast: (id, s) => { store['last' + id] = s === null ? null : plain(s); } });
     if (o.watch !== false) r.watch(m.watch);
     const s = { t: o.t || 1700000000000, id: 0, hp: 0, atk: [], dmg: 0 };
     const x = {
-        r, m, store, place, s,
+        r, m, store, place, s, auto: !!o.auto,
         init: (id) => r.handle({ type: 'init_character_data', character: { id } }, s.t),
         wait: (ms) => { s.t += ms; },
         fight: (ids, hp, extra) => { s.id++; s.hp = hp || BIG; s.atk = ids.map(() => 0); s.dmg = 0; r.handle(battle(s.id, ids, s.hp, extra), s.t); },
@@ -205,6 +206,39 @@ await test('the session starts over at a zone or party change and at the button,
     assert.equal(v.total, 100); assert.equal(v.fights, 1);
 });
 
+await test('combat stopped and started again: a new session by itself, and the one before stays readable, after a reload too, until the next one ends; off: it goes on', () => {
+    const go = (x, run, dmg, ids = [1, 2]) => { x.wait(3000); x.fight(ids, 0, { combatStartTime: run }); x.wait(1000); x.hit(0, dmg); };
+    const x = rig({ auto: true }); assert.equal(x.m.hasLast(), false); assert.equal(x.view('last'), null);
+    go(x, 'run', 100); go(x, 'run', 40); x.wait(2000); x.again([1, 2], { combatStartTime: 'run' }); x.wait(1000); x.hit(1, 7); assert.equal(x.view('session').total, 147, 'a reconnect is no restart'); assert.equal(x.m.hasLast(), false);
+    const was = plain(x.view('session', '1')); go(x, 'run 2', 5);
+    assert.deepEqual([x.view('session').total, x.view('session').fights], [5, 1], 'a new session'); let v = x.view('last', '1');
+    assert.deepEqual([v.total, v.fights, dealt(v)], [147, 2, { P1: 140, P2: 7 }], 'nothing of the one before is lost'); assert.equal(v.end, x.s.t - 4000, 'its last message'); assert.deepEqual(v.detail.by, was.detail.by.map((b) => ({ ...b, rate: b.dealt / (v.ms / 1000) })));
+    // loaded again with the same combat under way: no restart, and the last session is still there, before any fight too
+    const y = rig({ auto: true, store: plain(x.store), t: x.s.t + 9000 }); assert.equal(y.view('last').total, 147, 'before any fight'); assert.equal(y.view('fight'), null); y.s.id = 50; go(y, 'run 2', 1); assert.equal(y.view('last').total, 147); assert.equal(y.view('session').fights, 1, 'the fight a reload broke off is not in it');
+    go(y, 'run 2', 1); go(y, 'run 3', 9); assert.equal(y.view('last').total, 2, 'the next one that ends takes its place');
+    // stopped and started while the page was closed: the saved session ends
+    const z = rig({ auto: true, store: plain(y.store), t: y.s.t + 9000 }); go(z, 'run 3', 2); go(z, 'run 3', 3); const saved = plain(z.store), w = rig({ auto: true, store: saved, t: z.s.t }); go(w, 'run 4', 1); assert.deepEqual([w.view('last').total, w.view('last').rows.map((r) => r.name)], [2, ['P1', 'P2']]);
+    const off = rig({}); go(off, 'run', 100); go(off, 'run 2', 50); assert.equal(off.view('session').total, 150, 'off'); off.auto = true; go(off, 'run 2', 1); assert.equal(off.view('session').total, 151, 'switched on: the combat under way goes on'); go(off, 'run 3', 1); assert.equal(off.view('session').total, 1);
+    go(x, 'run 2', 1); const held = plain(x.store[1]); delete held.run; const o = rig({ auto: true, store: { 1: held }, t: x.s.t }); go(o, 'run 9', 1); assert.equal(o.view('session').total, held.dealt[1] + 1, 'saved by an older version: it goes on'); go(o, 'run 10', 1); assert.equal(o.view('session').total, 1);
+});
+
+await test('"New session": the fight under way is in the session that ended, as far as it came; another zone or party ends one too; one with no damage does not take its place', () => {
+    const x = rig({ auto: true }); x.fight([1, 2]); x.wait(1000); x.hit(0, 100); x.wait(3000); x.fight([1, 2]); x.wait(3000); x.hit(1, 30); x.m.newSession(x.s.t, null);
+    assert.deepEqual([x.view('last').total, x.view('last').fights, x.view('last').ms], [130, 2, 7000]); assert.equal(x.view('session'), null); assert.equal(x.view('fight').total, 30, 'this fight goes on'); x.wait(1000); x.hit(0, 9); assert.equal(x.view('last').total, 130); assert.equal(x.view('fight').total, 39);
+    x.wait(3000); x.fight([1, 2]); x.wait(1000); x.m.newSession(x.s.t); assert.equal(x.view('last').total, 130, 'no damage yet: the one before stays');
+    x.wait(3000); x.fight([1, 2]); x.wait(1000); x.hit(0, 4); x.wait(1000); x.fight([2, 1, 3]); assert.deepEqual(dealt(x.view('last')), { P1: 4, P2: 0 }, 'another party'); x.hit(2, 8); x.place.v = 'zone-b'; x.wait(1000); x.fight([2, 1, 3]); assert.deepEqual(dealt(x.view('last')), { P2: 0, P1: 0, P3: 8 }, 'another zone, in party order');
+    x.m.clear(); assert.equal(x.view('last'), null); assert.equal(x.store.last1, null, 'cleared with the recording');
+    for (const bad of [5, {}, { v: 1 }]) assert.equal(rig({ store: { last1: bad } }).m.hasLast(), false, 'a damaged one is not shown');
+});
+
+await test('what was eaten: counted for each player, a day over the time since it is known; saved with the session', () => {
+    const x = rig({ auto: true }), cake = (n, k) => ({ players: battle(0, [1, 2]).players.map((p, i) => (i ? p : { ...p, combatConsumables: [{ itemHrid: '/items/cake', count: n, availableTime: new Date(1.7e12 + k * 6e4).toISOString() }] })) });
+    x.fight([1, 2], 0, cake(50, 0)); x.wait(1000); x.hit(0, 1); x.wait(9000); x.fight([1, 2], 0, cake(49, 1)); x.wait(1000); x.hit(0, 1); x.wait(9000); x.fight([1, 2], 0, cake(48, 2)); x.wait(1000);
+    const d = x.view('session', '1').detail; assert.deepEqual(d.food, ['/items/cake']); assert.equal(d.ate.length, 1); assert.equal(d.ate[0].n, 2); near(d.ate[0].day, 2 * 86400 / (x.view('session').ms / 1000)); assert.deepEqual(x.view('session', '2').detail.ate, []);
+    const held = plain(x.store[1]); delete held.ate; delete held.ateFrom; const before = held.ms, y = rig({ store: { 1: held }, t: x.s.t }); y.s.id = 9; y.fight([1, 2], 0, cake(48, 2)); y.wait(10000); y.hit(0, 1); y.fight([1, 2], 0, cake(47, 3)); y.wait(0);
+    near(y.view('session', '1').detail.ate[0].day, 86400 / ((y.view('session').ms - before) / 1000));
+});
+
 await test('a player who changes place in the party keeps their own damage', () => {
     const x = rig();
     x.fight([1, 2]); x.wait(1000); x.hit(1, 70); x.wait(3000);
@@ -302,7 +336,8 @@ await test('a full session: each list stops at ' + PANEL.NAMES + ' names, the re
     const ids = [1000001, 1000002, 1000003, 1000004, 1000005], names = (kind) => [...Array.from({ length: PANEL.NAMES }, (_, i) => '/' + kind + '/a_rather_long_name_of_it_' + (10 + i)), ''], v = 1234567.1234567;
     const all = (of) => Object.fromEntries(ids.map((id) => [id, of(id)])), list = (kind, x) => Object.fromEntries(names(kind).map((k) => [k, x]));
     const full = { v: 1, party: ids.join(), place: 'zone-a', ms: 9e8, fights: 50000, other: v, dealt: all(() => 25 * v), by: all(() => list('abilities', [v, 1234567, 1234567, 1234567])), foe: all(() => list('monsters', [v])),
-        got: all((id) => Object.fromEntries([...ids.filter((x) => x !== id), ''].map((g) => [g, list('abilities', [v / 1000, v / 1000])]))), line: { step: 15000, pts: Array.from({ length: PANEL.POINTS }, () => [15e6, ...ids.map(() => 25 * v / PANEL.POINTS), ...ids.map(() => 25 * v / PANEL.POINTS)]) } }; // dealt and credited per point
+        got: all((id) => Object.fromEntries([...ids.filter((x) => x !== id), ''].map((g) => [g, list('abilities', [v / 1000, v / 1000])]))), gain: all(() => list('abilities', [v, v])), gainFrom: 0, ate: all(() => list('items', [1234567])), ateFrom: 0, food: names('items').slice(0, 6), players: ids.map((id) => [id + '', 'A_long_player_name']), run: '2026-01-01T00:00:00.000000Z', end: 1.7e12,
+        split: { total: v, own: 0.7654321, base: v, parts: Array.from({ length: 60 }, (_, i) => ({ buff: { id: '/buff_uniques/a_rather_long_name_' + i, type: '/buff_types/a_rather_long_name', r: 0.1234567, f: 1.234567, drink: true, item: '/items/a_rather_long_name_of_it' }, steps: [v, v] })), regen: { base: [0.1234567, 0.1234567], parts: Array.from({ length: 20 }, (_, i) => ({ item: { slot: 'two_hand', hrid: '/items/a_rather_long_name_of_it', level: i }, of: [0.1234567, 0.1234567] })) } }, line: { step: 15000, pts: Array.from({ length: PANEL.POINTS }, () => [15e6, ...ids.map(() => 25 * v / PANEL.POINTS), ...ids.map(() => 25 * v / PANEL.POINTS)]) } }; // dealt and credited per point
     const size = (s) => JSON.stringify(s).length, x = rig({ store: { 1: plain(full) } });
     x.fight(ids); x.wait(20000); x.hit(0, 700);
     const d = x.view('session', '1000001').detail;
@@ -417,7 +452,7 @@ await test('on at first; an error inside the panel turns it off, and the recordi
     const none = play('none'), broken = play('broken'), off = play('broken', true);
     assert.equal(JSON.parse(none.file).length, 3);
     assert.equal(broken.file, none.file); assert.equal(off.file, none.file);
-    assert.deepEqual(none.errors, []); assert.deepEqual(off.errors, []);
+    assert.deepEqual(none.errors, []); assert.deepEqual(off.errors, []); assert.equal(none.tab.set('Start a new session'), true, 'a restart of combat starts a session: on at first');
     assert.equal(broken.errors.length, 1, 'one line in the console, then silence: ' + broken.errors); assert.match(broken.errors[0], /damage panel/i);
     assert.deepEqual(sessions(off.store), {}, 'switched off: the panel keeps nothing');
 });

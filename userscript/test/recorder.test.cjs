@@ -441,11 +441,12 @@ test('persistence round trip, clear, and the caps drop the oldest rows', () => {
     assert.equal(r.state.encounters[2].battleId, 15);
 });
 
-test('the recorder and the sink have no network or storage calls of their own; the only request goes to a local helper', () => {
+test("the recorder and the sink have no network or storage calls of their own; the only requests go to a local helper and, with nothing sent, to the game's own price file", () => {
     const src = fs.readFileSync(path.join(ROOT, 'userscript', 'mwics-exporter.user.js'), 'utf8');
     const pure = src.slice(src.indexOf('==/UserScript=='), src.indexOf("if (typeof module !== 'undefined' && module.exports)"));
     for (const bad of ['fetch(', 'XMLHttpRequest', '.send(', 'GM_', 'sendBeacon', 'WebSocket']) assert.ok(!pure.includes(bad), 'module part: ' + bad);
-    for (const bad of ['fetch(', 'XMLHttpRequest', '.send(', 'sendBeacon', 'new WebSocket']) assert.ok(!src.includes(bad), bad);
+    for (const bad of ['XMLHttpRequest', '.send(', 'sendBeacon', 'new WebSocket']) assert.ok(!src.includes(bad), bad);
+    assert.deepEqual(src.match(/fetch\([^)]*\)/g), ['fetch(MARKET_FILE, { credentials: \'omit\' })'], 'the one read: no body, no cookie'); assert.deepEqual(src.match(/MARKET_FILE = '[^']*'/g), ["MARKET_FILE = '/game_data/marketplace.json'"]);
     assert.equal((src.match(/GM_xmlhttpRequest\(/g) || []).length, 1, 'one request call (helperCall), used by the combat POST and the token GET, both to the helper address');
     assert.deepEqual(src.match(/url: helperUrl\(\) \+ '[^']+'/g), ["url: helperUrl() + '/v1/combat'", "url: helperUrl() + '/token'"]);
     assert.deepEqual(src.match(/^\/\/ @connect\s+\S+/gm).map((l) => l.split(/\s+/).pop()), ['127.0.0.1', 'localhost']);
