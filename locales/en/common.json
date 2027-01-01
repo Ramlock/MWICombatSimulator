@@ -272,6 +272,7 @@
         "noCoinHeld": "Tracker: no Coin held",
         "levers": "What to search",
         "lever": {
+            "charms": {"name":"Charms","desc":"another charm, or a higher level of the one you wear: judged by the levels its XP brings, day by day, and as far as it pays back"},
             "places": {
                 "name": "Places",
                 "desc": "One run over many planets and tiers: a first look at every ticked place, the full search at the best one (the home place), then a second look at the others on top of that result: only the {{n}} best of them are searched, each while it can still win. The rest keep their look and a Search anyway button. It runs in the runner and goes on with this window closed."
@@ -389,6 +390,8 @@
             "partHalving": "Narrowing down, round {{n}}",
             "partStep": "Change {{n}}",
             "partConfirmation": "Final check of the whole set",
+            "partCharms": "Charms",
+            "partCharmsTip": "What one level of each skill is worth a day, then the charm that earns the most by your payback limit.",
             "partBase": "Your setup as it is, last measurement",
             "partBaseTip": "No change was picked. Longer runs of your setup as it is now give a precise profit figure; no change is tried any more.",
             "optionsLeft": "{{n}} options left",
@@ -622,6 +625,10 @@
             "leftOutPaybackOne": "1 over the payback limit",
             "leftOutBudget": "{{n}} over budget",
             "leftOutBudgetOne": "1 over budget",
+            "leftOutCharms": "{{n}} charms left out",
+            "leftOutCharmsOne": "1 charm left out",
+            "charmsNotTaken": "Charms left out",
+            "charmsNotTakenNote": "({{n}} charms, the best one of each skill: the levels ahead or behind are those after {{days}})",
             "leftOutNotBest": "{{n}} not best in slot",
             "leftOutNotBestOne": "1 not best in slot",
             "notBestInSlot": "Not best in slot",
@@ -711,6 +718,7 @@
             "stepTip": "Ability loadout: bought before the race's pick, which paid back in {{versus}}. Measured once against the setup after foods and drinks, not on top of the steps before it.",
             "stepTipAlone": "Ability loadout: bought because no change in the race paid back sooner. Measured once against the setup after foods and drinks, not on top of the steps before it."
         },
+        "charms": {"skillTip":"{{gain}} a day per level ({{low}} to {{high}})","stepTip":"A charm gains nothing on the day it is bought: it earns by the levels its XP brings. The levels shown are those ahead or behind the charm worn now, after {{days}}.","stepRange":"Its payback day was measured at those levels on fresh runs: between {{low}} and {{high}}.","never":"never","levelStart":"Each skill is counted from the beginning of its level.","reason":{"better":"another earns more","betterTip":"It pays back, but another charm earns more by {{days}}.","noPayback":"pays back too slowly","noPaybackTip":"The levels it brings do not pay for it, or for the levels lost, within {{days}}.","unsettled":"unsure","unsettledTip":"On fresh runs its gain was not sure enough.","overBudget":"over budget","overBudgetTip":"Its cost is above what the player's budget had left.","stepLimit":"step limit","stepLimitTip":"The plan reached its most steps first.","slotTaken":"slot taken","slotTakenTip":"Another charm was bought."}},
         "books": { "notEven": "gain stops between {{from}} and {{to}}", "notEvenTip": "Not even: each level up to {{from}} adds about the same gain, and the gain stops somewhere between levels {{from}} and {{to}}; nothing past {{from}} is bought.", "assumed": "evenness assumed", "assumedTip": "The gain is about the size of its error, so the check that each level adds the same gain could not have failed: it is assumed.", "upTo": "up to {{n}}", "upToTip": "The levels bought are those that pay back even at the low end of the measured gain; at its high end they would reach level {{n}}.", "stepTip": "Ability books: bought before the race's pick, which paid back in {{versus}}. Measured once against the setup after foods and drinks, not on top of the steps before it.", "stepTipAlone": "Ability books: bought because no change in the race paid back sooner. Measured once against the setup after foods and drinks, not on top of the steps before it.", "reason": { "unsettled": "unsure", "unsettledTip": "Not one level is sure to pay back: the measured gain's range still leaves it open.", "noPayback": "pays back too slowly", "noPaybackTip": "Not one level pays back within {{days}}.", "slotTaken": "slot taken", "slotTakenTip": "Another change to this ability or its slot was bought.", "overBudget": "over budget", "overBudgetTip": "Its cost is above what the player's budget had left.", "stepLimit": "step limit", "stepLimitTip": "The plan reached its most steps first.", "castsUnknown": "not measured", "castsUnknownTip": "Its casts a day are unknown (runs recorded before they were counted), so its levels were not measured." } },
         "col": {
             "player": "Player",

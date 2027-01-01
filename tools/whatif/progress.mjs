@@ -13,18 +13,19 @@
 // With plan.loadouts (how many characters have their ability loadout searched) each one has its rows after the foods and drinks: 'loadout-sets', then
 // 'loadout-specials' (a tank only, so it is there once it runs), 'loadout-orders'; after every character's, with plan.loadoutFinal (the profit goal), 'loadout-final' of each (its best
 // ones at the character's real levels, with books): the order core.mjs runs them in; index = the character's place among them, from 1.
+// With plan.charms (the charms stage runs) its row 'charms' follows them, before the screen.
 // A row whose winner is under its pick check carries checking, checkWhat ({ player, desc }), checkWho (foods and drinks: { index, of }), checkDone / checkPlanned;
 // a row whose winner a check left out carries failed ([{ stage, player, desc, seeds, gainPerUser, sePerUser, buyerNet?, buyerNetSe? }], in order); a race row carries
 // candidates (all of the stage's candidates, the bar's total), back (progress.stageBack: the changes a winner left out by its check brought back into the race), lastLook (progress.stageLastLook: the far jumps of houses and shrines this stage measured once more before the search ends; 0 = none) and, while a resumed round runs, kept ({ kept, total }: its runs the record held).
 // The 'base' row (stage 'base') is there only once it runs: a search whose first race picked nothing measures the setup as it is on longer runs.
-// A part: { kind: 'foods'|'drinks'|'screen'|'halving'|'steps'|'step'|'moreSteps'|'base'|'confirmation', index, state: 'waiting'|'running'|
+// A part: { kind: 'foods'|'drinks'|'screen'|'halving'|'charms'|'steps'|'step'|'moreSteps'|'base'|'confirmation', index, state: 'waiting'|'running'|
 // 'done'|'skipped' (the part never started and will not: the search is finished, or has gone past it), runsPlanned, runsDone, runsUpTo (waiting halving), candidatesLeft, etaSeconds, maxSteps ('steps'),
 // stepsLeft ('moreSteps'), and on a part of a race stage: round, phase ('search', the one phase of a round), contending, paused, dropped, simHours
 // (the stage's counters: runs and simHours are cumulative over the stage, dropped never falls; contending and paused are the last finished
 // round's and may rise and fall, so the window shows them as numbers). A part with a round has no bar: a race stage has no known total. }. A stop leaves the running part running: the rows stay as they were.
 
 export function createParts(plan) {
-    const { stages, keep = [], maxSteps, kinds = [], loadouts = 0, loadoutPlayers = [], loadoutFinal = false, loadoutParty = false, had = () => ({ runs: 0, hours: 0 }) } = plan; const noFinals = new Set(); // had(stage): the runs a stage has made (stageruns.mjs), those from before a stop too; // loadoutParty: a dungeon (loadoutparty.mjs), whose auras come first and whose second pass and final check are of the whole party
+    const { stages, keep = [], maxSteps, kinds = [], loadouts = 0, loadoutPlayers = [], loadoutFinal = false, loadoutParty = false, charms = false, had = () => ({ runs: 0, hours: 0 }) } = plan; const noFinals = new Set(); // had(stage): the runs a stage has made (stageruns.mjs), those from before a stop too; // loadoutParty: a dungeon (loadoutparty.mjs), whose auras come first and whose second pass and final check are of the whole party
     // Pool entering each stage: the screen gets every candidate, each halving at most the survivors of the one before. A cut keeps
     // "keep" free AND "keep" paid candidates, so up to twice "keep" enter the next stage. Unknown until setCandidates (the rest of the
     // search is built on the foods and drinks Stages F and D choose).
@@ -53,7 +54,7 @@ export function createParts(plan) {
         if (m) return { kind: 'halving', index: Number(m[1]) };
         m = /^greedy step (\d+)$/.exec(stage);
         if (m) return { kind: 'step', index: Number(m[1]) };
-        if (stage === 'confirmation' || stage === 'base') return { kind: stage, index: 0 };
+        if (stage === 'confirmation' || stage === 'base' || stage === 'charms') return { kind: stage, index: 0 };
         return null;
     };
     // A bar never goes back: the highest part of `full` it has shown.
@@ -132,6 +133,7 @@ export function createParts(plan) {
                 const kept = progress.loadoutKept?.[`${kind.replace('-', ' ')} ${i}`], who = { ...(loadoutPlayers[i - 1] && kind !== 'loadout-auras' && kind !== 'loadout-party' ? { player: loadoutPlayers[i - 1] } : {}), ...(loadoutParty ? { party: true } : {}), ...(kept ? { goOn: kept.kept, of: kept.of } : {}) };
                 if (r || !['loadout-specials', 'loadout-again'].includes(kind)) out.push(r ? { ...r, ...who } : { ...who, kind, index: i, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null, ...hadBefore(kind, i) });
             }
+            if (charms) { const r = rows.find((x) => x.kind === 'charms'); out.push(r ? { ...r } : { kind: 'charms', index: 0, state: 'waiting', runsPlanned: 0, runsDone: 0, candidatesLeft: null, etaSeconds: null, ...hadBefore('charms', 0) }); }
             for (let si = 0; si < stages.length; si++) {
                 const kind = si === 0 ? 'screen' : 'halving';
                 const r = rows.find((x) => x.kind === kind && x.index === si);

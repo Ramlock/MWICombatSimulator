@@ -73,7 +73,7 @@ export const charmChange = ({ cost, now, then, xp, gains }) => ({
 // - row: the charm to buy (null: none), with `check` for confirmCharm kept apart from it
 // - again(affordable): { row, check } chosen once more among those that fit, from the gains already measured (no runs), when the budget left no longer pays for `row`; null: none fits
 // - others: one row per skill, its best charm that is not taken, with `notTaken` (better, noPayback, overBudget)
-// - gains: by skill { perLevel, low, high, mark, knee, seeds, hours, states, xp, perHour }: what a level of it is worth a day (any other change that brings XP reads it)
+// - gains: by skill { perLevel, low, high, mark, knee, stop ('real' or 'false': a gain that seemed to stop, by the look past it), seeds, hours, states, xp, perHour }: what a level of it is worth a day (any other change that brings XP reads it)
 export async function charmsForPlayer({ player, setup, cands, per, xpNow = null, limit, measure, firstHours, fullHours, margin = 2, max = undefined, affordable = () => true }) {
     const none = { row: null, check: null, again: () => null, others: [], gains: {} };
     if (!cands.length) return none;
@@ -117,8 +117,16 @@ export async function charmsForPlayer({ player, setup, cands, per, xpNow = null,
             },
         });
         if (r === null) return null;
-        const last = r.steps.at(-1).levels;
-        return { perLevel: r.perLevel, low: r.perLevelLow, high: r.perLevelHigh, mark: r.mark, knee: r.knee ? from + r.knee.from : undefined, kneeTo: r.knee ? from + r.knee.to : undefined, last, seeds: r.seeds, hours: r.hours, states: r.runs.length };
+        const last = r.steps.at(-1).levels, top = Math.min(MAX_LEVEL - from, Math.max(0, ...[null, ...cands].map((c) => reach(c, s)))), stop = r.knee && top > r.knee.from ? at.get(r.knee.from) : null;
+        // The gain seems to stop: believed only after one look past it, at the level a charm takes the skill to by the limit. Gains come in steps, and two steps apart read as a
+        // stop. More gain there than at the stop, by more than the error of the two: no stop, and a level is worth that gain over those levels.
+        if (stop) {
+            const got = await measure([{ op: 'level', player, skill: s, delta: top }], r.seeds, r.hours);
+            if (got === null) return null;
+            const seeds = Object.keys(got.samples).filter((x) => x in stop), more = seeds.map((x) => got.samples[x] - stop[x]), past = seeds.map((x) => got.samples[x] / top), e = errorsAt(margin, seeds.length - 1);
+            if (mean(more) > e * errorOf(more)) return { perLevel: mean(past), low: mean(past) - e * errorOf(past), high: mean(past) + e * errorOf(past), mark: 'even', stop: 'false', stopAt: from + r.knee.from, last: top, seeds: r.seeds, hours: r.hours, states: r.runs.length + 1 };
+        }
+        return { perLevel: r.perLevel, low: r.perLevelLow, high: r.perLevelHigh, mark: r.mark, knee: r.knee ? from + r.knee.from : undefined, kneeTo: r.knee ? from + r.knee.to : undefined, last, seeds: r.seeds, hours: r.hours, states: r.runs.length + (stop ? 1 : 0), ...(r.knee ? { stop: 'real' } : {}) };
     };
     const passOf = async (others, was) => {
         const got = await Promise.all(skills.map((s) => measureSkill(s, others, was)));

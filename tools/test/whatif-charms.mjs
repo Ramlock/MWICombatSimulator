@@ -108,6 +108,10 @@ const bestBy = (worth, days, knee) => cands.map((c) => ({ c, sum: sumOf(c, worth
     check(worn.row?.skill === 'stamina' && per(worn.row).stamina > per(null).stamina, 'the worn charm trains the skill that pays: a better one for the same skill', JSON.stringify(worn.row?.item));
     const flat = { melee: 300000 }, knee = { melee: 3 }, k = await stage({ worth: flat, knee, noise: 5000 });
     check(k.gains.melee.mark === 'notEven' && k.gains.melee.knee === 80 && near(k.row.sum, sumOf(k.row, Object.fromEntries(Object.entries(k.gains).map(([s, x]) => [s, x.perLevel])), 365, { melee: 10 }), 0.05), 'a gain that stops (at +3, seen as flat from +10 on) is not counted past there', JSON.stringify([k.row?.sum, k.gains.melee]));
+    check(k.gains.melee.stop === 'real', 'a gain that stops: no more of it at the level the charm reaches either');
+    // A gain in steps: nothing between +15 and +25, then on. Two steps of the measuring read it as a stop; the look past it says it is none.
+    const stairs = (d) => (d <= 15 ? d : Math.max(15, d - 10)), step = fake({ worth: {}, noise: 5000 }), s = await stage({ measure: async (ops, k2, h) => { const r = await step(ops, k2, h), add = ops.filter((o) => o.skill === 'melee').reduce((a, o) => a + 300000 * stairs(o.delta), 0); return { ...r, samples: Object.fromEntries(Object.entries(r.samples).map(([i, x]) => [i, x + add])) }; } });
+    check(s.gains.melee.stop === 'false' && s.gains.melee.knee === undefined && s.gains.melee.perLevel > 150000 && s.row?.skill === 'melee', 'a gain in steps is not taken for one that stops', JSON.stringify(s.gains.melee));
     check(await stage({ worth: flat, measure: async () => null }) === null, 'a stop ends the stage');
 }
 

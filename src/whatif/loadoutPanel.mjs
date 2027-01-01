@@ -16,6 +16,7 @@ const REPLACED = ['abilities', 'order', 'books'];
 // at: { goal, planet, dungeon (whether the place is one) }.
 export function leverShown(id, { goal, planet, dungeon }) {
     const here = !!dungeon || (goal === 'profit' && !!planet);
+    if (id === 'charms') return goal === 'profit'; // (judged by payback; an XP goal has its charms in the gear it races)
     return id === 'loadout' ? here : !(here && REPLACED.includes(id));
 }
 // The searched players the notice above Start names while this box shows: ticked, those with no list of learned abilities (their costs are upper figures).

@@ -34,6 +34,7 @@ export const LEVERS = [
     { id: 'houses', def: true },
     { id: 'abilitylevels', def: BOOK_BOXES_TICKED },
     { id: 'books', def: BOOK_BOXES_TICKED },
+    { id: 'charms', def: true }, // another charm, or a higher level of the worn one, by the levels its XP brings (tools/whatif/charms.mjs); profit only (loadoutPanel.mjs leverShown)
     { id: 'shrines', def: true }, // guild shrines, capped by the guild's shrine level field (shrineCap)
 ];
 
@@ -405,7 +406,7 @@ const plural = (t, key, n, params) => t(Number(n) === 1 ? key + 'One' : key, par
 // A part's key (the buttons' data-whatif-part, and the pressed button main.js keeps): the same part keeps the same key across polls.
 export const partKey = (r) => r.kind + ':' + (r.index ?? 0);
 // The stage name a part's round records go by (tools/whatif/core.mjs), or null for a row that is no part of its own.
-export const partStage = (r) => (r.kind === 'step' ? `greedy step ${r.index}` : ['foods', 'drinks', 'screen', 'base', 'confirmation'].includes(r.kind) ? r.kind : isLoadoutPart(r) ? `${r.kind.replace('-', ' ')} ${r.index}` : null);
+export const partStage = (r) => (r.kind === 'step' ? `greedy step ${r.index}` : ['foods', 'drinks', 'charms', 'screen', 'base', 'confirmation'].includes(r.kind) ? r.kind : isLoadoutPart(r) ? `${r.kind.replace('-', ' ')} ${r.index}` : null);
 // A race over budget groups ('<stage> groups') belongs to its stage.
 export const ownStage = (stage) => String(stage).replace(/ groups$/, '');
 // The part of a running search that the charts, the list and the chips are of (the one place that decides it): the one whose picks are checked, else the one that runs, else (between two
@@ -419,7 +420,7 @@ export function partOnShow(status) {
 // The round record the list and the chips draw: `round`, or null when it is another part's than the one on show.
 export const roundOnShow = (round, part) => (round && part && ownStage(round.stage) !== part.stage ? null : round);
 // The line in the list's place while the part on show runs and has no record yet; '' for any other.
-export const renderNoRound = (part, t) => (part && part.stage !== null && part.row.state === 'running' ? `<div class="small whatif-dim" data-no-round="${esc(part.stage)}"><b>${esc(rowLabel(part.row, t))}</b> · ${esc(t(['base', 'confirmation', 'loadout-party'].includes(part.row.kind) ? 'rows.atEnd' : 'chart.noFigures'))}</div>` : '');
+export const renderNoRound = (part, t) => (part && part.stage !== null && part.row.state === 'running' ? `<div class="small whatif-dim" data-no-round="${esc(part.stage)}"><b>${esc(rowLabel(part.row, t))}</b> · ${esc(t(['base', 'charms', 'confirmation', 'loadout-party'].includes(part.row.kind) ? 'rows.atEnd' : 'chart.noFigures'))}</div>` : '');
 // The button that opens and closes a row's own chart and list, for the keyboard and as the sign that the row can be clicked; '' for a row with nothing to open.
 function rowOpener(r, label, charts, t) {
     const stage = partStage(r);
@@ -448,13 +449,14 @@ export function stageLabel(stage, t, players = null) {
     const s = String(stage), step = /^greedy step (\d+)$/.exec(s), groups = /^(.+) groups$/.exec(s);
     // A set that did not fit the budgets races its budget groups as a race of its own ('screen groups', 'greedy step N groups').
     if (groups) return t('chart.groupsStage', { stage: stageLabel(groups[1], t) });
-    return s === 'foods' ? t('progress.partFoods') : s === 'drinks' ? t('progress.partDrinks') : s === 'screen' ? t('progress.partScreen') : step ? stepLabel(t, step[1]) : s;
+    return s === 'foods' ? t('progress.partFoods') : s === 'drinks' ? t('progress.partDrinks') : s === 'charms' ? t('progress.partCharms') : s === 'screen' ? t('progress.partScreen') : step ? stepLabel(t, step[1]) : s;
 }
 // A progress row's name.
 export function rowLabel(r, t) {
     return isLoadoutPart(r) ? partLabel(r, t)
         : r.kind === 'foods' ? t('progress.partFoods')
         : r.kind === 'drinks' ? t('progress.partDrinks')
+        : r.kind === 'charms' ? t('progress.partCharms')
         : r.kind === 'screen' ? t('progress.partScreen')
         : r.kind === 'halving' ? t('progress.partHalving', { n: r.index })
         : r.kind === 'steps' ? t('progress.partStepsShort')
@@ -481,6 +483,8 @@ const bookMarks = (b, t) => (!b ? '' : [
     b.mark === 'assumed' ? chip(esc(t('books.assumed')), '', esc(t('books.assumedTip'))) : '',
     b.upTo > b.to ? chip(esc(t('books.upTo', { n: b.upTo })), '', esc(t('books.upToTip', { n: b.upTo }))) : '',
 ].filter(Boolean).map((h) => ' ' + h).join(''));
+// A charm row's marks: for each skill it moves, the whole levels ahead (or behind) by the end of the days looked at, what one is worth a day on hover.
+const charmMarks = (r, t, names) => (r.skills || []).filter((s) => s.ahead).map((s) => ' ' + chip(esc(`${names?.get('skillNames', s.skill) ?? s.skill} ${s.ahead > 0 ? '+' : '−'}${Math.abs(s.ahead)}`), '', plainOf(fill(t, 'charms.skillTip', { gain: num(s.perLevel), low: num(s.low), high: num(s.high) })))).join('');
 const fig = (k, v) => `<span class="whatif-fig"><span class="whatif-fig-k">${esc(k)}</span> <span class="whatif-fig-v">${v}</span></span>`;
 const arrowOne = (html) => html.replace(/^(.*?)\s*(?:-&gt;|→)\s*(.*)$/, '<span class="whatif-from">$1</span><span class="whatif-arrow">→</span><span class="whatif-to">$2</span>');
 const ARROW = /-&gt;|→/g;
@@ -515,7 +519,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         const r = (row.state === 'running' || row.checking || row.toCheck) && !live ? { ...row, state: 'halted', checking: false } : row;
         const label = rowLabel(r, t);
         // A long stage name is a short label; its sentence (the step limit, when the final check runs) is the label's help mark.
-        const labelTip = r.kind === 'steps' ? t('progress.partSteps', { n: r.maxSteps }) : r.kind === 'base' ? t('progress.partBaseTip') : r.kind === 'confirmation' && r.state === 'waiting' ? t('progress.partConfirmationWaiting') : partTip(r, t);
+        const labelTip = r.kind === 'steps' ? t('progress.partSteps', { n: r.maxSteps }) : r.kind === 'base' ? t('progress.partBaseTip') : r.kind === 'charms' ? t('progress.partCharmsTip') : r.kind === 'confirmation' && r.state === 'waiting' ? t('progress.partConfirmationWaiting') : partTip(r, t);
         const rounded = r.round !== undefined && r.round !== null && r.state !== 'waiting';
         const race = rounded && r.state === 'running';
         // The row's winner under its check (one code flow for every kind of row): the row reads "Checking the winner", the Details cell names the change and
@@ -527,7 +531,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
             text = r.checking ? (r.checkWho ? fill(t, 'progress.checkingWinnerOf', { n: num(r.checkWho.index), of: num(r.checkWho.of), runs: checkRuns }) : fill(t, 'progress.checkingWinnerTip', { runs: checkRuns })) : '';
             cls = r.checking ? 'running' : 'done';
         }
-        else if (r.state === 'skipped') { text = esc(t(r.kind === 'confirmation' ? 'progress.skippedNoStep' : isLoadoutPart(r) ? 'progress.skippedPast' : 'progress.skippedNoPick')); cls = 'skipped'; }
+        else if (r.state === 'skipped') { text = esc(t(r.kind === 'confirmation' ? 'progress.skippedNoStep' : isLoadoutPart(r) || r.kind === 'charms' ? 'progress.skippedPast' : 'progress.skippedNoPick')); cls = 'skipped'; }
         else if (r.state === 'halted') cls = 'halted';
         else {
             if (!rounded && r.etaSeconds !== null && r.etaSeconds !== undefined) text = esc(t('progress.timeLeft', { time: duration(r.etaSeconds) }));
@@ -1124,6 +1128,7 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     const topChips = [];
     if (running) topChips.push(`<span class="whatif-running">${chip(esc(t(running === 'stopped' ? 'progress.st.halted' : 'result.soFar')), running === 'stopped' ? 'whatif-st-halted' : 'whatif-st-running', esc(t(running === 'stopped' ? 'result.stoppedMark' : 'result.running')))}</span>`);
     const known = [...new Set([...Object.keys(result.budgets || {}), ...(result.setups || []).map((x) => x.name)])];
+    const limitText = payLimitText(result, t);
     const shown = (row) => arrowed(esc(localizeDesc(row.desc, names, row.player ? [row.player, ...known] : known, row.player)));
     // Goal and zone show once, in the summary bar over the result (or in the open setup form); the result's own row keeps the base profit.
     const base = zoneBase(result);
@@ -1167,7 +1172,9 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // A step the merge bought from the ability-book rows (s.book; tools/whatif/core.mjs bookPool): its marks, and on hover how it was bought (before
         // the race's pick, whose payback it beat: s.versus) and that it was measured once against the start, not on top of the steps before it.
         // An ability loadout's step (s.loadout) was bought the same way.
-        const bookStep = (s) => (s.book || s.loadout ? bookMarks(s.book, t) + help(esc(t((s.book ? 'books.' : 'loadout.') + (s.versus != null ? 'stepTip' : 'stepTipAlone'), { versus: paybackText(s.versus, t, true) }))) : '');
+        // A charm's step (kind 'charm'): the levels it brings, and on hover how its payback day was measured.
+        const charmStep = (s) => charmMarks(s.book, t, names) + help(esc(t('charms.stepTip', { days: limitText }) + (Number.isFinite(s.book.paybackLow) && s.payback > 0 ? ' ' + t('charms.stepRange', { low: paybackText(s.book.paybackLow, t, true), high: Number.isFinite(s.book.paybackHigh) ? paybackText(s.book.paybackHigh, t, true) : t('charms.never') }) : '') + (s.book.levelStart ? ' ' + t('charms.levelStart') : '')));
+        const bookStep = (s) => (s.kind === 'charm' && s.book ? charmStep(s) : s.book || s.loadout ? bookMarks(s.book, t) + help(esc(t((s.book ? 'books.' : 'loadout.') + (s.versus != null ? 'stepTip' : 'stepTipAlone'), { versus: paybackText(s.versus, t, true) }))) : '');
         // One purchase per slot: a row that took several steps of the search says which, and that its gain is their sum until it is measured again.
         const mergedNote = (s) => (s.mergedFrom?.length > 1 ? help(esc(t('result.mergedTip', { steps: s.mergedFrom.join(', ') }) + (s.pending ? ' ' + t('result.pendingTip') : ''))) : s.pending ? help(esc(t('result.pendingTip'))) : '');
         const stepRow = (s, i) => {
@@ -1236,11 +1243,12 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
     // (No chip for the changes with no known cost: their list under See details says it.)
     // notBestInSlot: the enhancement steps the best-in-slot rule never offered (tools/whatif/bestinslot.mjs, result.json notBestInSlot).
     // The Payback limit the search applied: the user's, or with none the 5-year horizon ("no limit" is a cap of 5 years).
-    const limitText = payLimitText(result, t);
     // The ability-book rows the plan did not buy (each with its reason, result.books[].notTaken) and those not judged (result.booksApart: casts a day unknown).
     const booksNotTaken = [...(result.books || []).filter((r) => r.notTaken), ...(result.booksApart || []).map((r) => ({ ...r, notTaken: 'castsUnknown' }))];
-    const listOf = (k) => (k === 'booksNotTaken' ? booksNotTaken : result[k] || []);
-    const leftOut = [['overPayback', 'leftOutPayback', 'whatIfOverPayback', { days: limitText }], ['overBudget', 'leftOutBudget', 'whatIfOverBudget', {}], ['booksNotTaken', 'leftOutBooks', 'whatIfBooksNotTaken', {}], ['notBestInSlot', 'leftOutNotBest', 'whatIfNotBestInSlot', {}]]
+    // The charms not in the plan: one per skill, its best (result.charmsApart), and one the plan could not take (result.charms), each with its reason.
+    const charmsNotTaken = [...(result.charms || []), ...(result.charmsApart || [])].filter((r) => r.notTaken);
+    const listOf = (k) => (k === 'booksNotTaken' ? booksNotTaken : k === 'charmsNotTaken' ? charmsNotTaken : result[k] || []);
+    const leftOut = [['overPayback', 'leftOutPayback', 'whatIfOverPayback', { days: limitText }], ['overBudget', 'leftOutBudget', 'whatIfOverBudget', {}], ['booksNotTaken', 'leftOutBooks', 'whatIfBooksNotTaken', {}], ['charmsNotTaken', 'leftOutCharms', 'whatIfCharmsNotTaken', { days: limitText }], ['notBestInSlot', 'leftOutNotBest', 'whatIfNotBestInSlot', {}]]
         .filter(([k]) => listOf(k).length).map(([k, key, id, p]) => { const n = listOf(k).length; return `<button type="button" class="whatif-chip whatif-chip-warn" data-left-out="${k}" data-whatif-more="${id} whatIfDetails" title="${esc(t('result.' + k + 'Note', { n, ...p }))}">${esc(plural(t, 'result.' + key, n, { n }))}</button>`; });
     const under = answer.length ? [...leftOut, pricesChip].filter(Boolean) : [];
     if (!answer.length) topChips.push(...leftOut, ...(pricesChip ? [pricesChip] : []));
@@ -1302,6 +1310,10 @@ export function renderResult(result, t, now = Date.now(), names = null, running 
         // The ability-book rows not bought: each with its levels' marks, its cost, its payback and why it was not taken (the reason's sentence on hover).
         const why = (r) => `<span data-not-taken="${esc(r.notTaken)}">${chip(esc(t('books.reason.' + r.notTaken)), '', esc(t('books.reason.' + r.notTaken + 'Tip', { days: limitText })))}</span>`;
         D.push(closedList('booksNotTaken', 'whatIfBooksNotTaken', booksNotTaken.map((r) => `<tr>${td(esc(r.player))}${td(shown(r) + bookMarks(r, t))}${td(r.cost > 0 ? costCell(r) : '—', true)}${td(paybackCell({ ...r, cost: r.cost > 0 ? r.cost : null }, t), true)}${td(why(r))}</tr>`), {}, t, [H.player, H.change, H.cost, H.payback, [t('result.endingCol')]]));
+    }
+    if (charmsNotTaken.length) {
+        const why = (r) => `<span data-not-taken="${esc(r.notTaken)}">${chip(esc(t('charms.reason.' + r.notTaken)), '', esc(t('charms.reason.' + r.notTaken + 'Tip', { days: limitText })))}</span>`;
+        D.push(closedList('charmsNotTaken', 'whatIfCharmsNotTaken', charmsNotTaken.map((r) => `<tr>${td(esc(r.player))}${td(shown(r) + charmMarks(r, t, names))}${td(r.cost > 0 ? costCell(r) : '—', true)}${td(r.payback === null ? '—' : paybackText(r.payback, t), true)}${td(why(r))}</tr>`), { days: limitText }, t, [H.player, H.change, H.cost, H.payback, [t('result.endingCol')]]));
     }
     if (result.notBestInSlot?.length) {
         // The enhancement steps on a worn item that is not best in slot (row 166's rule): never offered, so no cost or payback; the reason is the list's own.

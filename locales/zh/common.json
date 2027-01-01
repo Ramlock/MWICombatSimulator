@@ -271,6 +271,7 @@
         "noCoinHeld": "Tracker：未持有金币",
         "levers": "搜索范围",
         "lever": {
+            "charms": {"name":"护符","desc":"换成另一个护符，或提升当前护符的等级：按其经验逐日带来的等级判断，只选能回本的"},
             "places": {
                 "name": "地点",
                 "desc": "一次覆盖多个星球和等级的运行：先对每个勾选的地点看一眼，在最好的地点（主地点）做完整搜索，然后在该结果之上对其他地点看第二眼：只搜索其中最好的 {{n}} 个，且仅当其仍可能胜出时。其余地点保留看一眼的数值和“仍然搜索”按钮。它在运行器中运行，关闭此窗口后仍会继续。"
@@ -388,6 +389,8 @@
             "partHalving": "逐步筛选，第 {{n}} 轮",
             "partStep": "改动 {{n}}",
             "partConfirmation": "整套改动的最终检验",
+            "partCharms": "护符",
+            "partCharmsTip": "先测量每项技能每级每天的价值，再选出在回本期限内收益最高的护符。",
             "partBase": "你当前的配置，最后一次测量",
             "partBaseTip": "没有选中任何改动。对你当前的配置做更长的运行，以得到精确的利润数字；不再尝试任何改动。",
             "optionsLeft": "剩余 {{n}} 个选项",
@@ -621,6 +624,10 @@
             "leftOutPaybackOne": "1 项超过回本期限",
             "leftOutBudget": "{{n}} 项超出预算",
             "leftOutBudgetOne": "1 项超出预算",
+            "leftOutCharms": "{{n}} 个护符未选用",
+            "leftOutCharmsOne": "1 个护符未选用",
+            "charmsNotTaken": "未选用的护符",
+            "charmsNotTakenNote": "（{{n}} 个护符，每项技能最好的一个：领先或落后的等级为 {{days}}后的数值）",
             "leftOutNotBest": "{{n}} 项不是该栏位最佳",
             "leftOutNotBestOne": "1 项不是该栏位最佳",
             "notBestInSlot": "不是该栏位最佳",
@@ -710,6 +717,7 @@
             "stepTip": "技能组合：先于竞争的选择购买（该选择的回本时间为 {{versus}}）。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。",
             "stepTipAlone": "技能组合：竞争中没有回本更快的改动，因此购买。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。"
         },
+        "charms": {"skillTip":"每级每天 {{gain}}（{{low}} 至 {{high}}）","stepTip":"护符在购买当天没有收益：收益来自其经验带来的等级。显示的是 {{days}}后相对当前护符领先或落后的等级。","stepRange":"回本日是在这些等级上用新的运行测得的：介于 {{low}} 与 {{high}} 之间。","never":"永不","levelStart":"每项技能都从当前等级的起点开始计算。","reason":{"better":"另一个收益更高","betterTip":"它能回本，但另一个护符在 {{days}}内收益更高。","noPayback":"回本太慢","noPaybackTip":"它带来的等级在 {{days}}内不足以抵偿其成本或失去的等级。","unsettled":"不确定","unsettledTip":"在新的运行中，其收益不够确定。","overBudget":"超出预算","overBudgetTip":"成本高于该玩家剩余的预算。","stepLimit":"步数上限","stepLimitTip":"计划已先达到最多步数。","slotTaken":"栏位已占用","slotTakenTip":"已购买另一个护符。"}},
         "books": { "notEven": "收益在 {{from}} 到 {{to}} 级之间停止", "notEvenTip": "不均匀：到 {{from}} 级为止每级带来的收益大致相同，收益在 {{from}} 到 {{to}} 级之间某处停止；不会购买超过 {{from}} 级的部分。", "assumed": "假定均匀", "assumedTip": "收益与其误差大小相当，因此“每级收益相同”的检验不可能失败：只能假定。", "upTo": "最多 {{n}}", "upToTip": "购买的等级是按测得收益的下限也能回本的等级；按其上限可达到 {{n}} 级。", "stepTip": "技能书：先于竞争的选择购买（该选择的回本时间为 {{versus}}）。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。", "stepTipAlone": "技能书：竞争中没有回本更快的改动，因此购买。只针对食物和饮料之后的配置测量一次，而不是叠加在之前的步骤上。", "reason": { "unsettled": "不确定", "unsettledTip": "没有任何一级确定能回本：测得收益的区间仍未定。", "noPayback": "回本太慢", "noPaybackTip": "没有任何一级能在 {{days}}内回本。", "slotTaken": "栏位已占用", "slotTakenTip": "这个技能或其栏位已购买了另一项改动。", "overBudget": "超出预算", "overBudgetTip": "成本高于该玩家剩余的预算。", "stepLimit": "步数上限", "stepLimitTip": "计划已先达到最多步数。", "castsUnknown": "未测量", "castsUnknownTip": "每天施放次数未知（在开始计数之前记录的运行），因此未测量其等级。" } },
         "col": {
             "player": "玩家",
