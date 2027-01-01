@@ -4410,9 +4410,12 @@ function setupInRules(json, items, abilities) {
 
 __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   modeAfterImport: () => (/* binding */ modeAfterImport),
 /* harmony export */   shownNames: () => (/* binding */ shownNames),
+/* harmony export */   slotCharacter: () => (/* binding */ slotCharacter),
 /* harmony export */   slotNameOf: () => (/* binding */ slotNameOf),
 /* harmony export */   uniqueSlotNames: () => (/* binding */ uniqueSlotNames),
+/* harmony export */   withSlotCharacter: () => (/* binding */ withSlotCharacter),
 /* harmony export */   withSlotName: () => (/* binding */ withSlotName)
 /* harmony export */ });
 // The character name a player slot carries (the `name` key of an import) and the one rule for showing it.
@@ -4436,6 +4439,33 @@ function withSlotName(json, name) {
     let prior = {};
     try { prior = JSON.parse(json || 'null') ?? {}; } catch { prior = {}; }
     return JSON.stringify({ ...prior, name: trimmed });
+}
+
+// The kind of character an import carries (the game's gameMode: 'standard', 'ironcow', 'legacy_ironcow'), or undefined.
+const modeOf = (o) => (typeof o?.gameMode === 'string' && o.gameMode ? o.gameMode : undefined);
+
+// The kind a slot has after an import (both parsed): the import's own; with none, the slot keeps its own unless the import names another character.
+function modeAfterImport(slot, incoming) {
+    const name = typeof incoming?.name === 'string' ? incoming.name.trim() : '';
+    return modeOf(incoming) ?? (name && name !== String(slot?.name ?? '').trim() ? undefined : modeOf(slot));
+}
+
+// The slot's JSON after a Solo import: its name and kind are the import's.
+function withSlotCharacter(json, incoming) {
+    let prior = null;
+    try { prior = JSON.parse(json || 'null'); } catch { prior = null; }
+    const mode = modeAfterImport(prior, incoming), named = withSlotName(json, incoming?.name);
+    if (mode === modeOf(prior)) return named;
+    let slot = {};
+    try { slot = JSON.parse(named || 'null') ?? {}; } catch { slot = {}; }
+    return JSON.stringify({ ...slot, gameMode: mode });
+}
+
+// What a slot holds about its character that the screen does not show: { name, gameMode }, each only when it has one.
+function slotCharacter(json) {
+    let slot = null;
+    try { slot = JSON.parse(json || 'null'); } catch { slot = null; }
+    return { ...(typeof slot?.name === 'string' && slot.name ? { name: slot.name } : {}), ...(modeOf(slot) ? { gameMode: modeOf(slot) } : {}) };
 }
 
 // The name each slot is known by when no other slot has the same one, else '' (none, or shared). In slot order (index 0 = slot 1).
@@ -9964,7 +9994,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"source":"the game client (main chunk
 /******/ 		// This function allow to reference async chunks
 /******/ 		__webpack_require__.u = (chunkId) => {
 /******/ 			// return url for filenames based on template
-/******/ 			return "" + chunkId + "." + {"0":"aa037ae0","1":"67802f36","2":"aeaaa190","4":"0bf8a484","vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"aa78c838","tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs":"7a927cc4","src_whatif_pageApi_mjs":"a1d2f623","src_multiWorker_js-_004d1":"76136300","src_multiWorker_js-_004d2":"76136300","src_multiWorker_js-_004d3":"76136300","src_multiWorker_js-_004d0":"76136300","src_multiWorker_js-_004d4":"76136300","src_combatsimulator_lootPricing_js-src_importGuildBuffs_js-src_typedDropPrices_mjs-src_unitPr-c288a1":"a702941e"}[chunkId] + ".js";
+/******/ 			return "" + chunkId + "." + {"0":"aa037ae0","1":"67802f36","2":"aeaaa190","4":"0bf8a484","vendors-node_modules_heap-js_dist_heap-js_es5_js":"b61fc627","src_combatsimulator_combatSimulator_js":"aa78c838","tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs":"1e5eb0ad","src_whatif_pageApi_mjs":"e2774f45","src_multiWorker_js-_004d1":"76136300","src_multiWorker_js-_004d2":"76136300","src_multiWorker_js-_004d3":"76136300","src_multiWorker_js-_004d0":"76136300","src_multiWorker_js-_004d4":"76136300","src_combatsimulator_lootPricing_js-src_importGuildBuffs_js-src_typedDropPrices_mjs-src_unitPr-c288a1":"f75ae0d8"}[chunkId] + ".js";
 /******/ 		};
 /******/ 	})();
 /******/ 	
@@ -15953,6 +15983,7 @@ function mergePlayerImport(priorJson, incomingJson) {
         if (key === "player" || key === "triggerMap") continue;
         merged[key] = incoming[key];
     }
+    merged.gameMode = (0,_slotNames_mjs__WEBPACK_IMPORTED_MODULE_41__.modeAfterImport)(prior, incoming); // undefined: no key in the JSON
     return JSON.stringify(merged);
 }
 
@@ -16107,8 +16138,8 @@ function applyAbilitySlots(abilities) {
 function doSoloImport() {
     let importSet = document.getElementById("inputSetSolo").value;
     importSet = JSON.parse((0,_renamedItems_mjs__WEBPACK_IMPORTED_MODULE_44__.renameOldItems)(importSet));
-    // The character's name goes with the slot (the what-if window and search show it instead of "Player N").
-    playerDataMap[currentPlayerTabId] = (0,_slotNames_mjs__WEBPACK_IMPORTED_MODULE_41__.withSlotName)(playerDataMap[currentPlayerTabId], importSet.name);
+    // The character's name goes with the slot (the what-if window and search show it instead of "Player N"), and so does its kind (gameMode).
+    playerDataMap[currentPlayerTabId] = (0,_slotNames_mjs__WEBPACK_IMPORTED_MODULE_41__.withSlotCharacter)(playerDataMap[currentPlayerTabId], importSet);
     // A kind missing from the import is unknown, never empty: it leaves what the sim already holds for it
     // (docs/proposals/what-if.md 4.4 item 2; the MWICS Exporter leaves out each kind switched off).
     const importPlayer = importSet.player ?? {};
@@ -16292,11 +16323,8 @@ function savePreviousPlayer(playerId) {
     // The talismans the import carried (not on the screen, no input): kept with the slot, absent when it has none.
     if (player.talismans) state.talismans = player.talismans;
     if (player.guildShrineLevels) state.guildShrineLevels = player.guildShrineLevels;
-    // The slot's character name (carried by an import) is not on the screen; keep what the slot held.
-    try {
-        const slotName = JSON.parse(playerDataMap[playerId] || "null")?.name;
-        if (typeof slotName === "string" && slotName) state = { name: slotName, ...state };
-    } catch (err) { /* a slot with no saved data has no name */ }
+    // The slot's character name and kind (carried by an import) are not on the screen; keep what the slot held.
+    state = { ...(0,_slotNames_mjs__WEBPACK_IMPORTED_MODULE_41__.slotCharacter)(playerDataMap[playerId]), ...state };
     try {
         playerDataMap[playerId] = JSON.stringify(state);
     } catch (err) {
@@ -17032,4 +17060,4 @@ restoreImportedGroup();
 
 /******/ })()
 ;
-//# sourceMappingURL=bundle.58960a4c.js.map
+//# sourceMappingURL=bundle.e30532e9.js.map

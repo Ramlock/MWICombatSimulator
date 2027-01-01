@@ -1745,4 +1745,4 @@ module.exports = /*#__PURE__*/JSON.parse('{"/shop_items/acrobats_ribbon":{"hrid"
 /***/ })
 
 }]);
-//# sourceMappingURL=tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs.7a927cc4.js.map
+//# sourceMappingURL=tools_whatif_engine-pure_mjs-tools_whatif_triggers_mjs.1e5eb0ad.js.map
