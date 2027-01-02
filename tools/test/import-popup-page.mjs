@@ -109,6 +109,23 @@ try {
     // It opens again after it closed.
     check('the popup opens again after an import', await openPopup());
 
+    // A text that cannot be imported: one line in the window, in the page's language, the box marked, no error window; gone once the player types.
+    const wrong = () => js(`(() => { const e = document.getElementById('importWrong'); return { line: e.hidden ? '' : e.textContent, box: [...document.querySelectorAll('#importExportModal .is-invalid')].map((x) => x.id).join(), error: [...document.querySelectorAll('.modal.show')].map((m) => m.id).join() }; })()`);
+    const group = JSON.stringify(party), solo1 = JSON.stringify(set('Gil', 77)), recording = JSON.stringify({ format: 'mwics-loot', version: 1, windows: [], encounters: [] }), was = JSON.stringify(await tabs());
+    const stored = () => js(`localStorage.getItem('importedGroup')`), kept = await stored();
+    const cases = [['solo-tab', 'inputSetSolo', 'hello', /^This text is no character export\..*Import party from game.*Copy character export/], ['solo-tab', 'inputSetSolo', '', /^There is no text to import yet\./], ['solo-tab', 'inputSetSolo', recording, /^This text is no character export/], ['solo-tab', 'inputSetSolo', '[1,2]', /^This text is no character export/], ['solo-tab', 'inputSetSolo', group, /^This is the export of a whole party\. Paste it in the first box of Group Combat\.$/],
+        ['group-combat-tab', 'inputSetGroupCombatAll', recording, /^This text is no character export/], ['group-combat-tab', 'inputSetGroupCombatAll', '', /^There is no text/], ['group-combat-tab', 'inputSetGroupCombatAll', solo1, /^This is the export of one player\. .* or in Solo\.$/], ['group-combat-tab', 'inputSetGroupCombatplayer3', group, /^This is the export of a whole party/]];
+    for (const [at, box, text, line] of cases) {
+        await tab(at); await setBox(box, text); await importClick(); await sleep(300);
+        const w = await wrong(), value = await js(`document.getElementById('${box}').value`);
+        check(`${box}, ${JSON.stringify(text).slice(0, 24)}: the line, its box marked, the text kept, no error window, nothing on the page changed`, line.test(w.line) && w.box === box && w.error === 'importExportModal' && value === text && JSON.stringify(await tabs()) === was && await stored() === kept, JSON.stringify([w, value.slice(0, 30)]));
+        if (shots && box === 'inputSetSolo' && text === 'hello') fs.writeFileSync(path.join(shots, 'import-no-export.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png', clip: await js(`(() => { const b = document.querySelector('#importExportModal .modal-content').getBoundingClientRect(); return { x: b.left + scrollX, y: b.top + scrollY, width: b.width, height: b.height, scale: 1 }; })()`) })).data, 'base64'));
+        await js(`document.getElementById('${box}').dispatchEvent(new Event('input', { bubbles: true })), true`);
+        const after = await wrong();
+        check('... and the line goes once the player types', after.line === '' && after.box === '', JSON.stringify(after));
+        await setBox(box, '');
+    }
+
     // A bad paste: the popup stays open and the text stays in the box (no import, nothing reset).
     await tab('solo-tab'); await setBox('inputSetSolo', '{nope');
     await js(`document.getElementById('importNote').hidden = true`);

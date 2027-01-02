@@ -13,6 +13,8 @@ The userscripts in this folder are separate from the simulator. Their changes ar
 - "Health and mana" is a view of its own beside "By ability" and "Where it comes from", and its figures are in HP/s and MP/s.
 - "Health and mana" shows Coin a day: what the food you ate cost, and what your regeneration, heals and life steal saved you, at the price of the food you wear. The prices are the asks of the game's public market file, which the script now reads from the game's own site. It sends nothing with that, and needs no new permission.
 - Damage panel: the session starts over by itself when combat was stopped and started again. The rooms of the Labyrinth stay one session, and so do the runs of a dungeon. "Start a new session in the damage panel" in Settings turns it off.
+- Without the helper (the program that saves your recording to a file) the script no longer talks about one: "Status" says how much is recorded, and "Set helper token" answered with nothing no longer turns the sending on. Both helper entries of the menu say that they are only for it.
+- The warnings about the helper say that importing and the damage panel work without it, and how to turn the sending off.
 - Damage panel: the session that ended stays readable as "Last session" until the next one ends, also after the page is loaded again. Before, "New session" threw it away.
 
 ### 0.17.4 (2027-01-01)

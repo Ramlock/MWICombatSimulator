@@ -128,7 +128,7 @@ function boot(store, host, opts) {
     const send = (msg, at) => new ME(JSON.stringify(msg), at || url).data;
     const tab = { commands, reqs, toasts, send, hide: () => { sandbox.document.visibilityState = 'hidden'; visibility.forEach((f) => f()); } };
     if (!opts.missedInit) send({ type: 'init_character_data', character: { id: opts.charId || 8 } });
-    commands['Set helper token']();
+    commands['Set helper token (only with the helper)']();
     return tab;
 }
 const NBc = (id, charId) => NB(id, [unit({ character: { id: charId, name: 'P' } })], [mon('/monsters/m')], { combatStartTime: 'c' + charId });

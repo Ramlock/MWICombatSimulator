@@ -63,7 +63,7 @@ await test('messages pass through unchanged, other sockets are ignored, the reco
     b.send(JSON.stringify(NB(2)), 'wss://example.com/other');
     b.send(NB(3));
     b.send(NB(4));
-    assert.deepEqual(Object.keys(b.commands), ['Copy character export (player, gear, inventory)', 'Copy group export (party, for Group Combat import)', 'Copy combat recording (clipboard)', 'Save combat recording (file)', 'Clear recorded combat data', 'Set helper token', 'Set helper address', 'Status', 'Settings']);
+    assert.deepEqual(Object.keys(b.commands), ['Copy character export (player, gear, inventory)', 'Copy group export (party, for Group Combat import)', 'Copy combat recording (clipboard)', 'Save combat recording (file)', 'Clear recorded combat data', 'Set helper token (only with the helper)', 'Set helper address (only with the helper)', 'Status', 'Settings']);
     b.commands['Copy combat recording (clipboard)']();
     assert.equal(b.clip.length, 1);
     assert.equal(b.reqs.length, 0, 'no token set: nothing is sent');
@@ -444,7 +444,7 @@ await test('with a token the finished encounters go to the helper once, in the w
     const store = {};
     const b = boot(store, { prompt: 'secret-token' });
     b.send({ type: 'init_character_data', character: { id: 1 } });
-    b.commands['Set helper token']();
+    b.commands['Set helper token (only with the helper)']();
     for (let id = 1; id <= 8; id++) b.send(NB(id));
     await tick(); await tick();
     assert.ok(b.reqs.length >= 1);
@@ -477,17 +477,17 @@ await test('a refused or unreachable helper keeps the data and retries; the togg
     await tick();
     const baseline = b.timers.length;
     b.send({ type: 'init_character_data', character: { id: 1 } });
-    b.commands['Set helper token']();
+    b.commands['Set helper token (only with the helper)']();
     for (let id = 1; id <= 8; id++) b.send(NB(id));
     await tick(); await tick();
     assert.ok(b.reqs.length >= 1);
-    assert.ok(b.toasts.some((t) => /helper not reachable or token wrong/.test(t)));
+    assert.ok(b.toasts.some((t) => /helper not reachable or token wrong/.test(t) && /Importing and the damage panel work without the helper\. If you have none, turn off "Send to the helper" in Settings/.test(t)));
     assert.ok(b.timers.slice(baseline).some((t) => t.ms >= 2000), 'a retry is scheduled');
     b.commands['Copy combat recording (clipboard)']();
     assert.ok(JSON.parse(b.clip[0]).encounters.length >= 3, 'the in-browser record is untouched');
     const off = boot({ mwicsRecorderToggles: JSON.stringify({ recorder: true, sendToHelper: false }) }, { prompt: 't' });
     off.send({ type: 'init_character_data', character: { id: 1 } });
-    off.commands['Set helper token']();
+    off.commands['Set helper token (only with the helper)']();
     for (let id = 1; id <= 8; id++) off.send(NB(id));
     await tick(); await tick();
     assert.equal(off.reqs.length, 0);
@@ -639,7 +639,8 @@ await test('Copy group export: reads the battle start and a shared profile from 
 
 // A fresh install starts with sending to the helper off (0.9.1); the tests that exercise the helper switch it on explicitly.
 const ON = { mwicsRecorderToggles: JSON.stringify({ recorder: true, sendToHelper: true }) };
-const WARN = 'MWI Combat Tracker: no helper token, so nothing is sent to the helper. The recording stays in this browser.';
+const WITHOUT = ' Importing and the damage panel work without the helper. If you have none, turn off "Send to the helper" in Settings, in this script\'s menu.';
+const WARN = 'MWI Combat Tracker: the helper (the program that saves your recording to a file) does not answer, so nothing is sent to it. The recording stays in this browser.' + WITHOUT;
 const TOK = 'fetched-token-0123456789abcdef';
 const ok = (token) => () => ({ status: 200, responseText: JSON.stringify({ token }) });
 
@@ -754,7 +755,7 @@ await test('a stored token is never asked for again (the manual override stays),
     const b = boot(store, { prompt: 'manual-override', tokenRespond: ok(TOK) });
     await tick(); await tick();
     assert.equal(store.mwicsHelperToken, TOK);
-    b.commands['Set helper token']();
+    b.commands['Set helper token (only with the helper)']();
     assert.equal(store.mwicsHelperToken, 'manual-override');
     b.send({ type: 'init_character_data', character: { id: 1 } });
     for (let id = 1; id <= 8; id++) b.send(NB(id));
@@ -820,7 +821,7 @@ await test('a fresh install (no toggle, no token ever stored) starts with sendin
         ['fresh install: no toggle, no token key', {}, false],
         ['toggle explicitly on, no token', { mwicsRecorderToggles: JSON.stringify({ recorder: true, sendToHelper: true }) }, true],
         ['toggle explicitly off, no token', { mwicsRecorderToggles: JSON.stringify({ recorder: true, sendToHelper: false }) }, false],
-        ['no toggle, a token held before and emptied by hand (the key exists)', { mwicsHelperToken: '' }, true],
+        ['no toggle, an empty token stored (the menu entry answered with nothing)', { mwicsHelperToken: '' }, false],
         ['recorder off, toggle on', { mwicsRecorderToggles: JSON.stringify({ recorder: false, sendToHelper: true }) }, false],
         ['recorder off, toggle off', { mwicsRecorderToggles: JSON.stringify({ recorder: false, sendToHelper: false }) }, false],
     ];
@@ -861,6 +862,27 @@ await test('a fresh install (no toggle, no token ever stored) starts with sendin
     assert.equal(store2.mwicsHelperToken, TOK);
 });
 
+await test('who never had a helper reads nothing about one: Status, and the menu entry answered with nothing', async () => {
+    const TOKEN = 'Set helper token (only with the helper)', status = (b) => { b.toasts.length = 0; b.commands['Status'](); return b.toasts.join(' '); };
+    const store = {}, local = {}, b = boot(store, { prompt: ' ', local });
+    b.commands[TOKEN](); await tick(); await tick();
+    assert.ok(!('mwicsHelperToken' in store), 'an empty answer stores nothing');
+    assert.deepEqual([b.tokenReqs.length, b.toasts.includes(WARN), local], [0, false, {}]);
+    b.send({ type: 'init_character_data', character: { id: 1 } }); for (let id = 1; id <= 8; id++) b.send(NB(id));
+    assert.match(status(b), /: recording, in this browser only\. \d+ encounters recorded/);
+    for (const s of [store, { mwicsHelperToken: '' }, { mwicsRecorderToggles: JSON.stringify({ recorder: true, sendToHelper: false }) }]) assert.doesNotMatch(status(boot({ ...s })), /helper|token|sent/i);
+    assert.match(status(boot({ mwicsRecorderToggles: JSON.stringify({ recorder: false }) })), /the combat recorder is off/);
+    // who has one, or had one, still reads it; a token emptied by hand there is asked for again
+    assert.match(status(boot({ mwicsHelperToken: 'held' })), /: sending to the helper\. Written/);
+    assert.match(status(boot({ ...ON })), /no answer from the helper yet, nothing is sent/);
+    const had = { mwicsHelperToken: 'held' }, mark = {}, h = boot(had, { prompt: '', local: mark });
+    h.commands[TOKEN]();
+    assert.deepEqual([had.mwicsHelperToken, mark], ['', { mwicsHelperPaired: '1' }]);
+    const again = boot(had, { local: mark, tokenRespond: ok(TOK) }); await tick(); await tick();
+    assert.equal(again.tokenReqs.length, 1);
+    assert.equal(had.mwicsHelperToken, TOK);
+});
+
 await test('a renamed script (its own storage empty, the page storage kept) asks the helper and sends again; the token never goes into the page storage; switched off stays off', async () => {
     const fights = (b) => { b.send({ type: 'init_character_data', character: { id: 1 } }); for (let id = 1; id <= 8; id++) b.send(NB(id)); };
     const renamed = async (local) => { const store = {}, b = boot(store, { local, tokenRespond: ok(TOK) }); fights(b); await tick(); await tick(); await tick(); return { store, b }; };
@@ -869,7 +891,7 @@ await test('a renamed script (its own storage empty, the page storage kept) asks
     const byLoad = {}, byAsk = {}, byHand = {};
     boot({ mwicsHelperToken: 'held' }, { local: byLoad });
     boot({ ...ON }, { local: byAsk, tokenRespond: ok(TOK) }); await tick(); await tick();
-    boot({}, { local: byHand, prompt: 'pasted' }).commands['Set helper token']();
+    boot({}, { local: byHand, prompt: 'pasted' }).commands['Set helper token (only with the helper)']();
     for (const [how, local] of Object.entries({ byLoad, byAsk, byHand })) {
         assert.deepEqual(local, { mwicsHelperPaired: '1' }, how + ': the mark, and nothing else');
         const { store, b } = await renamed(local);

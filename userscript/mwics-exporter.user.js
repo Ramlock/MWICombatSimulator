@@ -2930,9 +2930,13 @@
     let helperToast = false;
     function helperUrl() { return String(GM_getValue(HELPER_URL_KEY, DEFAULT_HELPER_URL)).replace(/\/+$/, ''); }
     function helperToken() { return String(GM_getValue(HELPER_TOKEN_KEY, '')); }
-    // Sending to the helper: the stored toggle when there is one; with none stored (a fresh install) it is on only when a helper token has ever been stored (the key exists, even if emptied by hand), so a fresh install without a helper starts off and asks for nothing.
+    // Sending to the helper: the stored toggle when there is one; with none stored (a fresh install) it is on only when a helper token is held or this browser sent to a helper before (the mark below), so a fresh install without a helper starts off and asks
+    // for nothing. A stored empty token is no sign of a helper: the menu entry answered with nothing leaves one.
     // A script manager takes a renamed script for a new one and gives it empty storage. So the game page's own storage keeps a mark that this browser sends to a helper (never the token: any script on the page can read it); a script that finds the mark is on and asks the helper for the token.
-    function sendToHelperOn() { return recToggles.sendToHelper !== undefined ? recToggles.sendToHelper !== false : GM_getValue(HELPER_TOKEN_KEY, null) !== null || helperMarked(); }
+    function sendToHelperOn() { return recToggles.sendToHelper !== undefined ? recToggles.sendToHelper !== false : helperToken() !== '' || helperMarked(); }
+    // Someone who uses the helper, or did: only they read anything about it in Status.
+    function helperKnown() { return recToggles.sendToHelper === true || helperToken() !== '' || helperMarked(); }
+    const WITHOUT_HELPER = ' Importing and the damage panel work without the helper. If you have none, turn off "Send to the helper" in Settings, in this script\'s menu.';
     function helperMarked() { try { return page.localStorage.getItem(HELPER_MARK_KEY) === '1'; } catch { return false; } }
     function markHelper() {
         try {
@@ -2967,7 +2971,7 @@
         saveSent: (keys) => { try { const merged = mergeSent(loadSent(), keys, SINK.MAX_SENT); GM_setValue(SENT_KEY, JSON.stringify(merged)); return merged; } catch (err) { console.error('[MWI Combat Tracker] could not save the sent keys', err); return undefined; } },
         post: async (body) => {
             const r = await helperRequest(body);
-            if (!r.ok && !helperToast && document.body) { helperToast = true; toast('MWI Combat Tracker: helper not reachable or token wrong (status ' + r.status + '). Recorded data is kept and sending is retried.'); }
+            if (!r.ok && !helperToast && document.body) { helperToast = true; toast('MWI Combat Tracker: helper not reachable or token wrong (status ' + r.status + '). Recorded data is kept and sending is retried.' + WITHOUT_HELPER, 15000); }
             return r;
         },
         now: () => Date.now(),
@@ -2976,7 +2980,7 @@
     });
     // No paste: with no token the script asks the helper for it (GET /token; loopback and a script manager only, the helper refuses anything else).
     // The ask is made once per page load, and again at each backoff retry only while the token is still empty. The warning toast shows only when the ask failed.
-    const NOTOKEN_TEXT = 'MWI Combat Tracker: no helper token, so nothing is sent to the helper. The recording stays in this browser.';
+    const NOTOKEN_TEXT = 'MWI Combat Tracker: the helper (the program that saves your recording to a file) does not answer, so nothing is sent to it. The recording stays in this browser.' + WITHOUT_HELPER;
     let tokenAsking = false, tokenRetryMs = SINK.RETRY_MIN_MS, tokenRetrySet = false, noTokenEl = null, noTokenWarned = false;
     function tokenRequest() {
         return helperCall({ method: 'GET', url: helperUrl() + '/token' });
@@ -3500,17 +3504,18 @@
         toast('MWI Combat Tracker: recorded combat data cleared (what the helper already wrote to disk stays).');
     }
     function setHelperToken() {
-        const v = page.prompt('Paste the token the helper printed:', helperToken());
-        if (v !== null) { GM_setValue(HELPER_TOKEN_KEY, v.trim()); markHelper(); helperToast = false; if (v.trim() !== '') clearNoTokenWarning(); sink.scan(true); sink.flush(); }
+        const v = page.prompt('Only for the helper, the program that saves your recording to a file (without it, press Cancel). Paste the token it printed:', helperToken());
+        if (v !== null && (v.trim() !== '' || helperToken() !== '')) { GM_setValue(HELPER_TOKEN_KEY, v.trim()); markHelper(); helperToast = false; if (v.trim() !== '') clearNoTokenWarning(); sink.scan(true); sink.flush(); }
     }
     function setHelperUrl() {
-        const v = page.prompt('Helper address:', helperUrl());
+        const v = page.prompt('Only for the helper, the program that saves your recording to a file (without it, press Cancel). Its address:', helperUrl());
         if (v !== null && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(v.trim())) GM_setValue(HELPER_URL_KEY, v.trim());
     }
     function helperStatus() {
-        const s = sink.state.stats;
+        const s = sink.state.stats, name = 'MWI Combat Tracker v' + VERSION + (SERVER === 'test' ? ' (test server)' : '') + ': ';
         const on = sendToHelperOn() && recToggles.recorder;
-        toast('MWI Combat Tracker v' + VERSION + (SERVER === 'test' ? ' (test server)' : '') + ': ' + (helperToken() === '' ? 'no helper token set, nothing is sent' : on ? 'sending to the helper' : 'sending to the helper is off') + '. Written ' + s.accepted + ', already held ' + s.duplicate + ', rejected ' + s.rejected + ', queued ' + sink.state.queue.length + ', failed sends ' + s.failed + ', dropped ' + s.dropped + '.');
+        if (!helperKnown()) { toast(name + (recToggles.recorder ? 'recording, in this browser only' : 'the combat recorder is off') + '. ' + recorder.state.encounters.length + ' encounters recorded, ' + recordedSize().toFixed(2) + ' MB saved.'); return; }
+        toast(name + (on && helperToken() === '' ? 'no answer from the helper yet, nothing is sent' : on ? 'sending to the helper' : 'sending to the helper is off') + '. Written ' + s.accepted + ', already held ' + s.duplicate + ', rejected ' + s.rejected + ', queued ' + sink.state.queue.length + ', failed sends ' + s.failed + ', dropped ' + s.dropped + '.');
     }
 
     function openSettings() {
@@ -3537,10 +3542,10 @@
             box.appendChild(row);
         }
         const sep = document.createElement('div');
-        sep.textContent = 'Combat recorder (loot, damage, healing, buffs; kept in this browser, and appended to a file by the helper)';
+        sep.textContent = 'Combat recorder (loot, damage, healing, buffs; kept in this browser)';
         sep.style.cssText = 'font-weight:bold;margin:12px 0 4px';
         box.appendChild(sep);
-        for (const [key, label] of [['recorder', 'Combat recorder'], ['sendToHelper', 'Send to the helper (the script asks the helper for its token; the menu entry Set helper token overrides it)'], ['selfOnly', 'Only my own data (leave the other party members out of the recording and of what is sent to the helper)'], ['damagePanel', 'Damage panel over the game during fights (needs the combat recorder; it shows the whole party and sends nothing)'], ['autoSession', 'Start a new session in the damage panel when combat was stopped and started again (the one before stays there as "Last session")'], ['itemLines', "On an item's tooltip, what it would do to your damage (needs the combat recorder)"], ['autoReload', 'Reload the game page by itself when the recording has stopped (needs the combat recorder; at most once an hour, after a countdown you can refuse)']]) {
+        for (const [key, label] of [['recorder', 'Combat recorder'], ['sendToHelper', 'Send to the helper (a program on your own computer that saves the recording to a file; leave this off if you have none)'], ['selfOnly', 'Only my own data (leave the other party members out of the recording and of what is sent to the helper)'], ['damagePanel', 'Damage panel over the game during fights (needs the combat recorder; it shows the whole party and sends nothing)'], ['autoSession', 'Start a new session in the damage panel when combat was stopped and started again (the one before stays there as "Last session")'], ['itemLines', "On an item's tooltip, what it would do to your damage (needs the combat recorder)"], ['autoReload', 'Reload the game page by itself when the recording has stopped (needs the combat recorder; at most once an hour, after a countdown you can refuse)']]) {
             const row = document.createElement('label');
             row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:4px 0;cursor:pointer';
             const cb = document.createElement('input');
@@ -4075,8 +4080,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer;color:#98a3b3}button:hover
     GM_registerMenuCommand('Copy combat recording (clipboard)', copyRecording);
     GM_registerMenuCommand('Save combat recording (file)', saveRecording);
     GM_registerMenuCommand('Clear recorded combat data', clearRecording);
-    GM_registerMenuCommand('Set helper token', setHelperToken);
-    GM_registerMenuCommand('Set helper address', setHelperUrl);
+    GM_registerMenuCommand('Set helper token (only with the helper)', setHelperToken);
+    GM_registerMenuCommand('Set helper address (only with the helper)', setHelperUrl);
     GM_registerMenuCommand('Status', helperStatus);
     GM_registerMenuCommand('Settings', openSettings);
 })();

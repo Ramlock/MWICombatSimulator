@@ -41,7 +41,7 @@ function boot(store, opts) {
     tab.hide = () => { sandbox.document.visibilityState = 'hidden'; visibility.forEach((f) => f()); };
     tab.recorded = () => { clip.length = 0; commands['Copy combat recording (clipboard)'](); return clip.length ? JSON.parse(clip[0]) : null; };
     // late: the tab says nothing (and so sends nothing: the token is shared through storage) until setToken().
-    tab.setToken = () => { send({ type: 'init_character_data', character: { id: opts.charId || 1 } }); commands['Set helper token'](); };
+    tab.setToken = () => { send({ type: 'init_character_data', character: { id: opts.charId || 1 } }); commands['Set helper token (only with the helper)'](); };
     if (opts.token && !opts.late) tab.setToken();
     return tab;
 }

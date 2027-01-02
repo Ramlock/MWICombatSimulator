@@ -43,6 +43,7 @@ import { createXpChartView } from "./xpChartView.js";
 import { splitGroupImport, applyGroupSelection } from "./groupSelection.mjs";
 import { withSlotCharacter, slotCharacter, modeAfterImport, shownNames, uniqueSlotNames } from "./slotNames.mjs";
 import { importedNames, showImportNote } from "./importNote.mjs";
+import { wrongInSolo, wrongInGroup } from "./importCheck.mjs";
 import { keepGroup, loadKeptGroup } from "./savedGroup.mjs";
 import { renameOldItems } from "./renamedItems.mjs";
 import { setupInRules } from "./setupInRules.mjs";
@@ -5572,6 +5573,10 @@ function initImportExportModal() {
     let importSetButton = document.getElementById("buttonImportSet");
     importSetButton.addEventListener("click", (event) => {
         const activeTab = document.querySelector('#importTab .nav-link.active');
+        // A text that cannot be imported gets one line in the window; the texts stay in the boxes and nothing on the page changes.
+        const wrong = wrongInBoxes(activeTab.id);
+        showImportWrong(wrong);
+        if (wrong) return;
         let ownExports = {}, slots = [];
         if (activeTab.id === 'group-combat-tab') {
             ({ exports: ownExports, slots } = doGroupImport());
@@ -5590,6 +5595,21 @@ function initImportExportModal() {
         const names = importedNames(slots, PLAYER_SLOT_IDS.map((id) => playerDataMap[id]), [...document.querySelectorAll('#playerTab .nav-link')].map((tab) => tab.textContent));
         showImportNote(document.getElementById("importNote"), names.length ? i18next.t("common:controls.imported", { names: names.join(", ") }) : "");
     });
+    // The line goes once the player types or pastes, changes the tab or opens the window again.
+    for (const event of ['input', 'shown.bs.tab', 'show.bs.modal']) document.getElementById('importExportModal').addEventListener(event, () => showImportWrong(null));
+}
+
+function wrongInBoxes(tabId) {
+    const text = (id) => document.getElementById(id)?.value ?? '';
+    return tabId === 'solo-tab' ? wrongInSolo(text('inputSetSolo')) : wrongInGroup(text('inputSetGroupCombatAll'), ['1', '2', '3', '4', '5'].map((i) => text('inputSetGroupCombatplayer' + i)));
+}
+
+// `wrong` from src/importCheck.mjs, or null for no line. The box it is about gets a red edge.
+function showImportWrong(wrong) {
+    const line = document.getElementById('importWrong');
+    line.textContent = wrong ? i18next.t('common:controls.' + wrong.text, { group: i18next.t('common:groupCombat'), solo: i18next.t('common:solo') }) : '';
+    line.hidden = !wrong;
+    for (const box of document.querySelectorAll('#importExportModal input')) box.classList.toggle('is-invalid', box.id === wrong?.box);
 }
 
 function resetImportInputs() {
