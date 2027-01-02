@@ -1309,7 +1309,7 @@ try {
     await js(`(() => { document.getElementById('player1').checked = true; document.getElementById('buttonWhatIf').click(); return true; })()`);
     check('after a page reload the kept export is still there', await until(`document.querySelector('#whatIfBudgets [data-export-status="Player 1"]')?.textContent === 'items and abilities: Tracker import'`));
     // Character names: an import's name replaces "Player N" in the window's tick boxes; a name two slots share does not.
-    await js(`(() => { window.addEventListener('error', (e) => { window.__importErr = e.message; }); document.getElementById('group-combat-tab').click(); document.getElementById('inputSetGroupCombatAll').value = JSON.stringify({ 1: { name: 'Alpha' }, 2: { name: 'Beta' }, 3: { name: 'Beta' } }); document.getElementById('buttonImportSet').click(); return true; })()`);
+    await js(`(() => { window.addEventListener('error', (e) => { window.__importErr = e.message; }); document.getElementById('group-combat-tab').click(); document.getElementById('inputSetGroupCombatAll').value = JSON.stringify({ 1: { name: 'Alpha', triggerMap: {} }, 2: { name: 'Beta', triggerMap: {} }, 3: { name: 'Beta', triggerMap: {} } }); document.getElementById('buttonImportSet').click(); return true; })()`);
     const importInfo = await js(`(() => ({ active: document.querySelector('#importTab .nav-link.active')?.id, err: window.__importErr || null }))()`);
     await js(reopen);
     const shownLabels = await js(`[...document.querySelectorAll('#whatIfPlayers .whatif-player-name')].map((l) => l.textContent).join()`);
