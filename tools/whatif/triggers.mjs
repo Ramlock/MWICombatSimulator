@@ -183,8 +183,8 @@ function addedTerms(o, rec) {
     return out;
 }
 
-// Local candidates for the coordinate-wise rounds (3.5 items 2-3): after a step changes an owner, each numeric term
-// of its new list is tried one grid point down and up and halfway to each (a refinement around the accepted point).
+// The values around a trigger change (they join its race: nearby.mjs): each numeric term
+// of its new list is tried one grid point down and up and halfway to each (around the value it has).
 export function localCands(setup, p, probe, hrid) {
     const cur = effectiveTriggers(setup, hrid), out = [], rec = probe?.[p]?.[hrid] || {};
     const o = ownersOf(setup).find((x) => x.hrid === hrid);

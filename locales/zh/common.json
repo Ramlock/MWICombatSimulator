@@ -425,7 +425,7 @@
             "checkingWinnerOf": "正在用新的运行核对胜出者 · 第 {{n}} 位玩家，共 {{of}} 位 · {{runs}}",
             "stageSkipTip": "立即结束本阶段；已在进行的运行会被停止，其计算作废。已锁定的组保留其选择，其余保持不变。",
             "skippedNoPick": "未运行：没有选出任何更改。",
-            "keptRuns": "本轮 {{total}} 次运行中有 {{kept}} 次沿用停止前的结果", "keptRunsOne": "本轮 {{total}} 次运行中有 {{kept}} 次沿用停止前的结果", "leftOutGoesOn": "核对未通过，已剔除，搜索继续：", "leftOutEnded": "核对未通过，已剔除：", "unsureGoesOn": "太小，无法判断，搜索继续：", "unsureEnded": "太小，无法判断：", "leftOutPlain": "核对未通过，已剔除", "lastLook": "最后复查：再次测量 {{n}} 个跨级更多的房屋或神龛升级", "lastLookOne": "最后复查：再次测量 {{n}} 个跨级更多的房屋或神龛升级", "backInRace": "{{n}} 个候选重新参与竞争", "backInRaceOne": "{{n}} 个候选重新参与竞争", "leftOutTip": "{{change}}：{{ending}}，基于新的运行（每侧 {{seeds}} 次）。每位用户的共享战利品收益 {{gain}}；买家收益 {{buyer}}。",
+            "keptRuns": "本轮 {{total}} 次运行中有 {{kept}} 次沿用停止前的结果", "keptRunsOne": "本轮 {{total}} 次运行中有 {{kept}} 次沿用停止前的结果", "leftOutGoesOn": "核对未通过，已剔除，搜索继续：", "leftOutEnded": "核对未通过，已剔除：", "unsureGoesOn": "太小，无法判断，搜索继续：", "unsureEnded": "太小，无法判断：", "leftOutPlain": "核对未通过，已剔除", "nearby": "正在尝试领先触发条件附近的 {{n}} 个数值，之后核对胜者", "nearbyOne": "正在尝试领先触发条件附近的 {{n}} 个数值，之后核对胜者", "lastLook": "最后复查：再次测量 {{n}} 个跨级更多的房屋或神龛升级", "lastLookOne": "最后复查：再次测量 {{n}} 个跨级更多的房屋或神龛升级", "backInRace": "{{n}} 个候选重新参与竞争", "backInRaceOne": "{{n}} 个候选重新参与竞争", "leftOutTip": "{{change}}：{{ending}}，基于新的运行（每侧 {{seeds}} 次）。每位用户的共享战利品收益 {{gain}}；买家收益 {{buyer}}。",
             "skippedNoStep": "未运行：没有接受任何配置改动。",
             "nothingToTry": "这里没有可尝试的改动。",
             "skippedPast": "未运行：搜索已跳过它。",
@@ -557,6 +557,7 @@
                     "payback": "即使最好情况也无法在 {{days}}内回本",
                     "beaten": "被 {{by}} 超过",
                     "tied": "与 {{by}} 打平",
+                    "noBetter": "不可能明显优于 {{by}}",
                     "apart": "成本未知：{{note}}",
                     "apartBare": "成本未知"
                 }

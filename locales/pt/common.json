@@ -424,7 +424,7 @@
             "checkingWinnerOf": "conferindo o vencedor em execuções novas · jogador {{n}} de {{of}} · {{runs}}",
             "stageSkipTip": "Encerra esta etapa agora; as execuções já em andamento são paradas e o trabalho delas se perde. Um grupo travado mantém a sua escolha; os demais ficam inalterados.",
             "skippedNoPick": "Não executada: nenhuma mudança foi escolhida.",
-            "keptRuns": "{{kept}} de {{total}} execuções mantidas de antes da parada", "keptRunsOne": "{{kept}} de {{total}} execução mantida de antes da parada", "leftOutGoesOn": "Deixada de fora pela conferência, a busca continua:", "leftOutEnded": "Deixada de fora pela conferência:", "unsureGoesOn": "Pequena demais para saber, a busca continua:", "unsureEnded": "Pequena demais para saber:", "leftOutPlain": "deixada de fora pela conferência", "lastLook": "última olhada: {{n}} saltos maiores de casa e santuário medidos mais uma vez", "lastLookOne": "última olhada: {{n}} salto maior de casa ou santuário medido mais uma vez", "backInRace": "{{n}} candidatas voltaram à disputa", "backInRaceOne": "{{n}} candidata voltou à disputa", "leftOutTip": "{{change}}: {{ending}}, em execuções novas ({{seeds}} por lado). Ganho do loot compartilhado por usuário {{gain}}; ganho do comprador {{buyer}}.",
+            "keptRuns": "{{kept}} de {{total}} execuções mantidas de antes da parada", "keptRunsOne": "{{kept}} de {{total}} execução mantida de antes da parada", "leftOutGoesOn": "Deixada de fora pela conferência, a busca continua:", "leftOutEnded": "Deixada de fora pela conferência:", "unsureGoesOn": "Pequena demais para saber, a busca continua:", "unsureEnded": "Pequena demais para saber:", "leftOutPlain": "deixada de fora pela conferência", "nearby": "testando {{n}} valores próximos do gatilho que lidera, depois a vencedora é conferida", "nearbyOne": "testando {{n}} valor próximo do gatilho que lidera, depois a vencedora é conferida", "lastLook": "última olhada: {{n}} saltos maiores de casa e santuário medidos mais uma vez", "lastLookOne": "última olhada: {{n}} salto maior de casa ou santuário medido mais uma vez", "backInRace": "{{n}} candidatas voltaram à disputa", "backInRaceOne": "{{n}} candidata voltou à disputa", "leftOutTip": "{{change}}: {{ending}}, em execuções novas ({{seeds}} por lado). Ganho do loot compartilhado por usuário {{gain}}; ganho do comprador {{buyer}}.",
             "skippedNoStep": "Não executada: nenhuma mudança em uma configuração foi aceita.",
             "nothingToTry": "Nada para testar aqui.",
             "skippedPast": "Não executada: a busca seguiu sem ela.",
@@ -556,6 +556,7 @@
                     "payback": "não se paga em {{days}}, nem no melhor caso",
                     "beaten": "superada por {{by}}",
                     "tied": "empatada com {{by}}",
+                    "noBetter": "não tem como ser visivelmente melhor que {{by}}",
                     "apart": "custo desconhecido: {{note}}",
                     "apartBare": "custo desconhecido"
                 }

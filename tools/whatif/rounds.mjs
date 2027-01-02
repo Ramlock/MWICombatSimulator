@@ -174,12 +174,13 @@ export function contention(cands, { K, mult, goal, byPlayer = false, rank, order
 }
 
 // The counts of a list of changes, from each one's own state: ruled out (`dropped`: refuted by the pick check, or out), about at the limit (`near`: stopped at
-// the run limit, stopNear below; neither ruled out nor in the running), about as good as the best (`tied`: tieOf below; likewise neither), set aside (`paused`: not ruled out, its contention status 'paused') and in the running (`contending`: every other one). They always add up to the list. Reads the changes and
+// the run limit, stopNear below; neither ruled out nor in the running), about as good as the best (`tied`: isTied below; likewise neither; a nearby value that only cannot be noticeably better is ruled out), set aside (`paused`: not ruled out, its contention status 'paused') and in the running (`contending`: every other one). They always add up to the list. Reads the changes and
 // writes nothing (contention() sets the status the race reads, so it is never run again just to count): the window's counts are taken at each message and
 // record, so they follow the cut, a leader left out by its check and a change that comes back at once.
+export const isTied = (c) => c.out === 'tied' && c.tiedBy !== 'noBetter';
 export function countsOf(cands) {
     let near = 0, tied = 0, dropped = 0, paused = 0; // one pass: every progress message counts them, over thousands of loadouts
-    for (const c of cands) if (!c.refuted && c.out === 'near') near++; else if (!c.refuted && c.out === 'tied') tied++; else if (c.refuted || c.out) dropped++; else if (c.status === 'paused') paused++;
+    for (const c of cands) if (!c.refuted && c.out === 'near') near++; else if (!c.refuted && isTied(c)) tied++; else if (c.refuted || c.out) dropped++; else if (c.status === 'paused') paused++;
     return { contending: cands.length - dropped - near - tied - paused, paused, dropped, near, tied };
 }
 
@@ -241,23 +242,30 @@ const rawLo = (c, goal, mult) => { const lo = lowEnd(c, goal, mult); return c.mo
 // docs/codebase/whatif-runner.md, "The tie rule".
 // `tieRuns` (a dungeon; 0 = none): the pool also ends once A and every other standing change have that many runs, however wide their ranges: a party that fails its
 // tier earns about nothing, so 1 % of its profit is no width to wait for, and the runs of one that often fails differ too much ever to come within it.
-// `tiedBy`: 'width' (within the tie width) or 'runs' (only by tieRuns), for what the window says of it.
-// How far apart A and B may still be: { gap: between the figures, half: the margin on it }, their sum the far end of the range.
+// A nearby value (`beside`: nearby.mjs) does not wait for the whole pool: it goes out as soon as it cannot be better than A by more than the tie width, its difference's upper end
+// under the width, however far below A it may be. One is tried to find a better value than the winner, so one that cannot be is worth no more runs. Every other change is judged as above.
+// `tiedBy`: 'width' (within the tie width on both sides), 'runs' (only by tieRuns) or 'noBetter' (a nearby value, by its upper end alone: never said to be about as good), for what the window says of it.
+// How far apart A and B may still be: { gap: between the figures, half: the margin on it, lead: A minus B }; gap + half is the far end of the range, half - lead how far B may be above A.
 function tieReach(a, b, { goal, mult, diffOf }) {
     const d = diffOf?.(a, b);
-    if (d) return { gap: Math.abs(d.q), half: halfOf(d, mult) };
+    if (d) return { gap: Math.abs(d.q), half: halfOf(d, mult), lead: d.q };
     const ra = rankedOf(a.est, goal), rb = rankedOf(b.est, goal);
-    if (!ra || !rb) return { gap: 0, half: Infinity };
+    if (!ra || !rb) return { gap: 0, half: Infinity, lead: 0 };
     const gap = Math.abs(ra.q - rb.q);
-    return { gap, half: Math.max(rawHi(a, goal, mult) - rawLo(b, goal, mult), rawHi(b, goal, mult) - rawLo(a, goal, mult)) - gap };
+    return { gap, half: Math.max(rawHi(a, goal, mult) - rawLo(b, goal, mult), rawHi(b, goal, mult) - rawLo(a, goal, mult)) - gap, lead: ra.q - rb.q };
 }
 function tieOf(list, { goal, mult, ties, tieRuns = 0, diffOf }) {
     const live = list.filter((c) => !c.out);
     if (live.length < 2) return;
     const A = live.reduce((a, c) => (bounds(c, goal, mult).v > bounds(a, goal, mult).v ? c : a));
-    const width = ties.get(A.player), others = live.filter((c) => c !== A), close = (b) => { const { gap, half } = tieReach(A, b, { goal, mult, diffOf }); return gap + half < width; };
+    const width = ties.get(A.player), close = (b) => { const { gap, half } = tieReach(A, b, { goal, mult, diffOf }); return gap + half < width; };
     const ran = (c) => !c.est?.look && (c.est?.seeds?.length ?? 0) >= tieRuns, long = tieRuns > 0 && live.every(ran);
     if (!rankedOf(A.est, goal) || !(width > 0 || long)) return;
+    for (const b of live) if (b !== A && b.beside && b.player === A.player) {
+        const { half, lead } = tieReach(A, b, { goal, mult, diffOf });
+        if (half - lead < width) { b.out = 'tied'; b.tiedTo = A; b.tiedBy = close(b) ? 'width' : 'noBetter'; }
+    }
+    const others = live.filter((c) => c !== A && !c.out);
     if (others.every((b) => b.player === A.player && (long || close(b)))) for (const b of others) { b.out = 'tied'; b.tiedTo = A; b.tiedBy = close(b) ? 'width' : 'runs'; }
 }
 // The one place that brings a change back into the race without a failed pick check: its `out` is cleared. Used by eliminate() after every cut and by the race
@@ -417,7 +425,7 @@ export function reopen(cands, failed, opts) {
 // uncapped, are more than the `rounds` it has run; equal means never separate. A set whose member ids are in `failed` (its check failed in this race) is
 // not offered again: it comes back marked `barred`, and the race takes its best change alone (the others stay candidates of the next step). Going on would never end: the changes
 // cannot be separated, those of two players are never tied, and the set is not to be had. `levelOf(c)` -> { item, level } or null: the item a change puts in its slot and its level.
-// A trigger change is never in a set: its pick is refined before its check, which a set does not do. Where one stands among changes of two players that the race cannot separate, they
+// A trigger change is never in a set: the values around it race it before it is picked (nearby.mjs), which a set does not do. Where one stands among changes of two players that the race cannot separate, they
 // come back `barred` at once.
 // Pure: estimates and the caller's cached readings only, so a replay of the stored runs takes the same decision.
 // Returns null (the race goes on as today) or { set: the changes in id order, slotLosers: the changes dropped by the slot rule, barred: true for a set that failed or cannot be one }. A set of one is the slot
@@ -523,6 +531,6 @@ export function changeEntry(c, { goal, n, coverage = 0.99, leaders = null }) {
     const payback = cost > 0 && q && q.v > 0 ? { v: cost / q.v, lo: q.pm !== null ? cost / (q.v + q.pm) : null, hi: q.pm !== null && q.v - q.pm > 0 ? cost / (q.v - q.pm) : null } : null;
     const state = c.refuted ? 'refuted' : c.out === 'near' ? 'near' : c.out ? 'out' : leaders?.has(c) ? 'leader' : c.status === 'paused' ? 'paused' : 'contending';
     const by = c.out === 'beaten' ? c.beatenBy?.map(idOf) : c.out === 'tied' && c.tiedTo ? [idOf(c.tiedTo)] : null;
-    const why = c.out ? { ...(c.outAt ?? { out: c.out }), ...(by ? { by } : {}) } : null;
+    const why = c.out ? { ...(c.outAt ?? { out: c.out }), ...(c.out === 'tied' && !isTied(c) ? { noBetter: true } : {}), ...(by ? { by } : {}) } : null;
     return { id: c.id, desc: c.desc, player: c.player ?? null, kind: c.kind ?? null, cost, seeds: k, ...(e?.look ? { runHours: e.look } : {}), party, buyer, payback, state, why };
 }

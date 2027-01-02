@@ -240,6 +240,29 @@ const goal = 'profit';
     // Shared error: both move by +-60 from seed to seed, their difference is 2 +- 1 a run.
     let l = high(), b = of('b', runs(noise.map((x, i) => 298 + x + wobble[i]))), set = [b, l], r = E(set);
     check(b.out === 'tied' && b.tiedTo === l && !l.out && r[0].changes.length === 1, 'tie by the difference: an error both share does not keep them apart', outs(set));
+    // A value near the winner (`beside`: nearby.mjs) leaves once it cannot be better by more than the width, however far below it may be; any other change is judged as before.
+    {
+        const below = (extra) => of('n', runs(noise.map((x, i) => 285 + x + 5 * wobble[i])), extra), one = (extra, width) => { const top = high(), v = below(extra), both = [v, top]; return { top, v, both, pools: E(both, width) }; };
+        const near1 = one({ beside: {} }, 10), plain = one({}, 10), wide = one({ beside: {} }, 40);
+        check(near1.v.out === 'tied' && near1.v.tiedBy === 'noBetter' && near1.v.tiedTo === near1.top && near1.pools[0].changes.map((c) => c.id).join() === 'l', 'nearby value: 15 below, a width of 10: it cannot be better, so it leaves, by a reason of its own', outs(near1.both));
+        check(!plain.v.out, 'nearby value: the same change, no nearby value, is judged as before: it stands', outs(plain.both));
+        check(wide.v.out === 'tied' && wide.v.tiedBy === 'width', 'nearby value: one within the width on both sides is about as good, as any tied change', wide.v.tiedBy);
+        const n1 = R.countsOf(near1.both), n2 = R.countsOf(wide.both);
+        check(n1.tied === 0 && n1.dropped === 1 && n2.tied === 1 && n2.dropped === 0, 'nearby value: one that only cannot be better is counted as ruled out, never as about as good', JSON.stringify([n1, n2]));
+        R.stampOut(near1.both, { round: 7, stage: 'screen' });
+        const w1 = R.changeEntry(near1.v, { goal, n: 1 }).why;
+        check(w1.noBetter === true && w1.by.join() === 'l' && w1.round === 7, 'nearby value: its saved reason says so, with the change it was held against', JSON.stringify(w1));
+        near1.top.refuted = true;
+        const back = R.releaseOut(near1.both);
+        check(back.length === 1 && back[0] === near1.v && !near1.v.out, 'nearby value: it comes back when the change it was held against fails its check', outs(near1.both));
+        const gone = one({ beside: {} }, 10); gone.top.out = 'beaten'; gone.top.beatenBy = [{}];
+        check(R.releaseOut(gone.both).includes(gone.v) && !gone.v.out, 'nearby value: and when that one leaves the race', outs(gone.both));
+        const up = (() => { const a = of('a', runs(noise.map((x) => 300 + x))), v = of('v', runs(noise.map((x, i) => 299 + x + 20 * wobble[i])), { beside: {} }), both = [v, a]; E(both, 10); return v; })();
+        check(!up.out, 'nearby value: one that could still be better by more than the width stands');
+        const other = of('o', runs(noise.map((x, i) => 285 + x + 5 * wobble[i])), { beside: {}, player: 'B' }), mixed = [other, high()];
+        E(mixed, 10);
+        check(!other.out, 'nearby value: one of another player is never held against the leader', outs(mixed));
+    }
     // Their own error: the same two figures, the noise of one turned round: the difference moves by +-120.
     l = high(); b = of('b', runs(noise.map((x) => 298 - x))); set = [b, l]; E(set);
     check(!b.out && !l.out, 'tie by the difference: an error of their own does', outs(set));

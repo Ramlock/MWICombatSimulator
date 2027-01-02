@@ -9,8 +9,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { verdict, rangeOf, checkPick, checkSet, firstConfirmed, confirmFillings, SURE_BLOCK, SURE_MAX, MIN_GAIN_PCT, LEFT_OUT_ENDINGS } = await import(pathToFileURL(path.join(root, 'tools/whatif/sure.mjs')).href);
-const { refineTrigger } = await import(pathToFileURL(path.join(root, 'tools/whatif/refine.mjs')).href);
-const { joinTriggerDesc } = await import(pathToFileURL(path.join(root, 'tools/whatif/triggers.mjs')).href);
 const { acceptBoth } = await import(pathToFileURL(path.join(root, 'tools/whatif/buyer.mjs')).href);
 let failed = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); if (!cond) failed++; };
@@ -92,11 +90,11 @@ check('a stop ends the check: null', await checkPick(async () => null, { z, goal
 }
 
 
-// firstConfirmed: onFail is called at once for each failed pick; a check may hand back the refined candidate that is shown and joins.
+// firstConfirmed: onFail is called at once for each failed pick; a check may hand back another form of the candidate, which is shown and joins.
 {
     const seen = [];
     const r = await firstConfirmed([{ id: 'A' }, { id: 'B' }], async (c) => ({ passed: c.id === 'B', fresh: { id: c.id }, cand: { id: c.id + '*' } }), (f) => seen.push(f.cand.id + '/' + f.orig.id));
-    check('firstConfirmed: onFail gets the failed pick (the refined candidate and the original) as it fails; the refined one joins', seen.join() === 'A*/A' && r.best.id === 'B*' && r.orig.id === 'B' && r.failed.length === 1);
+    check('firstConfirmed: onFail gets the failed pick (the form checked and the original) as it fails; the form checked joins', seen.join() === 'A*/A' && r.best.id === 'B*' && r.orig.id === 'B' && r.failed.length === 1);
 }
 
 // Foods and drinks: each player's chosen filling is confirmed in party order, each alone against the original baseline (never the earlier players').
@@ -113,33 +111,12 @@ check('a stop ends the check: null', await checkPick(async () => null, { z, goal
     check('fillings: a stop ends the stage: null', await confirmFillings(['P1'], [mk('x', 'P1')], [], async () => null) === null);
 }
 
-// A trigger moved twice: refined before it joins, one row (200 -> 3000), confirmed as one change.
-{
-    // Candidates are { id, desc, ops, est:{accepted} }. The pick is 200 -> 4600. Round 1 offers 4600 -> 3000 (accepted) and 4600 -> 5200 (not);
-    // round 2 (from 3000) offers 3000 -> 3400 (not accepted): the refinement ends.
-    const cand = (id, desc, accepted, score = 1) => ({ id, kind: 'trigger', player: 'P', desc, ops: [{ op: 'trigger', id }], est: { accepted, score } });
-    const first = cand('t0', 'P rain trigger: all_enemies current_hp >= 200 -> 4600', true);
-    const rounds = [[cand('t1', 'P rain trigger: all_enemies current_hp >= 4600 -> 3000', true), cand('t1b', 'P rain trigger: all_enemies current_hp >= 4600 -> 5200', false)], [cand('t2', 'P rain trigger: all_enemies current_hp >= 3000 -> 3400', false)]];
-    const log = []; let round = 0;
-    const out = await refineTrigger(first, {
-        locals: (cur) => { log.push('locals ' + cur.id); return rounds[round++] || []; },
-        judge: async (cur, list) => { log.push('judge ' + cur.id + ' x' + list.length); return list; },
-        rank: (a, b) => b.est.score - a.est.score,
-        join: (cur, next) => ({ ...next, desc: joinTriggerDesc(cur.desc, next.desc), est: undefined }),
-    });
-    check('trigger refined: one candidate, the owner\'s trigger from its value in the chain to its final value', out.desc === 'P rain trigger: all_enemies current_hp >= 200 -> 3000' && out.id === 't1' && out.ops[0].id === 't1', out.desc);
-    check('trigger refined: rounds run until none is accepted (the pick, then 4600, then 3000)', log.join(' | ') === 'locals t0 | judge t0 x2 | locals t1 | judge t1 x1', log.join(' | '));
-    const same = await refineTrigger(first, { locals: () => [], judge: async () => { throw new Error('no runs'); }, rank: () => 0, join: () => { throw new Error('no join'); } });
-    check('trigger refined: nothing to try, or none accepted: the pick as it was', same === first && await refineTrigger(first, { locals: () => [cand('x', 'x', false)], judge: async (c, l) => l, rank: () => 0, join: () => { throw new Error('no join'); } }) === first);
-    check('trigger refined: a stop in the runs ends it: null', await refineTrigger(first, { locals: () => [cand('x', 'x', true)], judge: async () => null, rank: () => 0, join: () => null }) === null);
-}
-
 // How the optimizer wires it.
 const opt = fs.readFileSync(path.join(root, 'tools/whatif/core.mjs'), 'utf8');
 check('optimizer: fresh seeds start above the final confirmation\'s block (10001..20000)', /const sureOffset = confirmOffset \+ 10000;/.test(opt) && /sureSeeds = \(k\) => Array\.from\(\{ length: k \}, \(_, i\) => sureOffset \+ i \+ 1\)/.test(opt) && /hi = fresh \? sureOffset : confirmOffset/.test(opt));
 check('optimizer: both arms on the same fresh seeds, tagged sure', /\{ ops: baseOps, seed, h, tag: 'sure' \}, \{ ops: \[\.\.\.baseOps, \.\.\.c\.ops\], seed, h, tag: 'sure' \}/.test(opt));
-check('optimizer: the greedy step takes the first confirmed pick; failures go to notConfirmed with their step as they fail, and leave the race', /firstConfirmed\(ok, checkPickAt, /.test(opt) && /confirmPick\(baseOps, cand, fin, label, null, at\)/.test(opt) && /result\.notConfirmed\.push\(\{ \.\.\.row\(c\), step: step \+ 1, fresh, \.\.\.checkOf\(fresh, ending\), \.\.\.mark \}\)/.test(opt) && /refusePick\(cand, orig, \{ fresh, ending \}\)/.test(opt) && /cur = cur\.filter\(\(f\) => f !== orig\)/.test(opt));
-check('optimizer: a trigger pick is refined before it is confirmed (refineTrigger), measured as one change against the chain, and nothing merges at the end', /cand = await refineAt\(baseOps, c, fin, visitedFor\(c\)\)/.test(opt) && /cand\.est = estimate\(baseOps, cand, fin/.test(opt) && !/mergeTriggerSteps/.test(opt) && !/if \(best\.kind === 'trigger'\) finalists\.push/.test(opt));
+check('optimizer: the greedy step takes the first confirmed pick; failures go to notConfirmed with their step as they fail, and leave the race', /firstConfirmed\(ok, checkPickAt, /.test(opt) && /confirmPick\(baseOps, c, fin, label, null, at\)/.test(opt) && /result\.notConfirmed\.push\(\{ \.\.\.row\(c\), step: step \+ 1, fresh, \.\.\.checkOf\(fresh, ending\), \.\.\.mark \}\)/.test(opt) && /refusePick\(cand, orig, \{ fresh, ending \}\)/.test(opt) && /cur = cur\.filter\(\(f\) => f !== orig\)/.test(opt));
+check('optimizer: a trigger pick is checked as it stands, as any other (the values around it raced it), and nothing merges at the end', /const checkPickAt = \(c\) => confirmPick\(baseOps, c, fin, label, null, at\);/.test(opt) && /nearby: step < maxSteps \? nearbyOf : null/.test(opt) && !/refine(At|Trigger)|mergeTriggerSteps/.test(opt));
 check('optimizer: foods and drinks are confirmed per player on fresh seeds (confirmFillings); failures go to notConfirmed with kind food or drink, and best carries the fresh reading', /confirmFillings\(players, fpool, start, /.test(opt) && /result\.notConfirmed\.push\(\{ \.\.\.row\(cand\), step: null, kind: flag, fresh, \.\.\.checkOf\(fresh, ending\) \}\)/.test(opt) && /bestEntry\(kind, after\.find\(\(s\) => s\.name === p\), chosen\[p\], freshOf\[p\][,)]/.test(opt) && !/bestPerPlayer/.test(opt));
 check('optimizer: a step carries its fresh reading; result.steps is pushed to in one place (takeStep: a single change or a set accepted together)', /result\.steps\.push\(\{ \.\.\.row\(best\), \.\.\.\(asIs \? \{ acceptedAsIs: true \} : fresh \? \{ fresh, accepted: fresh\.accepted \} : \{ fresh \}\),/.test(opt) && /accepted: true, fresh, kind: 'set'/.test(opt) && (opt.match(/result\.steps\.push\(/g) || []).length === 2 && (opt.slice(opt.indexOf('const takeStep = '), opt.indexOf('publish(result); // snapshot 5')).match(/result\.steps\.push\(/g) || []).length === 2);
 check('optimizer: sixteen snapshot points (a measured dungeon, foods and drinks, the loadouts of a player, the loadouts of a party, its final check and the step it takes, the books rows of a player, the charm of each player, a race round, candidates priced, last halving, a new over-payback change, a step, a failed pick, the rows with their final figures), all through publish, one snapshot function', (opt.match(/publish\(result\);/g) || []).length === 16 && /outSink\.partial\(snapshot\(result\)\)/.test(opt) && (opt.match(/function snapshot\(/g) || []).length === 1);

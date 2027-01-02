@@ -57,7 +57,7 @@ export async function checkPick(measure, { z, goal, block = SURE_BLOCK, max = SU
 }
 
 // The choice among ranked candidates: `ok` is the accepted, affordable candidates in rank order; each is checked in turn (`check(c)`
-// returns { passed, fresh, ending } or null, and may add `cand` when what is checked is a refined version of `c`, the one that is shown and
+// returns { passed, fresh, ending } or null, and may add `cand` when what is checked is another form of `c`, the one that is shown and
 // joins) until one passes. `onFail({ cand, orig, fresh, ending })` is called at once for each pick its check left out. Returns { best, orig, fresh,
 // failed: [{ cand, orig, fresh, ending }] }, best null when none passed, or null when a check was stopped.
 export async function firstConfirmed(ok, check, onFail) {

@@ -565,6 +565,8 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
                 ...(lastFail ? [`<span class="whatif-part-what" data-left-out="${failed.length}" data-ending="${esc(lastFail.ending ?? '')}">${esc(t(lastFail.ending === 'unsure' ? (over ? 'progress.unsureEnded' : 'progress.unsureGoesOn') : over ? 'progress.leftOutEnded' : 'progress.leftOutGoesOn'))} ${whatHtml(lastFail)}</span>`] : []),
                 // The changes that winner had put out and that came back into the race (progress.stageBack), while the race goes on.
                 ...(lastFail && !over && Number(r.back) > 0 ? [`<span class="whatif-part-runs whatif-part-back">${plural(t, 'progress.backInRace', r.back, { n: num(r.back) })}</span>`] : []),
+                // The values around the leading trigger change, which joined the race before its winner is picked and checked (progress.stageNearby), while they race.
+                ...(race && Number(r.nearby) > 0 ? [`<span class="whatif-part-runs whatif-part-nearby">${plural(t, 'progress.nearby', r.nearby, { n: num(r.nearby) })}</span>`] : []),
                 // The far jumps of houses and shrines measured once more before the search ends (progress.stageLastLook), while the stage runs and after it.
                 ...(rounded && Number(r.lastLook) > 0 ? [`<span class="whatif-part-runs whatif-part-last">${plural(t, 'progress.lastLook', r.lastLook, { n: num(r.lastLook) })}</span>`] : []),
                 // The changes stopped at the run limit (rounds.mjs stopNear), while the race goes on and after it.
@@ -1106,7 +1108,7 @@ function changesBlock(result, t, shown, td) {
         if (!w) return esc(t('result.ch.state.' + e.state));
         const at = t('result.ch.at', { round: num(w.round), stage: esc(stageLabel(w.stage, t)) }), goal = goalOf(e, result), bar = isDungeonGoal(goal) || byWave(e) ? w.bar / (result.partySize || 1) : w.bar;
         const by = (w.by || []).map(name).join(', ');
-        const main = w.out === 'bar' ? t(goalKey(goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', goal), { bar: num(bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + w.out, { by });
+        const main = w.out === 'bar' ? t(goalKey(goal === 'exp' ? 'result.ch.why.barExp' : 'result.ch.why.bar', goal), { bar: num(bar), pct: plainNum(w.pct ?? 1) }) + (Number.isFinite(w.pct) ? t('result.ch.why.barField') : '') : w.out === 'near' ? t('result.ch.why.near', { n: num(w.runs), bar: num(bar) }) : w.out === 'payback' ? t('result.ch.why.payback', { days: esc(payLimitText(result, t, w.payLimit)) }) : t('result.ch.why.' + (w.noBetter ? 'noBetter' : w.out), { by });
         return main + ' · ' + at;
     };
     const head = [[t('col.change')], [t('result.ch.figure'), true], [t('col.cost'), true], [t('col.payback'), true], [t('result.ch.stateCol')]];

@@ -22,6 +22,7 @@
 //             noiseSd = extra sd (50 h) in quadrature; lootPerLevel = loot per day per level of the op's `delta` (an abilityLevel op of any size), up to
 //             kneeDelta levels when given; on an `ability` op, per level above `fromLevel` (1 when not given), below it a loss (wavesPerLevel alike, in waves). A task's ops add up (the chain stacks), the level steps of one place first joined into one (joinSteps). `when` (optional, beside `match`, the same fields): the
 //             effect counts only in a task that also holds an op it describes (a change worth something only together with another).
+//             On a trigger op, `curve` is what its number is worth (curveLoot below).
 //   model.abilityUses (optional) { <player>: { <ability hrid>: casts per day } }: each player's abilityUsesPerDay in every checkpoint; without it the
 //             checkpoints carry none (a run recorded before the casts were counted).
 //   model.xpPerHour (optional) { <player>: { <skill>: XP an hour } }: each player's expPerHourBySkill in every checkpoint (the charms stage reads it).
@@ -50,6 +51,8 @@ export function joinSteps(ops) {
         if (step) at.set(place, out.length); else at.delete(place);
         out.push(op);
     }
+    // A trigger op carries its owner's whole list: of several for one owner the last one is what stands.
+    for (let i = out.length - 1, last = new Set(); i >= 0; i--) if (out[i].op === 'trigger') { const key = `${out[i].player}|${out[i].hrid}`; if (last.has(key)) out.splice(i, 1); else last.add(key); }
     const orders = new Map(); // player -> the order all of the player's orders amount to, new slot i holding old slot order[i]
     for (const op of out) if (op.op === 'abilityOrder') { const was = orders.get(op.player); orders.set(op.player, was ? op.order.map((j) => was[j]) : op.order); }
     return out.flatMap((op) => {
@@ -72,6 +75,15 @@ export function gauss(text) {
 // any other length with the value a run of that length would have given. That is what lets a replay of recorded runs follow the same search.
 export const walk = (text, h) => Math.sqrt(50 / h) * gauss(text);
 
+// What a trigger op's own number is worth (an effect's `curve`): { term (its index), points: [[value, loot a day], ...] }, straight lines between the points and level past the ends; `of` terms in
+// the list and the comparator `cmp` say which lists it is about (one with a term dropped, added or turned around is worth the effect's `loot` alone).
+export function curveLoot(curve, op) {
+    const t = op.triggers?.[curve?.term ?? 0];
+    if (!curve || !t || op.triggers.length !== (curve.of ?? 1) || (curve.cmp && t.comparatorHrid !== curve.cmp)) return 0;
+    const p = curve.points, v = t.value, i = p.findIndex(([x]) => x >= v);
+    return i === 0 ? p[0][1] : i < 0 ? p.at(-1)[1] : p[i - 1][1] + (p[i][1] - p[i - 1][1]) * (v - p[i - 1][0]) / (p[i][0] - p[i - 1][0]);
+}
+
 // One checkpoint of a task at `h` sim hours: the model's base figures plus the ops' effects plus noise (walk above).
 export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     // `places` (optional, the places search's tests): { '<zone>#<tier>': { model fields } } over the model for a run at that place.
@@ -79,7 +91,7 @@ export function checkpointFor(scenario, task, h, confirmOffset = 10000) {
     const ops = joinSteps(task.ops), eff = ops.map((op) => effectOf(scenario, op, ops));
     const search = task.seed <= confirmOffset, shared = m.sharedNoise ?? 0;
     const sdLoot50 = Math.sqrt(m.lootSd50 ** 2 + eff.reduce((a, e) => a + (e?.noiseSd ?? 0) ** 2, 0));
-    const loot = m.lootPerDay + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + (e?.lootPerLevel ?? 0) * Math.min(ops[i].delta ?? (ops[i].level === undefined ? 0 : ops[i].level - (e?.fromLevel ?? 1)), e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0) + (e?.lucky && task.seed >= e.lucky.from && task.seed <= e.lucky.to ? e.lucky.loot : 0), 0) + sdLoot50 * Math.sqrt(1 - shared) * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h) + (shared ? m.lootSd50 * Math.sqrt(shared) * walk(`${m.noiseSalt ?? ''}|shared|${task.seed}|loot`, h) : 0);
+    const loot = m.lootPerDay + eff.reduce((a, e, i) => a + (e?.loot ?? 0) + curveLoot(e?.curve, ops[i]) + (e?.lootPerLevel ?? 0) * Math.min(ops[i].delta ?? (ops[i].level === undefined ? 0 : ops[i].level - (e?.fromLevel ?? 1)), e?.kneeDelta ?? Infinity) + (search ? (e?.searchBonus ?? 0) : 0) + (e?.lucky && task.seed >= e.lucky.from && task.seed <= e.lucky.to ? e.lucky.loot : 0), 0) + sdLoot50 * Math.sqrt(1 - shared) * walk(`${m.noiseSalt ?? ''}|${task.variant}|${task.seed}|loot`, h) + (shared ? m.lootSd50 * Math.sqrt(shared) * walk(`${m.noiseSalt ?? ''}|shared|${task.seed}|loot`, h) : 0);
     const players = {};
     for (const n of names) {
         const delta = ops.reduce((a, op, i) => a + (op.player === n ? (eff[i]?.supplies ?? 0) : 0), 0);
@@ -137,9 +149,9 @@ export function syntheticSim(realSim, scenario) {
         },
         async measureAbility({ ability }) { return { ability, hit: { mean: 400, n: 1000 }, heal: { mean: 200, n: 1000 } }; },
         priceRun: (cp) => cp, // a scenario answers with money, not with drops
-        // With `plainProbe` (beside model.sharedNoise 1 and suppliesSd50 0, where a run's figures do not hang on its key): the plain run, with nothing counted, so the trigger lever offers the changes that need no count.
+        // With `plainProbe` (beside model.sharedNoise 1 and suppliesSd50 0, where a run's figures do not hang on its key): the plain run, with nothing counted, so the trigger lever offers the changes that need no count, and those of scenario.probe (what the count would have seen: triggers.mjs installProbe's store).
         async probeRun({ seed, checkpoints, zone, tier }) {
-            if (scenario.plainProbe) return { probe: {}, checkpoints: checkpoints.map((h) => checkpointFor(scenario, { ops: [], variant: '', seed, options: { zone, tier } }, h)) };
+            if (scenario.plainProbe) return { probe: structuredClone(scenario.probe ?? {}), checkpoints: checkpoints.map((h) => checkpointFor(scenario, { ops: [], variant: '', seed, options: { zone, tier } }, h)) };
             throw new Error('synthetic scenario: probeRun is not available (the trigger lever must be off)');
         },
     };
