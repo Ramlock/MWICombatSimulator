@@ -117,7 +117,9 @@ const listText = (ts) => listWords(ts.map(termOf));
 const setText = (t, value, cmp) => changeWords({ kind: 'set', term: termOf(t), to: { ...(cmp ? { cmp: short(cmp) } : {}), value } });
 // A trigger list as the report words it ("self current_hp <= 60 AND ..."); null when the list is empty (it always fires).
 export const triggerText = (ts) => (ts.length ? listText(ts) : null);
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Two lists that say the same: the terms are ANDed, so their order changes nothing.
+const listKey = (ts) => ts.map((t) => termText(t)).sort().join('|');
+const same = (a, b) => listKey(a) === listKey(b);
 
 // probe: store[player][owner] from installProbe (merged over seeds). opts.owners limits the owners searched;
 // opts.fixed skips owners (his option: a fixed trigger); opts.user maps owner -> [trigger lists] he gave, which
@@ -147,7 +149,12 @@ export function triggerCands(setup, p, probe, opts = {}) {
         });
         const def = o.kind === 'ability' ? abilityDetailMap[o.hrid]?.defaultCombatTriggers : itemDetailMap[o.hrid]?.consumableDetail?.defaultCombatTriggers;
         if (def) push('default', changeWords({ kind: 'default', terms: def.map(termOf) }), structuredClone(def));
-        for (const add of addedTerms(o, rec)) push(add.id, changeWords({ kind: 'add', term: termOf(add.t) }), [...cur.filter((x) => !(x.dependencyHrid === add.t.dependencyHrid && x.conditionHrid === add.t.conditionHrid)), add.t]);
+        for (const add of addedTerms(o, rec)) {
+            // A quantity the list tests already is changed where it stands, never added a second time: with the same comparator its values are the grid's above.
+            const same1 = (x) => x.dependencyHrid === add.t.dependencyHrid && x.conditionHrid === add.t.conditionHrid, twin = cur.findIndex((x) => same1(x) && x.comparatorHrid === add.t.comparatorHrid);
+            const at = twin >= 0 ? twin : cur.findIndex(same1), ts = at < 0 ? [...cur, add.t] : cur.map((x, j) => (j === at ? add.t : x));
+            push(add.id, at < 0 ? changeWords({ kind: 'add', term: termOf(add.t) }) : isNumeric(cur[at]) && isNumeric(add.t) ? setText(cur[at], add.t.value, twin >= 0 ? null : add.t.comparatorHrid) : listText(ts), ts);
+        }
         if (opts.charging) for (const c of chargingCands(o, cur)) push(c.id, changeWords(c.change), c.triggers);
     }
     return out;

@@ -89,7 +89,20 @@ check(addmp.length === 3 && addmp.every((x) => x.ops[0].triggers.length === 2 &&
 check(c.find((x) => x.id === 'P:trig:toxic_pollen:1=600').ops[0].triggers[0].value === 400, 'a value candidate keeps the other terms');
 check(ids.includes('P:trig:star_fruit_gummy:0=500') && ids.includes('P:trig:star_fruit_gummy:default'), 'food: value grid and default');
 check(ids.some((x) => x.startsWith('P:trig:entangle:')) === false || c.filter((x) => x.owner === '/abilities/entangle').every((x) => !/:\d=/.test(x.id)), 'no value candidates without a numeric term or a probe');
-check(new Set(c.map((x) => JSON.stringify([x.owner, x.ops[0].triggers]))).size === c.length, 'no two candidates give the same list');
+const listOf = (x) => JSON.stringify([x.owner, x.ops[0].triggers.map((t) => T.termText(t)).sort()]); // the conditions are ANDed: their order changes nothing
+check(new Set(c.map(listOf)).size === c.length, 'no two candidates give the same list, whatever the order of its conditions');
+{   // A quantity the trigger tests already is changed, never added a second time, wherever it stands in the list (Owner, 2027-01-01).
+    const units = (cmp, v) => term('all_enemies', 'number_of_active_units', cmp, v), OWNER = '/abilities/toxic_pollen';
+    const of = (list) => T.triggerCands({ ...setup, triggerMap: { ...setup.triggerMap, [OWNER]: list } }, 'P', probe, { owners: [OWNER] });
+    for (const list of [[units('greater_than_equal', 1), pollenTriggers[0]], [pollenTriggers[0], units('greater_than_equal', 1)]]) {
+        const x = of(list), at = list.findIndex((t) => t.conditionHrid.endsWith('active_units'));
+        check(!x.some((y) => / trigger: add all_enemies number_of_active_units/.test(y.desc)) && new Set(x.map(listOf)).size === x.length && [2, 3].every((n) => x.filter((y) => y.ops[0].triggers.some((t) => T.termText(t) === `all_enemies number_of_active_units >= ${n}`) && y.ops[0].triggers.length === 2).length === 1 && x.some((y) => y.id === `P:trig:toxic_pollen:${at}=${n}`)), `active enemies >= 1 at place ${at + 1}: raised to 2 and 3, each once, and never added`);
+    }
+    const up = of([units('less_than_equal', 2), pollenTriggers[0]]).filter((y) => y.ops[0].triggers.some((t) => T.termText(t) === 'all_enemies number_of_active_units >= 3'));
+    check(up.length === 1 && up[0].desc.endsWith('all_enemies number_of_active_units <= 2 -> >= 3') && up[0].ops[0].triggers.length === 2, 'active enemies <= 2: turned into >= 3 where it stands', up.map((y) => y.desc).join());
+    const inactive = of([pollenTriggers[0]]).find((y) => y.id.endsWith(':adddebuff')).ops[0].triggers[1];
+    check(!of([inactive, pollenTriggers[0]]).some((y) => y.id.endsWith(':adddebuff')), 'its own debuff inactive, tested already: not offered again');
+}
 check(c.every((x) => x.groups.length === 1 && x.groups[0] === 'P:trigger:' + x.owner && x.cost.cost === 0), 'one group per owner, no cost');
 check(!c.some((x) => x.owner === '/items/ultra_magic_coffee') && T.triggerCands(setup, 'P', probe, { owners: ['/items/ultra_magic_coffee'] }).length === 0, 'a drink owner gets no trigger candidates (drinks have 100% uptime), even when named');
 const only = T.triggerCands(setup, 'P', probe, { owners: ['/items/star_fruit_gummy'] });
