@@ -66,8 +66,9 @@ function pointOf(row, round, cols) {
 //   col: the column drawn; paid: the table is sorted by payback, so `paidCol` picked it (the ranks stay the table's); noPayback: the latest leaders with a figure and no payback, on a payback chart.
 //   old: a race of whole loadouts whose rows carry no distance to the best one (an older runner's): nothing to draw.
 //   limit: the player's limit on this axis in the latest round, { low, high }, or null (limitOn).
-//   toBeat (none in a part that is no race, nor when the chart's column is not the one the table is sorted by: that race does not rank by it): [{ round, value }] per round, the lowest lower end among the leaders that have a firm figure (a rough one is drawn and sets no line; so is a change stopped at the run limit, status 'near', which is no leader) (for a payback, the highest upper end: the worse end).
-//   latest: the latest round's leaders in the table's order: { id, rank, prev (the position in the round before, null when new or not given), value, low, high, openHigh, aside, rough, near }.
+//   toBeat (none in a part that is no race, nor when the chart's column is not the one the table is sorted by: that race does not rank by it): [{ round, value }] per round, the lowest lower end among the leaders that have a firm figure (a rough one is drawn and sets no line; so are a change stopped at the run limit, status 'near', and one tied with the best, 'tied', which are no leaders) (for a payback, the highest upper end: the worse end).
+//   latest: the latest round's leaders in the table's order: { id, rank, prev (the position in the round before, null when new or not given), value, low, high, openHigh, aside, rough, near, tied }.
+//   tied: how many changes the latest round has as about as good as the best, and by what: { n, by: 'profit' | 'figure' (within 1 % of the player's own profit, of the figure on another goal) | 'runs' (a dungeon: not told apart after its runs) }, or null.
 // `firstLook`: the provisional record of the round being run (the first look at a stage's round 1, `provisional: true`), or null. A stage that has no finished round
 // yet gets its pools from it, with no lines and `firstLook: true`: the chart shows the first look as bars only (an empty frame while no change has a run). A stage with finished rounds ignores it.
 // `running`: the stage that runs now, or null. A pool of any other stage whose changes all went out keeps the last round that had some (lastListed), for its chart as for its list (listRound).
@@ -118,7 +119,7 @@ function poolHistory(key, recs, paidCol, over = false) {
             if (pt) {
                 line.points.push(pt);
                 const worse = cols.better === 'lower' ? (pt.openHigh ? null : pt.high) : pt.low;
-                if (Number.isFinite(worse) && row.status !== 'near' && !pt.rough) lows.push(worse);
+                if (Number.isFinite(worse) && !['near', 'tied'].includes(row.status) && !pt.rough) lows.push(worse);
             }
         }
         if (lows.length && col === sorted && !r.part) toBeat.push({ round: r.round, value: cols.better === 'lower' ? Math.max(...lows) : Math.min(...lows) });
@@ -128,11 +129,12 @@ function poolHistory(key, recs, paidCol, over = false) {
     const latest = latestRows.map((row, i) => {
         const line = lines.get(row.id), pt = pointOf(row, latestRound, cols);
         line.rank = i + 1; line.inLatest = true;
-        return { id: row.id, rank: i + 1, prev: Number.isFinite(row.prev) ? row.prev : null, value: pt?.value ?? null, low: pt?.low ?? null, high: pt?.high ?? null, openHigh: pt?.openHigh ?? false, aside: pt?.aside ?? row.status === 'paused', rough: pt?.rough ?? false, near: row.status === 'near' };
+        return { id: row.id, rank: i + 1, prev: Number.isFinite(row.prev) ? row.prev : null, value: pt?.value ?? null, low: pt?.low ?? null, high: pt?.high ?? null, openHigh: pt?.openHigh ?? false, aside: pt?.aside ?? row.status === 'paused', rough: pt?.rough ?? false, near: row.status === 'near', tied: row.status === 'tied' };
     });
     // A change whose gain is 0 or less has a figure and no payback: the payback chart cannot draw it, and says how many there are.
     const noPayback = col === 'payback' ? latestRows.filter((row) => hasFigure(row) && !Number.isFinite(row.payback)).length : 0;
+    const nTied = lastRec?.p.tied ?? 0, tied = nTied > 0 ? { n: nTied, by: latestRows.some((row) => row.tiedBy === 'runs') ? 'runs' : lastRec.r.goal === 'profit' ? 'profit' : 'figure' } : null;
     // Leaders with a figure and none behind the best: a runner from before that figure sent them. There is nothing to draw, and the window says to download it again.
     const old = behind && latestRows.some(hasFigure) && !latestRows.some((row) => Number.isFinite(row.behind));
-    return { key, player, kind, col, ...(old ? { old: true } : {}), paid, noPayback, better: cols.better, limit: limitOn(lastRec?.r, player, cols), lines: [...lines.values()].filter((l) => l.points.length), toBeat, latest, latestRound };
+    return { key, player, kind, col, ...(old ? { old: true } : {}), paid, noPayback, better: cols.better, limit: limitOn(lastRec?.r, player, cols), tied, lines: [...lines.values()].filter((l) => l.points.length), toBeat, latest, latestRound };
 }

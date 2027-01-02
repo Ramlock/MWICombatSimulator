@@ -174,13 +174,13 @@ export function contention(cands, { K, mult, goal, byPlayer = false, rank, order
 }
 
 // The counts of a list of changes, from each one's own state: ruled out (`dropped`: refuted by the pick check, or out), about at the limit (`near`: stopped at
-// the run limit, stopNear below; neither ruled out nor in the running), set aside (`paused`: not ruled out, its contention status 'paused') and in the running (`contending`: every other one). They always add up to the list. Reads the changes and
+// the run limit, stopNear below; neither ruled out nor in the running), about as good as the best (`tied`: tieOf below; likewise neither), set aside (`paused`: not ruled out, its contention status 'paused') and in the running (`contending`: every other one). They always add up to the list. Reads the changes and
 // writes nothing (contention() sets the status the race reads, so it is never run again just to count): the window's counts are taken at each message and
 // record, so they follow the cut, a leader left out by its check and a change that comes back at once.
 export function countsOf(cands) {
-    let near = 0, dropped = 0, paused = 0; // one pass: every progress message counts them, over thousands of loadouts
-    for (const c of cands) if (!c.refuted && c.out === 'near') near++; else if (c.refuted || c.out) dropped++; else if (c.status === 'paused') paused++;
-    return { contending: cands.length - dropped - near - paused, paused, dropped, near };
+    let near = 0, tied = 0, dropped = 0, paused = 0; // one pass: every progress message counts them, over thousands of loadouts
+    for (const c of cands) if (!c.refuted && c.out === 'near') near++; else if (!c.refuted && c.out === 'tied') tied++; else if (c.refuted || c.out) dropped++; else if (c.status === 'paused') paused++;
+    return { contending: cands.length - dropped - near - tied - paused, paused, dropped, near, tied };
 }
 
 // The order a round's runs are asked for: the changes among `leaders` (the best of each pool at the last decision, in that order) first, the others after
@@ -241,6 +241,7 @@ const rawLo = (c, goal, mult) => { const lo = lowEnd(c, goal, mult); return c.mo
 // docs/codebase/whatif-runner.md, "The tie rule".
 // `tieRuns` (a dungeon; 0 = none): the pool also ends once A and every other standing change have that many runs, however wide their ranges: a party that fails its
 // tier earns about nothing, so 1 % of its profit is no width to wait for, and the runs of one that often fails differ too much ever to come within it.
+// `tiedBy`: 'width' (within the tie width) or 'runs' (only by tieRuns), for what the window says of it.
 // How far apart A and B may still be: { gap: between the figures, half: the margin on it }, their sum the far end of the range.
 function tieReach(a, b, { goal, mult, diffOf }) {
     const d = diffOf?.(a, b);
@@ -257,7 +258,7 @@ function tieOf(list, { goal, mult, ties, tieRuns = 0, diffOf }) {
     const width = ties.get(A.player), others = live.filter((c) => c !== A), close = (b) => { const { gap, half } = tieReach(A, b, { goal, mult, diffOf }); return gap + half < width; };
     const ran = (c) => !c.est?.look && (c.est?.seeds?.length ?? 0) >= tieRuns, long = tieRuns > 0 && live.every(ran);
     if (!rankedOf(A.est, goal) || !(width > 0 || long)) return;
-    if (others.every((b) => b.player === A.player && (long || close(b)))) for (const b of others) { b.out = 'tied'; b.tiedTo = A; }
+    if (others.every((b) => b.player === A.player && (long || close(b)))) for (const b of others) { b.out = 'tied'; b.tiedTo = A; b.tiedBy = close(b) ? 'width' : 'runs'; }
 }
 // The one place that brings a change back into the race without a failed pick check: its `out` is cleared. Used by eliminate() after every cut and by the race
 // after the pick check refutes a leader. Returns the changes that came back.

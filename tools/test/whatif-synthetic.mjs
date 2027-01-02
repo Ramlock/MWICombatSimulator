@@ -124,7 +124,7 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
     check(`reading: a leader with its verdict takes no more reading seeds in its race (${at.size} such leaders), and none passes ${SURE_MAX}`, at.size > 0 && grew.length === 0 && maxRead <= SURE_MAX, grew.slice(0, 3).join(' | ') + ` max ${maxRead}`);
     const readRounds = new Set(); let at0 = null; // stage#round of every round that made a reading run
     const solo = await runSynthetic(scenario, { ahead: 0, levers: 'equip', 'max-steps': 2 }, { onProgress: (p) => { if (p.round !== undefined) at0 = `${p.stage}#${p.round}`; }, poolWrap: (p) => ({ ...p, run: (t) => { if (t.tag === 'read') readRounds.add(at0); return p.run(t); } }) });
-    const led = (p) => p.leaders.filter((l) => l.status !== 'near'); // a change stopped at the run limit is listed under the leaders, and is none
+    const led = (p) => p.leaders.filter((l) => !['near', 'tied'].includes(l.status)); // a change stopped at the run limit is listed under the leaders, and is none
     const quiet = solo.rounds.filter((r) => r.pools.some((p) => led(p).length) && !readRounds.has(`${r.stage}#${r.round}`));
     check(`reading: a race whose leaders all have their verdict runs rounds of search runs only, with no reading run (${quiet.length} such rounds)`, quiet.length > 0 && quiet.every((r) => r.pools.every((p) => led(p).every((l) => l.status !== 'few' && l.readingSeeds >= 16))));
 }
@@ -136,7 +136,7 @@ console.log(`     (full search: ${run.runs} synthetic runs, ${run.rounds.length}
     const part = (l) => (!hasFigure(l) ? 2 : isRough(l) ? 1 : 0), cols = ['buyerNet', 'payback', 'reading'], inParts = (rows) => rows.every((l, i) => i === 0 || part(rows[i - 1]) <= part(l));
     const good = (p) => (p.leaders.some(hasFigure) ? cols.includes(p.sortedBy) && inParts(p.leaders) && builtUp(p.leaders.filter((l) => !hasFigure(l))) && p.sortPending === undefined : p.sortedBy === null && cols.includes(p.sortPending) && builtUp(p.leaders));
     // The changes stopped at the run limit ('near') follow the leaders in a list of their own; the rule below is the leaders'.
-    const pools = raceRounds.flatMap((r) => r.pools).map((p) => ({ ...p, leaders: p.leaders.filter((l) => l.status !== 'near') })).filter((p) => p.leaders.length);
+    const pools = raceRounds.flatMap((r) => r.pools).map((p) => ({ ...p, leaders: p.leaders.filter((l) => !['near', 'tied'].includes(l.status)) })).filter((p) => p.leaders.length);
     check('order: in every round record each pool follows the rule (firm figures first, then rough ones, then changes with no run; build order and sortedBy null while none has a run)', pools.length > 0 && pools.every(good) && pools.every((p) => p.leaders.every((l) => Number.isInteger(l.built))), String(pools.filter((p) => !good(p)).length));
     check('order: a pool\'s range width is a firm top row\'s, never a rough one\'s', pools.filter((p) => Number.isFinite(p.rangeWidth)).every((p) => part(p.leaders[0]) === 0) && pools.some((p) => Number.isFinite(p.rangeWidth)));
     check('order: from round 1 on every listed change has a figure, some rough and some firm in one table', pools.every((p) => p.leaders.every(hasFigure)) && pools.some((p) => p.leaders.some(isRough) && !p.leaders.every(isRough)), String(pools.filter((p) => !p.leaders.every(hasFigure)).length));

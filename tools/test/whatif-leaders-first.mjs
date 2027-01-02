@@ -36,7 +36,7 @@ check('with rounds run ahead it decides the same too', decisions(ahead) === deci
 const idFor = (o) => { const worn = scenario.players.find((p) => p.name === o.player).player.equipment.find((e) => e.itemLocationHrid.endsWith('/' + o.slot)); return `${o.player}:${o.slot}=${worn.itemHrid.split('/').pop()}+${worn.enhancementLevel + o.delta}`; };
 const nameOf = (t) => (t.ops.length === 1 && t.ops[0].op === 'enhance' ? idFor(t.ops[0]) : null);
 const orderOf = (run, round) => {
-    const rec = run.rounds.find((r) => r.stage === 'screen' && r.round === round - 1), lead = new Set(rec?.pools.flatMap((p) => p.leaders).filter((l) => l.status !== 'near').map((l) => l.id));
+    const rec = run.rounds.find((r) => r.stage === 'screen' && r.round === round - 1), lead = new Set(rec?.pools.flatMap((p) => p.leaders).filter((l) => !['near', 'tied'].includes(l.status)).map((l) => l.id));
     const names = run.started.filter((t) => t.tag === 'variant' && t.h === 50 && t.seed === round + 1).map(nameOf).filter(Boolean);
     const isLead = names.map((x) => lead.has(x)), lastLead = isLead.lastIndexOf(true), firstOther = isLead.indexOf(false);
     return { names, leaders: isLead.filter(Boolean).length, others: isLead.filter((x) => !x).length, ok: lastLead < firstOther };

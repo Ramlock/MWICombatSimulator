@@ -64,6 +64,9 @@ const levelsPlugin = {
 const tipOf = (t, format, round, value, low, high) => (round === null ? format(value) + (Number.isFinite(low) && Number.isFinite(high) ? ` [${format(low)}, ${format(high)}]` : '') : Number.isFinite(low) && Number.isFinite(high)
     ? t('chart.tipFigure', { value: format(value), low: format(low), high: format(high), round }) : t('chart.tipFigureOne', { value: format(value), round }));
 
+// What the chart says of the changes that count as tied with the best (history.mjs `tied`).
+const tiedNote = (tied, t) => (tied ? t('chart.tied' + { profit: 'Profit', figure: 'Figure', runs: 'Runs' }[tied.by] + (tied.n === 1 ? 'One' : ''), { n: tied.n }) : '');
+
 // The player's limit as levels: one amber dashed line with its value; in a pool of several players whose limits differ, one at the lowest and one at the highest, named once.
 const LIMIT_LINE = 'rgba(255, 193, 7, 0.9)', TO_BEAT_LINE = 'rgba(222, 226, 230, 0.6)';
 export function limitLevels(limit, t, format) {
@@ -171,7 +174,7 @@ export function createChartHost(container, opts) {
         const empty = model.mode === 'empty';
         box.hidden = empty && (block.ended || !!pool.old);
         note.textContent = [pool.col === 'behind' && !pool.old ? t('rows.behindNote') : '', pool.old ? t('rows.old') : empty && !pool.noPayback ? t(['gain', 'figure'].includes(pool.col) ? 'rows.unmeasured' : block.ended ? 'chart.noFiguresEnded' : 'chart.noFigures') : block.firstLook ? t('chart.firstLook') : '',
-            model.column.some((c) => c.rough) ? t('chart.legendRough', { n: FIGURE_MIN_SEEDS }) : '', model.column.some((c) => c.near && Number.isFinite(c.value)) ? t('chart.legendNear') : '',
+            model.column.some((c) => c.rough) ? t('chart.legendRough', { n: FIGURE_MIN_SEEDS }) : '', model.column.some((c) => c.near && Number.isFinite(c.value)) ? t('chart.legendNear') : '', tiedNote(pool.tied, t),
             pool.noPayback ? t(pool.noPayback === 1 ? 'chart.noPaybackOne' : 'chart.noPayback', { n: pool.noPayback }) : ''].filter(Boolean).join(' ');
         note.hidden = note.textContent === '';
         if (box.hidden) { block.pulseOff(); return; }

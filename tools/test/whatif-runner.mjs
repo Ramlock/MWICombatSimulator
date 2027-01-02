@@ -436,8 +436,8 @@ if (res) {
         const sortedCol = (rows, col) => rows.every((l, i) => { if (i === 0) return true; const x = shown(rows[i - 1], col), y = shown(l, col); return !Number.isFinite(y) || (Number.isFinite(x) && (col === 'payback' ? x <= y : x >= y)); });
         const cols = ['buyerNet', 'payback', 'reading'], part = (l) => (!hasFigure(l) ? 2 : isRough(l) ? 1 : 0);
         const listOk = (rows, p) => { const parts = [0, 1, 2].map((n) => rows.filter((l) => part(l) === n)); return rows.every((l, i) => i === 0 || part(rows[i - 1]) <= part(l)) && (parts[2].length === rows.length ? p.sortedBy === null && cols.includes(p.sortPending) && builtUp(rows) : cols.includes(p.sortedBy) && sortedCol(parts[0], p.sortedBy) && sortedCol(parts[1], p.sortedBy) && builtUp(parts[2])); };
-        const led = (p) => p.leaders.filter((l) => l.status !== 'near'), nears = (p) => p.leaders.filter((l) => l.status === 'near'); // the changes stopped at the run limit are a list of their own, after the leaders
-        const sortedOk = (p) => (!led(p).length || listOk(led(p), p)) && p.leaders.slice(led(p).length).every((l) => l.status === 'near') && (!nears(p).length || listOk(nears(p), { sortedBy: p.sortedBy ?? p.sortPending }));
+        const led = (p) => p.leaders.filter((l) => !['near', 'tied'].includes(l.status)), only = (p, s) => p.leaders.filter((l) => l.status === s); // after the leaders, the changes tied with the best, then those stopped at the run limit: a list each
+        const sortedOk = (p) => (!led(p).length || listOk(led(p), p)) && p.leaders.map((l) => l.id).join() === [...led(p), ...only(p, 'tied'), ...only(p, 'near')].map((l) => l.id).join() && ['tied', 'near'].every((s) => !only(p, s).length || listOk(only(p, s), { sortedBy: p.sortedBy ?? p.sortPending }));
         const parts = rl.filter((r) => r.part); // a part that is no race: one round, rows of its own (rowfigures.mjs)
         check(parts.length > 0 && parts.every((r) => r.round === 1 && !r.provisional), 'rounds.jsonl: the parts that are no race have a record too', JSON.stringify(parts.map((r) => r.stage)));
         rl.splice(0, rl.length, ...rl.filter((r) => !r.part));

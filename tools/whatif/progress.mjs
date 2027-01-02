@@ -111,9 +111,9 @@ export function createParts(plan) {
                 if (rk && parse(rk.stage) && sameRow(row, parse(rk.stage)) && (rk.round ?? null) === (progress.round ?? null)) row.kept = { kept: rk.kept, total: rk.total };
                 else if (row.kept && round !== row.keptRound) delete row.kept;
                 if (row.kept) row.keptRound = round;
-                // The percent bar of a race row (`ruledPct`): its changes ruled out or about at the limit; one that comes back leaves the counts, not the bar.
-                if (progress.round !== undefined) row.ruledPct = highest(row.ruledPct, (progress.stageDropped ?? 0) + (progress.stageNear ?? 0), progress.stageCandidates, 100);
-                if (progress.round !== undefined) Object.assign(row, { round, phase: progress.phase, candidates: progress.stageCandidates ?? null, contending: progress.stageContending, paused: progress.stagePaused, dropped: progress.stageDropped, near: progress.stageNear ?? 0, back: progress.stageBack ?? 0, lastLook: Math.max(row.lastLook ?? 0, progress.stageLastLook ?? 0), acceptable: progress.stageAcceptable ?? 0, separate: progress.stageSeparate ?? null, runs: progress.stageRuns, simHours: progress.stageSimHours });
+                // The percent bar of a race row (`ruledPct`): its changes ruled out, about at the limit or tied with the best; one that comes back leaves the counts, not the bar.
+                if (progress.round !== undefined) row.ruledPct = highest(row.ruledPct, (progress.stageDropped ?? 0) + (progress.stageNear ?? 0) + (progress.stageTied ?? 0), progress.stageCandidates, 100);
+                if (progress.round !== undefined) Object.assign(row, { round, phase: progress.phase, candidates: progress.stageCandidates ?? null, contending: progress.stageContending, paused: progress.stagePaused, dropped: progress.stageDropped, near: progress.stageNear ?? 0, tied: progress.stageTied ?? 0, back: progress.stageBack ?? 0, lastLook: Math.max(row.lastLook ?? 0, progress.stageLastLook ?? 0), acceptable: progress.stageAcceptable ?? 0, separate: progress.stageSeparate ?? null, runs: progress.stageRuns, simHours: progress.stageSimHours });
             }
             // The race row the search is still on after its race ended (`toCheck`): its winner's check is not over, and one that fails takes the race up again. Not when the race left nothing to check (stageToCheck false; an older record does not say).
             const on = chk ?? key;

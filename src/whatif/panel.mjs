@@ -554,7 +554,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
         // A row that is done has no candidate in the running nor set aside: its race is over (a done row whose winner its check left out says so in Details).
         const over = r.state === 'done';
         // Progress of a race row: its candidates no longer measured (ruled out, or about at the limit) over all its candidates (a count of candidates, not of time), the highest it has been (ruledPct, progress.mjs); a done row is 100 % once its winner's check is over (toCheck: a check that fails takes the race up again).
-        const ruled = rounded && (over || Number(r.candidates) > 0) ? (over && !r.toCheck ? 100 : Number.isFinite(r.ruledPct) ? r.ruledPct : Math.min(100, Math.max(0, (100 * ((Number(r.dropped) || 0) + (Number(r.near) || 0))) / Number(r.candidates)))) : null;
+        const ruled = rounded && (over || Number(r.candidates) > 0) ? (over && !r.toCheck ? 100 : Number.isFinite(r.ruledPct) ? r.ruledPct : Math.min(100, Math.max(0, (100 * ((Number(r.dropped) || 0) + (Number(r.near) || 0) + (Number(r.tied) || 0))) / Number(r.candidates)))) : null;
         const pctCell = ruled === null ? '<td></td>' : `<td class="whatif-part-pct"><div class="whatif-pct-in"><div class="progress whatif-progress" style="height: 6px;"><div class="progress-bar" style="width: ${ruled}%"></div></div><span class="num">${Math.floor(ruled)}%</span></div></td>`;
         // Details: the winner under check and its runs; otherwise the runs of this round kept from before a stop, and the last winner a check left out (every
         // one, with the check's two figures, in its help mark). A change's name is cut when it is too long, its whole text the cell's tooltip; the counts go to a next line and are never cut. Nothing widens the column.
@@ -569,6 +569,8 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
                 ...(rounded && Number(r.lastLook) > 0 ? [`<span class="whatif-part-runs whatif-part-last">${plural(t, 'progress.lastLook', r.lastLook, { n: num(r.lastLook) })}</span>`] : []),
                 // The changes stopped at the run limit (rounds.mjs stopNear), while the race goes on and after it.
                 ...(rounded && Number(r.near) > 0 ? [`<span class="whatif-part-runs whatif-part-near">${plural(t, 'progress.near', r.near, { n: num(r.near) })}</span>`] : []),
+                // The changes that count as tied with the best (rounds.mjs tieOf): not ruled out, no longer measured.
+                ...(rounded && Number(r.tied) > 0 ? [`<span class="whatif-part-runs whatif-part-tied">${plural(t, 'progress.tied', r.tied, { n: num(r.tied) })}</span>`] : []),
                 // The runs going at this moment (progress.inFlight.runs, the core's count), on the running race stage's row only.
                 ...(race && Number(p.inFlight?.runs) > 0 ? [`<span class="whatif-part-runs whatif-part-flying">${plural(t, 'progress.inFlight', p.inFlight.runs, { n: num(p.inFlight.runs) })}</span>`] : [])];
         const opener = rowOpener(r, label, charts, t);
@@ -595,7 +597,7 @@ export function renderParts(status, t, pressed = null, stopping = false, names =
 // reading seeds', the runner/optimizer computed them); a leader with too few reading seeds says so. `names`: the game names (namesFrom), or null.
 // `state` of a row, the one word of its State cell: about at the limit (stopped), waiting (no run yet), set aside, measuring n of 4 (a rough figure), leader, or measuring.
 // The chips over the chart (#whatIfChips), from the same round record: the player's limit as its share and what that is in Coin a day (the record's `limit`), how many changes are being
-// measured (in the running or set aside; only while the search runs, `live`), about at the limit, and ruled out (by the cut or by the leaders' check: the progress row's count). A record
+// measured (in the running or set aside; only while the search runs, `live`), about at the limit, about as good as the best (tied; only when there are any), and ruled out (by the cut or by the leaders' check: the progress row's count). A record
 // from before a figure existed leaves its chip out.
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export function renderRoundChips(round, t, live = false) {
@@ -610,12 +612,13 @@ export function renderRoundChips(round, t, live = false) {
     }
     if (live && Number.isFinite(c.contending)) chips.push(one('measuring', cap(t('rounds.state.measuring')), num(c.contending + (c.paused || 0)), '', t('rounds.poolCounts', { contending: plainNum(c.contending), paused: plainNum(c.paused || 0) })));
     if (Number.isFinite(c.near)) chips.push(one('near', cap(t('rounds.near')), num(c.near), '', t('rounds.status.nearTip', { n: plainNum(round.nearRuns ?? 8) })));
+    if (c.tied > 0) chips.push(one('tied', cap(t('rounds.tied')), num(c.tied), 'whatif-chip-good', t('rounds.status.tiedTip')));
     if (Number.isFinite(c.refuted) || Number.isFinite(c.out)) chips.push(one('out', cap(t('rounds.refuted')), num((c.refuted || 0) + (c.out || 0)), 'whatif-chip-warn'));
     return chips.length ? `<div class="whatif-chips mb-2">${chips.join('')}</div>` : '';
 }
 
 const CLEAR = ['confirmed', 'few', 'contending']; // the statuses of a figure that is neither 'zero' (its range reaches 0) nor 'loses'
-const rowState = (l, isLead) => (l.status === 'near' || l.status === 'books' ? l.status : !hasFigure(l) ? 'waiting' : l.status === 'paused' ? 'paused' : isRough(l) ? 'measuringOf' : isLead ? 'leader' : 'measuring');
+const rowState = (l, isLead) => (['near', 'tied', 'books'].includes(l.status) ? l.status : !hasFigure(l) ? 'waiting' : l.status === 'paused' ? 'paused' : isRough(l) ? 'measuringOf' : isLead ? 'leader' : 'measuring');
 // hours: the simulated hours of the row the list belongs to; left out, the record's own (the whole search's up to that round).
 export function renderRounds(round, t, names = null, hours = null) {
     if (!round || !Array.isArray(round.pools)) return '';
@@ -648,7 +651,7 @@ export function renderRounds(round, t, names = null, hours = null) {
         // A pool the core has not sorted yet (no row has enough runs for a figure; `sortedBy` null, the column it will sort by in `sortPending`) keeps the build order.
         const colName = (c) => t(c === 'reading' ? goalKey('col.partyGain', round.goal) : c === 'buyerNet' ? 'col.buyerGain' : 'rounds.col.' + c);
         const order = p.sortedBy ? ' · ' + t('rounds.sortedBy', { col: colName(p.sortedBy) }) : p.sortPending ? ' · ' + t('rounds.sortedByLater', { col: colName(p.sortPending) }) : '';
-        const title = `${esc(t('rounds.pool.' + kind))}</b> ${owner ? chip(esc(who(owner))) : ''}${p.from ? chip(esc(t('rows.fromRound', { n: p.from }))) : ''}${prov ? chip(esc(counts)) : chip(`<span class="whatif-chip-k">${esc(t('progress.col.contending'))}</span> ${num(p.contending)}`) + chip(`<span class="whatif-chip-k">${esc(t('progress.col.paused'))}</span> ${num(p.paused)}`) + (p.near ? chip(`<span class="whatif-chip-k">${esc(t('rounds.near'))}</span> ${num(p.near)}`) : '')}${order ? chip(esc(order.replace(/^ · /, ''))) : ''}${help(esc(width.replace(/^ · /, '')))}<b>`;
+        const title = `${esc(t('rounds.pool.' + kind))}</b> ${owner ? chip(esc(who(owner))) : ''}${p.from ? chip(esc(t('rows.fromRound', { n: p.from }))) : ''}${prov ? chip(esc(counts)) : chip(`<span class="whatif-chip-k">${esc(t('progress.col.contending'))}</span> ${num(p.contending)}`) + chip(`<span class="whatif-chip-k">${esc(t('progress.col.paused'))}</span> ${num(p.paused)}`) + (p.near ? chip(`<span class="whatif-chip-k">${esc(t('rounds.near'))}</span> ${num(p.near)}`) : '') + (p.tied ? chip(`<span class="whatif-chip-k">${esc(t('rounds.tied'))}</span> ${num(p.tied)}`) : '')}${order ? chip(esc(order.replace(/^ · /, ''))) : ''}${help(esc(width.replace(/^ · /, '')))}<b>`;
         // A candidate ruled out is not listed (the heading counts it).
         const leaders = (p.leaders || []).filter((l) => l.status !== 'refuted');
         // A foods or drinks pool: one column per slot, the cell holding only the new item of a slot the candidate changes and nothing where the slot
@@ -667,7 +670,7 @@ export function renderRounds(round, t, names = null, hours = null) {
         const titleTh = `<th class="whatif-pool-title"${bySlot ? ` colspan="${nSlots}"` : ''} data-pool="${esc(p.key)}"><b>${title}</b></th>`;
         const slotHead = bySlot ? Array.from({ length: nSlots }, (_, i) => `<th>${esc(t('result.slot', { n: i + 1 }))}</th>`).join('') : '';
         // The pool's leader: its first firm row (they stand first), when that is a clear gain.
-        const top = leaders.find((l) => hasFigure(l) && !isRough(l) && l.status !== 'near' && l.status !== 'books'), lead = top && CLEAR.includes(top.status) && Number(top.buyerNet ?? top.reading) > 0 ? top : null;
+        const top = leaders.find((l) => hasFigure(l) && !isRough(l) && !['near', 'tied', 'books'].includes(l.status)), lead = top && CLEAR.includes(top.status) && Number(top.buyerNet ?? top.reading) > 0 ? top : null;
         const rows = leaders.map((l) => {
             // (A pool of an earlier round, `from`: history.mjs listRound. Its changes left the race after it, ruled out or because the pick was made: the record does not say which, so the row does not either.)
             // The state: one plain word per change (rowState) that says whether it is still measured; what its figure says so far and the counts are the cell's tooltip.
@@ -681,7 +684,7 @@ export function renderRounds(round, t, names = null, hours = null) {
             const figures = rough ? roughCell(roughFig(l.reading, halfOf(l.low, l.high))) + roughCell(roughFig(l.buyerNet, halfOf(l.netLow, l.netHigh))) + roughCell(paybackCell({ payback: l.payback ?? null }, t))
                 : pmCell(l.reading, halfOf(l.low, l.high), t, figSeeds) + pmCell(l.buyerNet, halfOf(l.netLow, l.netHigh), t, figSeeds) + figCell(l.tooFew ? '—' : paybackCell({ payback: l.payback ?? null }, t, [l.buyerNet, halfOf(l.netLow, l.netHigh)]), t, figSeeds);
             const hours = Number.isFinite(l.hours) ? `<td class="num" title="${esc(t('rounds.hoursTitle', { search: formatNumber(l.searchHours), fresh: formatNumber(l.readHours) }))}">${num(l.hours)}</td>` : '<td class="num">—</td>';
-            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${rough || !hasFigure(l) ? ' class="whatif-rough"' : l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${figures}${p.from || (round.over && ['measuring', 'measuringOf', 'waiting'].includes(state)) ? `<td data-row-state="over">${chip(esc(t('rows.over')), '', p.from ? '' : esc(statusTip))}</td>` : `<td data-row-state="${state}">${chip(esc(status), 'whatif-st-' + state, esc(statusTip))}</td>`}</tr>`;
+            return `<tr data-status="${esc(l.status)}" data-cand="${esc(l.id)}"${rough || !hasFigure(l) ? ' class="whatif-rough"' : l.status === 'zero' ? ' class="whatif-dim"' : ''}>${changeCells(l)}<td class="num">${num(l.cost)}</td>${hours}${figures}${(p.from && state !== 'tied') || (round.over && ['measuring', 'measuringOf', 'waiting'].includes(state)) ? `<td data-row-state="over">${chip(esc(t('rows.over')), '', p.from ? '' : esc(statusTip))}</td>` : `<td data-row-state="${state}">${chip(esc(status), 'whatif-st-' + state, esc(statusTip))}</td>`}</tr>`;
         }).join('');
         const head2 = `<th class="num c-cost">${esc(t('rounds.col.cost'))}</th><th class="num c-hours">${esc(t('rounds.col.hours'))}</th>${gainTh(t, goalKey('partyGain', round.goal), ' c-gain')}${gainTh(t, 'buyerGain', ' c-gain')}<th class="num c-pay">${esc(t('rounds.col.payback'))}</th><th class="c-status">${esc(t('rounds.col.status'))}</th>`;
         const thead = bySlot ? `<tr>${titleTh}${head2.replace(/<th /g, '<th rowspan="2" ')}</tr><tr>${slotHead}</tr>` : `<tr>${titleTh}${head2}</tr>`;
@@ -1064,7 +1067,7 @@ export function soFarSteps(round, progress, steps = []) {
     if (!round || !Array.isArray(round.pools) || !/^(screen|greedy step \d+)$/.test(String(round.stage)) || round.stage !== now) return [];
     const taken = new Set((steps || []).flatMap((s) => (Array.isArray(s.members) && s.members.length ? s.members : [s]).map((m) => m.desc)));
     return round.pools.flatMap((p) => p.leaders || [])
-        .filter((l) => l.status !== 'refuted' && l.status !== 'near' && hasFigure(l) && Number(l.reading) > 0 && !taken.has(l.desc))
+        .filter((l) => !['refuted', 'near', 'tied'].includes(l.status) && hasFigure(l) && Number(l.reading) > 0 && !taken.has(l.desc))
         .sort((a, b) => (Number(isRough(a)) - Number(isRough(b))) || (b.reading - a.reading))
         .map((l) => ({ ...(isRough(l) ? { rough: true } : {}), player: l.player, desc: l.desc, gainPerUser: l.reading, pmPerUser: halfOf(l.low, l.high), buyerNet: l.buyerNet, buyerNetPm: halfOf(l.netLow, l.netHigh), cost: l.cost, payback: l.payback, soFar: true, ...(byWave(round) ? { rankedBy: 'wave' } : {}) }));
 }

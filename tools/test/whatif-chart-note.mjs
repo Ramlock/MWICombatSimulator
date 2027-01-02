@@ -103,6 +103,9 @@ check('finished search: every stage reads the ended note', n.screen === noneCame
     const [a, b, m] = built[0].data.datasets;
     check('a figure from one run is a hollow mark with no bar; the note says what a hollow and an outlined mark are', b.errorBars[0] === null && b.pointBackgroundColor !== b.borderColor && a.pointBackgroundColor === a.borderColor && note.textContent === t('chart.legendRough', { n: 4 }) + ' ' + t('chart.legendNear') && !note.hidden, note.textContent);
     check('a change stopped at the run limit has an outline of its own colour, its mark filled', m.pointBorderColor !== m.borderColor && m.pointBackgroundColor === m.borderColor);
+    const tiedPool = (n) => { h2.update(buildHistory([{ ...rec('screen', 'free'), goal: 'profit', pools: [{ key: 'free', size: 3, contending: 1, paused: 0, tied: n, sortedBy: 'buyerNet', leaders: [row('a', fig({})), row('m', fig({ status: 'tied' }))] }] }]), { running: 'screen' }); return [note.textContent, built[0].data.datasets]; };
+    const [one, sets] = tiedPool(1), [three] = tiedPool(3);
+    check('a change tied with the best keeps a mark and a line of its own colour, not the grey dashes, and the note says it is about as good, not ruled out', one === t('chart.tiedProfitOne', { n: 1 }) && three === t('chart.tiedProfit', { n: 3 }) && /not ruled out/.test(three) && sets.length === 2 && sets[1].borderColor !== sets[0].borderColor && !(sets[1].borderDash ?? []).length && sets[1].pointBackgroundColor === sets[1].borderColor, JSON.stringify([one, three, sets.map((d) => [d.borderColor, d.borderDash])]));
     note = show([row('b', fig({ readingSeeds: 2, netLow: -500, netHigh: 600 }))]);
     check('a rough figure with a range asks for arrows where its bar is cut', built[0].data.datasets[0].errorBarStyle.arrows === true && built[0].data.datasets[0].errorBars[0].low === -500);
 }
